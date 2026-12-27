@@ -76,7 +76,8 @@ commit_parsers = [
     { body = ".*\\[skip changelog\\].*", skip = true },
     { message = "^feat", group = "<!-- 0 -->✨ 新功能" },
     { message = "^fix", group = "<!-- 1 -->🐛 Bug修复" },
-    { message = "^docs", group = "<!-- 4 -->📚 文档" },
+    # 新提交使用 doc，兼容历史 docs 以及可选的作用域和破坏性变更标记。
+    { message = '^docs?(\([^)]+\))?!?: ', group = "<!-- 4 -->📚 文档" },
     { message = "^perf", group = "<!-- 3 -->🚀 性能优化" },
     { message = "^refactor", group = "<!-- 2 -->🚜 代码重构" },
     { message = "^style", group = "<!-- 5 -->🎨 样式" },

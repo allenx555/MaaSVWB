@@ -7,18 +7,58 @@
 - 不提交本地配置、日志、调试截图、OCR 模型和构建产物；
 - 使用 AI 辅助时，提交者仍需理解并负责最终改动。
 
-## 分支与提交
+## 分支
 
-推荐分支前缀：`feat/`、`fix/`、`docs/`、`refactor/`、`test/`、`chore/`。
+分支沿用下方提交类型，格式为 `type/short-description`。例如 `feat/puzzle-replay`、
+`fix/turn-detection`、`doc/video-authoring`。文档分支和提交都用单数 `doc`。
 
-提交信息推荐遵循
-[Conventional Commits](https://www.conventionalcommits.org/zh-hans/v1.0.0/)：
+## Commit 规范
+
+提交标题和合并压缩（squash）后的标题使用 `type: summary`。沿用仓库的英文标题习惯，
+采用 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/v1.0.0/)
+的结构，文档类统一用单数 `doc:`。
+
+- 类型小写，冒号后一个空格。摘要用英文动词原形开头，首词小写，末尾不加句号。
+- 默认省略作用域。模块名有助于定位时可写成 `fix(tracker): ...`。依赖更新用 `chore(deps):`。
+- 写明对象和结果，让读者只看标题就能理解变化。例如用
+  `fix: resume dungeon battles after reconnecting` 代替 `fix: fix cannot continue game`。
+- 一个提交解决一个问题。配套测试、说明和生成文件随主改动一起提交，能独立回退的改动分开提交。
+
+### 如何选类型
+
+| 类型 | 适用范围 | 标题示例 |
+| --- | --- | --- |
+| `feat` | 新增可运行的解法、教程、动作或功能 | `feat: add two midrange Nightmare puzzle solutions` |
+| `fix` | 修复已有行为、识别、解法或打包错误 | `fix: verify turn transitions before playing cards` |
+| `doc` | 文档、进度清单、AI 指引及其配套示例 | `doc: update puzzle authoring guidance for GPT-6.3` |
+| `refactor` | 保持外部行为不变的结构调整 | `refactor: extract the dungeon battle runner` |
+| `perf` | 性能优化，正文说明测量条件和结果 | `perf: reuse OCR results within a frame` |
+| `test` | 单独补充测试或测试数据 | `test: cover cancellation during runner shutdown` |
+| `style` | 仅格式、排版等无行为变化的修改 | `style: normalize Python import order` |
+| `ci` | 持续集成和发布工作流 | `ci: avoid duplicate checks on pull requests` |
+| `chore` | 日常维护、依赖或上游文件同步 | `chore(deps): update MaaFramework schemas` |
+| `revert` | 撤销已有提交，正文注明原提交号和原因 | `revert: restore the previous hand layout` |
+
+按主要交付结果选类型。新增关卡并同步进度表用 `feat:`，修正已有解法漏掉的进化步骤用
+`fix:`，只更新进度表用 `doc:`。不要把所有 JSON 修改都归为维护类。
+
+### 正文与发布说明
+
+标题足够说明改动时可省略正文。需要交代原因、兼容性或验证边界时，空一行写正文。
+不兼容改动在冒号前加 `!`，并在末尾用 `BREAKING CHANGE:` 说明如何迁移。
+以下为格式示例。
 
 ```text
-feat: 新增盘面解密脚本
-fix(navigation): 修复已展开类别被重复点击
-docs: 更新用户说明
+feat(solution)!: require explicit targets for selection actions
+
+Implicit targets can select the wrong follower after a board change.
+
+BREAKING CHANGE: Add a target to every select_target step before loading old solutions.
 ```
+
+发布说明按 [git-cliff 配置](../../../.github/cliff.toml) 分组并展示标题。
+文档提交统一写 `doc:`。发布脚本兼容历史写法。
+仅对无需进入发布说明的自动同步等维护提交，在正文单独一行写 `[skip changelog]`。
 
 ## PR 描述
 

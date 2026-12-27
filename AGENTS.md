@@ -51,6 +51,14 @@ See `docs/zh_cn/develop/testing.md` for integration and release checks.
 Report checks run, failures and untested behavior. Claim emulator success only for
 steps observed on an authorized live device.
 
+## Commit messages
+
+Follow `docs/zh_cn/develop/pull_request_guidelines.md` for commit and squash titles.
+Default to `type: imperative English summary` without a scope or trailing period.
+Use `doc:` for documentation and AI guidance, `feat:` for new playable content or
+capabilities, and `fix:` for corrections. Use the same type for branch prefixes
+(e.g. `doc/video-authoring`). Keep each commit focused on one outcome.
+
 ## Video-based puzzle authoring
 
 For a puzzle video task, start with `docs/zh_cn/develop/video-solution-start.md`.
