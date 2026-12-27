@@ -11,8 +11,35 @@ from typing import Any
 from urllib.request import Request, urlopen
 
 
-VERSION_TAG = re.compile(r"v\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?")
-STABLE_TAG = re.compile(r"v\d+\.\d+\.\d+")
+STABLE_TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
+VERSION_TAG = re.compile(
+    rf"({STABLE_TAG.pattern})(?:-(?:alpha|beta|rc|preview|dev|ci)[0-9]*(?:\.[0-9A-Za-z]+)*)?"
+)
+
+
+def is_prerelease(tag: str) -> bool:
+    if VERSION_TAG.fullmatch(tag) is None:
+        raise ValueError(f"Invalid version tag: {tag!r}")
+    return STABLE_TAG.fullmatch(tag) is None
+
+
+def build_metadata(ref_type: str, ref_name: str) -> dict[str, str]:
+    if ref_type == "tag":
+        tag = ref_name
+        is_prerelease(tag)
+        if git("rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}") != git("rev-parse", "HEAD"):
+            raise ValueError("Release tag does not point to the checked-out commit")
+    elif ref_type == "branch":
+        # A branch at a tagged commit is still a development build. Never
+        # interpolate the branch name into a shell, filename or job output.
+        description = git("describe", "--tags", "--long", "--always", "--match", "v[0-9]*", "HEAD")
+        previous = VERSION_TAG.fullmatch(description.rsplit("-", 2)[0])
+        base = previous[1] if previous else "v0.0.0"
+        tag = f"{base}-ci.{git('rev-list', '--count', 'HEAD')}.g{git('rev-parse', '--short', 'HEAD')}"
+    else:
+        raise ValueError("Expected a tag or branch ref")
+    return {"tag": tag, "is_release": str(ref_type == "tag").lower(),
+            "is_prerelease": str(is_prerelease(tag)).lower()}
 
 
 def fetch_releases(repository: str) -> list[dict[str, Any]]:
@@ -60,7 +87,8 @@ def select_base(releases: list[dict[str, Any]], tag: str, prerelease: bool,
         # Full tag history is required. Missing refs must not silently omit notes.
         commit = git("rev-parse", "--verify", f"refs/tags/{previous}^{{commit}}")
         candidates.setdefault(commit, previous)
-    for commit in git("rev-list", "--topo-order", target).splitlines():
+    # A sibling tag at the target itself would produce an empty changelog.
+    for commit in git("rev-list", "--topo-order", target).splitlines()[1:]:
         if commit in candidates:
             return candidates[commit]
     return None
@@ -68,8 +96,8 @@ def select_base(releases: list[dict[str, Any]], tag: str, prerelease: bool,
 
 def prepare(releases: list[dict[str, Any]], tag: str, prerelease: bool,
             target: str = "HEAD") -> dict[str, str]:
-    if VERSION_TAG.fullmatch(tag) is None:
-        raise ValueError(f"Invalid version tag: {tag}")
+    if is_prerelease(tag) != prerelease:
+        raise ValueError("Prerelease flag does not match tag")
     # Resolve the endpoint so a moving branch cannot change the selected history.
     target_commit = git("rev-parse", "--verify", f"{target}^{{commit}}")
     base = select_base(releases, tag, prerelease, target_commit)
@@ -84,10 +112,18 @@ def prepare(releases: list[dict[str, Any]], tag: str, prerelease: bool,
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY", "allenx555/MaaSVWB"))
-    parser.add_argument("--tag", required=True)
-    parser.add_argument("--prerelease", choices=("true", "false"), required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--tag")
+    mode.add_argument("--metadata", action="store_true")
+    parser.add_argument("--prerelease", choices=("true", "false"))
     args = parser.parse_args()
-    result = prepare(fetch_releases(args.repository), args.tag, args.prerelease == "true")
+    if args.metadata:
+        result = build_metadata(os.environ["GITHUB_REF_TYPE"], os.environ["GITHUB_REF_NAME"])
+    else:
+        pre = is_prerelease(args.tag)
+        if args.prerelease is not None and pre != (args.prerelease == "true"):
+            parser.error("Prerelease flag does not match tag")
+        result = prepare(fetch_releases(args.repository), args.tag, pre)
     if output := os.environ.get("GITHUB_OUTPUT"):
         with Path(output).open("a", encoding="utf-8") as stream:
             for key, value in result.items():

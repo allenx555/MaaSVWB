@@ -11,6 +11,7 @@ from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from release_notes import fetch_releases, prepare  # noqa: E402
+import release_notes  # noqa: E402
 
 
 def published(tag: str, **options):
@@ -47,6 +48,46 @@ class ReleaseNotesTests(unittest.TestCase):
         self.assertEqual(result["base"], "v1.0.0")
         self.assertEqual(len(self.git("rev-list", result["range"]).splitlines()), 3)
         self.assertEqual(result["tag_pattern"], r"^v1\.1\.1$")
+
+    def test_two_tags_on_same_commit_keep_the_exact_event_ref_and_previous_ancestor(self):
+        self.git("tag", "-a", "v1.1.1-preview.1", "-m", "preview")
+        releases = [published("v1.0.0"), published("v1.1.1"), published("v1.1.1-preview.1", prerelease=True)]
+        for tag, pre in (("v1.1.1", False), ("v1.1.1-preview.1", True)):
+            with self.subTest(tag=tag):
+                result = prepare(releases, tag, pre)
+                self.assertEqual(result["base"], "v1.0.0")
+                metadata = release_notes.build_metadata("tag", tag)
+                self.assertEqual(metadata, {"tag": tag, "is_release": "true", "is_prerelease": str(pre).lower()})
+        with self.assertRaises(ValueError):
+            release_notes.build_metadata("tag", "v1.0.0")
+
+    def test_branch_even_exactly_on_a_tag_gets_only_a_development_build(self):
+        metadata = release_notes.build_metadata("branch", "v1.1.1")
+        self.assertEqual(metadata["is_release"], "false")
+        self.assertEqual(metadata["is_prerelease"], "true")
+        self.assertRegex(metadata["tag"], r"^v1\.1\.1-ci\.[0-9]+\.g[0-9a-f]+$")
+        self.assertEqual(prepare([], metadata["tag"], True)["base"], "")
+
+    def test_version_classification_rejects_unknown_tags_and_contradictory_flags(self):
+        for tag in ("v1.2.0", "v1.2.0-rc.1", "v1.2.0-preview.1", "v1.2.0-beta", "v1.2.0-dev.5"):
+            self.assertEqual(release_notes.is_prerelease(tag), "-" in tag)
+            with self.assertRaises(ValueError):
+                prepare([], tag, "-" not in tag)
+        for tag in ("v1.2", "v1.2.0-", "v1.2.3-rc..1", "v1.2.3-rc.1\nnext=true", "v1.2.3-unrecognized"):
+            with self.subTest(tag=tag), self.assertRaises(ValueError):
+                release_notes.is_prerelease(tag)
+
+    def test_workflow_metadata_uses_environment_without_a_second_tag_lookup(self):
+        workflow = Path(release_notes.__file__).resolve().parents[1] / ".github/workflows/install.yml"
+        source = workflow.read_text(encoding="utf-8")
+        self.assertNotIn("git describe", source)
+        self.assertIn("python tools/release_notes.py --metadata", source)
+        self.assertIn("tag_name: ${{ needs.meta.outputs.tag }}", source)
+        env = dict(os.environ, GITHUB_REF_TYPE="tag", GITHUB_REF_NAME="v1.1.1", GITHUB_OUTPUT=str(self.root / "out"))
+        with (patch("os.environ", env), patch.object(sys, "argv", ["notes", "--metadata"]),
+              patch("release_notes.fetch_releases", side_effect=AssertionError("unexpected API call"))):
+            release_notes.main()
+        self.assertIn("tag=v1.1.1", (self.root / "out").read_text().splitlines())
 
     def test_prerelease_can_use_previous_published_prerelease(self):
         result = prepare([published("v1.0.0"), published("v1.1.1-rc.1", prerelease=True)],
