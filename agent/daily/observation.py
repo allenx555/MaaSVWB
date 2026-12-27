@@ -23,8 +23,12 @@ def read_mission(words: list[Word]) -> Mission:
                and (m := re.fullmatch(r"(\d{1,3})金币", w.text))]
     coins = amounts[0] if len(amounts) == 1 else None
     if any(w.text.startswith("进度") and w.center[1] < 190 for w in words):
-        words = [w for w in words if w.center[1] < 248 or w.text in controls
-                 or re.search("消耗|消费|确认|购买|钻石|重置|付费|变更券", w.text)]
+        # Only discard known reward previews. A qualifier or cost on a separate
+        # line must not turn a conditional goal into an unconditional one.
+        words = [w for w in words if not (
+            (248 <= w.center[1] <= 290 and w.text == "奖励")
+            or (340 <= w.center[1] <= 425 and re.fullmatch(r"\d{1,3}金币|乙太\d{1,4}个", w.text))
+        )]
     confidence = min((w.score for w in words), default=0)
     text = [w.text for w in words]
     if text == ["完成"]:
@@ -34,9 +38,9 @@ def read_mission(words: list[Word]) -> Mission:
     pattern = r"(?:进度[:：]?)?(\d{1,3})/(\d{1,3})"
     progress = [m for t in text if (m := re.fullmatch(pattern, t))]
     title = "".join(t for t in text if t not in controls | {"进度", "挑战"} and not re.fullmatch(pattern, t))
-    title = re.sub(r"\d{7,}", "…", title)[:80]
-    unknown = Mission(title or "内容未识别", "unknown", confidence=confidence)
-    if not title or len(progress) != 1 or not re.search(r"对战|胜利|使用|完成|进行|获胜|卡包|造成|破坏|通关|练习|地城|Quest|进化|抽|胜场", title):
+    title = re.sub(r"\d{7,}", "…", title)
+    unknown = Mission(title[:80] or "内容未识别", "unknown", confidence=confidence)
+    if not title or len(title) > 80 or len(progress) != 1 or not re.search(r"对战|胜利|使用|完成|进行|获胜|卡包|造成|破坏|通关|练习|地城|Quest|进化|抽|胜场", title):
         return unknown
     current, total = map(int, progress[0].groups())
     if not 0 <= current <= total or not total:
@@ -232,7 +236,7 @@ class Reader:
                 or re.search(r"确认|取消|关闭|注意事项|登录奖励|点击空白|公告|维护中|重新连接", middle)):
             return screen("unknown")
         if has("title", "任务") and has("regular", "常规") and has("refresh", "离下一个任务更新还有.*"):
-            missions = tuple(read_mission(region(f"mission_{i}")) for i in range(1, 4))
+            missions = tuple(read_mission(region(f"mission_{i}", 0)) for i in range(1, 4))
             return screen("missions", missions=missions)
         if has("title", "单人模式"):
             computer = unique_button(region("computer"), {"电脑对战", "电脑對战"})

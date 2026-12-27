@@ -488,6 +488,15 @@ class DailyTests(DailyReplayCase):
                 self.assertFalse(candidates(mission))
                 self.assertFalse(forced_random(mission))
 
+    def test_partial_ocr_never_discards_change_conditions_or_costs(self):
+        for extra in (word(471, 229, "或通关地城试炼", 0.82), word(471, 251, "或通关地城试炼"),
+                      word(471, 510, "消耗钻石", 0.8), word(471, 385, "支付100金币")):
+            with self.subTest(extra=extra):
+                cards = card(471, "进行1次随机对战", "0/1") + [extra, word(779, 315, "完成"), word(1088, 315, "完成")]
+                screen = Replay(self.reader, [step("missions", extra=cards)]).read()
+                self.assertFalse(forced_random(screen.missions[0]))
+                self.assertIsNone(choose_refresh(screen.missions, "random_only"))
+
     def test_real_card_layout_no_random_rechecks_even_without_a_win_and_stops_on_zero(self):
         def observed(a, b):
             return (card(471, "使用20次随从", f"{a}/20", 0.95)
