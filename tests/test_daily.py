@@ -665,6 +665,23 @@ class DailyTests(DailyReplayCase):
         self.assertEqual(io.actions, ["close_key_receipt", "leave_park_tasks", "home"])
         self.assertEqual(run.results["park_key"].reason, "park_recorded")
 
+    def test_partial_login_pack_offer_does_not_confirm_a_purchase(self):
+        for extra in ([word(655, 572, "免费购买")], [word(655, 572, "购买")],
+                      [word(938, 546, "购买", 0.8)], [word(938, 546, "购买"), word(655, 572, "免费", 0.6)],
+                      [word(655, 572, "免费购买"), word(938, 546, "今日免费已用")]):
+            self.assertNotIn(Replay(self.reader, [step("packs", extra=extra)]).read().status, {"used", "regular_purchase"})
+        run, io = self.play("daily_free_pack", [
+            step("packs", "login_pack_offer", [word(655, 543, "登录奖励"), word(655, 572, "免费购买")]),
+            step("packs", "open_login_pack", [word(638, 148, "购买卡包"), word(633, 255, "可以免费购买1包星光冰雪节卡包。"),
+                                               word(640, 557, "免费购买")], lit=False),
+            step("home", "close_login_pack", [word(640, 70, "获得卡牌"), word(637, 635, "好的")], lit=False),
+            step("packs", extra=[word(655, 572, "免费购买")])
+        ], code=3)
+        self.assertEqual(io.actions.count("open_login_pack"), 1)
+        with closing(Journal(self.folder, run.plan, "test")) as journal:
+            journal.bind(digest("000000000001"))
+            self.assertEqual(journal.operations(), {"free_pack": "pending"})
+
     def test_recover_login_pack_receipt_never_reopens_offer(self):
         offer = [word(655, 543, "登录奖励"), word(655, 572, "免费购买")]
         confirm = [word(638, 148, "购买卡包"), word(633, 255, "可以免费购买1包星光冰雪节卡包。"),

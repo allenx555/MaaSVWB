@@ -113,7 +113,7 @@ class DailyTasks:
         if screen.status == "login_pack":
             return Outcome("partial", "有登录免费包，本轮仅检查", "pack_manual", screen.frame)
         if screen.status != "available":
-            paid = screen.status == "paid"
+            paid = screen.status in {"paid", "regular_purchase"}
             return Outcome("partial", "检测到付费或用券入口，未开包" if paid else "免费资格不明，未开包",
                            "paid_offer" if paid else "unknown_offer", screen.frame)
         if not self.nav.io.supports("free_pack"):
@@ -140,7 +140,7 @@ class DailyTasks:
     def _verify_login_pack(self, result: Screen) -> Outcome:
         self.nav.input(result, "close_login_pack", result.button)
         checked = self.nav.observe({"packs"})
-        if checked.status not in {"paid", "used"}:
+        if checked.status not in {"regular_purchase", "used"}:
             raise Blocked("已看到获得卡牌，免费入口消失情况待核对")
         evidence = f"cards={result.frame} rechecked={checked.frame}"
         self.journal.confirm("free_pack", evidence)

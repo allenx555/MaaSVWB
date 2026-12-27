@@ -161,7 +161,7 @@ class Reader:
                 and has("dialog_text", "获取今天的免费卡包吧[！!]") and not danger):
             return screen("login", "pack_link", unique_button(actions, {"立刻前往"}))
         if has("title", "购买卡包") and has("details", "详情"):
-            offers = region("pack_actions", 0.3)
+            offers = region("pack_actions", 0)
             if (nav_lit and len(offers) == 2 and unique_button(offers, {"登录奖励"})
                     and unique_button(offers, {"免费购买"}) and not re.search("取消|确认|消耗|钻石|卡包券", middle)):
                 return screen("packs", "login_pack", unique_button(offers, {"免费购买"}))
@@ -255,15 +255,23 @@ class Reader:
         if has("title", "商店") and has("shop_packs", "购买卡包") and has("cosmetics", "装饰商店"):
             return screen("shop")
         if has("title", "购买卡包") and has("details", "详情"):
-            offers = region("pack_actions", 0.3)
+            offers = region("pack_actions", 0)
             labels = {w.text for w in offers}
-            if labels & {"今日免费已用", "今日免费次数已用完", "今日已免费开启", "今日免费已领取"}:
+            used = {"今日免费已用", "今日免费次数已用完", "今日已免费开启", "今日免费已领取"}
+            if len(offers) == 1 and unique_button(offers, used):
                 return screen("packs", "used")
             free = {"每日免费1包", "每日免费开1包", "今日免费1包"}
             button = unique_button(offers, free)
             if button and len(offers) == 1:
                 return screen("packs", "available", button)
-            if re.search("购买|券|消费|消耗|限购|钻石|水晶|金币|卢比|付费|价格|[0-9]", "".join(labels)):
+            # Only a positively identified ordinary purchase button away from
+            # the login offer can prove the post-opening transition.
+            purchase = unique_button(offers, {"购买"})
+            if (purchase and purchase[0] >= 850 and labels <= {"购买", "用卡包券购买"}
+                    and len(offers) == len(labels) and all(w.score >= 0.95 for w in offers)):
+                return screen("packs", "regular_purchase")
+            other = labels - used - free - {"免费购买", "登录奖励"}
+            if any(re.search("购买|券|消费|消耗|限购|钻石|水晶|金币|卢比|付费|价格|[0-9]", label) for label in other):
                 return screen("packs", "paid")
             return screen("packs", "unknown")
         if has("level", "收藏等级") and has("pass", "对战通行证.*"):
