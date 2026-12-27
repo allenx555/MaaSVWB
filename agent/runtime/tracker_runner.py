@@ -4,7 +4,7 @@ import time
 
 from battle_engine.deck_tracker import DeckTracker
 from battle_engine.models import CardCatalog
-from pipeline_nodes import BATTLE_MULLIGAN, BATTLE_PLAYER_TURN, BATTLE_VICTORY, BATTLE_DEFEAT
+from pipeline_nodes import BATTLE_DEFEAT, BATTLE_INTERRUPTION, BATTLE_MULLIGAN, BATTLE_PLAYER_TURN, BATTLE_VICTORY
 from .backend import MaaBackend
 from .hand_observer import HandObserver
 from .tracker_session import DeckTrackingSession
@@ -23,12 +23,7 @@ class TrackerRunner:
         self._phase_hits = 0
 
     def _new_session(self) -> DeckTrackingSession:
-        tracker = DeckTracker.from_deck_code(self.deck_code, self.catalog)
-        if tracker.total_remaining != 40:
-            raise ValueError("独立记牌需要完整的 40 张牌组码")
-        unknown = set(tracker.initial_counts) - set(self.catalog.cards)
-        if unknown:
-            raise ValueError("卡牌目录缺少这些牌组码 ID：" + ", ".join(sorted(unknown)))
+        tracker = DeckTracker.from_validated_code(self.deck_code, self.catalog)
         session = DeckTrackingSession(tracker, self.catalog, "standalone")
         self.observer = HandObserver(self.backend, session.candidate_catalog())
         return session
@@ -42,12 +37,13 @@ class TrackerRunner:
             detected = "mulligan"
         elif self.backend.verify(BATTLE_PLAYER_TURN, frame):
             detected = "playing"
-        elif (self.backend.verify(BATTLE_VICTORY, frame)
-              or self.backend.verify(BATTLE_DEFEAT, frame)
-              or self.backend.verify("识别_记牌器通用结算", frame)):
-            detected = "ended"
         else:
-            detected = "waiting"
+            won = self.backend.probe(BATTLE_VICTORY, frame)
+            lost = self.backend.probe(BATTLE_DEFEAT, frame)
+            ended = (won is not None and lost is not None and not (won and lost)
+                     and (won or lost or self.backend.verify("识别_记牌器通用结算", frame))
+                     and self.backend.probe(BATTLE_INTERRUPTION, frame) is False)
+            detected = "ended" if ended else "waiting"
         self._phase_hits = self._phase_hits + 1 if detected == self._pending_phase else 1
         self._pending_phase = detected
         if self._phase_hits < 2:

@@ -82,8 +82,10 @@ class _ReplaySettlement:
                 return word.center
         return None
 
-    def verify(self, node: str, frame) -> bool:
+    def probe(self, node: str, frame) -> bool:
         return self._hit(node) is not None
+
+    verify = probe
 
     def tap_recognition(self, node: str, timeout_ms: int) -> bool:
         point = self._hit(node)
@@ -116,6 +118,8 @@ def play_one(nav: Navigator, mode: str, before_start: Callable[[], str], *,
         result = nav.io.read()
         if result.account and result.account != nav.journal.account:
             raise Blocked("结算画面账号已变化")
+        if result.page in {"blocked", "reconnect"}:
+            return BattleOutcome.UNKNOWN
         backend = _ReplaySettlement(nav.io, root)
         outcome = recognize_outcome(backend, DUNGEON_SETTLEMENT, result) or BattleOutcome.UNKNOWN
     else:

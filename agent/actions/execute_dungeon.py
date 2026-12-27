@@ -7,7 +7,10 @@ from maa.context import Context
 from maa.custom_action import CustomAction
 
 from actions.device_action import DeviceAction
+from battle_engine.deck_tracker import DeckTracker
+from battle_engine.repository import CardCatalogRepository
 from runtime.dungeon_runner import run_dungeon
+from runtime.paths import resolve_project_root
 
 
 LOGGER = logging.getLogger("maasvwb.dungeon")
@@ -23,13 +26,17 @@ class ExecuteDungeon(DeviceAction):
             battle_count = params.get("battle_count", 1)
             if type(battle_count) is not int or not 1 <= battle_count <= 99:
                 raise ValueError("战斗次数必须在 1 到 99 之间")
-            deck_code = params.get("deck_code") or None
+            deck_code = params.get("deck_code")
+            if deck_code is not None:
+                catalog = CardCatalogRepository.for_project(resolve_project_root()).load()
+                DeckTracker.from_validated_code(deck_code, catalog)
             print(
                 f"自定义动作开始: dungeon / {profile_id} / {battle_count}",
                 flush=True,
             )
             with self.device(context):
-                run_dungeon(context, profile_id, battle_count, deck_code=deck_code)
+                run_dungeon(context, profile_id, battle_count, deck_code=deck_code,
+                            checkpoint=self.lease.checkpoint if self.lease else None)
             print("自定义动作结束: dungeon", flush=True)
             return True
         except Exception:

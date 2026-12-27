@@ -121,7 +121,7 @@ class MissionStrategyTests(unittest.TestCase):
         runner = BattleRunner(MagicMock(), self.layout, self.cards, self.daily, goals=BattleGoals(spells=2))
         texts = tuple(HandText(t, x, 574, 88, 18) for x, t in enumerate(
             ("怪物的复活", "黑夜鬼人", "激震的歌利亚", "残虐", "卡牌"), 1))
-        seen = runner._read_cards(tuple(replace(t, x=t.x * 140) for t in texts), 3)
+        seen = runner._play_observer.parse_battle_cards(tuple(replace(t, x=t.x * 140) for t in texts), 3)
         self.assertEqual([(s.card.card_id, s.card.playable) for s in seen],
                          [("11152310", True), ("10051120", True), ("10001130", False)])
         self.assertEqual(runner._deck_tracker.remaining, {})
@@ -136,10 +136,10 @@ class MissionStrategyTests(unittest.TestCase):
                       for i, (name, score) in enumerate([
                           ("激震的", 0.99), ("煌响使者", 0.99), ("奥夜花", 1.0), ("怪物的", 0.98),
                           ("激震的歌", 0.86), ("捕食昊", 0.88), ("煌响使者", 0.97), ("不屈的", 0.87)]))
-        self.assertEqual([item.card.card_id for item in runner._read_cards(texts, 4)],
+        self.assertEqual([item.card.card_id for item in runner._play_observer.parse_battle_cards(texts, 4)],
                          ["10001130", "10002110", "11152310", "10002110"])
-        self.assertEqual(runner._read_cards(texts[:1], 4), ())
-        self.assertEqual(runner._read_cards(texts, 4, source_y=400), ())
+        self.assertEqual(runner._play_observer.parse_battle_cards(texts[:1], 4), ())
+        self.assertEqual(runner._read_mulligan(texts, source_y=400), ())
 
     def test_amulet_between_followers_does_not_shift_ward_target(self):
         frame = np.full((720, 1280, 3), [190, 80, 45], dtype=np.uint8)
@@ -179,7 +179,7 @@ class MissionStrategyTests(unittest.TestCase):
     def test_attack_uses_observed_center_when_a_slot_is_missing(self):
         backend = MagicMock()
         runner = BattleRunner(backend, self.layout, self.cards, self.daily)
-        backend.verify.return_value = False
+        backend.probe.return_value = backend.verify.return_value = False
         backend.observe_board_state.return_value = ObservedBoardState(1, 4, (3,), (2,), (340, 490, 790, 940))
         with patch("runtime.battle_runner.time.sleep"):
             self.assertTrue(runner._attack_phase(_TurnSession(1)))

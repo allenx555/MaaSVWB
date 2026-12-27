@@ -76,14 +76,14 @@
     "识别_地城再战按钮": {
         "recognition": "OCR",
         "roi": [1000, 340, 230, 250],
-        "expected": ["再战", "再戰"],
-        "threshold": 0.3
+        "expected": ["^再[战戰]$"],
+        "threshold": 0.7
     },
     "识别_地城返回按钮": {
         "recognition": "OCR",
         "roi": [1000, 570, 270, 120],
-        "expected": ["返回乐园", "返回樂園", "返回地城"],
-        "threshold": 0.3
+        "expected": ["^返回(乐园|樂園|地城)$"],
+        "threshold": 0.7
     },
     "执行地城试炼": {
         "recognition": "DirectHit",

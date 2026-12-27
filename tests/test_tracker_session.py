@@ -1,16 +1,19 @@
 from __future__ import annotations
 
+import json
 import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from dataclasses import replace
 from typing import cast
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent"))
 
 from battle_engine.deck_tracker import DeckTracker
+from actions.registry import instances
+from routine.device import Blocked, DeviceLease
 from battle_engine.models import ObservedCard
 from battle_engine.observer import ObservedHandCard
 from runtime.backend import MaaBackend
@@ -40,6 +43,9 @@ class ReadOnlyBackend:
 
     def verify(self, node, frame):
         return self.scene == node
+
+    def probe(self, node, frame):
+        return self.verify(node, frame)
 
     def read_hand_count(self, *, frame):
         self.frames.append(frame)
@@ -254,7 +260,58 @@ class TrackerSessionTests(unittest.TestCase):
             runner.tick(frame)
         self.assertNotEqual(runner.session.session_id, session_id)
 
+    def test_connection_error_over_result_never_resets_standalone_tracking(self):
+        backend = ReadOnlyBackend()
+        runner = TrackerRunner(cast(MaaBackend, backend), self.catalog,
+                               "2.5." + ".".join(["aaa"] * 20 + ["bbb"] * 20))
+        session_id = runner.session.session_id
+        with patch.object(backend, "verify", side_effect=lambda node, frame: node in {
+                "识别_基础战斗异常提示", "识别_记牌器通用结算", BATTLE_VICTORY}):
+            runner.tick(object())
+            runner.tick(object())
+            self.assertNotEqual(runner.phase, "ended")
+        runner.tick(object())
+        runner.tick(object())
+        self.assertEqual(runner.session.session_id, session_id)
+
     def test_invalid_or_unknown_deck_rejected(self):
-        for code in ("", "2.5.aaa", "2.5." + ".".join(["missing"] * 40)):
+        full = "2.5." + ".".join(["aaa"] * 40)
+        for code in ("", "2.5.aaa", full + ".", full + ".aaa", full + "\n" + full,
+                     full.replace("aaa", "missing"), full.replace("aaa", "alpha")):
             with self.subTest(code=code), self.assertRaises(ValueError):
                 TrackerRunner(cast(MaaBackend, ReadOnlyBackend()), self.catalog, code)
+
+    def test_agent_rejects_bad_codes_before_starting_tracker_or_dungeon(self):
+        actions = instances(lease=DeviceLease("offline"))
+        context = MagicMock()
+        full = "2.5." + ".".join(["e3ls"] * 40)
+        with patch("actions.execute_dungeon.run_dungeon") as dungeon, patch.object(TrackerRunner, "run") as track:
+            for action in ("ExecuteDeckTracker", "ExecuteDungeon"):
+                for code in ("", "2.5.e3ls", [full], False):
+                    argv = MagicMock(node_name=action, custom_action_param=json.dumps({"deck_code": code}))
+                    with self.subTest(action=action, code=code), self.assertLogs(level="ERROR"):
+                        self.assertFalse(actions[action].run(context, argv))
+            dungeon.assert_not_called()
+            track.assert_not_called()
+            context.tasker.controller.post_screencap.assert_not_called()
+
+    def test_managed_tracker_borrows_until_cancellation_and_standalone_remains_read_only(self):
+        context = MagicMock()
+        code = "2.5." + ".".join(["e3ls"] * 40)
+        argv = MagicMock(node_name="tracker", custom_action_param=json.dumps({"deck_code": code}))
+        context.tasker.stopping = True
+        self.assertTrue(instances()["ExecuteDeckTracker"].run(context, argv))
+        owner = DeviceLease("offline")
+        action = instances(lease=owner)["ExecuteDeckTracker"]
+        context.tasker.stopping = False
+
+        def stop(runner):
+            with self.assertRaises(Blocked), owner.borrow():
+                self.fail("tracker callback did not hold the device lease")
+            owner.revoke()
+            runner.backend.is_stopping()
+
+        with patch.object(TrackerRunner, "run", autospec=True, side_effect=stop):
+            self.assertFalse(action.run(context, argv))
+        self.assertFalse(owner.matches("offline"))
+        context.tasker.controller.post_screencap.assert_not_called()

@@ -66,6 +66,19 @@ class DeckTracker:
         return cls(initial_counts=initial)
 
     @classmethod
+    def from_validated_code(cls, code: object, catalog: CardCatalog) -> DeckTracker:
+        """Execution requires one complete code, optionally inside multiline share text."""
+        tokens = code.split() if isinstance(code, str) else ()
+        codes = [token for token in tokens if _DECK_CODE_RE.fullmatch(token)]
+        short_ids = codes[0].split(".")[2:] if len(codes) == 1 else ()
+        if len(short_ids) != 40:
+            raise ValueError("请提供一份完整的 40 张牌组码")
+        unknown = set(short_ids) - {card.deck_code_id for card in catalog.cards.values()}
+        if unknown:
+            raise ValueError("卡牌目录缺少这些牌组码 ID：" + ", ".join(sorted(unknown)))
+        return cls.from_deck_code(codes[0], catalog)
+
+    @classmethod
     def from_deck_code(cls, code: str, catalog: CardCatalog) -> DeckTracker:
         code_to_catalog = {
             defn.deck_code_id: cid
@@ -86,7 +99,7 @@ class DeckTracker:
             counts[catalog_id] = counts.get(catalog_id, 0) + 1
         return cls(initial_counts=counts)
 
-    def update_hand(self, hand: tuple[ObservedCard, ...]) -> None:
+    def update_hand(self, hand: tuple[ObservedCard, ...], *, infer_plays: bool = True) -> None:
         """Accept a complete hand; disappearance never puts a card back in deck.
 
         Callers must reject partial OCR results before calling this method.
@@ -99,9 +112,10 @@ class DeckTracker:
         for card_id, count in snapshot.items():
             drawn = max(0, count - self.hand_snapshot.get(card_id, 0))
             self.deck_counts[card_id] = max(0, self.deck_counts.get(card_id, 0) - drawn)
-        for card_id, old_count in self.hand_snapshot.items():
-            disappeared = max(0, old_count - snapshot.get(card_id, 0))
-            self.played_total[card_id] = self.played_total.get(card_id, 0) + disappeared
+        if infer_plays:
+            for card_id, old_count in self.hand_snapshot.items():
+                disappeared = max(0, old_count - snapshot.get(card_id, 0))
+                self.played_total[card_id] = self.played_total.get(card_id, 0) + disappeared
         self.hand_snapshot = snapshot
 
     def record_played(self, card_id: str) -> None:

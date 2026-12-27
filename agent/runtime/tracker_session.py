@@ -49,7 +49,7 @@ class DeckTrackingSession:
         self._candidate_total = None
         self.publish(state, reason)
 
-    def observe(self, observation: HandObservation) -> bool:
+    def observe(self, observation: HandObservation, *, infer_plays: bool = True) -> bool:
         if not observation.complete:
             self.invalidate(observation.reason)
             return False
@@ -59,7 +59,7 @@ class DeckTrackingSession:
             self._candidate_total = observation.deck_count
             self.publish("stabilizing", "正在确认手牌，请保持展开")
             return False
-        self.tracker.update_hand(tuple(c.card for c in observation.cards))
+        self.tracker.update_hand(tuple(c.card for c in observation.cards), infer_plays=infer_plays)
         if observation.deck_count is not None:
             self.tracker.reconcile_total(observation.deck_count)
         else:

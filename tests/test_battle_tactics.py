@@ -36,7 +36,10 @@ class _TacticsDevice(_BattleDevice):
         return False
 
     def verify(self, node, _frame):
-        return node == "识别_基础战斗胜利结算" and self.enemy_health <= 0
+        return node in {"识别_基础战斗胜利结算", "识别_地城返回按钮"} and self.enemy_health <= 0
+
+    def probe(self, node, frame):
+        return self.verify(node, frame)
 
     def read_leader_health(self, **_kwargs):
         return LeaderHealth(self.ally_health, self.enemy_health) if self.enemy_health > 0 else None

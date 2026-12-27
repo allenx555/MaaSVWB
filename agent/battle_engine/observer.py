@@ -74,6 +74,7 @@ class ObservedHandCard:
     name: str
     source: tuple[int, int]
     score: float
+    title: HandText | None = None
 
 
 def _overlap_ratio(left: HandText, right: HandText) -> float:
@@ -159,10 +160,13 @@ def parse_hand_texts(
     # 一个框，但不能仅按卡牌 ID 去重，否则两张同名实体卡会被错误合并。
     deduplicated: list[tuple[HandText, str, float]] = []
     for candidate in sorted(matches, key=lambda item: item[2], reverse=True):
-        if any(
-            _overlap_ratio(candidate[0], accepted[0]) >= 0.5
-            for accepted in deduplicated
-        ):
+        overlap = next((accepted for accepted in deduplicated
+                        if _overlap_ratio(candidate[0], accepted[0]) >= 0.5), None)
+        if overlap is not None:
+            # Two different titles occupying the same slot cannot authorize
+            # a strict hand observation, even with a high score for each.
+            if minimum_margin and candidate[1] != overlap[1]:
+                return ()
             continue
         deduplicated.append(candidate)
 
@@ -179,6 +183,7 @@ def parse_hand_texts(
             name=catalog.cards[card_id].name,
             source=(text.center_x, source_y),
             score=score,
+            title=text,
         )
         for index, (text, card_id, score) in enumerate(matches, start=1)
     )

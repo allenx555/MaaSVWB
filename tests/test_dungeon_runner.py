@@ -38,6 +38,7 @@ class DungeonRunnerTests(unittest.TestCase):
             "replay": {DUNGEON_REPLAY},
         }
         self.backend.verify.side_effect = lambda node, frame: node in signals.get(frame, set())
+        self.backend.probe.side_effect = self.backend.verify.side_effect
         self.backend.recognize.side_effect = lambda node, *, frame: SimpleNamespace(
             hit=node in signals.get(frame, set()),
             box=SimpleNamespace(x=920 if node == DUNGEON_CHALLENGE else 756,
@@ -92,6 +93,14 @@ class DungeonRunnerTests(unittest.TestCase):
         parts = pipeline[DUNGEON_LIST]["all_of"]
         self.assertIn("识别_地城标题", parts)
         self.assertIn("识别_地城单人模式", parts)
+
+    def test_failed_conflict_recognition_cannot_authorize_challenge(self):
+        self.backend.capture_frame.side_effect = ["selected", "deck", "battle"]
+        self.backend.probe.side_effect = lambda *_: None
+        with self.assertRaisesRegex(SolutionError, "未能排除"):
+            self.runner.play_one()
+        self.backend.tap.assert_not_called()
+        self.battle.run.assert_not_called()
 
     def test_first_entry_confirms_dungeon_stage_and_uses_observed_deck_button(self) -> None:
         self.backend.capture_frame.side_effect = ["list", "selected", "deck", "mulligan"]

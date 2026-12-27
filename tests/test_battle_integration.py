@@ -19,9 +19,10 @@ sys.path.insert(0, str(PROJECT_ROOT / "agent"))
 from battle_engine.models import CardCatalog  # noqa: E402
 from battle_engine.objectives import BattleGoals  # noqa: E402
 from battle_engine.policy import BattlePolicy  # noqa: E402
-from battle_engine.repository import BattleProfileRepository  # noqa: E402
+from battle_engine.repository import BattleProfileRepository, CardCatalogRepository  # noqa: E402
 from runtime.backend import LeaderHealth, MaaBackend, ObservedBoardState  # noqa: E402
 from runtime.battle_runner import BattleRunner, _TurnSession  # noqa: E402
+from runtime.solo import DUNGEON_SUPPLEMENTS  # noqa: E402
 from solution_engine.layout import BoardLayout  # noqa: E402
 from solution_engine.models import SolutionError  # noqa: E402
 from test_battle_engine import catalog_data, profile_data  # noqa: E402
@@ -51,6 +52,9 @@ class _BattleDevice:
     def verify(self, _node, _frame):
         return False
 
+    def probe(self, node, frame):
+        return self.verify(node, frame)
+
     def capture_frame(self):
         return None if self.fail_observations_after_first and self.played else object()
 
@@ -66,7 +70,12 @@ class _BattleDevice:
     def read_leader_health(self, **_kwargs):
         return LeaderHealth(20, 20)
 
-    def recognize(self, _node, **_kwargs):
+    def recognize(self, node, **kwargs):
+        if node == "识别_基础战斗手牌费用":
+            roi = kwargs["override"][node]["roi"]
+            index = round((roi[0] + roi[2] // 2 - 120) / 200)
+            cost = self.catalog.cards[self.hand[index]].base_cost
+            return SimpleNamespace(hit=True, best_result=SimpleNamespace(text=str(cost)))
         return SimpleNamespace(hit=bool(self.hand), all_results=tuple(
             SimpleNamespace(text=self.catalog.cards[cid].name,
                             box=[150 + i * 200, 580, 100, 20])
@@ -109,6 +118,231 @@ class _BattleDevice:
 
 
 class BattleIntegrationTests(unittest.TestCase):
+    @contextmanager
+    def nightmare(self, *, daily=False, with_code=False):
+        catalog = CardCatalogRepository.for_project(PROJECT_ROOT).load()
+        profile = BattleProfileRepository.for_project(PROJECT_ROOT, catalog).load("aggro_nightmare")
+        policy = BattlePolicy(profile, catalog, supplemental_cards=DUNGEON_SUPPLEMENTS if daily else frozenset())
+        code = "2.5." + ".".join(
+            catalog.cards[item.card_id].deck_code_id or "" for item in profile.deck for _ in range(item.copies)
+        ) if with_code else None
+        device = _BattleDevice(catalog, ["10251120", "10851120"], energy=2)
+        layout = BoardLayout.load(PROJECT_ROOT / "assets/resource/layouts/default.json")
+        runner = BattleRunner(cast(MaaBackend, device), layout, catalog, policy, deck_code=code)
+        with patch("runtime.battle_runner.time.sleep"), patch("runtime.tracker_session.emit_deck_update"):
+            yield runner, device, _TurnSession(profile.safety.max_actions_per_turn)
+
+    def test_equal_cost_swap_before_dispatch_replans_in_manual_and_daily_dungeons(self):
+        for mode in ("manual", "daily", "explicit"):
+            with self.subTest(mode=mode), self.nightmare(
+                daily=mode == "daily", with_code=mode == "explicit"
+            ) as (runner, device, session):
+                board = device.observe_board_state
+                moved = False
+
+                def swap(**kwargs):
+                    nonlocal moved
+                    if not moved and "frame" in kwargs:
+                        device.hand.reverse()
+                        moved = True
+                    return board(**kwargs)
+
+                with patch.object(device, "observe_board_state", side_effect=swap):
+                    runner._play_cards(session)
+                # Both have priority 610. Replanning picks the new leftmost card.
+                self.assertEqual(device.played, ["10851120", "10251120"])
+                self.assertEqual(session.played_counts, {"10251120": 1, "10851120": 1})
+                if mode == "daily":
+                    self.assertEqual(runner._deck_tracker.initial_counts, {})
+                    self.assertEqual(runner._deck_tracker.unknown_count, 40)
+                else:
+                    self.assertEqual(runner._deck_tracker.played_total, session.played_counts)
+
+    def test_same_cost_swipe_race_never_commits_an_ambiguous_or_contradictory_identity(self):
+        for daily, folded in ((False, True), (True, True), (True, False)):
+            with self.subTest(daily=daily, folded=folded), self.nightmare(daily=daily) as (runner, device, session):
+                swipe, recognize = device.swipe, device.recognize
+
+                def shifted(*args):
+                    device.hand.reverse()
+                    return swipe(*args)
+
+                def names(*args, **kwargs):
+                    if folded and device.played:
+                        return SimpleNamespace(hit=False)
+                    return recognize(*args, **kwargs)
+
+                with (
+                    patch.object(device, "swipe", side_effect=shifted),
+                    patch.object(device, "recognize", side_effect=names),
+                    self.assertRaisesRegex(SolutionError, "未确认出牌"),
+                ):
+                    runner._play_cards(session)
+                self.assertEqual(device.played, ["10851120"])
+                self.assertEqual(session.played_counts, {})
+                self.assertEqual(runner._deck_tracker.played_total, {})
+
+    def test_stale_unstarted_combo_does_not_bind_the_replacement_hand(self):
+        with self.runner(["setup_spell", "leader_burn"]) as (runner, device, session):
+            board = device.observe_board_state
+
+            def replace_setup(**kwargs):
+                if "frame" in kwargs and not device.sources:
+                    device.hand[0] = "basic_follower"
+                return board(**kwargs)
+
+            with patch.object(device, "observe_board_state", side_effect=replace_setup):
+                runner._play_cards(session)
+            self.assertEqual(device.played, ["basic_follower", "leader_burn"])
+            self.assertEqual(session.played_counts, {"basic_follower": 1, "leader_burn": 1})
+            self.assertEqual(runner._deck_tracker.played_total, session.played_counts)
+
+    def test_combo_rebinds_the_first_swipe_after_cards_trade_positions(self):
+        with self.runner(["setup_spell", "leader_burn"]) as (runner, device, session):
+            board = device.observe_board_state
+
+            def shift(**kwargs):
+                if "frame" in kwargs and not device.sources:
+                    device.hand[:] = ["leader_burn", "setup_spell"]
+                return board(**kwargs)
+
+            with patch.object(device, "observe_board_state", side_effect=shift):
+                runner._play_cards(session)
+            self.assertEqual(device.sources, [400, 200])
+            self.assertEqual(device.played, ["setup_spell", "leader_burn"])
+
+    def test_controller_failure_after_submission_never_replays_the_swipe(self):
+        with self.runner(["setup_spell", "leader_burn"]) as (runner, device, session):
+            swipe = device.swipe
+
+            def uncertain(*args):
+                swipe(*args)
+                return False
+
+            with (
+                patch.object(device, "swipe", side_effect=uncertain),
+                self.assertRaisesRegex(SolutionError, "使用卡牌失败"),
+            ):
+                runner._play_cards(session)
+            self.assertEqual(device.played, ["setup_spell"])
+            self.assertEqual(session.played_counts, {})
+            self.assertEqual(runner._deck_tracker.played_total, {})
+
+    def test_failed_title_probe_or_cancel_while_rechecking_never_swipes(self):
+        for failure in ("titles", "conflicting_titles", "cost", "cost_missing", "cancel"):
+            with self.subTest(failure=failure), self.nightmare(daily=True) as (runner, device, session):
+                board, recognize = device.observe_board_state, device.recognize
+                checked = None
+
+                def preflight(**kwargs):
+                    nonlocal checked
+                    checked = kwargs.get("frame")
+                    return board(**kwargs)
+
+                def titles(*args, **kwargs):
+                    if failure == "titles" and checked is not None and checked is kwargs.get("frame"):
+                        return None
+                    if (failure == "conflicting_titles" and args[0] == "识别_基础战斗手牌名称"
+                            and not device.sources and checked is kwargs.get("frame")):
+                        result = recognize(*args, **kwargs)
+                        first, second = result.all_results
+                        result.all_results += (SimpleNamespace(text=second.text, box=first.box),)
+                        return result
+                    if args[0] == "识别_基础战斗手牌费用":
+                        self.assertIs(checked, kwargs["frame"])
+                        if failure == "cost_missing":
+                            return None
+                        if failure == "cost":
+                            return SimpleNamespace(hit=True, best_result=SimpleNamespace(text="2"))
+                    return recognize(*args, **kwargs)
+
+                with (
+                    patch.object(device, "observe_board_state", side_effect=preflight),
+                    patch.object(device, "recognize", side_effect=titles),
+                    patch.object(device, "is_stopping", side_effect=lambda: failure == "cancel" and checked is not None),
+                    self.assertRaisesRegex(SolutionError, "停止"),
+                ):
+                    runner._play_cards(session)
+                self.assertEqual(device.sources, [])
+                self.assertEqual(session.played_counts, {})
+
+    def test_explicit_invalid_code_never_falls_back_to_the_battle_profile(self):
+        with self.nightmare() as (runner, device, _session):
+            for code in ("", "invalid", "2.5.e3ls", "2.5." + ".".join(["missing"] * 40)):
+                with self.subTest(code=code), self.assertRaisesRegex(ValueError, "牌组码"):
+                    BattleRunner(runner.backend, runner.layout, runner.catalog, runner.policy, deck_code=code)
+            self.assertEqual(device.taps, [])
+            self.assertEqual(device.sources, [])
+
+    def test_folded_hand_allows_unique_cost_and_generated_follower(self):
+        with self.nightmare(daily=True) as (runner, device, session):
+            device.hand = ["90051130", "10001130"]
+            device.energy = 1
+            recognize = device.recognize
+
+            def names(node, **kwargs):
+                if device.played:
+                    if node == "识别_基础战斗手牌费用":
+                        return SimpleNamespace(hit=True, best_result=SimpleNamespace(text="4"))
+                    return SimpleNamespace(hit=False)
+                return recognize(node, **kwargs)
+
+            with patch.object(device, "recognize", side_effect=names):
+                runner._play_cards(session)
+            self.assertEqual(device.played, ["90051130"])
+            self.assertEqual(session.played_counts, {"90051130": 1})
+
+    def test_discounted_alternative_cannot_be_excluded_by_its_catalog_cost(self):
+        for daily, other_cost, redraw in ((False, "1", False), (True, "1", False),
+                                          (True, None, False), (True, "1", True)):
+            with self.subTest(daily=daily, cost=other_cost, redraw=redraw), self.nightmare(
+                daily=daily,
+            ) as (runner, device, session):
+                device.hand = ["10251120", "10001130"]
+                device.energy_after_first = 1
+                if redraw:
+                    device.deck_count, device.draw = 18, ["10001130"]
+                swipe, recognize = device.swipe, device.recognize
+                costs = []
+
+                def shifted(*args):
+                    device.hand.reverse()
+                    return swipe(*args)
+
+                def read(node, **kwargs):
+                    if node == "识别_基础战斗手牌费用":
+                        costs.append(kwargs["frame"])
+                        value = other_cost if kwargs["override"][node]["roi"][0] > 200 else "1"
+                        return SimpleNamespace(hit=True, best_result=SimpleNamespace(text=value)) if value else None
+                    if not redraw and device.played and not runner._hand_expanded:
+                        return SimpleNamespace(hit=False)
+                    return recognize(node, **kwargs)
+
+                with (
+                    patch.object(device, "swipe", side_effect=shifted),
+                    patch.object(device, "recognize", side_effect=read),
+                    self.assertRaisesRegex(SolutionError, "未确认出牌"),
+                ):
+                    runner._play_cards(session)
+                self.assertEqual(device.played, ["10001130"])
+                self.assertEqual(session.played_counts, {})
+                self.assertEqual(runner._deck_tracker.played_total, {})
+                self.assertEqual(len(costs), 2)
+                self.assertIs(costs[0], costs[1])
+
+    def test_real_hand_ocr_distinguishes_strategy_cards_from_other_titles(self):
+        with self.nightmare(daily=True) as (runner, device, _session):
+            raw = json.loads((PROJECT_ROOT / "tests/fixtures/screens/fight3.json").read_text(encoding="utf-8"))
+            detail = SimpleNamespace(hit=True, all_results=tuple(SimpleNamespace(**entry) for entry in raw))
+            with patch.object(device, "recognize", return_value=detail):
+                cards = runner._play_observer.battle_cards(object(), energy=1)
+            self.assertIsNotNone(cards)
+            assert cards is not None
+            self.assertEqual([c.card.card_id for c in cards],
+                             ["10001130", "10002110", "10551310", "11152310", "10001130"])
+            self.assertNotIn("10551310", runner.policy.playable_ids)
+            self.assertIn("11152310", runner.policy.playable_ids)
+
     @contextmanager
     def runner(self, hand, *, profile=None, catalog=None, energy=3):
         catalog = CardCatalog.from_dict(catalog or catalog_data())

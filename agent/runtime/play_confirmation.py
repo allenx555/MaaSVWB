@@ -1,9 +1,12 @@
 """Read-only evidence for a single dispatched play. Pixels never commit a play."""
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 
-from battle_engine.models import CardDefinition
+from battle_engine.models import CardCatalog, CardDefinition
+from battle_engine.observer import ObservedHandCard
 from .backend import MaaBackend
 
 
@@ -39,3 +42,34 @@ class PlayObservation:
             return self.hand == before.hand - 1
         drawn = before.deck - self.deck
         return drawn > 0 and (cost > 0 or added > 0) and self.hand == min(9, before.hand - 1 + drawn)
+
+    def identifies(self, before: PlayObservation, hand: tuple[ObservedHandCard, ...],
+                   selected: str, visible: tuple[ObservedHandCard, ...], catalog: CardCatalog,
+                   cost_before: Callable[[ObservedHandCard], int | None]) -> bool:
+        """After matching the play's effects, rule out losing another physical card."""
+        if visible:
+            if len(visible) != self.hand:
+                return False
+            left = Counter(item.card.card_id for item in visible)
+            expected = Counter(item.card.card_id for item in hand)
+            expected[selected] -= 1
+            if not expected <= left:
+                return False
+            if left[selected] == expected[selected]:
+                return True
+
+        # With a folded hand or same-name draw, a different card could have
+        # produced the same effect at a discount. Check the actual pre-swipe cost.
+        if len(hand) != before.hand:
+            return False
+        paid = before.energy[0] - self.energy[0]
+        for item in hand:
+            if item.card.card_id == selected:
+                continue
+            other = catalog.cards[item.card.card_id]
+            # OCR-only entries with a placeholder zero have no reliable effects.
+            if other.base_cost and not self.matches(before, other, paid):
+                continue
+            if cost_before(item) in (None, paid):
+                return False
+        return True

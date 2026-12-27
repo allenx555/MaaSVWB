@@ -103,6 +103,52 @@ class ReplayTests(DailyReplayCase):
                 self.assertEqual(run_android.replay_daily(plan, path), 0 if complete else 3)
                 self.assertEqual(self.events[-1]["matches"][0]["outcome"], "defeat" if complete else "unknown")
 
+    def test_ambiguous_result_keeps_the_match_pending_across_restarts(self):
+        plan = self.catalog.queue({"tasks": ["dungeon_once"]})
+        buttons = [word(1100, 400, "再战"), word(1150, 630, "返回乐园")]
+        lost = word(530, 120, "失敗")
+        won = word(780, 260, "勝利")
+        for i, labels in enumerate((
+            [word(640, 120, "网络连接失败")],
+            [word(640, 120, "连接失败"), word(640, 320, "网络连接失败请重试"), word(640, 520, "重试")],
+            [*buttons, won, word(640, 320, "網絡連接失敗")],
+            [*buttons, lost, word(1120, 320, "連線失敗")],
+            [*buttons, word(600, 320, "通信中断")],
+            [*buttons, won, word(620, 320, "伺服器無回應")],
+            [*buttons, lost, word(600, 320, "发生错误")],
+            [*buttons, lost, won], [lost], [won],
+        )):
+            with self.subTest(labels=labels):
+                for first in (True, False):
+                    steps = dungeon_route() + [dict(ocr=labels, nav_lit=False)] if first else [step("home")]
+                    io = Replay(self.reader, steps)
+                    with closing(Journal(self.folder / str(i), plan, "offline")) as journal:
+                        run = RoutineRunner(plan, journal, lambda: False, replay=True)
+                        nav = Navigator(io, self.reader, journal, plan, run.stopped)
+                        self.assertEqual(run.finish(execute_daily(run, nav)), 3)
+                        self.assertEqual(run.results["dungeon_once"].reason, "blocked")
+                        self.assertFalse(journal.dungeon_completed())
+                        self.assertIsNotNone(journal.pending_match())
+                        if first:
+                            self.assertEqual(run.matches[0]["outcome"], "unknown")
+                            self.assertEqual(io.actions[-1], "play_dungeon")
+                        else:
+                            self.assertFalse(io.actions)
+
+    def test_confirmed_result_is_saved_even_if_return_navigation_fails(self):
+        plan = self.catalog.queue({"tasks": ["dungeon_once"]})
+        for i, (label, outcome) in enumerate((("胜利", "victory"), ("獲得銀幣＋12", "victory"),
+                                               ("失敗", "defeat"), ("获得银币 +0", "settled"))):
+            labels = [word(800, 180, label), word(1100, 400, "再戰"), word(1150, 630, "返回樂園")]
+            with self.subTest(label=label), closing(Journal(self.folder / str(i), plan, "offline")) as journal:
+                io = Replay(self.reader, dungeon_route() + [dict(ocr=labels, nav_lit=False)])
+                run = RoutineRunner(plan, journal, lambda: False, replay=True)
+                nav = Navigator(io, self.reader, journal, plan, run.stopped)
+                self.assertEqual(run.finish(execute_daily(run, nav)), 3)
+                self.assertEqual(run.matches[0]["outcome"], outcome)
+                self.assertTrue(journal.dungeon_completed())
+                self.assertIsNone(journal.pending_match())
+
     def test_stopping_during_last_match_guard_does_not_leave_a_phantom_match(self):
         plan = self.catalog.queue({"tasks": ["dungeon_once"]})
         io = Replay(self.reader, dungeon_route())

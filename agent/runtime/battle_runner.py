@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import logging
 import time
-from collections import Counter
 from dataclasses import dataclass, field, replace
 from enum import Enum
+from functools import cache
 from typing import Protocol
 
 from battle_engine.deck_tracker import DeckTracker
@@ -21,9 +21,10 @@ from pipeline_nodes import (
     BATTLE_DEFEAT,
     BATTLE_END_CONFIRM,
     BATTLE_EXTRA_ENERGY,
-    BATTLE_HAND_NAMES,
+    BATTLE_INTERRUPTION,
     BATTLE_MULLIGAN,
     BATTLE_MULLIGAN_NAMES,
+    BATTLE_OPPONENT_TURN,
     BATTLE_PLAYER_TURN,
     BATTLE_VICTORY,
     DUNGEON_REPLAY,
@@ -63,17 +64,23 @@ DUNGEON_SETTLEMENT = Settlement("dungeon", BATTLE_VICTORY, BATTLE_DEFEAT)
 
 class OutcomeReader(Protocol):
     def verify(self, node: str, frame, /) -> bool: ...
+    def probe(self, node: str, frame, /) -> bool | None: ...
 
 
 def recognize_outcome(backend: OutcomeReader, settlement: Settlement, frame) -> BattleOutcome | None:
-    won = backend.verify(settlement.victory, frame)
-    lost = backend.verify(settlement.defeat, frame)
-    if won and lost:
+    # A dialog can leave both the turn button and the result page visible.
+    if backend.probe(BATTLE_INTERRUPTION, frame) is not False:
+        return BattleOutcome.UNKNOWN
+    # Wait for the result page, not an isolated title in an animation or dialog.
+    if settlement.mode == "dungeon" and not backend.verify(DUNGEON_RETURN, frame):
+        return None
+    won = backend.probe(settlement.victory, frame)
+    lost = backend.probe(settlement.defeat, frame)
+    if won is None or lost is None or (won and lost):
         return BattleOutcome.UNKNOWN
     if won or lost:
         return BattleOutcome.VICTORY if won else BattleOutcome.DEFEAT
-    if (settlement.mode == "dungeon" and backend.verify(DUNGEON_RETURN, frame)
-            and backend.verify(DUNGEON_REPLAY, frame)):
+    if settlement.mode == "dungeon" and backend.verify(DUNGEON_REPLAY, frame):
         # The result page (including +0 silver) proves only that the match ended.
         return BattleOutcome.SETTLED
     return None
@@ -122,6 +129,9 @@ class BattleRunner:
         self.settlement = settlement
         self._tracker_session = DeckTrackingSession(self._deck_tracker, catalog, settlement.mode)
         self._tracker_observer = HandObserver(backend, self._tracker_session.candidate_catalog())
+        # The full catalog distinguishes other cards from legal policy choices,
+        # even when the deck estimate contains no named cards.
+        self._play_observer = HandObserver(backend, catalog)
         self._hand_expanded = False
         self._last_hand_frame = None
         self._tracker_signature: tuple | None = None
@@ -150,8 +160,8 @@ class BattleRunner:
                 )
 
     def _make_tracker(self) -> DeckTracker:
-        if self._deck_code:
-            return DeckTracker.from_deck_code(self._deck_code, self.catalog)
+        if self._deck_code is not None:
+            return DeckTracker.from_validated_code(self._deck_code, self.catalog)
         if self.policy.supplemental_cards:
             # Only the class is known. Do not display an invented deck list.
             return DeckTracker({}, unknown_count=sum(entry.copies for entry in self.policy.profile.deck))
@@ -209,7 +219,7 @@ class BattleRunner:
         source_y = self.layout.fixed_point("mulligan_card_anchor")[1]
         target_y = self.layout.fixed_point("mulligan_replace_anchor")[1]
         texts = recognition_results_to_hand_texts(detail.all_results)
-        observed = self._read_cards(texts, energy=20, source_y=source_y)
+        observed = self._read_mulligan(texts, source_y)
         replacement_indexes = frozenset(
             self.policy.choose_mulligan_replacements(
                 tuple(item.card for item in observed), goals=self._goals
@@ -315,7 +325,9 @@ class BattleRunner:
             outcome = self._recognize_outcome(frame)
             if outcome is not None:
                 return outcome
-            if self.backend.verify(BATTLE_END_CONFIRM, frame):
+            prompt = self.backend.probe(BATTLE_END_CONFIRM, frame)
+            player = self.backend.probe(BATTLE_PLAYER_TURN, frame) if prompt is False else None
+            if prompt:
                 missing = same = advanced = 0
                 if not confirmed:
                     LOGGER.info("[回合] 仍有可用卡牌，确认结束回合")
@@ -323,11 +335,18 @@ class BattleRunner:
                         return False
                     confirmed = True
                     retry_allowed = False
-            elif not self.backend.verify(BATTLE_PLAYER_TURN, frame):
+            elif player is None:
+                missing = same = advanced = 0
+            elif not player:
                 same = advanced = 0
                 missing += 1
-                if missing >= 2:
-                    return True  # The caller still waits for positive turn/result evidence.
+                if maximum == 10:
+                    # At the cap, another 10/10 can be the very same turn.
+                    retry_allowed = False
+                    if self.backend.verify(BATTLE_OPPONENT_TURN, frame):
+                        return True
+                elif missing >= 2:
+                    return True  # Below the cap the caller still requires an increased maximum.
             else:
                 missing = 0
                 energy = self.backend.read_energy_points(frame=frame)
@@ -335,7 +354,8 @@ class BattleRunner:
                 if energy is not None and energy != original:
                     retry_allowed = False
                 advanced = advanced + 1 if (
-                    energy and energy != original and self._is_new_turn_energy(*energy, original[1])
+                    energy and (maximum < 10 or energy[0] > original[0])
+                    and self._is_new_turn_energy(*energy, maximum)
                 ) else 0
                 if advanced >= 2:
                     return True
@@ -507,9 +527,17 @@ class BattleRunner:
         played_counts = session.played_counts
         played_followers: list[str] = []
         pending_plan: ActionPlan | None = None
-        for _ in range(self.policy.profile.safety.max_actions_per_turn):
-            if session.remaining_actions <= 0:
-                break
+        failures = 0
+        while session.remaining_actions > 0:
+            if self.backend.is_stopping():
+                raise SolutionError("战斗已停止")
+            if failures >= self.policy.profile.safety.no_progress_limit:
+                if pending_plan is not None:
+                    break
+                raise SolutionError("派发前未确认手牌位置、费用或盘面，已停止")
+            # Only observations can retry. A swipe either consumes an action
+            # or aborts the turn, even if the controller reports a failure.
+            failures += 1
             energy_pair = self.backend.read_energy_points()
             if energy_pair is None:
                 self._tracker_signature = None
@@ -523,7 +551,7 @@ class BattleRunner:
             session.deferred_hand = False
             self._sync_tracker(hand)
             if hand is None:
-                LOGGER.warning("[出牌] 截图失败，跳过本次观测并重试")
+                LOGGER.warning("[出牌] 手牌观测失败，重新观察")
                 time.sleep(0.2)
                 continue
             if not hand:
@@ -557,8 +585,6 @@ class BattleRunner:
             if plan is None or not plan.steps:
                 break
             step = plan.steps[0]
-            if len(plan.steps) > 1:
-                pending_plan = plan
             self._validate_play_target(step.target)
             selected = next(
                 (item for item in hand if item.card.hand_index == step.hand_index),
@@ -566,26 +592,33 @@ class BattleRunner:
             )
             if selected is None or selected.card.card_id != step.card_id:
                 break
-            LOGGER.info(
-                "[出牌] %s（手牌 %d，策略优先级 %d）",
-                selected.name,
-                selected.card.hand_index,
-                plan.priority,
-            )
             before = self.backend.capture_frame()
+            if before is not None:
+                session.outcome = self._recognize_outcome(before)
+                if session.outcome is not None:
+                    break
             baseline = PlayObservation.read(self.backend, before)
             if (baseline is None or baseline.energy != energy_pair
-                    or baseline.allies != board.ally_count or baseline.hand < len(hand)):
+                    or baseline.allies != board.ally_count or baseline.hand < len(hand)
+                    or (sources := self._recheck_hand(before, state, selected)) is None):
                 LOGGER.warning("[出牌] 动作前状态缺失或已改变，重新观察")
                 time.sleep(0.2)
                 continue
+            failures = 0
+            fresh = sources[step.hand_index - 1]
+            LOGGER.info("[出牌] %s（手牌 %d，策略优先级 %d）",
+                        fresh.name, fresh.card.hand_index, plan.priority)
+            if self.backend.is_stopping():
+                raise SolutionError("战斗已停止")
             if not self.backend.swipe(
-                *selected.source, *self.layout.fixed_point("play_area"), 350
+                *fresh.source, *self.layout.fixed_point("play_area"), 350
             ):
                 raise SolutionError(f"使用卡牌失败: {selected.name}")
             session.remaining_actions -= 1
             if step.target.type in {"enemy_leader", "ally_leader"}:
                 time.sleep(0.7)
+                if self.backend.is_stopping():
+                    raise SolutionError("战斗已停止")
                 if not self.backend.tap(*self.layout.fixed_point(step.target.type)):
                     raise SolutionError(f"选择目标 {step.target.type} 失败: {selected.name}")
                 self._hand_expanded = False
@@ -599,7 +632,7 @@ class BattleRunner:
             )
             self._hand_expanded = False
             self._tracker_signature = None
-            outcome = self._confirm_play(baseline, state, step, selected)
+            outcome = self._confirm_play(baseline, state, step, before, sources)
             if outcome is not None:
                 # Settlement proves the result, not which card caused it.
                 session.outcome = outcome
@@ -622,15 +655,34 @@ class BattleRunner:
             raise SolutionError("组合尚未完成：观测失败或达到安全限制，已停止")
         return tuple(played_followers)
 
+    def _recheck_hand(self, frame, state: BattleState,
+                      selected: ObservedHandCard) -> tuple[ObservedHandCard, ...] | None:
+        cards = self._play_observer.battle_cards(frame, state.energy)
+        if not cards or tuple(item.card for item in cards) != state.hand:
+            return None
+        fresh = cards[selected.card.hand_index - 1]
+        # A small OCR box shift is harmless because we use the new source.
+        if abs(fresh.source[0] - selected.source[0]) > 12:
+            return None
+        cost = self._play_observer.card_cost(frame, fresh)
+        if cost is None or cost != selected.card.observed_cost or cost > state.energy:
+            return None
+        return cards
+
     def _confirm_play(self, before: PlayObservation, state: BattleState,
-                      step: PlannedCardPlay, selected: ObservedHandCard) -> BattleOutcome | None:
+                      step: PlannedCardPlay, source_frame,
+                      sources: tuple[ObservedHandCard, ...]) -> BattleOutcome | None:
         """Observe only. Never retry a swipe whose result is uncertain."""
+        @cache
+        def cost_before(card: ObservedHandCard) -> int | None:
+            # Read other gems only when the remaining titles cannot prove loss.
+            return self._play_observer.card_cost(source_frame, card)
+
+        selected = sources[step.hand_index - 1]
         definition = self.catalog.cards[step.card_id]
         cost = selected.card.observed_cost
         if cost is None:
             cost = definition.base_cost
-        remaining = Counter(card.card_id for card in state.hand)
-        remaining[step.card_id] -= 1
         expected_hp = self.policy._damage_after(definition.effects, state, step.target)
         previous = None
         for sample in range(2 * self.policy.profile.safety.no_progress_limit):
@@ -647,16 +699,14 @@ class BattleRunner:
             if current is None or not current.matches(before, definition, cost):
                 previous = None
                 continue
+            visible = self._play_observer.battle_cards(frame, current.energy[0]) if current.hand else ()
+            if visible is None or not current.identifies(before, sources, step.card_id, visible,
+                                                         self.catalog, cost_before):
+                previous = None
+                continue
             if current != previous:
                 previous = current
                 continue
-            if current.hand and before.hand == len(state.hand):
-                # Do not click to expand the hand during confirmation. When
-                # visible, check every remaining copy, not just name presence.
-                observed = self._tracker_observer.observe(frame)
-                if observed.complete and not remaining <= Counter(c.card.card_id for c in observed.cards):
-                    previous = None
-                    continue
             if expected_hp != (state.ally_health, state.enemy_health):
                 health = self.backend.read_leader_health()
                 if health is None or (health.ally, health.enemy) != expected_hp:
@@ -697,7 +747,8 @@ class BattleRunner:
             if sample:
                 time.sleep(0.15)
             observed = self._tracker_observer.observe(frame if sample == 0 else self.backend.capture_frame())
-            confirmed = self._tracker_session.observe(observed)
+            # Only a confirmed swipe can increment automatic play counts.
+            confirmed = self._tracker_session.observe(observed, infer_plays=False)
         strict_signature = (tuple(item.card.card_id for item in observed.cards), observed.deck_count)
         self._tracker_signature = (*hand_signature, self._tracker_session.sequence) if confirmed and hand_signature == strict_signature else None
 
@@ -825,18 +876,15 @@ class BattleRunner:
             self.backend.tap(*self.layout.fixed_point("play_area"))
         return False
 
-    def _read_cards(self, texts: tuple[HandText, ...], energy: int, *,
-                    source_y: int = 665) -> tuple[ObservedHandCard, ...]:
+    def _read_mulligan(self, texts: tuple[HandText, ...], source_y: int) -> tuple[ObservedHandCard, ...]:
         # A noisy fragment must not acquire a high play priority just because
         # it resembles a mission card. Compare against the full name catalog.
         strict = self._initial_goals.active or bool(self.policy.supplemental_cards)
-        crowded = (strict and source_y == 665 and
-                   sum(len(t.text) >= 2 and not t.text.isdigit() and t.confidence >= 0.5 for t in texts) >= 7)
         if strict:
             texts = tuple(t for t in texts if t.confidence >= 0.8 and not t.text.isdigit())
-        return parse_hand_texts(texts, self.catalog, energy, source_y=source_y,
+        return parse_hand_texts(texts, self.catalog, energy=20, source_y=source_y,
                                 minimum_score=0.72 if strict else 0.52,
-                                minimum_margin=0.08 if strict else 0.0, crowded=crowded)
+                                minimum_margin=0.08 if strict else 0.0)
 
     def _observe_hand(self, energy: int) -> tuple[ObservedHandCard, ...] | None:
         self._last_hand_frame = None
@@ -848,13 +896,12 @@ class BattleRunner:
             frame = self.backend.capture_frame()
             if frame is None:
                 return None
-            detail = self.backend.recognize(BATTLE_HAND_NAMES, frame=frame)
-            texts = recognition_results_to_hand_texts(
-                detail.all_results if detail and detail.hit else ()
-            )
-            if self._hand_texts_are_expanded(texts):
+            texts = self._play_observer.read_titles(frame)
+            if texts is None:
+                return None
+            if hand_is_expanded(texts):
                 self._last_hand_frame = frame
-                observed = self._read_cards(texts, energy)
+                observed = self._play_observer.parse_battle_cards(texts, energy)
                 LOGGER.info(
                     "[手牌] %s",
                     ", ".join(
@@ -872,11 +919,6 @@ class BattleRunner:
 
         LOGGER.warning("[手牌] 连续两次未确认展开，本次按观测失败重试")
         return None
-
-    @staticmethod
-    def _hand_texts_are_expanded(texts: tuple[HandText, ...]) -> bool:
-        """用卡名文本框位置区分展开手牌与右侧折叠牌扇。"""
-        return hand_is_expanded(texts)
 
     def _expand_hand_for_observation(self) -> bool | None:
         if self._hand_expanded:

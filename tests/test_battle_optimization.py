@@ -81,7 +81,7 @@ class BattleOptimizationTests(unittest.TestCase):
 
         with patch.object(device, "verify", side_effect=verify):
             fixture.run_turn(runner)
-        self.assertEqual(confirmed, ["识别_基础战斗胜利结算"])
+        self.assertCountEqual(confirmed, ["识别_基础战斗胜利结算", "识别_地城返回按钮"])
 
     def test_tracker_does_not_cache_a_probe_that_disagrees_with_strict_observations(self):
         backend = MagicMock(spec=MaaBackend)

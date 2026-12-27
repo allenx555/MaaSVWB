@@ -10,6 +10,7 @@ from maa.context import Context
 from battle_engine.policy import BattlePolicy
 from battle_engine.repository import BattleProfileRepository, CardCatalogRepository
 from pipeline_nodes import (
+    BATTLE_INTERRUPTION,
     DUNGEON_BLOCKED,
     DUNGEON_CHALLENGE,
     DUNGEON_DECK_CONFIRM,
@@ -102,7 +103,10 @@ class DungeonRunner:
             if frame is None:
                 time.sleep(0.5)
                 continue
-            if self.backend.verify(DUNGEON_BLOCKED, frame):
+            blocked = self.backend.probe(DUNGEON_BLOCKED, frame)
+            if blocked is None:
+                raise SolutionError("未能排除地城冲突提示，已停止地城试炼")
+            if blocked or self.backend.probe(BATTLE_INTERRUPTION, frame) is not False:
                 raise SolutionError("检测到其他对战模式、消费或不可用提示，已停止地城试炼")
             if self.battle_runner.is_start_state(frame):
                 if deck_confirmed or replay_attempts:
@@ -165,12 +169,13 @@ def run_dungeon(
     profile_id: str,
     battle_count: int,
     deck_code: str | None = None,
+    *, checkpoint: Callable[[], None] | None = None,
 ) -> None:
     project_root = resolve_project_root()
     catalog = CardCatalogRepository.for_project(project_root).load()
     profile = BattleProfileRepository.for_project(project_root, catalog).load(profile_id)
     layout = load_layout(project_root)
-    backend = MaaBackend(context, layout)
+    backend = MaaBackend(context, layout, checkpoint=checkpoint)
     battle_runner = BattleRunner(
         backend,
         layout,

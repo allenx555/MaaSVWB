@@ -7,7 +7,7 @@ from battle_engine.observer import (
     HandText, ObservedHandCard, normalize_card_name, parse_hand_texts,
     recognition_results_to_hand_texts,
 )
-from pipeline_nodes import BATTLE_HAND_NAMES
+from pipeline_nodes import BATTLE_HAND_COST, BATTLE_HAND_NAMES
 from .backend import MaaBackend
 
 
@@ -35,6 +35,41 @@ class HandObserver:
         self.backend = backend
         self.catalog = catalog
 
+    def parse_battle_cards(self, texts: tuple[HandText, ...], energy: int) -> tuple[ObservedHandCard, ...]:
+        titles = tuple(t for t in texts if 560 <= t.y <= 610 and t.height >= 14 and not t.text.isdigit())
+        crowded = sum(len(t.text) >= 2 and t.confidence >= 0.5 for t in titles) >= 7
+        return parse_hand_texts(
+            (t for t in titles if t.confidence >= 0.8), self.catalog, energy,
+            minimum_score=0.72, minimum_margin=0.08, crowded=crowded,
+        )
+
+    def read_titles(self, frame) -> tuple[HandText, ...] | None:
+        detail = self.backend.recognize(BATTLE_HAND_NAMES, frame=frame)
+        if detail is None:
+            return None
+        return recognition_results_to_hand_texts(detail.all_results if detail.hit else ())
+
+    def battle_cards(self, frame, energy: int) -> tuple[ObservedHandCard, ...] | None:
+        """None means failed or undecipherable OCR. A folded hand has no visible titles."""
+        texts = self.read_titles(frame)
+        if texts is None:
+            return None
+        if not hand_is_expanded(texts):
+            return ()
+        return self.parse_battle_cards(texts, energy) or None
+
+    def card_cost(self, frame, card: ObservedHandCard) -> int | None:
+        """The cost gem is left of the expanded title, even in an overlapping hand."""
+        title = card.title
+        if title is None:
+            return None
+        roi = [title.x - 30 - 12, title.y + title.height // 2 - 12, 24, 24]
+        detail = self.backend.recognize(BATTLE_HAND_COST, override={BATTLE_HAND_COST: {"roi": roi}}, frame=frame)
+        text = getattr(detail.best_result, "text", "") if detail and detail.hit else ""
+        if not text.isascii() or not text.isdecimal() or len(text) > 2:
+            return None
+        return int(text) if int(text) <= 20 else None
+
     def observe(self, frame) -> HandObservation:
         observation = self._observe_hand(frame)
         if frame is None:
@@ -49,10 +84,9 @@ class HandObserver:
             return HandObservation(reason="手牌数量未识别，保留上次结果")
         if count == 0:
             return HandObservation(complete=True, reason="空手牌")
-        detail = self.backend.recognize(BATTLE_HAND_NAMES, frame=frame)
-        texts = recognition_results_to_hand_texts(
-            detail.all_results if detail and detail.hit else ()
-        )
+        texts = self.read_titles(frame)
+        if texts is None:
+            return HandObservation(reason="手牌识别失败，保留上次结果")
         if not hand_is_expanded(texts):
             return HandObservation(reason="请在游戏中展开手牌；当前保留上次结果")
         texts = tuple(t for t in texts if 560 <= t.y <= 610 and t.height >= 14)

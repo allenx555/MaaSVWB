@@ -21,7 +21,7 @@ from battle_engine.repository import (  # noqa: E402
 )
 from runtime.backend import MaaBackend, ObservedBoardState  # noqa: E402
 from runtime.battle_runner import BattleOutcome, BattleRunner, Settlement, _TurnSession  # noqa: E402
-from runtime.hand_observer import HandObservation  # noqa: E402
+from runtime.hand_observer import HandObservation, hand_is_expanded  # noqa: E402
 from battle_engine.observer import HandText, parse_hand_texts  # noqa: E402
 from solution_engine.layout import BoardLayout  # noqa: E402
 from solution_engine.models import SolutionError  # noqa: E402
@@ -59,6 +59,8 @@ class _AttackBackend:
 
     def verify(self, _node, _frame) -> bool:
         return False
+
+    probe = verify
 
     def __init__(self) -> None:
         self.swipes: list[tuple[int, int, int, int, int]] = []
@@ -131,6 +133,8 @@ class _EvolutionBackend:
     def verify(self, _node, _frame) -> bool:
         return False
 
+    probe = verify
+
     def __init__(
         self,
         ally_count: int,
@@ -159,9 +163,13 @@ class BattleRunnerTests(unittest.TestCase):
     def test_result_both_dungeon_buttons_without_positive_silver_is_not_a_win(self):
         backend = MagicMock(spec=MaaBackend)
         backend.verify.side_effect = lambda node, frame: node in {"识别_地城再战按钮", "识别_地城返回按钮"}
+        backend.probe.side_effect = backend.verify.side_effect
         runner = self._runner_with_backend(backend)
         self.assertEqual(runner._recognize_outcome(object()), BattleOutcome.SETTLED)
+        backend.probe.side_effect = lambda node, frame: None if node == "识别_基础战斗异常提示" else False
+        self.assertEqual(runner._recognize_outcome(object()), BattleOutcome.UNKNOWN)
         runner.settlement = Settlement("practice", "practice_win", "practice_loss")
+        backend.probe.side_effect = backend.verify.side_effect
         self.assertIsNone(runner._recognize_outcome(object()))
 
     def test_already_enabled_bonus_is_not_toggled_off(self):
@@ -225,11 +233,15 @@ class BattleRunnerTests(unittest.TestCase):
     def test_play_then_energy_failure_does_not_double_count_or_wait_for_turn_end(self):
         backend = MagicMock(spec=MaaBackend)
         backend.is_stopping.return_value = False
-        backend.verify.return_value = False
+        backend.probe.return_value = backend.verify.return_value = False
         # Planning, pre-dispatch baseline, two matching observations, next plan.
         backend.read_energy_points.side_effect = [(1, 1), (1, 1), (0, 1), (0, 1), None]
         backend.read_hand_count.side_effect = [1, 0, 0]
         backend.read_deck_count.return_value = 39
+        backend.recognize.side_effect = [
+            SimpleNamespace(hit=True, all_results=(SimpleNamespace(text="怨恨的栽培者", box=[400, 580, 100, 20]),)),
+            SimpleNamespace(hit=True, best_result=SimpleNamespace(text="1")),
+        ]
         backend.observe_board_state.side_effect = [
             ObservedBoardState(n, 0, ()) for n in (0, 0, 1, 1)
         ]
@@ -386,7 +398,7 @@ class BattleRunnerTests(unittest.TestCase):
         from battle_engine.observer import HandText
 
         self.assertFalse(
-            BattleRunner._hand_texts_are_expanded(
+            hand_is_expanded(
                 (
                     HandText("20", 751, 553, 44, 37),
                     HandText("蛇神之怒", 803, 624, 45, 10),
@@ -394,7 +406,7 @@ class BattleRunnerTests(unittest.TestCase):
             )
         )
         self.assertTrue(
-            BattleRunner._hand_texts_are_expanded(
+            hand_is_expanded(
                 (HandText("蛇神之怒", 433, 580, 53, 17),)
             )
         )
@@ -599,7 +611,7 @@ class BattleRunnerTests(unittest.TestCase):
 
     def test_attack_order_uses_stats_and_reindexes_after_middle_attacker_dies(self) -> None:
         backend = MagicMock(spec=MaaBackend)
-        backend.verify.return_value = False
+        backend.probe.return_value = backend.verify.return_value = False
         backend.swipe.return_value = True
         backend.observe_board_state.side_effect = [
             ObservedBoardState(3, 1, (1,)),
@@ -620,7 +632,7 @@ class BattleRunnerTests(unittest.TestCase):
         for order, first_x in (("highest_attack_first", 820), ("left_to_right", 460)):
             with self.subTest(order=order):
                 backend = MagicMock(spec=MaaBackend)
-                backend.verify.return_value = False
+                backend.probe.return_value = backend.verify.return_value = False
                 backend.swipe.return_value = True
                 backend.observe_board_state.return_value = ObservedBoardState(3, 1, (), (1, 2, 5))
                 runner = self._runner_with_backend(backend)
@@ -634,7 +646,7 @@ class BattleRunnerTests(unittest.TestCase):
 
     def test_declining_ward_clear_does_not_waste_attacks_on_blocked_leader(self) -> None:
         backend = MagicMock(spec=MaaBackend)
-        backend.verify.return_value = False
+        backend.probe.return_value = backend.verify.return_value = False
         backend.observe_board_state.return_value = ObservedBoardState(2, 1, (1,))
         runner = self._runner_with_backend(backend)
         runner.policy = BattlePolicy(replace(runner.policy.profile, attack=replace(

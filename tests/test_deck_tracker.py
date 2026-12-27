@@ -160,7 +160,7 @@ class DeckTrackerFromCodeTests(unittest.TestCase):
             "fnd6.fnd6.ckrU.ckrU.ckrU.eGFs.eGFs.eGFs.ckJ6.ckJ6.ckJ6.ckoq.ckoq."
             "d7D0.d7D0"
         )
-        tracker = DeckTracker.from_deck_code(code, catalog)
+        tracker = DeckTracker.from_validated_code(code, catalog)
         self.assertEqual(tracker.total_remaining, 40)
         # Verify a known card maps correctly
         self.assertEqual(tracker.initial_counts.get("10501110"), 3)  # 挥毫的怪物
@@ -178,7 +178,7 @@ class DeckTrackerFromCodeTests(unittest.TestCase):
             "etm8.etm8.fGAU.fGAU.fGAU\n"
             "#在游戏中点击【卡牌】-【新牌组】-【使用牌组码】进行粘贴 #"
         )
-        tracker = DeckTracker.from_deck_code(code, catalog)
+        tracker = DeckTracker.from_validated_code(code, catalog)
         self.assertEqual(tracker.total_remaining, 40)
 
 
