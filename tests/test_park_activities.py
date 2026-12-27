@@ -1,9 +1,11 @@
 """Sanitised plaza layouts and deterministic end-to-end daily queue replays."""
 from __future__ import annotations
 
+from contextlib import closing
 import json
 from pathlib import Path
 import sys
+from unittest.mock import patch
 
 import numpy as np
 
@@ -205,6 +207,58 @@ class ParkActivities(daily.DailyReplayCase):
         self.play("park_guild_emote", [*channel(), board(), *finish()], code=2)
         _, again = self.play("park_guild_emote", [board(), *finish()], code=2)
         self.assertEqual(again.actions, ["leave_park_tasks", "home"])
+
+    def test_guild_disconnect_and_unchanged_card_are_not_retried_next_day(self):
+        for disconnected in (True, False):
+            with self.subTest(disconnected=disconnected):
+                day = 7 if disconnected else 17
+                with patch("routine.journal.game_day", return_value=f"2026-12-{day:02}"):
+                    ending = [step("home", lit=False)] if disconnected else [board(), *finish()]
+                    self.play("park_guild_emote", [*channel(), *ending], code=3 if disconnected else 2)
+                with patch("routine.journal.game_day", return_value=f"2026-12-{day + 1:02}"):
+                    again = [board()] if disconnected else [board(), *finish()]
+                    _, io = self.play("park_guild_emote", again, code=3 if disconnected else 2)
+                    self.assertNotIn("open_park_messages", io.actions)
+                    self.assertNotIn("guild_greeting", io.actions)
+                    self.play("park_guild_emote", [board(done=["guild"]), *finish()])
+
+    def test_guild_reservation_is_atomic_across_devices_and_scoped_to_account_and_week(self):
+        plan = self.catalog.queue({"tasks": ["park_guild_emote"]})
+        with patch("routine.journal.game_day", return_value="2026-12-19"):
+            with closing(daily.Journal(self.folder, plan, "device-a")) as journal:
+                journal.bind("account-a")
+                journal.reserve("park_guild_emote", 1, evidence={"weekly_days_left": 1})
+        with patch("routine.journal.game_day", return_value="2026-12-20"):
+            with closing(daily.Journal(self.folder, plan, "device-b")) as journal:
+                journal.bind("account-a")
+                with self.assertRaisesRegex(daily.Blocked, "本周"):
+                    journal.reserve("park_guild_emote", 1, evidence={"weekly_days_left": 0})
+                journal.reserve("park_key", 2)
+            with closing(daily.Journal(self.folder, plan, "device-b")) as journal:
+                journal.bind("account-b")
+                journal.reserve("park_guild_emote", 1)
+        with patch("routine.journal.game_day", return_value="2026-12-21"):
+            with closing(daily.Journal(self.folder, plan, "device-c")) as journal:
+                journal.bind("account-a")
+                self.assertEqual(journal.guild_emote_state(None), "pending")
+                journal.reserve("park_guild_emote", 1, evidence={"weekly_days_left": 6})
+        with patch("routine.journal.game_day", return_value="2026-12-27"):
+            with closing(daily.Journal(self.folder, plan, "device-b")) as journal:
+                journal.bind("account-b")
+                journal.reserve("park_guild_emote", 1)
+
+    def test_guild_confirmation_blocks_replay_until_weekly_counter_resets(self):
+        with patch("routine.journal.game_day", return_value="2026-12-19"):
+            self.play("park_guild_emote", [*channel(), board(done=["guild"]), *finish()])
+        with patch("routine.journal.game_day", return_value="2026-12-20"):
+            _, io = self.play("park_guild_emote", [board(), *finish()], code=2)
+            self.assertNotIn("open_park_messages", io.actions)
+            steps = channel()
+            for row in steps[0]["ocr"]:
+                if row[2] == "剩余时间 3小时39分钟":
+                    row[2] = "剩余时间 6天3小时39分钟"
+            _, io = self.play("park_guild_emote", [*steps, board(done=["guild"]), *finish()])
+            self.assertEqual(io.actions.count("guild_greeting"), 1)
 
     def test_public_watch_full_exit_only_credits_card(self):
         run, io = self.play("park_spectate", [*watch(), board(done=["watch"]), *finish()])

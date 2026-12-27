@@ -62,6 +62,19 @@ class ParkBoard:
     weekly_remaining: str = field(compare=False)
     daily_remaining: str = field(compare=False)
 
+    @property
+    def weekly_days_left(self) -> int | None:
+        # Keep the day component stable across both observations. Do not
+        # assume a fixed weekday for a server-side weekly reset.
+        match = re.fullmatch(r"(?:([0-6])天)?(?:(\d{1,3})小时)?(?:\d{1,2}分(?:钟)?)?(?:\d{1,2}秒)?",
+                             self.weekly_remaining)
+        if not match or not self.weekly_remaining:
+            return None
+        hours = int(match[2] or 0)
+        if (match[1] and hours >= 24) or hours >= 168:
+            return None
+        return int(match[1] or 0) + hours // 24
+
     def find(self, key: str) -> ParkCard | None:
         hits = [card for card in self.cards if card.key == key]
         return hits[0] if len(hits) == 1 and hits[0].state != "unknown" else None

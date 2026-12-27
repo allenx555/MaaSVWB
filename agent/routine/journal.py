@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import asdict
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -124,6 +124,28 @@ class Journal:
     def operations(self) -> dict[str, str]:
         return dict(self.db.execute("SELECT name,state FROM operations WHERE scope=?", (self.scope,)))
 
+    def guild_emote_state(self, days_left: int | None) -> str | None:
+        """Include old daily reservations, even after a disconnect or device change."""
+        today = date.fromisoformat(self.day)
+        first = today - timedelta(days=6)
+        row = self.db.execute("""SELECT scope,state,evidence FROM operations
+            WHERE scope BETWEEN ? AND ? AND name='park_guild_emote'
+            ORDER BY scope DESC LIMIT 1""", (f"cn/{self.account}/{first}", self.scope)).fetchone()
+        if not row:
+            return None
+        scope, state, raw = row
+        elapsed = (today - date.fromisoformat(scope.rsplit("/", 1)[1])).days
+        if elapsed and days_left is not None:
+            try:
+                previous = json.loads(raw).get("weekly_days_left")
+            except (ValueError, TypeError, AttributeError):
+                previous = None
+            # The two projected reset dates must be a week apart. Missing
+            # counters or legacy evidence fall back to seven game days.
+            if isinstance(previous, int) and elapsed + days_left - previous == 7:
+                return None
+        return state
+
     def has_pending_receipt(self) -> bool:
         # This is only a hint to inspect the first page. Recovery still needs a
         # matching account, game day, selected item and positive receipt.
@@ -147,6 +169,8 @@ class Journal:
         try:
             with self.db:
                 self.db.execute("BEGIN IMMEDIATE")
+                if name == "park_guild_emote" and self.guild_emote_state((evidence or {}).get("weekly_days_left")):
+                    raise Blocked("本周已有公会表情发送记录，未重复操作")
                 if self.pending_match() or "pending" in self.operations().values():
                     raise Blocked("上次操作结果待核对，暂不执行其他领取或变更操作")
                 self.db.execute("INSERT INTO operations VALUES (?,?,?,'pending',?)",

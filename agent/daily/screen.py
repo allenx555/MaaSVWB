@@ -55,6 +55,7 @@ class Screen:
     def signature(self):
         # Scores and coordinates jitter. Compare intent, not exact OCR rectangles.
         return (self.page, self.account, self.status, self.button is not None, self.park, self.notice,
+                self.park.weekly_days_left if self.park else None,
                 tuple(key for key, _ in self.options),
                 tuple((m.label, m.state, m.current, m.total, m.coins, m.confidence >= 0.95) for m in self.missions))
 
