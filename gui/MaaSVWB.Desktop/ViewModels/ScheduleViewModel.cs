@@ -120,39 +120,43 @@ public sealed class ScheduleViewModel : ViewModelBase
         Idle = false;
         try
         {
-            var target = _target();
             var old = Selected;
-            DailySchedule plan;
             if (!enable)
             {
                 if (old is null) { Status = "请先选择要停用的计划。"; return; }
-                plan = old with { Enabled = false };
+                var result = await DailyScheduler.DisableAsync(_directory, old.Id);
+                if (result.LocalDisabled)
+                {
+                    var disabled = result.Plan ?? old with { Enabled = false };
+                    Plans[Plans.IndexOf(old)] = disabled;
+                    Selected = disabled;
+                }
+                Status = result.Message;
+                return;
             }
-            else
+            var target = _target();
+            var queue = _owner.Snapshot();
+            if (!queue.Valid() || queue.Tasks.Length == 0) { Status = "请先勾选日常任务。"; return; }
+            if (string.IsNullOrWhiteSpace(target.Serial)) { Status = "请先选择模拟器设备。"; return; }
+            if (!TimeOnly.TryParseExact(Time, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)
+                || !int.TryParse(Offset, out var offset) || !int.TryParse(Grace, out var grace))
             {
-                var queue = _owner.Snapshot();
-                if (!queue.Valid() || queue.Tasks.Length == 0) { Status = "请先勾选日常任务。"; return; }
-                if (string.IsNullOrWhiteSpace(target.Serial)) { Status = "请先选择模拟器设备。"; return; }
-                if (!TimeOnly.TryParseExact(Time, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)
-                    || !int.TryParse(Offset, out var offset) || !int.TryParse(Grace, out var grace))
-                {
-                    Status = "时间格式为 HH:mm，时差及补跑窗口使用整数分钟。";
-                    return;
-                }
-                if (RetryCount > 0 && grace < RetryDelayMinutes)
-                {
-                    Status = "补跑窗口需至少覆盖一次重试间隔。";
-                    return;
-                }
-                plan = new DailySchedule(old?.Id ?? $"schedule_{Guid.NewGuid():N}", "queue", target.Serial,
-                    target.Adb, time.Hour, time.Minute, Days.Select(d => d - '0').ToArray(), offset, grace, Queue: queue,
-                    NotifyResult: NotifyResult, RetryCount: RetryCount, RetryDelayMinutes: RetryDelayMinutes);
+                Status = "时间格式为 HH:mm，时差及补跑窗口使用整数分钟。";
+                return;
             }
+            if (RetryCount > 0 && grace < RetryDelayMinutes)
+            {
+                Status = "补跑窗口需至少覆盖一次重试间隔。";
+                return;
+            }
+            var plan = new DailySchedule(old?.Id ?? $"schedule_{Guid.NewGuid():N}", "queue", target.Serial,
+                target.Adb, time.Hour, time.Minute, Days.Select(d => d - '0').ToArray(), offset, grace, Queue: queue,
+                NotifyResult: NotifyResult, RetryCount: RetryCount, RetryDelayMinutes: RetryDelayMinutes);
             await DailyScheduler.SaveAsync(_directory, plan, target);
             if (old is null) Plans.Add(plan);
             else Plans[Plans.IndexOf(old)] = plan;
             Selected = plan;
-            Status = enable ? $"已注册 {Time} 的 {plan.Queue!.Tasks.Length} 项日常，设备 {plan.Serial}。" : "已停用该计划。";
+            Status = $"已注册 {Time} 的 {plan.Queue!.Tasks.Length} 项日常，设备 {plan.Serial}。";
         }
         catch (Exception error) { Status = error.Message; }
         finally { Idle = true; }

@@ -18,12 +18,12 @@ def _check_schedule(schedule: Schedule, run: RoutineRunner, *, ahead: int = 0) -
     try:
         current = Schedule.load(run.journal.folder, schedule.id)
     except (OSError, ValueError) as error:
-        raise Blocked("计划已删除或不可读，取消补跑") from error
+        raise Blocked("计划已删除或不可读，取消本次执行") from error
     if current != schedule or not current.enabled:
-        raise Blocked("计划已停用或修改，取消补跑")
+        raise Blocked("计划已停用或修改，取消本次执行")
     now = datetime.now(timezone.utc) + timedelta(minutes=ahead)
     if schedule.trigger(now) != run.journal.trigger:
-        raise Blocked("补跑超出本次计划窗口，未再次运行")
+        raise Blocked("超出本次计划窗口，取消执行")
 
 
 def _wait(schedule: Schedule, run: RoutineRunner) -> None:
@@ -46,8 +46,9 @@ def _run_slot(schedule: Schedule, run: RoutineRunner, attempt: Callable[[], int]
             raise Cancelled()
         try:
             with device_lock(run.journal.folder, schedule.serial):
-                if number:
-                    _check_schedule(schedule, run)
+                # Initial registration can race with a disable while the
+                # journal or device lock is being acquired, just like a retry.
+                _check_schedule(schedule, run)
                 run.journal.recover_interrupted()
                 code = attempt()
                 if code == 130 or run.stopped():

@@ -30,6 +30,7 @@ internal static class Program
             ("HD settings preserve the selected route and isolate title-only launches", WindowsTitleRoutes),
             ("daily queue, strategy, deduplication and partial outcome", Daily),
             ("calendar trigger and one batch process", ScheduleAndBatch),
+            ("disable by schedule ID with missing paths and retry after access denial", DisableSchedule),
             ("puzzle and tracker CLI routing", CategoryRouting),
             ("stderr and nonzero exit", ErrorExit),
             ("malformed events do not break the output reader", MalformedEvents),
@@ -466,6 +467,43 @@ internal static class Program
             && args.RootElement.GetProperty("solution").ValueKind == JsonValueKind.Null,
             "Batch did not use one invocation");
         await fixture.AssertStopped();
+    }
+
+    private static async Task DisableSchedule()
+    {
+        using var fixture = new Fixture("normal");
+        var id = "schedule_" + Guid.NewGuid().ToString("N");
+        var file = Path.Combine(fixture.Root, id + ".json");
+        var plan = new DailySchedule(id, "scan", "old", Path.Combine(fixture.Root, "gone", "adb.exe"),
+            9, 0, [1], 480, 60, RetryCount: 1);
+        File.WriteAllText(file, JsonSerializer.Serialize(plan, DailyEvent.Json));
+        var calls = new List<string>();
+        bool FakeTask(string name)
+        {
+            calls.Add(name);
+            var stored = JsonSerializer.Deserialize<DailySchedule>(File.ReadAllText(file), DailyEvent.Json);
+            Check(stored is { Enabled: false, RetryCount: 1, Serial: "old" }, "Local file not disabled first");
+            if (calls.Count == 1) throw new UnauthorizedAccessException("denied");
+            return calls.Count == 2;
+        }
+        var first = await DailyScheduler.DisableAsync(fixture.Root, id, FakeTask);
+        Check(first is { LocalDisabled: true, TaskDisabled: false, Plan.Enabled: false }
+              && first.Message.Contains("denied"), "Partial failure lost");
+        var retry = await DailyScheduler.DisableAsync(fixture.Root, id, FakeTask);
+        Check(retry.LocalDisabled && retry.TaskDisabled, "Disabled file prevented retry");
+        var missing = await DailyScheduler.DisableAsync(fixture.Root, id, FakeTask);
+        Check(missing.TaskDisabled && missing.Message.Contains("不存在"), "Missing system task was an error");
+        try
+        {
+            await DailyScheduler.DisableAsync(fixture.Root, id + "/../other", FakeTask);
+            throw new Exception("Invalid schedule ID accepted");
+        }
+        catch (ArgumentException) { }
+        Check(calls.Count == 3 && calls.All(n => n == $"MaaSVWB-{id}"), "Wrong system task");
+        File.WriteAllText(file, "{invalid");
+        var invalid = await DailyScheduler.DisableAsync(fixture.Root, id, name => name == $"MaaSVWB-{id}");
+        Check(!invalid.LocalDisabled && invalid.TaskDisabled && File.ReadAllText(file) == "{invalid",
+              "Local error must not overwrite data or prevent system disable");
     }
 
     private static async Task ErrorExit()

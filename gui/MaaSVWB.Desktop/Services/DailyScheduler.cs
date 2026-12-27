@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using MaaSVWB.Desktop.Models;
@@ -17,7 +18,8 @@ public sealed record DailySchedule(string Id, string Preset, string Serial, stri
 {
     public override string ToString() =>
         $"{Hour:00}:{Minute:00}  {(Queue is null ? "旧计划" : $"{Queue.Tasks.Length} 项")}  {Serial}  {(Enabled ? "" : "已停用")}";
-    public bool Valid() => SchemaVersion == 1 && Id != null && Regex.IsMatch(Id, @"^schedule_[0-9a-f]{32}\z")
+    public static bool ValidId(string id) => id != null && Regex.IsMatch(id, @"^schedule_[0-9a-f]{32}\z");
+    public bool Valid() => SchemaVersion == 1 && ValidId(Id)
         && !string.IsNullOrWhiteSpace(Serial) && !string.IsNullOrEmpty(Preset)
         && (Preset == "queue" ? Queue is { Tasks.Length: > 0 } && Queue.Valid() : Queue is null)
         && Hour is >= 0 and < 24 && Minute is >= 0 and < 60
@@ -29,6 +31,78 @@ public sealed record DailySchedule(string Id, string Preset, string Serial, stri
 
 public static class DailyScheduler
 {
+    public sealed record DisableResult(DailySchedule? Plan, bool LocalDisabled, bool TaskDisabled, string Message);
+
+    // Use the registered task by name. A missing task is already inactive.
+    // The localized error text from schtasks.exe cannot distinguish that case.
+    private static bool DisableTask(string name)
+    {
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+        var type = Type.GetTypeFromProgID("Schedule.Service", throwOnError: true)!;
+        dynamic service = Activator.CreateInstance(type)!;
+        service.Connect();
+        dynamic folder = service.GetFolder(@"\");
+        dynamic task;
+        try { task = folder.GetTask(name); }
+        catch (Exception e) when (e.HResult == unchecked((int)0x80070002)) { return false; }
+        if (task.Enabled) task.Enabled = false;
+        if (folder.GetTask(name).Enabled) throw new IOException("系统任务仍处于启用状态。");
+        return true;
+    }
+
+    public static async Task<DisableResult> DisableAsync(string folder, string id,
+        Func<string, bool>? disableTask = null)
+    {
+        if (!DailySchedule.ValidId(id)) throw new ArgumentException("计划 ID 无效。");
+        var file = Path.Combine(folder, $"{id}.json");
+        DailySchedule? plan = null;
+        var localDisabled = false;
+        string local;
+        try
+        {
+            // Read the current file, not the UI snapshot. Keep newer fields and
+            // make the disabled state visible to waiting runners in one rename.
+            JsonObject? current;
+            try { current = JsonNode.Parse(File.ReadAllText(file))?.AsObject(); }
+            catch (FileNotFoundException) { current = null; }
+            catch (DirectoryNotFoundException) { current = null; }
+            if (current is null)
+            {
+                if (File.Exists(file)) throw new InvalidDataException("计划内容为空。");
+                local = "本地计划已不存在";
+            }
+            else
+            {
+                if (current["id"]?.GetValue<string>() != id)
+                    throw new InvalidDataException("计划 ID 与文件名不符。");
+                current["enabled"] = false;
+                var temp = Path.Combine(folder, $"{Guid.NewGuid():N}.tmp");
+                try
+                {
+                    File.WriteAllText(temp, current.ToJsonString());
+                    File.Move(temp, file, true);
+                }
+                finally { File.Delete(temp); }
+                local = "本地计划已停用";
+                plan = current.Deserialize<DailySchedule>(DailyEvent.Json);
+            }
+            localDisabled = true;
+        }
+        catch (Exception error) { local = $"本地停用未确认（{error.Message}）"; }
+
+        var taskDisabled = false;
+        string system;
+        try
+        {
+            var found = await Task.Run(() => (disableTask ?? DisableTask)($"MaaSVWB-{id}"));
+            system = found ? "系统任务已停用" : "系统任务已不存在";
+            taskDisabled = true;
+        }
+        catch (Exception error) { system = $"系统停用未确认（{error.Message}）"; }
+        var retry = localDisabled && taskDisabled ? "" : "，请重试停用。";
+        return new(plan, localDisabled, taskDisabled, $"{local}，{system}{retry}");
+    }
+
     public static string TaskXml(DailySchedule plan, ScheduleTarget target)
     {
         if (!plan.Valid()) throw new ArgumentException("请检查计划、设备和时间。");
@@ -63,6 +137,12 @@ public static class DailyScheduler
 
     public static async Task SaveAsync(string folder, DailySchedule plan, ScheduleTarget target)
     {
+        if (!plan.Enabled)
+        {
+            var result = await DisableAsync(folder, plan.Id);
+            if (!result.LocalDisabled || !result.TaskDisabled) throw new IOException(result.Message);
+            return;
+        }
         if (!OperatingSystem.IsWindows() || !plan.Valid()) throw new InvalidOperationException("计划参数无效。");
         if (!Path.IsPathFullyQualified(target.Runner) || !File.Exists(target.Runner))
             throw new InvalidOperationException("请在设置中选择 Python 或 Runner 的完整路径。");
@@ -108,7 +188,7 @@ public static class DailyScheduler
                 }
                 throw;
             }
-            if (plan.Enabled) Write(plan);
+            Write(plan);
         }
         finally
         {

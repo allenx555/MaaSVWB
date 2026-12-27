@@ -228,14 +228,22 @@ class ScheduleTests(unittest.TestCase):
     def test_disabled_or_changed_schedule_cancels_pending_retry(self):
         self._prepare_retry()
         self.choose.side_effect = RuntimeError()
-        self.load.return_value = replace(self.schedule, enabled=False)
+        self.load.side_effect = [self.schedule, replace(self.schedule, enabled=False)]
         self.assertIn("停用", self._execute()["reason"])
         self.choose.assert_called_once()
+
+    def test_disabled_while_acquiring_initial_lock_never_discovers_device(self):
+        self._prepare_retry()
+        self.load.return_value = replace(self.schedule, enabled=False)
+        result = self._execute()
+        self.choose.assert_not_called()
+        self.device.assert_not_called()
+        self.assertIn("停用", result["reason"])
 
     def test_new_slot_never_runs_an_old_queued_retry(self):
         self._prepare_retry()
         self.choose.side_effect = RuntimeError()
-        self.slot.side_effect = [self.trigger, replace(self.trigger, scheduled_for="later")]
+        self.slot.side_effect = [self.trigger, self.trigger, replace(self.trigger, scheduled_for="later")]
         self.assertIn("窗口", self._execute()["reason"])
         self.choose.assert_called_once()
 
