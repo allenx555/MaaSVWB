@@ -15,6 +15,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     private readonly bool _windowsProfile;
     private int _platformIndex;
     private GameWindow? _selectedWindow;
+    private readonly string _catalogRoot;
     private string _projectRoot;
     private string _pythonPath;
     private string _adbPath;
@@ -42,6 +43,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         _projectRoot = settings.ProjectRoot;
         _pythonPath = settings.PythonPath;
         if (ElevatedHd) (_projectRoot, _pythonPath) = WindowsHdAdmin.LocalRuntime();
+        _catalogRoot = _projectRoot;
         _adbPath = settings.AdbPath;
         _deviceSerial = settings.DeviceSerial;
         _saveDraw = settings.SaveDraw;
@@ -74,7 +76,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
                     new TaskRunMode("all_incomplete", "自动完成所有未完成的解密"),
                     new TaskRunMode("specific", "选择盘面解密"),
                 ]),
-            SolutionCatalog.Load(ProjectRoot, "puzzle"));
+            SolutionCatalog.Load(_catalogRoot, "puzzle"));
         Tutorial = new TaskTabViewModel(
             this,
             new TaskDefinition(
@@ -86,10 +88,10 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
                 "选择具体教程",
                 "教程",
                 [
-                    new TaskRunMode("all_incomplete", "自动完成所有未完成的教程"),
+                    new TaskRunMode("all_incomplete", "依次执行已录入的教程"),
                     new TaskRunMode("specific", "选择对战教程"),
                 ]),
-            SolutionCatalog.Load(ProjectRoot, "tutorial"));
+            SolutionCatalog.Load(_catalogRoot, "tutorial"));
 
         AppendLog($"MaaSVWB 前端已启动，项目目录：{ProjectRoot}");
         _automation.TrackerUpdated += OnTrackerUpdated;
@@ -101,9 +103,14 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
 
     public DailyViewModel Daily { get; private set; }
 
+    private (string Root, string Runner) Runtime => ProjectLocator.ActiveRuntime(_catalogRoot, ProjectRoot, PythonPath);
+
     private DailyViewModel CreateDailyView() =>
-        new(ProjectRoot, RunDailyAsync, StopCommand, windowsHd: WindowsHd,
-            target: () => new ScheduleTarget(ProjectRoot, PythonPath, AdbPath, DeviceSerial));
+        new(_catalogRoot, RunDailyAsync, StopCommand, windowsHd: WindowsHd, target: () =>
+        {
+            var runtime = Runtime;
+            return new ScheduleTarget(runtime.Root, runtime.Runner, AdbPath, DeviceSerial);
+        });
 
     public TaskTabViewModel Tutorial { get; }
 
@@ -289,19 +296,10 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
 
     public RelayCommand ParseDeckCodeCommand { get; }
 
-    public async Task<bool> RunTaskAsync(
-        string category,
-        string solutionId,
-        string displayName,
-        bool skipCompleted = false)
+    public Task RunTaskAsync(string category, string solutionId, string displayName)
     {
         SaveSettings();
-        return await RunAutomationAsync(
-            category,
-            solutionId,
-            displayName,
-            execute: true,
-            skipCompleted);
+        return RunAutomationAsync(new AutomationRequest.Execute(category, SolutionId: solutionId), displayName);
     }
 
     public async Task RunBatchAsync(
@@ -323,8 +321,8 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         }
         SaveSettings();
         AppendLog($"从列表依次运行 {configured.Length} 个{batchNoun}，共用一次连接。");
-        await RunAutomationAsync(configured[0].Category, "", $"批量{batchNoun}", execute: true,
-            skipCompleted: false, batch: configured.Select(item => item.Id).ToArray());
+        await RunAutomationAsync(new AutomationRequest.Execute(configured[0].Category,
+            Batch: configured.Select(item => item.Id).ToArray()), $"批量{batchNoun}");
     }
 
     private async Task RefreshWindowsAsync()
@@ -333,8 +331,8 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         SelectedWindow = null;
         Windows.Clear();
         var found = new List<GameWindow>();
-        var code = await _automation.RunAsync(ProjectRoot, PythonPath, "", "", "puzzle", "",
-            false, false, false, AppendLog, windowsHd: true, onWindow: found.Add);
+        var code = await _automation.RunAsync(Runtime, new(WindowsHd: true),
+            new AutomationRequest.ListWindows(), AppendLog, onWindow: found.Add);
         if (code != 0) throw new InvalidOperationException("查找窗口失败，请检查 Runner 版本。");
         foreach (var window in found) Windows.Add(window);
         SelectedWindow = found.Count == 1 ? found[0] : found.FirstOrDefault(w => w == previous);
@@ -409,16 +407,16 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         {
             StatusText = "正在启动并检查高清版标题页…";
             string? scene = null;
-            using var log = WindowsHdAdmin.CreateLaunchLog(ProjectRoot);
+            var runtime = Runtime;
+            using var log = WindowsHdAdmin.CreateLaunchLog(runtime.Root);
             void Write(string message)
             {
                 lock (log) log.WriteLine($"[{DateTime.Now:HH:mm:ss}] {message}");
                 AppendLog(message);
             }
             Write($"Windows HD elevated={ElevatedHd} foreground={startup.Foreground} route={startup.Route}");
-            var code = await _automation.RunAsync(ProjectRoot, PythonPath, "", "", "launch", "",
-                true, false, false, Write, windowsHd: true, onProbe: message => scene = message,
-                startup: startup);
+            var code = await _automation.RunAsync(runtime, new(WindowsHd: true, Startup: startup),
+                new AutomationRequest.Launch(), Write, onProbe: message => scene = message);
             Write($"exit={code}");
             var stopped = _automation.WasStopped;
             StatusText = stopped || code == 130 ? "已停止启动" : scene ?? "未确认游戏已就绪，请查看日志";
@@ -436,42 +434,28 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     private async Task TestConnectionAsync()
     {
         SaveSettings();
-        await RunAutomationAsync(
-            "puzzle",
-            "",
-            "连接与截图测试",
-            execute: false,
-            skipCompleted: false);
+        await RunAutomationAsync(new AutomationRequest.Probe(), "连接与截图测试");
     }
 
-    private async Task<bool> RunAutomationAsync(
-        string category,
-        string solutionId,
-        string displayName,
-        bool execute,
-        bool skipCompleted,
-        int battleCount = 1,
-        DailyQueue? dailyQueue = null,
-        string[]? batch = null)
+    private async Task RunAutomationAsync(AutomationRequest request, string displayName)
     {
-        if (IsBusy)
-        {
-            return false;
-        }
-        var startup = WindowsHd && execute && category == "daily" ? Startup.ForDaily() : null;
+        if (IsBusy) return;
+        var execute = request.IsExecution;
+        var category = (request as AutomationRequest.Execute)?.Category;
+        var startup = WindowsHd && category == "daily" ? Startup.ForDaily() : null;
         if (!WindowsHd && execute && string.IsNullOrWhiteSpace(DeviceSerial))
         {
             if (category == "daily") Daily.End(-1, false);
             StatusText = "请先选择安卓设备。";
             AppendLog(StatusText);
-            return false;
+            return;
         }
         if (WindowsHd && SelectedWindow is null && ((execute && startup is null) || Windows.Count != 0))
         {
             if (category == "daily") Daily.End(-1, false);
             StatusText = Windows.Count == 0 ? "请刷新窗口" : "请选择高清版窗口";
             AppendLog(StatusText);
-            return false;
+            return;
         }
 
         OwnDeckEntries.Clear();
@@ -488,26 +472,11 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         try
         {
             string? probe = null;
-            var exitCode = await _automation.RunAsync(
-                ProjectRoot,
-                PythonPath,
-                AdbPath,
-                DeviceSerial,
-                category,
-                solutionId,
-                execute,
-                skipCompleted,
-                SaveDraw,
-                AppendLog,
-                battleCount,
-                deckCode: !execute || category == "daily" || string.IsNullOrWhiteSpace(TrackerDeckCode) ? null : TrackerDeckCode,
-                dailyQueue: dailyQueue,
+            var target = WindowsHd ? new RunnerTarget(WindowsHd: true, Window: SelectedWindow, Startup: startup)
+                                   : new RunnerTarget(AdbPath, DeviceSerial);
+            var exitCode = await _automation.RunAsync(Runtime, target, request, AppendLog, SaveDraw,
                 onDaily: update => Dispatcher.UIThread.Invoke(() => Daily.Apply(update)),
-                windowsHd: WindowsHd,
-                targetWindow: WindowsHd ? SelectedWindow : null,
-                onProbe: summary => probe = summary,
-                batch: batch,
-                startup: startup);
+                onProbe: summary => probe = summary);
             if (category == "daily")
             {
                 var stopped = _automation.WasStopped;
@@ -518,23 +487,21 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
                     try { await RefreshWindowsAsync(); }
                     catch (Exception error) { AppendLog($"刷新高清版窗口失败：{error.Message}"); }
                 }
-                return exitCode == 0 && !stopped && Daily.Succeeded;
+                return;
             }
             if (_automation.WasStopped || exitCode == 130)
             {
                 StatusText = "任务已停止";
                 AppendLog("任务已停止。");
-                return false;
+                return;
             }
             StatusText = exitCode == 0 ? (execute ? "执行完成" : probe ?? "连接成功") : $"执行失败（退出码 {exitCode}）";
             AppendLog(exitCode == 0 ? "任务正常结束。" : $"[错误] 进程退出码：{exitCode}");
-            return exitCode == 0;
         }
         catch (Exception exception)
         {
             StatusText = category == "daily" ? Daily.End(-1, false) : "执行失败";
             AppendLog($"[错误] {exception.Message}");
-            return false;
         }
         finally
         {
@@ -547,20 +514,14 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     private async Task RunDailyAsync(DailyQueue queue)
     {
         SaveSettings();
-        await RunAutomationAsync("daily", "queue", "日常任务", execute: true,
-            skipCompleted: false, dailyQueue: queue);
+        await RunAutomationAsync(new AutomationRequest.Execute("daily", DailyQueue: queue), "日常任务");
     }
 
     private async Task RunDungeonAsync()
     {
         SaveSettings();
-        await RunAutomationAsync(
-            "dungeon",
-            "aggro_nightmare",
-            $"地城试炼（目标 {DungeonBattleCount} 场胜利）",
-            execute: true,
-            skipCompleted: false,
-            battleCount: DungeonBattleCount);
+        await RunAutomationAsync(new AutomationRequest.Execute("dungeon", ProfileId: "aggro_nightmare",
+            BattleCount: DungeonBattleCount, DeckCode: TrackerDeckCode), $"地城试炼（目标 {DungeonBattleCount} 场胜利）");
     }
 
     private async Task RunTrackerAsync()
@@ -572,8 +533,8 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             return;
         }
         SaveSettings();
-        await RunAutomationAsync("tracker", "", "独立记牌（只读监听）",
-            execute: true, skipCompleted: false);
+        await RunAutomationAsync(new AutomationRequest.Execute("tracker", DeckCode: TrackerDeckCode),
+            "独立记牌（只读监听）");
     }
 
     private void Stop()
@@ -585,7 +546,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
 
     private void SaveSettings()
     {
-        var (root, runner) = ProjectLocator.RuntimeForSettings(ProjectRoot, PythonPath);
+        var (root, runner) = ProjectLocator.RuntimeForSettings(ProjectRoot, PythonPath, _catalogRoot);
         var settings = new FrontendSettings
         {
             ProjectRoot = root,
@@ -599,7 +560,8 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         };
         Startup.SaveTo(settings);
         SettingsStore.Save(settings, _windowsProfile);
-        StatusText = "设置已保存";
+        StatusText = string.Equals(ProjectRoot, _catalogRoot, StringComparison.OrdinalIgnoreCase)
+            ? "设置已保存" : "项目目录已保存，请重启助手以加载新目录。";
     }
 
     private void AppendLog(string line)
@@ -645,7 +607,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         if (IsBusy) return;
         TrackerStatus = "牌组预览，尚未开始监听";
         var code = _trackerDeckCode;
-        var root = _projectRoot;
+        var root = _catalogRoot;
         if (string.IsNullOrWhiteSpace(code))
         {
             Dispatcher.UIThread.Post(() => { OwnDeckEntries.Clear(); OwnDeckTotal = 0; TrackerParseStatus = string.Empty; });

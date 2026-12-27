@@ -5,6 +5,7 @@ using System.Xml.Linq;
 using MaaSVWB.Desktop.Models;
 using MaaSVWB.Desktop.Services;
 using MaaSVWB.Desktop.ViewModels;
+using static MaaSVWB.Desktop.Services.AutomationRequest;
 
 // No UI or additional test packages: run the production service against a real
 // Python child, using its real CLI parser and event emitter.
@@ -103,6 +104,16 @@ internal static class Program
             Check(ProjectLocator.RuntimeForSettings(first.Root, first.Runner) == first
                 && ProjectLocator.ResolveRuntime(first.Root, first.Runner) == first,
                 "A custom project was replaced");
+            try
+            {
+                ProjectLocator.ActiveRuntime(first.Root, second.Root, second.Runner);
+                throw new Exception("Allowed a new runtime with the old catalog");
+            }
+            catch (InvalidOperationException error) when (error.Message.Contains("重启")) { }
+            Check(ProjectLocator.ActiveRuntime(_source, _source, _python) == (_source, _python),
+                "Changing only the interpreter must not require a restart");
+            var switched = ProjectLocator.RuntimeForSettings(_source, first.Runner, first.Root);
+            Check(switched == (_source, ProjectLocator.FindPython(_source)), "Old Runner followed a directory change");
             Check(ProjectLocator.ResolveRuntime(_source, _python) == (_source, _python),
                 "A valid development interpreter was replaced");
         }
@@ -148,16 +159,17 @@ internal static class Program
         using var fixture = new Fixture("normal");
         try
         {
-            await fixture.Service.RunAsync(fixture.Root, _python, "", "", "puzzle", "puzzle_001",
-                true, false, false, _ => { });
+            await fixture.Service.RunAsync((fixture.Root, _python), new(),
+                new Execute("puzzle", SolutionId: "puzzle_001"), _ => { });
             throw new Exception("Android execution was allowed without a target");
         }
-        catch (ArgumentException) { }
+        catch (ArgumentException e) when (e.Message == "请先选择安卓设备。") { }
         Check(!File.Exists(Path.Combine(fixture.Root, "arguments.json")), "Unexpected child");
-        Check(await fixture.Service.RunAsync(fixture.Root, _python, "", "", "puzzle", "",
-            false, false, false, _ => { }) == 0, "Read-only probe was blocked");
+        Check(await fixture.Service.RunAsync((fixture.Root, _python), new(), new Probe(), _ => { }) == 0,
+            "Read-only probe was blocked");
         using var probe = fixture.Arguments();
-        Check(!probe.RootElement.GetProperty("execute").GetBoolean(), "Probe was executable");
+        Check(!probe.RootElement.GetProperty("execute").GetBoolean() &&
+            probe.RootElement.GetProperty("stop_file").ValueKind == JsonValueKind.Null, "Probe was executable");
     }
 
     private static async Task WindowsHd()
@@ -166,17 +178,17 @@ internal static class Program
         var found = new List<GameWindow>();
         string? summary = null;
         var service = fixture.Service;
-        var result = await service.RunAsync(fixture.Root, _python, "ignored.exe", "android", "puzzle", "",
-            false, false, false, _ => { }, windowsHd: true, onWindow: found.Add);
+        var runtime = (fixture.Root, _python);
+        var windows = new RunnerTarget("ignored.exe", "android", WindowsHd: true);
+        var result = await service.RunAsync(runtime, windows, new ListWindows(), _ => { }, onWindow: found.Add);
         Check(result == 0 && found.Single() == new GameWindow(0x12345, 234), "Window event lost");
         using var search = fixture.Arguments();
         var query = search.RootElement;
         Check(query.GetProperty("list_windows").GetBoolean() && query.GetProperty("adb").ValueKind == JsonValueKind.Null
             && query.GetProperty("serial").ValueKind == JsonValueKind.Null, "Discovery leaked ADB arguments");
 
-        result = await service.RunAsync(fixture.Root, _python, "ignored.exe", "android", "puzzle", "",
-            false, false, false, _ => { }, windowsHd: true, targetWindow: found.Single(),
-            onProbe: value => summary = value);
+        result = await service.RunAsync(runtime, windows with { Window = found.Single() }, new Probe(),
+            _ => { }, onProbe: value => summary = value);
         using var probe = fixture.Arguments();
         var target = probe.RootElement;
         Check(result == 0 && summary == "1280×720 · OCR 2 处文字", "Connection summary lost");
@@ -184,8 +196,10 @@ internal static class Program
             target.GetProperty("hwnd").GetInt64() == 0x12345 && target.GetProperty("window_pid").GetInt32() == 234 &&
             !target.GetProperty("execute").GetBoolean() && target.GetProperty("serial").ValueKind == JsonValueKind.Null &&
             target.GetProperty("adb").ValueKind == JsonValueKind.Null, "Wrong Windows target or unsafe probe");
-        result = await service.RunAsync(fixture.Root, _python, "ignored.exe", "android", "puzzle", "",
-            false, false, false, _ => { }, windowsHd: true, onProbe: value => summary = value);
+        result = await service.RunAsync(runtime, windows, new Probe(), _ => { },
+            onWindow: found.Add, onProbe: value => summary = value);
+        Check(found.Count == 1 && !new Probe().BuildArguments(windows, "").Contains("--list-windows"),
+            "An event subscription changed the probe into discovery");
         Check(result == 0 && summary == "仅检查启动器", "Launcher-only probe did not use its read-only route");
     }
 
@@ -206,8 +220,9 @@ internal static class Program
             throw new Exception("Unexpected elevation target accepted");
         }
         catch (InvalidOperationException) { }
-        var result = await fixture.Service.RunAsync(fixture.Root, _python, "ignored.exe", "other-session",
-            "launch", "", true, false, false, _ => { }, windowsHd: true, startup: new("launcher", Foreground: true));
+        var result = await fixture.Service.RunAsync((fixture.Root, _python),
+            new("ignored.exe", "other-session", WindowsHd: true, Startup: new("launcher", Foreground: true)),
+            new Launch(), _ => { });
         using var received = fixture.Arguments();
         var args = received.RootElement;
         Check(result == 0 && args.GetProperty("task").GetString() == "launch" &&
@@ -217,58 +232,52 @@ internal static class Program
             args.GetProperty("daily_tasks").ValueKind == JsonValueKind.Null, "Launch-only route leaked another action");
     }
 
-    private static async Task WindowsStartupRoutes()
+    private static Task WindowsStartupRoutes()
     {
-        using var fixture = new Fixture("normal");
-        var local = Path.Combine(fixture.Root, "游戏 入口.lnk");
-        var cli = Path.Combine(fixture.Root, "mumu-cli.exe");
-        foreach (var config in new WindowsStartup[] {
-            new("running"), new("launcher", Foreground: true),
-            new("entry", local, Restart: true, Close: true), new("mumu", cli, "4"),
-            new("sevo", Path.Combine(fixture.Root, "游戏 目录", "sevo.exe"), Restart: true, Close: true)
-        })
-        {
-            var result = await fixture.Service.RunAsync(fixture.Root, _python, "ignore.exe", "other-session",
-                "daily", "selection", true, false, false, _ => { },
-                dailyQueue: new DailyQueue(["scan_missions"], "random_only", 1, 15),
-                windowsHd: true, startup: config);
-            using var received = fixture.Arguments();
-            var args = received.RootElement;
-            Check(result == 0 && args.GetProperty("windows_start").GetString() == config.Route, "Lost route");
-            Check(args.GetProperty("daily_tasks").GetString() == "scan_missions" &&
-                args.GetProperty("run_minutes").GetInt32() == 15, "Lost Windows daily queue");
-            Check(args.GetProperty("adb").ValueKind == JsonValueKind.Null &&
-                args.GetProperty("serial").ValueKind == JsonValueKind.Null, "Unexpected Android selection");
-            Check(args.GetProperty("windows_entry").GetString() == (config.Entry == "" ? null : config.Entry),
-                "Launch entry path mismatch");
-            Check(args.GetProperty("mumu_index").ToString() == config.Instance, "Unexpected MuMu index");
-            Check(args.GetProperty("windows_restart").GetBoolean() == config.Restart &&
-                args.GetProperty("windows_close").GetBoolean() == config.Close &&
-                args.GetProperty("launcher_foreground").GetBoolean() == config.Foreground, "Launch flags changed");
-        }
+        var local = Path.Combine(_source, "游戏 入口.lnk");
+        var cli = Path.Combine(_source, "mumu-cli.exe");
+        var mumu = new WindowsStartup("mumu", cli, "4");
+        var target = new RunnerTarget("ignore.exe", "other-session", WindowsHd: true, Startup: mumu);
+        var queue = new DailyQueue(["scan_missions"], "random_only", 1, 15, AutoStart: true);
+        var daily = new Execute("daily", DailyQueue: queue);
         try
         {
-            await fixture.Service.RunAsync(fixture.Root, _python, "", "", "daily", "scan", false, false, false,
-                _ => { }, windowsHd: true, startup: new("mumu", cli, "4"));
+            new Probe().BuildArguments(target, "ignored");
             throw new InvalidOperationException("Read-only probe accepted launch flags");
         }
-        catch (ArgumentException) { }
+        catch (ArgumentException error) when (error.Message == "高清版启动配置仅用于执行 Windows 日常或启动到标题页。") { }
+        foreach (var config in new WindowsStartup[] {
+            new("running"), new("launcher", Foreground: true),
+            new("entry", local, Restart: true, Close: true), mumu,
+            new("sevo", Path.Combine(_source, "游戏 目录", "sevo.exe"), Restart: true, Close: true)
+        })
+        {
+            var args = daily.BuildArguments(target with { Startup = config }, "daily.stop");
+            var expected = new List<string> { "--platform", "windows", "--windows-start", config.Route };
+            if (config.Entry != "") expected.AddRange(["--windows-entry", config.Entry]);
+            if (config.Instance != "") expected.AddRange(["--mumu-index", config.Instance]);
+            if (config.Foreground) expected.Add("--launcher-foreground");
+            if (config.Restart) expected.Add("--windows-restart");
+            if (config.Close) expected.Add("--windows-close");
+            expected.AddRange(["--task", "daily", "--daily-tasks", "scan_missions", "--refresh-strategy",
+                "random_only", "--max-matches", "1", "--run-minutes", "15", "--execute", "--stop-file", "daily.stop"]);
+            Check(args.SequenceEqual(expected), $"Daily arguments changed for {config.Route}");
+        }
+        return Task.CompletedTask;
     }
 
-    private static async Task WindowsTitleRoutes()
+    private static Task WindowsTitleRoutes()
     {
-        using var fixture = new Fixture("normal");
-        var path = Path.Combine(fixture.Root, "游戏 目录", "sevo.exe");
-        var cli = Path.Combine(fixture.Root, "MuMu Player", "mumu-cli.exe");
+        var path = Path.Combine(_source, "游戏 目录", "sevo.exe");
+        var cli = Path.Combine(_source, "MuMu Player", "mumu-cli.exe");
         var view = new WindowsStartupViewModel(new FrontendSettings { LauncherForeground = true,
             SevoPath = path, MuMuCli = cli, MuMuIndex = "4", WindowsRestart = true, WindowsClose = true });
         Check(view.ForDaily() is null && view.ForTitle().Route == "launcher", "Default enabled an external entry");
         Check(view.Options.Take(3).Select(x => x.Id).SequenceEqual([2, 4, 5]), "Primary routes are not grouped");
         Check(new WindowsStartupViewModel(new FrontendSettings { WindowsStartupIndex = 99 }).ForDaily() is null,
             "Unknown mode enabled a launch");
-        Task<int> Launch(WindowsStartup startup) =>
-            fixture.Service.RunAsync(fixture.Root, _python, "unused.exe", "other-session",
-                "launch", "", true, false, false, _ => { }, windowsHd: true, startup: startup);
+        static List<string> Title(WindowsStartup startup) =>
+            new Launch().BuildArguments(new(WindowsHd: true, Startup: startup), "title.stop");
 
         foreach (var choice in view.Options)
         {
@@ -288,17 +297,12 @@ internal static class Program
                 continue;
             }
             Check(daily == (title with { Restart = true, Close = true }), "Daily options leaked or were lost");
-            Check(await Launch(title) == 0, "Title launch arguments rejected");
-            using var received = fixture.Arguments();
-            var args = received.RootElement;
-            Check(args.GetProperty("task").GetString() == "launch" && args.GetProperty("execute").GetBoolean() &&
-                args.GetProperty("windows_start").GetString() == title.Route &&
-                args.GetProperty("windows_entry").GetString() == (choice.Id == 5 ? path : choice.Id == 4 ? cli : null) &&
-                args.GetProperty("mumu_index").ToString() == (choice.Id == 4 ? "4" : "") &&
-                args.GetProperty("launcher_foreground").GetBoolean() == (choice.Id != 5) &&
-                !args.GetProperty("windows_restart").GetBoolean() && !args.GetProperty("windows_close").GetBoolean() &&
-                new[] { "daily_tasks", "adb", "serial" }.All(key =>
-                    args.GetProperty(key).ValueKind == JsonValueKind.Null), "Title launch arguments changed");
+            var expected = new List<string> { "--platform", "windows", "--windows-start", title.Route };
+            if (choice.Id == 4) expected.AddRange(["--windows-entry", cli, "--mumu-index", "4"]);
+            if (choice.Id == 5) expected.AddRange(["--windows-entry", path]);
+            else expected.Add("--launcher-foreground");
+            expected.AddRange(["--task", "launch", "--execute", "--stop-file", "title.stop"]);
+            Check(Title(title).SequenceEqual(expected), $"Title arguments changed for {title.Route}");
         }
         var sevo = new WindowsStartup("sevo", path);
         foreach (var invalid in new[] { sevo with { Entry = "" }, sevo with { Entry = Path.ChangeExtension(path, ".lnk") },
@@ -308,11 +312,12 @@ internal static class Program
         {
             try
             {
-                await Launch(invalid);
+                Title(invalid);
                 throw new InvalidOperationException("Invalid launch configuration accepted");
             }
             catch (ArgumentException) { }
         }
+        return Task.CompletedTask;
     }
 
     private static async Task Daily()
@@ -352,8 +357,8 @@ internal static class Program
         var fresh = new DailyProgress();
         Check(fresh.Status(0, false).Contains("未确认"), "Missing run_finished treated as success");
         var accepted = new List<long>();
-        var code = await fixture.Service.RunAsync(fixture.Root, _python, "", "test", "daily",
-            "queue", true, true, false, fixture.Output.Enqueue, deckCode: "never-send", dailyQueue: view.Snapshot(),
+        var code = await fixture.Service.RunAsync((fixture.Root, _python), new(Serial: "test"),
+            new Execute("daily", DailyQueue: view.Snapshot(), DeckCode: "never-send"), fixture.Output.Enqueue,
             onDaily: update =>
             {
                 if (fresh.Accept(update)) accepted.Add(update.Seq);
@@ -389,8 +394,8 @@ internal static class Program
         Check(windows.Snapshot().Tasks.SequenceEqual(["login_rewards"]), "Android choices leaked into Windows");
         await fixture.AssertStopped();
         using var single = new Fixture("daily");
-        await single.Service.RunAsync(single.Root, _python, "", "test", "daily", "selection",
-            true, false, false, single.Output.Enqueue, dailyQueue: started);
+        await single.Service.RunAsync((single.Root, _python), new(Serial: "test"),
+            new Execute("daily", DailyQueue: started), single.Output.Enqueue);
         using var singleArgs = single.Arguments();
         Check(singleArgs.RootElement.GetProperty("daily_tasks").GetString() == "dungeon_once"
             && singleArgs.RootElement.GetProperty("preset").ValueKind == JsonValueKind.Null,
@@ -460,8 +465,8 @@ internal static class Program
         schedule.New.Execute(null);
         Check(!schedule.NotifyResult && schedule.RetryCount == 0 && schedule.RetryDelayMinutes == 3
             && schedule.LastResult.Length == 0, "New schedule inherited notifications, retries or stale results");
-        Check(await fixture.Service.RunAsync(fixture.Root, _python, "", "test", "puzzle", "",
-            true, false, false, fixture.Output.Enqueue, batch: ["a", "b"]) == 0, "Batch failed");
+        Check(await fixture.Service.RunAsync((fixture.Root, _python), new(Serial: "test"),
+            new Execute("puzzle", Batch: ["a", "b"]), fixture.Output.Enqueue) == 0, "Batch failed");
         using var args = fixture.Arguments();
         Check(args.RootElement.GetProperty("batch").GetString() == "a,b"
             && args.RootElement.GetProperty("solution").ValueKind == JsonValueKind.Null,
@@ -514,21 +519,34 @@ internal static class Program
         await fixture.AssertStopped();
     }
 
-    private static async Task CategoryRouting()
+    private static Task CategoryRouting()
     {
-        foreach (var category in new[] { "puzzle", "tracker" })
+        var target = new RunnerTarget(Serial: "test");
+        foreach (var category in new[] { "puzzle", "tutorial" })
         {
-            using var fixture = new Fixture("normal");
-            Check(await fixture.Start(category: category, execute: false) == 0, "Category route failed");
-            using var args = fixture.Arguments();
-            var root = args.RootElement;
-            Check(root.GetProperty("task").GetString() == category, "Wrong category");
-            Check(!root.GetProperty("execute").GetBoolean(), "Read-only run became executable");
-            Check(root.GetProperty("stop_file").ValueKind == JsonValueKind.Null, "Read-only run has stop marker");
-            var solution = root.GetProperty("solution").GetString();
-            Check(category == "puzzle" ? solution == "profile-with-spaces 测试" : solution is null, "Wrong solution routing");
-            await fixture.AssertStopped();
+            var args = new Execute(category, SolutionId: "测试 单关").BuildArguments(target, "end");
+            Check(args.SequenceEqual(["--serial", "test", "--task", category, "--solution", "测试 单关",
+                "--execute", "--stop-file", "end"]), "Wrong solution routing");
         }
+        Check(new Execute("tracker", DeckCode: "deck").BuildArguments(target, "end").SequenceEqual(
+            ["--serial", "test", "--task", "tracker", "--deck-code", "deck", "--execute", "--stop-file", "end"]),
+            "Wrong tracker routing");
+        foreach (var (request, reason) in new (Execute, string)[]
+        {
+            (new("dungeon"), "请选择地城策略。"),
+            (new("dungeon", SolutionId: "wrong", ProfileId: "aggro"), "只有解密和教程可以指定解法。"),
+            (new("tutorial", SolutionId: "a", ProfileId: "wrong"), "只有地城试炼可以指定策略。"),
+            (new("puzzle", SolutionId: "a", Batch: ["b"]), "批量执行需要解法列表，且不能同时指定单关。")
+        })
+        {
+            try
+            {
+                request.BuildArguments(target, "end");
+                throw new Exception("Accepted conflicting execution arguments");
+            }
+            catch (ArgumentException error) when (error.Message == reason) { }
+        }
+        return Task.CompletedTask;
     }
 
     private static async Task MalformedEvents()
@@ -635,12 +653,11 @@ internal static class Program
             Fixtures.TryAdd(Root, this);
         }
 
-        public Task<int> Start(CancellationToken cancellation = default, string? python = null,
-            string category = "dungeon", bool execute = true) => Service.RunAsync(
-            Root, python ?? _python, Path.Combine(Root, "模拟器 adb.exe"), "serial with spaces",
-            category, "profile-with-spaces 测试", execute, true, true,
-            line => { Output.Enqueue(line); if (line.Contains("子进程就绪")) Ready.TrySetResult(); },
-            battleCount: 3, deckCode: "牌组分享 2.5.test.test", cancellationToken: cancellation);
+        public Task<int> Start(CancellationToken cancellation = default, string? python = null) =>
+            Service.RunAsync((Root, python ?? _python), new(Path.Combine(Root, "模拟器 adb.exe"), "serial with spaces"),
+                new Execute("dungeon", ProfileId: "profile-with-spaces 测试", BattleCount: 3, DeckCode: "牌组分享 2.5.test.test"),
+                line => { Output.Enqueue(line); if (line.Contains("子进程就绪")) Ready.TrySetResult(); },
+                saveDraw: true, cancellationToken: cancellation);
 
         public JsonDocument Arguments() => JsonDocument.Parse(File.ReadAllText(Path.Combine(Root, "arguments.json")));
 

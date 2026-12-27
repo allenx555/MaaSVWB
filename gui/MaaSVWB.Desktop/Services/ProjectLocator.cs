@@ -51,8 +51,20 @@ public static class ProjectLocator
         return (projectRoot, validPython ? pythonPath : FindPython(projectRoot));
     }
 
-    public static (string Root, string Runner) RuntimeForSettings(string projectRoot, string pythonPath)
+    public static (string Root, string Runner) ActiveRuntime(string catalogRoot, string projectRoot, string pythonPath)
     {
+        if (!string.Equals(catalogRoot, projectRoot, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("项目目录已更改，请保存设置并重启助手后再运行或创建计划。");
+        return (catalogRoot, pythonPath);
+    }
+
+    public static (string Root, string Runner) RuntimeForSettings(string projectRoot, string pythonPath,
+        string? catalogRoot = null)
+    {
+        // When moving a default installation, do not carry its old Runner into the new project.
+        if (catalogRoot is not null && !string.Equals(catalogRoot, projectRoot, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(pythonPath, FindPython(catalogRoot), StringComparison.OrdinalIgnoreCase))
+            pythonPath = FindPython(projectRoot);
         // Empty paths follow the app when a new ZIP is extracted alongside the old one.
         var bundled = Path.Combine(projectRoot, "runtime", "MaaSVWB.Runner.exe");
         if (string.Equals(pythonPath, bundled, StringComparison.OrdinalIgnoreCase)

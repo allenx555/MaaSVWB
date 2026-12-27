@@ -83,7 +83,6 @@ public sealed class DailyViewModel : ViewModelBase
     public string Heading { get => _heading; private set => SetProperty(ref _heading, value); }
     public string Summary { get => _summary; private set => SetProperty(ref _summary, value); }
     public bool Idle { get => _idle; set => SetProperty(ref _idle, value); }
-    public bool Succeeded => _progress.MatchesExit(0);
     public bool HasSelection => Items.Any(i => i.Enabled);
     public string CountText => $"已勾选 {Items.Count(i => i.Enabled)} / {Items.Count(i => i.Task.Available)}";
     public string MissionOptions => $"{SelectedStrategy?.Label} · 最多 {MaxMatches} 局 · {RunMinutes} 分钟";

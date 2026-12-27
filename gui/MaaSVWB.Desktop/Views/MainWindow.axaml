@@ -225,7 +225,8 @@
                   <Border Height="1" Margin="0,6" Background="#E5E9ED" />
                 </StackPanel>
                 <TextBlock Classes="sectionTitle" Text="运行环境" />
-                <TextBlock Classes="caption" Text="开发环境默认使用项目中的 .venv。修改后请保存设置。" />
+                <TextBlock Classes="caption" TextWrapping="Wrap"
+                           Text="更改项目目录后请保存并重启助手，再运行任务或创建计划。仅更改 Runner 或 Python 路径无需重启。" />
                 <TextBlock FontWeight="SemiBold" Text="项目目录" />
                 <TextBox Text="{Binding ProjectRoot}" IsReadOnly="{Binding ElevatedHd}" />
                 <TextBlock FontWeight="SemiBold" Text="自动化运行程序（Runner / Python）" />

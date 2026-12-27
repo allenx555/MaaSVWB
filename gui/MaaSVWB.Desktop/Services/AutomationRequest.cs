@@ -1,0 +1,105 @@
+using System.Globalization;
+using MaaSVWB.Desktop.Models;
+
+namespace MaaSVWB.Desktop.Services;
+
+public sealed record RunnerTarget(string AdbPath = "", string Serial = "", bool WindowsHd = false,
+    GameWindow? Window = null, WindowsStartup? Startup = null);
+
+public abstract record AutomationRequest
+{
+    public sealed record ListWindows : AutomationRequest;
+    public sealed record Probe : AutomationRequest;
+    public sealed record Launch : AutomationRequest;
+    public sealed record Execute(string Category, string? SolutionId = null, string? ProfileId = null,
+        int BattleCount = 1, string? DeckCode = null, DailyQueue? DailyQueue = null, string[]? Batch = null)
+        : AutomationRequest;
+
+    public bool IsExecution => this is Execute or Launch;
+
+    public List<string> BuildArguments(RunnerTarget target, string stopFile, bool saveDraw = false)
+    {
+        var args = new List<string>();
+        if (target.Startup is not null && (!target.WindowsHd || this is not (Launch or Execute { Category: "daily" })))
+            throw new ArgumentException("高清版启动配置仅用于执行 Windows 日常或启动到标题页。");
+        if (this is Launch && (!target.WindowsHd || target.Window is not null ||
+            target.Startup is not { Route: "launcher" or "sevo" or "mumu", Restart: false, Close: false }))
+            throw new ArgumentException("仅启动游戏需要独立的高清版启动操作。");
+        if (target.WindowsHd)
+        {
+            args.AddRange(["--platform", "windows"]);
+            target.Startup?.AddArguments(args);
+            if (this is ListWindows)
+            {
+                if (target.Window is not null) throw new ArgumentException("查找窗口不能同时指定窗口。");
+                args.Add("--list-windows");
+            }
+            else if (target.Window is { } window)
+            {
+                args.AddRange(["--hwnd", window.Handle.ToString(CultureInfo.InvariantCulture),
+                    "--window-pid", window.Pid.ToString(CultureInfo.InvariantCulture)]);
+            }
+            else if (this is Probe) args.Add("--probe-launcher");
+            else if (target.Startup is null) throw new ArgumentException("请先选择高清版游戏窗口。");
+        }
+        else
+        {
+            if (this is ListWindows || target.Window is not null)
+                throw new ArgumentException("只有高清版模式可以选择或查询游戏窗口。");
+            if (IsExecution && string.IsNullOrWhiteSpace(target.Serial))
+                throw new ArgumentException("请先选择安卓设备。");
+            if (!string.IsNullOrWhiteSpace(target.AdbPath)) args.AddRange(["--adb", target.AdbPath]);
+            if (!string.IsNullOrWhiteSpace(target.Serial)) args.AddRange(["--serial", target.Serial]);
+        }
+
+        args.Add("--task");
+        switch (this)
+        {
+            case ListWindows or Probe: args.Add("puzzle"); break;
+            case Launch: args.Add("launch"); break;
+            case Execute task: AddTask(args, task, target.WindowsHd); break;
+            default: throw new ArgumentException("未知操作。");
+        }
+        if (saveDraw) args.Add("--save-draw");
+        if (IsExecution) args.AddRange(["--execute", "--stop-file", stopFile]);
+        return args;
+    }
+
+    private static void AddTask(List<string> args, Execute task, bool windowsHd)
+    {
+        if (task.Category != "dungeon" && task.ProfileId is not null)
+            throw new ArgumentException("只有地城试炼可以指定策略。");
+        if (task.Category is not ("puzzle" or "tutorial") && (task.SolutionId is not null || task.Batch is not null))
+            throw new ArgumentException("只有解密和教程可以指定解法。");
+        if (task.Category != "daily" && task.DailyQueue is not null)
+            throw new ArgumentException("只有日常任务可以指定日常队列。");
+        args.Add(task.Category);
+        switch (task.Category)
+        {
+            case "daily":
+                var queue = task.DailyQueue;
+                if (queue is null || !queue.Valid() || queue.Tasks.Length == 0)
+                    throw new ArgumentException("请选择有效的日常任务。");
+                args.AddRange(["--daily-tasks", string.Join(",", queue.Tasks),
+                    "--refresh-strategy", queue.RefreshStrategy,
+                    "--max-matches", queue.MaxMatches.ToString(CultureInfo.InvariantCulture),
+                    "--run-minutes", queue.RunMinutes.ToString(CultureInfo.InvariantCulture)]);
+                if (queue.AutoStart && !windowsHd) args.Add("--auto-start");
+                return;
+            case "puzzle" or "tutorial":
+                if (task.Batch is not null && (task.Batch.Length == 0 || task.SolutionId is not null))
+                    throw new ArgumentException("批量执行需要解法列表，且不能同时指定单关。");
+                if (task.Batch is not null) args.AddRange(["--batch", string.Join(",", task.Batch)]);
+                else if (!string.IsNullOrWhiteSpace(task.SolutionId)) args.AddRange(["--solution", task.SolutionId]);
+                else throw new ArgumentException("请选择解法。");
+                return;
+            case "dungeon":
+                if (string.IsNullOrWhiteSpace(task.ProfileId)) throw new ArgumentException("请选择地城策略。");
+                args.AddRange(["--profile", task.ProfileId, "--battle-count", task.BattleCount.ToString(CultureInfo.InvariantCulture)]);
+                break;
+            case "tracker": break;
+            default: throw new ArgumentException("未知任务类型。");
+        }
+        if (!string.IsNullOrWhiteSpace(task.DeckCode)) args.AddRange(["--deck-code", task.DeckCode]);
+    }
+}

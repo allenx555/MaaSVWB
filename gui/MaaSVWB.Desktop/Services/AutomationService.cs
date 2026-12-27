@@ -84,47 +84,21 @@ public sealed class AutomationService : IDisposable
     public event EventHandler<TrackerSnapshot>? TrackerUpdated;
 
     public async Task<int> RunAsync(
-        string projectRoot,
-        string pythonPath,
-        string adbPath,
-        string deviceSerial,
-        string category,
-        string solutionId,
-        bool execute,
-        bool skipCompleted,
-        bool saveDraw,
+        (string Root, string Runner) runtime,
+        RunnerTarget target,
+        AutomationRequest request,
         Action<string> onOutput,
-        int battleCount = 1,
-        string? deckCode = null,
+        bool saveDraw = false,
         CancellationToken cancellationToken = default,
-        DailyQueue? dailyQueue = null,
         Action<DailyEvent>? onDaily = null,
-        bool windowsHd = false,
-        GameWindow? targetWindow = null,
         Action<GameWindow>? onWindow = null,
-        Action<string>? onProbe = null,
-        string[]? batch = null,
-        WindowsStartup? startup = null)
+        Action<string>? onProbe = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!windowsHd && execute && string.IsNullOrWhiteSpace(deviceSerial))
-            throw new ArgumentException("请先选择安卓设备。");
-        if (!windowsHd && (targetWindow is not null || onWindow is not null))
-            throw new ArgumentException("只有高清版模式可以选择或查询游戏窗口。");
-        if (onWindow is not null && (execute || targetWindow is not null))
-            throw new ArgumentException("查找窗口不能同时启动任务或指定窗口。");
-        var launch = category == "launch";
-        if (startup is not null && (!windowsHd || !execute || onWindow is not null || (category != "daily" && !launch)))
-            throw new ArgumentException("高清版启动配置仅用于执行 Windows 日常或启动到标题页。");
-        if (launch && (!windowsHd || !execute || targetWindow is not null || batch is not null ||
-                       dailyQueue is not null || !string.IsNullOrEmpty(solutionId) ||
-                       startup is not { Route: "launcher" or "sevo" or "mumu", Restart: false, Close: false }))
-            throw new ArgumentException("仅启动游戏需要独立的高清版启动操作。");
-        var probeLauncher = windowsHd && !execute && onWindow is null && targetWindow is null &&
-            category == "puzzle" && onProbe is not null;
-        if (windowsHd && onWindow is null && targetWindow is null && startup is null && !probeLauncher && !launch)
-            throw new ArgumentException("请先选择高清版游戏窗口。");
-
+        var (projectRoot, pythonPath) = runtime;
+        var stopFile = Path.Combine(Path.GetTempPath(), $"maasvwb-{Guid.NewGuid():N}.stop");
+        var arguments = request.BuildArguments(target, stopFile, saveDraw);
+        var daily = request is AutomationRequest.Execute { Category: "daily" };
         var bundledRunner = string.Equals(
             Path.GetFileNameWithoutExtension(pythonPath),
             "MaaSVWB.Runner",
@@ -134,7 +108,6 @@ public sealed class AutomationService : IDisposable
         {
             throw new FileNotFoundException("找不到 tools/run_android.py。", scriptPath);
         }
-        var stopFile = Path.Combine(Path.GetTempPath(), $"maasvwb-{Guid.NewGuid():N}.stop");
 
         var startInfo = new ProcessStartInfo
         {
@@ -152,7 +125,7 @@ public sealed class AutomationService : IDisposable
         startInfo.Environment["MAASVWB_ROOT"] = Path.GetFullPath(projectRoot);
         if (!bundledRunner)
         {
-            if (windowsHd)
+            if (target.WindowsHd)
             {
                 // Isolated mode ignores PYTHONUTF8 and PYTHONIOENCODING.
                 startInfo.ArgumentList.Add("-I");
@@ -161,92 +134,7 @@ public sealed class AutomationService : IDisposable
             }
             startInfo.ArgumentList.Add(scriptPath);
         }
-        if (windowsHd)
-        {
-            startInfo.ArgumentList.Add("--platform");
-            startInfo.ArgumentList.Add("windows");
-            startup?.AddArguments(startInfo.ArgumentList);
-            if (targetWindow is not null)
-            {
-                startInfo.ArgumentList.Add("--hwnd");
-                startInfo.ArgumentList.Add(targetWindow.Handle.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                startInfo.ArgumentList.Add("--window-pid");
-                startInfo.ArgumentList.Add(targetWindow.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            }
-            if (onWindow is not null)
-                startInfo.ArgumentList.Add("--list-windows");
-            if (probeLauncher)
-                startInfo.ArgumentList.Add("--probe-launcher");
-        }
-        else
-        {
-            if (!string.IsNullOrWhiteSpace(adbPath))
-            {
-                startInfo.ArgumentList.Add("--adb");
-                startInfo.ArgumentList.Add(adbPath);
-            }
-            if (!string.IsNullOrWhiteSpace(deviceSerial))
-            {
-                startInfo.ArgumentList.Add("--serial");
-                startInfo.ArgumentList.Add(deviceSerial);
-            }
-        }
-        startInfo.ArgumentList.Add("--task");
-        startInfo.ArgumentList.Add(category);
-        var daily = category == "daily";
-        if (daily)
-        {
-            if (dailyQueue is null || !dailyQueue.Valid() || dailyQueue.Tasks.Length == 0)
-                throw new ArgumentException("请选择有效的日常任务。");
-            startInfo.ArgumentList.Add("--daily-tasks");
-            startInfo.ArgumentList.Add(string.Join(",", dailyQueue.Tasks));
-            startInfo.ArgumentList.Add("--refresh-strategy");
-            startInfo.ArgumentList.Add(dailyQueue.RefreshStrategy);
-            startInfo.ArgumentList.Add("--max-matches");
-            startInfo.ArgumentList.Add(dailyQueue.MaxMatches.ToString());
-            startInfo.ArgumentList.Add("--run-minutes");
-            startInfo.ArgumentList.Add(dailyQueue.RunMinutes.ToString());
-            if (dailyQueue.AutoStart && !windowsHd) startInfo.ArgumentList.Add("--auto-start");
-        }
-        else if (batch is not null)
-        {
-            startInfo.ArgumentList.Add("--batch");
-            startInfo.ArgumentList.Add(string.Join(",", batch));
-        }
-        else if (string.Equals(category, "dungeon", StringComparison.OrdinalIgnoreCase))
-        {
-            startInfo.ArgumentList.Add("--profile");
-            startInfo.ArgumentList.Add(solutionId);
-            startInfo.ArgumentList.Add("--battle-count");
-            startInfo.ArgumentList.Add(battleCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        }
-        else if (!launch && !string.Equals(category, "tracker", StringComparison.OrdinalIgnoreCase))
-        {
-            startInfo.ArgumentList.Add("--solution");
-            startInfo.ArgumentList.Add(solutionId);
-        }
-        if (execute)
-        {
-            startInfo.ArgumentList.Add("--execute");
-        }
-        if (skipCompleted && category == "puzzle" && batch is null)
-        {
-            startInfo.ArgumentList.Add("--skip-completed");
-        }
-        if (saveDraw)
-        {
-            startInfo.ArgumentList.Add("--save-draw");
-        }
-        if (category is "dungeon" or "tracker" && !string.IsNullOrWhiteSpace(deckCode))
-        {
-            startInfo.ArgumentList.Add("--deck-code");
-            startInfo.ArgumentList.Add(deckCode);
-        }
-        if (execute)
-        {
-            startInfo.ArgumentList.Add("--stop-file");
-            startInfo.ArgumentList.Add(stopFile);
-        }
+        foreach (var argument in arguments) startInfo.ArgumentList.Add(argument);
 
         var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
         process.OutputDataReceived += (_, args) =>
@@ -288,9 +176,9 @@ public sealed class AutomationService : IDisposable
                 _process = process;
                 // Give only this foreground-enabled child the right to ask for
                 // focus. Python still verifies the actual foreground and hit target.
-                if (windowsHd && startup?.Foreground == true)
+                if (target.WindowsHd && target.Startup?.Foreground == true)
                     AllowSetForegroundWindow(process.Id);
-                _stopFile = execute ? stopFile : null;
+                _stopFile = request.IsExecution ? stopFile : null;
                 _stopRequested = false;
                 _stopTask = null;
             }
