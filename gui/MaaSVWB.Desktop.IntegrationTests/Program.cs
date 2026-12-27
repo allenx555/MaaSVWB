@@ -22,6 +22,10 @@ internal static class Program
         var tests = new (string Name, Func<Task> Run)[]
         {
             ("arguments and Python events", ArgumentsAndEvents),
+            ("Windows HD listing and read-only connection without ADB", WindowsHd),
+            ("Windows HD admin flags and launch-only command", WindowsAdmin),
+            ("Windows HD daily route selection without a running client", WindowsStartupRoutes),
+            ("HD settings preserve the selected route and isolate title-only launches", WindowsTitleRoutes),
             ("daily queue, strategy, deduplication and partial outcome", Daily),
             ("calendar trigger and one batch process", ScheduleAndBatch),
             ("puzzle and tracker CLI routing", CategoryRouting),
@@ -87,6 +91,161 @@ internal static class Program
         await fixture.AssertStopped();
     }
 
+    private static async Task WindowsHd()
+    {
+        using var fixture = new Fixture("normal");
+        var found = new List<GameWindow>();
+        string? summary = null;
+        var service = fixture.Service;
+        var result = await service.RunAsync(fixture.Root, _python, "ignored.exe", "android", "puzzle", "",
+            false, false, false, _ => { }, windowsHd: true, onWindow: found.Add);
+        Check(result == 0 && found.Single() == new GameWindow(0x12345, 234), "Window event lost");
+        using var search = fixture.Arguments();
+        var query = search.RootElement;
+        Check(query.GetProperty("list_windows").GetBoolean() && query.GetProperty("adb").ValueKind == JsonValueKind.Null
+            && query.GetProperty("serial").ValueKind == JsonValueKind.Null, "Discovery leaked ADB arguments");
+
+        result = await service.RunAsync(fixture.Root, _python, "ignored.exe", "android", "puzzle", "",
+            false, false, false, _ => { }, windowsHd: true, targetWindow: found.Single(),
+            onProbe: value => summary = value);
+        using var probe = fixture.Arguments();
+        var target = probe.RootElement;
+        Check(result == 0 && summary == "1280×720 · OCR 2 处文字", "Connection summary lost");
+        Check(target.GetProperty("platform").GetString() == "windows" &&
+            target.GetProperty("hwnd").GetInt64() == 0x12345 && target.GetProperty("window_pid").GetInt32() == 234 &&
+            !target.GetProperty("execute").GetBoolean() && target.GetProperty("serial").ValueKind == JsonValueKind.Null &&
+            target.GetProperty("adb").ValueKind == JsonValueKind.Null, "Wrong Windows target or unsafe probe");
+        result = await service.RunAsync(fixture.Root, _python, "ignored.exe", "android", "puzzle", "",
+            false, false, false, _ => { }, windowsHd: true, onProbe: value => summary = value);
+        Check(result == 0 && summary == "仅检查启动器", "Launcher-only probe did not use its read-only route");
+    }
+
+    private static async Task WindowsAdmin()
+    {
+        using var fixture = new Fixture("normal");
+        var exe = Path.Combine(fixture.Root, "MaaSVWB.exe");
+        var request = WindowsHdAdmin.ElevationRequest(exe, false, false);
+        Check(request.UseShellExecute && request.Verb == "runas" && request.FileName == exe &&
+            request.WorkingDirectory == fixture.Root && request.ArgumentList.SequenceEqual(["--windows", "--require-admin"]),
+            "Elevation not restricted to the independent Windows apphost");
+        var launch = WindowsHdAdmin.ElevationRequest(exe, true, true);
+        Check(launch.ArgumentList.SequenceEqual(["--windows", "--require-admin", "--start-game", "--launcher-foreground"]),
+            "Launch-only flags lost");
+        try
+        {
+            WindowsHdAdmin.ElevationRequest(Path.Combine(fixture.Root, "other.exe"), false, false);
+            throw new Exception("Unexpected elevation target accepted");
+        }
+        catch (InvalidOperationException) { }
+        var result = await fixture.Service.RunAsync(fixture.Root, _python, "ignored.exe", "other-session",
+            "launch", "", true, false, false, _ => { }, windowsHd: true, startup: new("launcher", Foreground: true));
+        using var received = fixture.Arguments();
+        var args = received.RootElement;
+        Check(result == 0 && args.GetProperty("task").GetString() == "launch" &&
+            args.GetProperty("launcher_foreground").GetBoolean() && args.GetProperty("execute").GetBoolean() &&
+            args.GetProperty("adb").ValueKind == JsonValueKind.Null && args.GetProperty("serial").ValueKind == JsonValueKind.Null &&
+            args.GetProperty("windows_start").GetString() == "launcher" &&
+            args.GetProperty("daily_tasks").ValueKind == JsonValueKind.Null, "Launch-only route leaked another action");
+    }
+
+    private static async Task WindowsStartupRoutes()
+    {
+        using var fixture = new Fixture("normal");
+        var local = Path.Combine(fixture.Root, "游戏 入口.lnk");
+        var cli = Path.Combine(fixture.Root, "mumu-cli.exe");
+        foreach (var config in new WindowsStartup[] {
+            new("running"), new("launcher", Foreground: true),
+            new("entry", local, Restart: true, Close: true), new("mumu", cli, "4"),
+            new("sevo", Path.Combine(fixture.Root, "游戏 目录", "sevo.exe"), Restart: true, Close: true)
+        })
+        {
+            var result = await fixture.Service.RunAsync(fixture.Root, _python, "ignore.exe", "other-session",
+                "daily", "selection", true, false, false, _ => { },
+                dailyQueue: new DailyQueue(["scan_missions"], "random_only", 1, 15),
+                windowsHd: true, startup: config);
+            using var received = fixture.Arguments();
+            var args = received.RootElement;
+            Check(result == 0 && args.GetProperty("windows_start").GetString() == config.Route, "Lost route");
+            Check(args.GetProperty("daily_tasks").GetString() == "scan_missions" &&
+                args.GetProperty("run_minutes").GetInt32() == 15, "Lost Windows daily queue");
+            Check(args.GetProperty("adb").ValueKind == JsonValueKind.Null &&
+                args.GetProperty("serial").ValueKind == JsonValueKind.Null, "Unexpected Android selection");
+            Check(args.GetProperty("windows_entry").GetString() == (config.Entry == "" ? null : config.Entry),
+                "Launch entry path mismatch");
+            Check(args.GetProperty("mumu_index").ToString() == config.Instance, "Unexpected MuMu index");
+            Check(args.GetProperty("windows_restart").GetBoolean() == config.Restart &&
+                args.GetProperty("windows_close").GetBoolean() == config.Close &&
+                args.GetProperty("launcher_foreground").GetBoolean() == config.Foreground, "Launch flags changed");
+        }
+        try
+        {
+            await fixture.Service.RunAsync(fixture.Root, _python, "", "", "daily", "scan", false, false, false,
+                _ => { }, windowsHd: true, startup: new("mumu", cli, "4"));
+            throw new InvalidOperationException("Read-only probe accepted launch flags");
+        }
+        catch (ArgumentException) { }
+    }
+
+    private static async Task WindowsTitleRoutes()
+    {
+        using var fixture = new Fixture("normal");
+        var path = Path.Combine(fixture.Root, "游戏 目录", "sevo.exe");
+        var cli = Path.Combine(fixture.Root, "MuMu Player", "mumu-cli.exe");
+        var view = new WindowsStartupViewModel(new FrontendSettings { LauncherForeground = true,
+            SevoPath = path, MuMuCli = cli, MuMuIndex = "4", WindowsRestart = true, WindowsClose = true });
+        Check(view.ForDaily() is null && view.ForTitle().Route == "launcher", "Default enabled an external entry");
+        Check(view.Options.Take(3).Select(x => x.Id).SequenceEqual([2, 4, 5]), "Primary routes are not grouped");
+        Check(new WindowsStartupViewModel(new FrontendSettings { WindowsStartupIndex = 99 }).ForDaily() is null,
+            "Unknown mode enabled a launch");
+        Task<int> Launch(WindowsStartup startup) =>
+            fixture.Service.RunAsync(fixture.Root, _python, "unused.exe", "other-session",
+                "launch", "", true, false, false, _ => { }, windowsHd: true, startup: startup);
+
+        foreach (var choice in view.Options)
+        {
+            view.Selected = choice;
+            var saved = new FrontendSettings();
+            view.SaveTo(saved);
+            var restored = new WindowsStartupViewModel(saved);
+            Check(restored.Selected == choice && saved.MuMuCli == cli && saved.SevoPath == path,
+                "The saved selection or independent paths changed");
+            var daily = restored.ForDaily();
+            var title = restored.ForTitle();
+            string?[] expectedRoutes = [null, "running", "launcher", "entry", "mumu", "sevo"];
+            Check(daily?.Route == expectedRoutes[choice.Id], "Legacy settings changed meaning");
+            if (choice.Id is not (2 or 4 or 5))
+            {
+                Check(title.Route == "launcher" && title.Entry == "", "Unexpected external title launch");
+                continue;
+            }
+            Check(daily == (title with { Restart = true, Close = true }), "Daily options leaked or were lost");
+            Check(await Launch(title) == 0, "Title launch arguments rejected");
+            using var received = fixture.Arguments();
+            var args = received.RootElement;
+            Check(args.GetProperty("task").GetString() == "launch" && args.GetProperty("execute").GetBoolean() &&
+                args.GetProperty("windows_start").GetString() == title.Route &&
+                args.GetProperty("windows_entry").GetString() == (choice.Id == 5 ? path : choice.Id == 4 ? cli : null) &&
+                args.GetProperty("mumu_index").ToString() == (choice.Id == 4 ? "4" : "") &&
+                args.GetProperty("launcher_foreground").GetBoolean() == (choice.Id != 5) &&
+                !args.GetProperty("windows_restart").GetBoolean() && !args.GetProperty("windows_close").GetBoolean() &&
+                new[] { "daily_tasks", "adb", "serial" }.All(key =>
+                    args.GetProperty(key).ValueKind == JsonValueKind.Null), "Title launch arguments changed");
+        }
+        var sevo = new WindowsStartup("sevo", path);
+        foreach (var invalid in new[] { sevo with { Entry = "" }, sevo with { Entry = Path.ChangeExtension(path, ".lnk") },
+            sevo with { Instance = "0" }, sevo with { Foreground = true }, sevo with { Restart = true },
+            sevo with { Close = true }, new WindowsStartup("mumu", cli), new WindowsStartup("mumu", path, "0"),
+            new WindowsStartup("entry", path) })
+        {
+            try
+            {
+                await Launch(invalid);
+                throw new InvalidOperationException("Invalid launch configuration accepted");
+            }
+            catch (ArgumentException) { }
+        }
+    }
+
     private static async Task Daily()
     {
         using var fixture = new Fixture("daily");
@@ -147,6 +306,8 @@ internal static class Program
         Check(!restored.HasSelection, "Empty queue was still enabled");
         var empty = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }), fixture.Root);
         Check(!empty.HasSelection, "Empty queue unexpectedly restored defaults");
+        var windows = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }), fixture.Root, true);
+        Check(windows.Snapshot().Tasks.SequenceEqual(["login_rewards"]), "Android choices leaked into Windows");
         await fixture.AssertStopped();
         using var single = new Fixture("daily");
         await single.Service.RunAsync(single.Root, _python, "", "test", "daily", "selection",

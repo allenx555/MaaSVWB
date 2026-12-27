@@ -43,6 +43,7 @@ SOFTWARE.
 - **Python** — Python Software Foundation License — <https://www.python.org/psf/license/>
 - **NumPy** — BSD-3-Clause and bundled third-party licenses — <https://numpy.org/>
 - **Pillow** — MIT-CMU — <https://python-pillow.github.io/>
+- **comtypes** — MIT — <https://github.com/enthought/comtypes>
 - **PyInstaller bootloader** — GPL-2.0-or-later with the PyInstaller bootloader exception —
   <https://pyinstaller.org/en/stable/license.html>
 

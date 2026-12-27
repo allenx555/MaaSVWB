@@ -10,6 +10,16 @@ public sealed class FrontendSettings
 
     public string DeviceSerial { get; set; } = string.Empty;
 
+    public bool WindowsHd { get; set; }
+    public int WindowsStartupIndex { get; set; }
+    public string WindowsEntry { get; set; } = string.Empty;
+    public string SevoPath { get; set; } = string.Empty;
+    public string MuMuCli { get; set; } = string.Empty;
+    public string MuMuIndex { get; set; } = string.Empty;
+    public bool LauncherForeground { get; set; }
+    public bool WindowsRestart { get; set; }
+    public bool WindowsClose { get; set; }
+
     public bool SaveDraw { get; set; }
 
     public int DungeonBattleCount { get; set; } = 1;

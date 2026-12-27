@@ -2,10 +2,10 @@ namespace MaaSVWB.Desktop.Services;
 
 public static class ProjectLocator
 {
-    public static string FindProjectRoot()
+    public static string FindProjectRoot(bool useEnvironment = true)
     {
         var configured = Environment.GetEnvironmentVariable("MAASVWB_ROOT");
-        if (IsProjectRoot(configured))
+        if (useEnvironment && IsProjectRoot(configured))
         {
             return Path.GetFullPath(configured!);
         }

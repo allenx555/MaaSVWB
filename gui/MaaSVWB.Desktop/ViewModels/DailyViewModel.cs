@@ -97,11 +97,11 @@ public sealed class DailyViewModel : ViewModelBase
     }
 
     public DailyViewModel(string root, Func<DailyQueue, Task> start, RelayCommand stop,
-        string? folder = null, Func<ScheduleTarget>? target = null)
+        string? folder = null, bool windowsHd = false, Func<ScheduleTarget>? target = null)
     {
         _start = start;
         var baseFolder = folder ?? Path.GetDirectoryName(SettingsStore.SettingsPath)!;
-        _folder = baseFolder;
+        _folder = windowsHd ? Path.Combine(baseFolder, "windows") : baseFolder;
         Stop = stop;
         Start = new AsyncCommand(() => Begin(Snapshot()));
         try
@@ -114,7 +114,7 @@ public sealed class DailyViewModel : ViewModelBase
             RefreshStrategies = data.GetProperty("refresh_strategies").Deserialize<DailyRefresh[]>(DailyEvent.Json) ?? [];
             _strategy = RefreshStrategies.First();
             foreach (var task in data.GetProperty("tasks").Deserialize<DailyDefinition[]>(DailyEvent.Json) ?? [])
-                Items.Add(new DailyItem(this, task) { Enabled = task.Enabled });
+                Items.Add(new DailyItem(this, task) { Enabled = windowsHd ? task.Id == "login_rewards" : task.Enabled });
             if (File.Exists(ListPath))
             {
                 try
@@ -130,7 +130,7 @@ public sealed class DailyViewModel : ViewModelBase
                 }
             }
             _changing = false;
-            if (target is not null)
+            if (!windowsHd && target is not null)
                 Schedule = new ScheduleViewModel(baseFolder, target, this);
             if (File.Exists(LastResult) &&
                 JsonSerializer.Deserialize<DailyEvent>(File.ReadAllText(LastResult), DailyEvent.Json) is { } last)

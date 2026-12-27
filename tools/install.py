@@ -92,6 +92,12 @@ def install_chores():
         licenses_path / "PyInstaller-COPYING.txt",
     )
 
+    if sys.platform == "win32":
+        copy_distribution_license(
+            "comtypes",
+            ".dist-info/licenses/LICENSE.txt",
+            licenses_path / "comtypes-LICENSE.txt",
+        )
     python_license = Path(sys.base_prefix) / "LICENSE.txt"
     if python_license.is_file():
         shutil.copy2(python_license, licenses_path / "Python-LICENSE.txt")

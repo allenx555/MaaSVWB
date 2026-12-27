@@ -15,13 +15,17 @@ public static class SettingsStore
         "MaaSVWB",
         "settings.json");
 
-    public static FrontendSettings Load()
+    private static string ProfilePath(bool windowsProfile) =>
+        windowsProfile ? Path.ChangeExtension(SettingsPath, "windows.json") : SettingsPath;
+
+    public static FrontendSettings Load(bool windowsProfile = false)
     {
+        var path = ProfilePath(windowsProfile);
         FrontendSettings settings;
         try
         {
-            settings = File.Exists(SettingsPath)
-                ? JsonSerializer.Deserialize<FrontendSettings>(File.ReadAllText(SettingsPath), JsonOptions)
+            settings = File.Exists(path)
+                ? JsonSerializer.Deserialize<FrontendSettings>(File.ReadAllText(path), JsonOptions)
                     ?? new FrontendSettings()
                 : new FrontendSettings();
         }
@@ -40,17 +44,17 @@ public static class SettingsStore
         {
             settings.PythonPath = ProjectLocator.FindPython(settings.ProjectRoot);
         }
-        if (string.IsNullOrWhiteSpace(settings.AdbPath))
+        if (!windowsProfile && string.IsNullOrWhiteSpace(settings.AdbPath))
         {
             settings.AdbPath = ProjectLocator.FindAdb();
         }
         return settings;
     }
 
-    public static void Save(FrontendSettings settings)
+    public static void Save(FrontendSettings settings, bool windowsProfile = false)
     {
         var directory = Path.GetDirectoryName(SettingsPath)!;
         Directory.CreateDirectory(directory);
-        File.WriteAllText(SettingsPath, JsonSerializer.Serialize(settings, JsonOptions));
+        File.WriteAllText(ProfilePath(windowsProfile), JsonSerializer.Serialize(settings, JsonOptions));
     }
 }

@@ -1,0 +1,171 @@
+"""Attach to an already running Shadowverse HD client. Never start or focus it."""
+from __future__ import annotations
+
+import ctypes
+from ctypes import wintypes
+from dataclasses import dataclass
+import os
+from pathlib import PureWindowsPath
+import sys
+import time
+
+import numpy as np
+from maa.controller import Win32Controller
+from maa.define import MaaWin32InputMethodEnum as Input, MaaWin32ScreencapMethodEnum as Capture
+from maa.toolkit import Toolkit
+
+
+GAME_TITLE = "MuMu模拟器x影之诗高清版"
+GAME_CLASS = "UnityWndClass"
+
+
+@dataclass(frozen=True)
+class GameWindow:
+    hwnd: int
+    pid: int
+
+    @property
+    def address(self) -> str:
+        return f"win32:{self.pid}:{self.hwnd}"
+
+    @property
+    def name(self) -> str:
+        return f"{GAME_TITLE} (PID {self.pid}, HWND {self.hwnd:#x})"
+
+
+def _owner(hwnd: int) -> int:
+    pid = wintypes.DWORD()
+    ctypes.windll.user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
+    return pid.value
+
+
+def process_path(pid: int) -> str:
+    kernel = ctypes.windll.kernel32
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return ""
+    try:
+        buffer = ctypes.create_unicode_buffer(32768)
+        size = wintypes.DWORD(len(buffer))
+        if not kernel.QueryFullProcessImageNameW(wintypes.HANDLE(handle), 0, buffer, ctypes.byref(size)):
+            return ""
+        return buffer.value
+    finally:
+        kernel.CloseHandle(wintypes.HANDLE(handle))
+
+
+def integrity_level(pid: int) -> int | None:
+    """Read the integrity RID for a local process, without changing permissions."""
+    if sys.platform != "win32":
+        return None
+    kernel = ctypes.windll.kernel32
+    security = ctypes.windll.advapi32
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    handle = kernel.OpenProcess(0x1000, False, pid)
+    if not handle:
+        return None
+    token = wintypes.HANDLE()
+    try:
+        if not security.OpenProcessToken(wintypes.HANDLE(handle), 8, ctypes.byref(token)):  # TOKEN_QUERY
+            return None
+        size = wintypes.DWORD()
+        security.GetTokenInformation(token, 25, None, 0, ctypes.byref(size))  # TokenIntegrityLevel
+        if not size.value:
+            return None
+        label = ctypes.create_string_buffer(size.value)
+        if not security.GetTokenInformation(token, 25, label, size, ctypes.byref(size)):
+            return None
+        sid = ctypes.c_void_p.from_buffer(label)
+        security.GetSidSubAuthority.restype = ctypes.POINTER(wintypes.DWORD)
+        return security.GetSidSubAuthority(sid, 0)[0]
+    finally:
+        if token:
+            kernel.CloseHandle(token)
+        kernel.CloseHandle(wintypes.HANDLE(handle))
+
+
+def input_restriction(window: GameWindow) -> str:
+    """Report the integrity mismatch without requesting different privileges."""
+    source, target = integrity_level(os.getpid()), integrity_level(window.pid)
+    if source is None or target is None:
+        return " · 仅可读取（无法确认输入权限）"
+    if source < target:
+        return f" · 仅可读取（完整性级别 Runner {source}，目标 {target}）"
+    return ""
+
+
+def input_allowed(window: GameWindow) -> bool:
+    return not input_restriction(window)
+
+
+def game_windows() -> list[GameWindow]:
+    if sys.platform != "win32":
+        raise RuntimeError("Windows 高清版连接仅适用于 Windows。")
+    matches: list[GameWindow] = []
+    for window in Toolkit.find_desktop_windows():
+        if window.class_name != GAME_CLASS or window.window_name != GAME_TITLE:
+            continue
+        hwnd = window.hwnd if isinstance(window.hwnd, int) else window.hwnd.value
+        if not hwnd:
+            continue
+        pid = _owner(hwnd)
+        # The official launcher can rename its running Unity image to .o.
+        if pid and PureWindowsPath(process_path(pid)).name.casefold() in {
+            GAME_TITLE.casefold() + ext for ext in (".exe", ".o")
+        }:
+            matches.append(GameWindow(hwnd, pid))
+    return matches
+
+
+def choose_window(hwnd: int | None = None, pid: int | None = None) -> GameWindow:
+    candidates = game_windows()
+    if hwnd is not None:
+        candidates = [w for w in candidates if w.hwnd == hwnd and (pid is None or w.pid == pid)]
+        if not candidates:
+            raise RuntimeError("所选高清版窗口已关闭或发生变化，请刷新窗口后重试。")
+    if not candidates:
+        raise RuntimeError("未找到影之诗高清版游戏窗口。请打开游戏本体（仅启动器不够），再刷新窗口。")
+    if len(candidates) != 1:
+        raise RuntimeError("检测到多个高清版窗口，请选择窗口或指定 --hwnd：" +
+                           "、".join(w.name for w in candidates))
+    return candidates[0]
+
+
+def check_window(window: GameWindow) -> None:
+    if _owner(window.hwnd) != window.pid:
+        raise RuntimeError("高清版窗口已关闭或发生变化，请重新连接。")
+    if ctypes.windll.user32.IsIconic(wintypes.HWND(window.hwnd)):
+        raise RuntimeError("高清版窗口已最小化，请还原窗口后重试。")
+
+
+def valid_frame(image: np.ndarray | None) -> bool:
+    if image is None or image.ndim != 3 or image.shape[2] < 3 or min(image.shape[:2]) < 2:
+        return False
+    # A successful PrintWindow call can still yield a flat black Unity surface.
+    return float(image[::4, ::4, :3].std(axis=(0, 1)).max()) > 2.0
+
+
+def connect_windows(window: GameWindow, *, mouse: Input = Input.PostMessage,
+                    print_first: bool = False) -> Win32Controller:
+    errors = []
+    methods = (Capture.PrintWindow, Capture.FramePool) if print_first else (Capture.FramePool, Capture.PrintWindow)
+    for method in methods:
+        check_window(window)
+        try:
+            controller = Win32Controller(window.hwnd, method, mouse, Input.PostMessage)
+            if not controller.set_screenshot_target_short_side(720):
+                raise RuntimeError("无法设置截图短边")
+            if not controller.post_connection().wait().succeeded:
+                raise RuntimeError("连接失败")
+            for attempt in range(3):
+                if attempt:
+                    time.sleep(0.2)
+                capture = controller.post_screencap().wait()
+                if capture.succeeded and valid_frame(capture.get()):
+                    print(f"高清版后台截图：{method.name}，鼠标配置：{mouse.name}")
+                    return controller
+            raise RuntimeError("没有有效画面或截图为纯色")
+        except RuntimeError as error:
+            errors.append(f"{method.name}: {error}")
+    raise RuntimeError("高清版后台截图失败，请检查窗口状态和权限。" + "；".join(errors))

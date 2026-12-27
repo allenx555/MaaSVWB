@@ -14,11 +14,16 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            var viewModel = new MainWindowViewModel();
+            var launch = desktop.Args?.Contains("--start-game") == true;
+            var viewModel = new MainWindowViewModel(desktop.Args?.Contains("--windows") == true, launch);
             desktop.MainWindow = new MainWindow
             {
                 DataContext = viewModel,
             };
+            if (launch)
+                desktop.MainWindow.Opened += async (_, _) =>
+                    await viewModel.LaunchWindowsAsync(new("launcher",
+                        Foreground: desktop.Args?.Contains("--launcher-foreground") == true));
             desktop.Exit += (_, _) => viewModel.Dispose();
         }
 

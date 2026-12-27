@@ -6,8 +6,52 @@ using MaaSVWB.Desktop.Models;
 
 namespace MaaSVWB.Desktop.Services;
 
+public sealed record GameWindow(long Handle, int Pid)
+{
+    public override string ToString() => $"PID {Pid} · 0x{Handle:X}";
+}
+
+public sealed record WindowsStartup(string Route, string Entry = "", string Instance = "",
+    bool Foreground = false, bool Restart = false, bool Close = false)
+{
+    public void AddArguments(ICollection<string> args)
+    {
+        if (Route is not ("running" or "launcher" or "entry" or "mumu" or "sevo"))
+            throw new ArgumentException("高清版启动方式无效。");
+        if (Route == "sevo" && (Foreground || Instance != ""))
+            throw new ArgumentException("SEVO 独立启动不能指定前台鼠标或 MuMu 实例。");
+        args.Add("--windows-start");
+        args.Add(Route);
+        if (Route is "entry" or "mumu" or "sevo")
+        {
+            if (string.IsNullOrWhiteSpace(Entry) || !Path.IsPathFullyQualified(Entry) || Entry.StartsWith(@"\\"))
+                throw new ArgumentException("请在设置中指定启动入口的完整路径。");
+            if (Route == "mumu" && !string.Equals(Path.GetFileName(Entry), "mumu-cli.exe", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("请选择 MuMu 安装目录下的 mumu-cli.exe。");
+            if (Route == "sevo" && !string.Equals(Path.GetFileName(Entry), "sevo.exe", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("请选择 SEVO 安装目录下的 sevo.exe。");
+            args.Add("--windows-entry");
+            args.Add(Entry);
+        }
+        if (Route == "mumu")
+        {
+            if (!int.TryParse(Instance, out var index) || index < 0)
+                throw new ArgumentException("请在设置中明确指定 MuMu 实例编号。");
+            args.Add("--mumu-index");
+            args.Add(index.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+        if (Route == "running") return;
+        if (Foreground) args.Add("--launcher-foreground");
+        if (Restart) args.Add("--windows-restart");
+        if (Close) args.Add("--windows-close");
+    }
+}
+
 public sealed class AutomationService : IDisposable
 {
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(int processId);
+
     private readonly object _gate = new();
     private Process? _process;
     private string? _stopFile;
@@ -54,10 +98,30 @@ public sealed class AutomationService : IDisposable
         string? deckCode = null,
         CancellationToken cancellationToken = default,
         DailyQueue? dailyQueue = null,
+        Action<DailyEvent>? onDaily = null,
+        bool windowsHd = false,
+        GameWindow? targetWindow = null,
+        Action<GameWindow>? onWindow = null,
+        Action<string>? onProbe = null,
         string[]? batch = null,
-        Action<DailyEvent>? onDaily = null)
+        WindowsStartup? startup = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (!windowsHd && (targetWindow is not null || onWindow is not null))
+            throw new ArgumentException("只有高清版模式可以选择或查询游戏窗口。");
+        if (onWindow is not null && (execute || targetWindow is not null))
+            throw new ArgumentException("查找窗口不能同时启动任务或指定窗口。");
+        var launch = category == "launch";
+        if (startup is not null && (!windowsHd || !execute || onWindow is not null || (category != "daily" && !launch)))
+            throw new ArgumentException("高清版启动配置仅用于执行 Windows 日常或启动到标题页。");
+        if (launch && (!windowsHd || !execute || targetWindow is not null || batch is not null ||
+                       dailyQueue is not null || !string.IsNullOrEmpty(solutionId) ||
+                       startup is not { Route: "launcher" or "sevo" or "mumu", Restart: false, Close: false }))
+            throw new ArgumentException("仅启动游戏需要独立的高清版启动操作。");
+        var probeLauncher = windowsHd && !execute && onWindow is null && targetWindow is null &&
+            category == "puzzle" && onProbe is not null;
+        if (windowsHd && onWindow is null && targetWindow is null && startup is null && !probeLauncher && !launch)
+            throw new ArgumentException("请先选择高清版游戏窗口。");
 
         var bundledRunner = string.Equals(
             Path.GetFileNameWithoutExtension(pythonPath),
@@ -86,17 +150,44 @@ public sealed class AutomationService : IDisposable
         startInfo.Environment["MAASVWB_ROOT"] = Path.GetFullPath(projectRoot);
         if (!bundledRunner)
         {
+            if (windowsHd)
+            {
+                // Isolated mode ignores PYTHONUTF8 and PYTHONIOENCODING.
+                startInfo.ArgumentList.Add("-I");
+                startInfo.ArgumentList.Add("-X");
+                startInfo.ArgumentList.Add("utf8");
+            }
             startInfo.ArgumentList.Add(scriptPath);
         }
-        if (!string.IsNullOrWhiteSpace(adbPath))
+        if (windowsHd)
         {
-            startInfo.ArgumentList.Add("--adb");
-            startInfo.ArgumentList.Add(adbPath);
+            startInfo.ArgumentList.Add("--platform");
+            startInfo.ArgumentList.Add("windows");
+            startup?.AddArguments(startInfo.ArgumentList);
+            if (targetWindow is not null)
+            {
+                startInfo.ArgumentList.Add("--hwnd");
+                startInfo.ArgumentList.Add(targetWindow.Handle.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                startInfo.ArgumentList.Add("--window-pid");
+                startInfo.ArgumentList.Add(targetWindow.Pid.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+            if (onWindow is not null)
+                startInfo.ArgumentList.Add("--list-windows");
+            if (probeLauncher)
+                startInfo.ArgumentList.Add("--probe-launcher");
         }
-        if (!string.IsNullOrWhiteSpace(deviceSerial))
+        else
         {
-            startInfo.ArgumentList.Add("--serial");
-            startInfo.ArgumentList.Add(deviceSerial);
+            if (!string.IsNullOrWhiteSpace(adbPath))
+            {
+                startInfo.ArgumentList.Add("--adb");
+                startInfo.ArgumentList.Add(adbPath);
+            }
+            if (!string.IsNullOrWhiteSpace(deviceSerial))
+            {
+                startInfo.ArgumentList.Add("--serial");
+                startInfo.ArgumentList.Add(deviceSerial);
+            }
         }
         startInfo.ArgumentList.Add("--task");
         startInfo.ArgumentList.Add(category);
@@ -126,7 +217,7 @@ public sealed class AutomationService : IDisposable
             startInfo.ArgumentList.Add("--battle-count");
             startInfo.ArgumentList.Add(battleCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
-        else if (!string.Equals(category, "tracker", StringComparison.OrdinalIgnoreCase))
+        else if (!launch && !string.Equals(category, "tracker", StringComparison.OrdinalIgnoreCase))
         {
             startInfo.ArgumentList.Add("--solution");
             startInfo.ArgumentList.Add(solutionId);
@@ -159,7 +250,7 @@ public sealed class AutomationService : IDisposable
         {
             if (args.Data is not null)
             {
-                var formatted = FormatOutputLine(args.Data, out var snapshot, daily ? onDaily : null);
+                var formatted = FormatOutputLine(args.Data, out var snapshot, daily ? onDaily : null, onWindow, onProbe);
                 if (snapshot is not null)
                 {
                     TrackerUpdated?.Invoke(this, snapshot);
@@ -192,6 +283,10 @@ public sealed class AutomationService : IDisposable
                     throw new InvalidOperationException("无法启动自动化进程。");
                 }
                 _process = process;
+                // Give only this foreground-enabled child the right to ask for
+                // focus. Python still verifies the actual foreground and hit target.
+                if (windowsHd && startup?.Foreground == true)
+                    AllowSetForegroundWindow(process.Id);
                 _stopFile = execute ? stopFile : null;
                 _stopRequested = false;
                 _stopTask = null;
@@ -295,7 +390,7 @@ public sealed class AutomationService : IDisposable
     }
 
     private static string? FormatOutputLine(string line, out TrackerSnapshot? snapshot,
-        Action<DailyEvent>? onDaily)
+        Action<DailyEvent>? onDaily, Action<GameWindow>? onWindow, Action<string>? onProbe)
     {
         snapshot = null;
         const string prefix = "@maasvwb-event ";
@@ -310,6 +405,15 @@ public sealed class AutomationService : IDisposable
             if (root.TryGetProperty("event", out var eventProp))
             {
                 var eventType = eventProp.GetString();
+                if (eventType == "window_probe" && root.TryGetProperty("message", out var summary))
+                    onProbe?.Invoke(summary.GetString() ?? "");
+                if (eventType == "game_window" && onWindow is not null
+                    && root.TryGetProperty("hwnd", out var handle) && handle.TryGetInt64(out var hwnd) && hwnd > 0
+                    && root.TryGetProperty("pid", out var process) && process.TryGetInt32(out var pid) && pid > 0)
+                {
+                    onWindow(new GameWindow(hwnd, pid));
+                    return null;
+                }
                 if (onDaily is not null && root.TryGetProperty("run_id", out _))
                 {
                     if (root.Deserialize<DailyEvent>(DailyEvent.Json) is { } update)

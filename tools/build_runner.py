@@ -30,6 +30,7 @@ def build(name: str, entry: Path) -> None:
         str(PROJECT_ROOT / "agent"),
         "--collect-all",
         "maa",
+        *(["--hidden-import", "comtypes.client"] if name == "MaaSVWB.Runner" and sys.platform == "win32" else []),
         "--add-data",
         f"{MAA_AGENT_BINARY_PATH}{os.pathsep}MaaAgentBinary",
         "--name",

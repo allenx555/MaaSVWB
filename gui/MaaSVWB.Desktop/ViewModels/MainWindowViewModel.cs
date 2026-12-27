@@ -12,6 +12,9 @@ namespace MaaSVWB.Desktop.ViewModels;
 public sealed class MainWindowViewModel : ViewModelBase, IDisposable
 {
     private readonly AutomationService _automation = new();
+    private readonly bool _windowsProfile;
+    private int _platformIndex;
+    private GameWindow? _selectedWindow;
     private string _projectRoot;
     private string _pythonPath;
     private string _adbPath;
@@ -29,11 +32,16 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     private string _trackerSessionId = string.Empty;
     private long _trackerSequence;
 
-    public MainWindowViewModel()
+    public MainWindowViewModel(bool windowsProfile = false, bool launchOnOpen = false)
     {
-        var settings = SettingsStore.Load();
+        _windowsProfile = windowsProfile;
+        ElevatedHd = windowsProfile && WindowsHdAdmin.IsElevated();
+        var settings = SettingsStore.Load(windowsProfile);
+        _platformIndex = windowsProfile || settings.WindowsHd ? 1 : 0;
+        Startup = new WindowsStartupViewModel(settings);
         _projectRoot = settings.ProjectRoot;
         _pythonPath = settings.PythonPath;
+        if (ElevatedHd) (_projectRoot, _pythonPath) = WindowsHdAdmin.LocalRuntime();
         _adbPath = settings.AdbPath;
         _deviceSerial = settings.DeviceSerial;
         _saveDraw = settings.SaveDraw;
@@ -42,11 +50,12 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
 
         RefreshDevicesCommand = new AsyncCommand(RefreshDevicesAsync, () => !IsBusy);
         TestConnectionCommand = new AsyncCommand(TestConnectionAsync, () => !IsBusy);
+        OpenWindowsAdminCommand = new RelayCommand(OpenWindowsAdmin);
+        LaunchWindowsCommand = new AsyncCommand(() => LaunchWindowsAsync(Startup.ForTitle()));
         DungeonRunCommand = new AsyncCommand(RunDungeonAsync, () => !IsBusy);
         TrackerRunCommand = new AsyncCommand(RunTrackerAsync, () => !IsBusy);
         StopCommand = new RelayCommand(Stop, () => IsBusy);
-        Daily = new DailyViewModel(ProjectRoot, RunDailyAsync, StopCommand,
-            target: () => new ScheduleTarget(ProjectRoot, PythonPath, AdbPath, DeviceSerial));
+        Daily = CreateDailyView();
         SaveSettingsCommand = new RelayCommand(SaveSettings);
         ClearLogCommand = new RelayCommand(() => LogText = string.Empty);
         ParseDeckCodeCommand = new RelayCommand(RebuildInitialTracker, () => !IsBusy);
@@ -56,7 +65,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             new TaskDefinition(
                 "盘面解密",
                 "从列表定位指定关卡，并按人工录入的固定解法自动操作。",
-                "启动前请把模拟器设为 1280×720 横屏并停在盘面解密列表。程序会识别分类、关卡名称和决定按钮，然后进入盘面执行解法。",
+                "请使用 1280×720 横屏画面，停在盘面解密列表。程序会识别分类、关卡名称和决定按钮，然后进入盘面执行解法。",
                 "puzzle",
                 "选择类别",
                 "选择具体解密",
@@ -71,7 +80,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             new TaskDefinition(
                 "对战教程",
                 "识别教程对话、说明弹窗和可操作状态，自动完成已录入流程。",
-                "启动前请把模拟器设为 1280×720 横屏并进入对应教程。程序会在内部跳过对话和说明弹窗，识别可操作状态后继续执行。",
+                "请使用 1280×720 横屏画面，进入对应教程。程序会在内部跳过对话和说明弹窗，识别可操作状态后继续执行。",
                 "tutorial",
                 "选择系列 / 分类",
                 "选择具体教程",
@@ -85,16 +94,53 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         AppendLog($"MaaSVWB 前端已启动，项目目录：{ProjectRoot}");
         _automation.TrackerUpdated += OnTrackerUpdated;
         RebuildInitialTracker();
-        _ = RefreshDevicesAsync();
+        if (!launchOnOpen) _ = RefreshDevicesAsync();
     }
 
     public TaskTabViewModel Puzzle { get; }
 
-    public DailyViewModel Daily { get; }
+    public DailyViewModel Daily { get; private set; }
+
+    private DailyViewModel CreateDailyView() =>
+        new(ProjectRoot, RunDailyAsync, StopCommand, windowsHd: WindowsHd,
+            target: () => new ScheduleTarget(ProjectRoot, PythonPath, AdbPath, DeviceSerial));
 
     public TaskTabViewModel Tutorial { get; }
 
     public ObservableCollection<string> Devices { get; } = [];
+
+    public IReadOnlyList<string> Platforms { get; } = ["安卓模拟器", "Windows 高清版"];
+    public ObservableCollection<GameWindow> Windows { get; } = [];
+    public bool WindowsHd => PlatformIndex == 1;
+    public WindowsStartupViewModel Startup { get; }
+    public bool CanChangePlatform => !_windowsProfile && !IsBusy;
+    public bool ElevatedHd { get; }
+    public string WindowTitle => ElevatedHd ? WindowsHdAdmin.WindowTitle
+        : WindowsHd ? "MaaSVWB · Windows 高清版" : "MaaSVWB";
+    public string RefreshLabel => WindowsHd ? "刷新窗口" : "刷新设备";
+    public string SettingsHint => _windowsProfile
+        ? "本次使用独立的 settings.windows.json，不会改动安卓版设置。"
+        : "设置保存在当前 Windows 用户的 AppData/Roaming/MaaSVWB/settings.json。";
+    public int PlatformIndex
+    {
+        get => _platformIndex;
+        set
+        {
+            if (!CanChangePlatform || value is not (0 or 1) || !SetProperty(ref _platformIndex, value)) return;
+            Daily = CreateDailyView();
+            OnPropertyChanged(nameof(Daily));
+            OnPropertyChanged(nameof(WindowsHd));
+            OnPropertyChanged(nameof(WindowTitle));
+            OnPropertyChanged(nameof(RefreshLabel));
+            _ = RefreshDevicesAsync();
+        }
+    }
+
+    public GameWindow? SelectedWindow
+    {
+        get => _selectedWindow;
+        set => SetProperty(ref _selectedWindow, value);
+    }
 
     public ObservableCollection<TrackerEntry> OwnDeckEntries { get; } = [];
 
@@ -200,6 +246,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             if (SetProperty(ref _isBusy, value))
             {
                 Daily.Idle = !value;
+                OnPropertyChanged(nameof(CanChangePlatform));
                 RefreshDevicesCommand.RaiseCanExecuteChanged();
                 TestConnectionCommand.RaiseCanExecuteChanged();
                 DungeonRunCommand.RaiseCanExecuteChanged();
@@ -214,6 +261,8 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     public AsyncCommand RefreshDevicesCommand { get; }
 
     public AsyncCommand TestConnectionCommand { get; }
+    public RelayCommand OpenWindowsAdminCommand { get; }
+    public AsyncCommand LaunchWindowsCommand { get; }
 
     public AsyncCommand DungeonRunCommand { get; }
     public AsyncCommand TrackerRunCommand { get; }
@@ -264,10 +313,36 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             skipCompleted: false, batch: configured.Select(item => item.Id).ToArray());
     }
 
+    private async Task RefreshWindowsAsync()
+    {
+        var previous = SelectedWindow;
+        SelectedWindow = null;
+        Windows.Clear();
+        var found = new List<GameWindow>();
+        var code = await _automation.RunAsync(ProjectRoot, PythonPath, "", "", "puzzle", "",
+            false, false, false, AppendLog, windowsHd: true, onWindow: found.Add);
+        if (code != 0) throw new InvalidOperationException("查找窗口失败，请检查 Runner 版本。");
+        foreach (var window in found) Windows.Add(window);
+        SelectedWindow = found.Count == 1 ? found[0] : found.FirstOrDefault(w => w == previous);
+    }
+
     private async Task RefreshDevicesAsync()
     {
+        if (IsBusy) return;
+        IsBusy = true;
         try
         {
+            if (WindowsHd)
+            {
+                StatusText = "正在查找高清版…";
+                await RefreshWindowsAsync();
+                StatusText = Windows.Count == 0 ? (Startup.CanLaunchGame ? "等待启动高清版" : "未发现高清版")
+                    : $"已发现 {Windows.Count} 个高清版窗口";
+                AppendLog(Windows.Count == 0
+                    ? "未发现游戏本体。测试连接将只读检查已打开的官方启动器。"
+                    : $"高清版窗口：{string.Join("，", Windows)}");
+                return;
+            }
             StatusText = "正在查找模拟器…";
             var devices = await AdbService.FindDevicesAsync(AdbPath);
             Devices.Clear();
@@ -294,20 +369,66 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             StatusText = "设备发现失败";
             AppendLog($"[错误] {exception.Message}");
         }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private void OpenWindowsAdmin()
+    {
+        if (!WindowsHd || IsBusy || ElevatedHd) return;
+        try
+        {
+            StatusText = WindowsHdAdmin.ShowExisting() ? "高清版管理员窗口已打开，请在该窗口中操作"
+                : WindowsHdAdmin.Request() == 1223 ? "已取消管理员启动，当前窗口保持不变"
+                : "已请求打开独立的高清版管理员窗口";
+        }
+        catch (Exception e)
+        {
+            StatusText = $"管理员启动失败，{e.Message}";
+        }
+        AppendLog(StatusText);
+    }
+
+    public async Task LaunchWindowsAsync(WindowsStartup startup)
+    {
+        if (!WindowsHd || IsBusy) return;
+        IsBusy = true;
+        try
+        {
+            StatusText = "正在启动并检查高清版标题页…";
+            string? scene = null;
+            using var log = WindowsHdAdmin.CreateLaunchLog(ProjectRoot);
+            void Write(string message)
+            {
+                lock (log) log.WriteLine($"[{DateTime.Now:HH:mm:ss}] {message}");
+                AppendLog(message);
+            }
+            Write($"Windows HD elevated={ElevatedHd} foreground={startup.Foreground} route={startup.Route}");
+            var code = await _automation.RunAsync(ProjectRoot, PythonPath, "", "", "launch", "",
+                true, false, false, Write, windowsHd: true, onProbe: message => scene = message,
+                startup: startup);
+            Write($"exit={code}");
+            var stopped = _automation.WasStopped;
+            StatusText = stopped || code == 130 ? "已停止启动" : scene ?? "未确认游戏已就绪，请查看日志";
+            AppendLog(StatusText);
+            if (!stopped) await RefreshWindowsAsync();
+        }
+        catch (Exception e)
+        {
+            StatusText = $"高清版启动检查失败，{e.Message}";
+            AppendLog(StatusText);
+        }
+        finally { IsBusy = false; }
     }
 
     private async Task TestConnectionAsync()
     {
         SaveSettings();
-        var solution = Puzzle.SelectedSolution ?? Tutorial.SelectedSolution;
-        if (solution is null)
-        {
-            AppendLog("[错误] 没有可用于连接测试的解法配置。");
-            return;
-        }
         await RunAutomationAsync(
-            solution.Category,
-            solution.Id,
+            "puzzle",
+            "",
             "连接与截图测试",
             execute: false,
             skipCompleted: false);
@@ -327,6 +448,14 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         {
             return false;
         }
+        var startup = WindowsHd && execute && category == "daily" ? Startup.ForDaily() : null;
+        if (WindowsHd && SelectedWindow is null && ((execute && startup is null) || Windows.Count != 0))
+        {
+            if (category == "daily") Daily.End(-1, false);
+            StatusText = Windows.Count == 0 ? "请刷新窗口" : "请选择高清版窗口";
+            AppendLog(StatusText);
+            return false;
+        }
 
         OwnDeckEntries.Clear();
         OwnDeckTotal = 0;
@@ -341,6 +470,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         AppendLog($"[{DateTime.Now:HH:mm:ss}] {(execute ? "开始任务" : "连接测试")}：{displayName}");
         try
         {
+            string? probe = null;
             var exitCode = await _automation.RunAsync(
                 ProjectRoot,
                 PythonPath,
@@ -353,15 +483,25 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
                 SaveDraw,
                 AppendLog,
                 battleCount,
-                deckCode: category == "daily" || string.IsNullOrWhiteSpace(TrackerDeckCode) ? null : TrackerDeckCode,
+                deckCode: !execute || category == "daily" || string.IsNullOrWhiteSpace(TrackerDeckCode) ? null : TrackerDeckCode,
                 dailyQueue: dailyQueue,
+                onDaily: update => Dispatcher.UIThread.Invoke(() => Daily.Apply(update)),
+                windowsHd: WindowsHd,
+                targetWindow: WindowsHd ? SelectedWindow : null,
+                onProbe: summary => probe = summary,
                 batch: batch,
-                onDaily: update => Dispatcher.UIThread.Invoke(() => Daily.Apply(update)));
+                startup: startup);
             if (category == "daily")
             {
-                StatusText = Daily.End(exitCode, _automation.WasStopped);
+                var stopped = _automation.WasStopped;
+                StatusText = Daily.End(exitCode, stopped);
                 AppendLog(StatusText);
-                return exitCode == 0 && !_automation.WasStopped && Daily.Succeeded;
+                if (startup is not null && !stopped)
+                {
+                    try { await RefreshWindowsAsync(); }
+                    catch (Exception error) { AppendLog($"刷新高清版窗口失败：{error.Message}"); }
+                }
+                return exitCode == 0 && !stopped && Daily.Succeeded;
             }
             if (_automation.WasStopped || exitCode == 130)
             {
@@ -369,7 +509,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
                 AppendLog("任务已停止。");
                 return false;
             }
-            StatusText = exitCode == 0 ? "执行完成" : $"执行失败（退出码 {exitCode}）";
+            StatusText = exitCode == 0 ? (execute ? "执行完成" : probe ?? "连接成功") : $"执行失败（退出码 {exitCode}）";
             AppendLog(exitCode == 0 ? "任务正常结束。" : $"[错误] 进程退出码：{exitCode}");
             return exitCode == 0;
         }
@@ -428,16 +568,19 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
 
     private void SaveSettings()
     {
-        SettingsStore.Save(new FrontendSettings
+        var settings = new FrontendSettings
         {
             ProjectRoot = ProjectRoot,
             PythonPath = PythonPath,
             AdbPath = AdbPath,
             DeviceSerial = DeviceSerial,
+            WindowsHd = WindowsHd,
             SaveDraw = SaveDraw,
             DungeonBattleCount = DungeonBattleCount,
             TrackerDeckCode = TrackerDeckCode,
-        });
+        };
+        Startup.SaveTo(settings);
+        SettingsStore.Save(settings, _windowsProfile);
         StatusText = "设置已保存";
     }
 

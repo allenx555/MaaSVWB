@@ -14,9 +14,11 @@ def main() -> int:
     source = Path((root / "source-root.txt").read_text(encoding="utf-8"))
     sys.path[:0] = [str(source / "tools"), str(source / "agent")]
     # Exercise the real CLI parser and Python event producer consumed by C#.
-    from run_android import parse_args
+    from run_android import configure_utf8_stdio, parse_args
     from runtime.events import emit_deck_update, emit_event
 
+    # Match the runner even with isolated Python, which ignores PYTHONIOENCODING.
+    configure_utf8_stdio()
     args = parse_args()
     mode = (root / "mode.txt").read_text(encoding="utf-8")
     data = vars(args).copy()
@@ -35,6 +37,15 @@ def main() -> int:
                                  stderr=subprocess.DEVNULL)
         (root / "descendant.pid").write_text(str(child.pid), encoding="utf-8")
     emit_event("fixture", "子进程就绪", state="ready")
+    if args.list_windows:
+        emit_event("game_window", "测试窗口", hwnd=0x12345, pid=234)
+        return 0
+    if args.probe_launcher:
+        emit_event("window_probe", "仅检查启动器", scene="启动器")
+        return 0
+    if args.platform == "windows" and not args.execute:
+        emit_event("window_probe", "1280×720 · OCR 2 处文字", text_count=2)
+        return 0
     if mode == "daily":
         stream = dict(protocol=1, run_id="test-run", timestamp="2026-01-01T01:02:03+00:00")
         emit_event("run_started", "开始日常", seq=1, **stream)
