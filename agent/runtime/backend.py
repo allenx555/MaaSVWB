@@ -557,10 +557,11 @@ class MaaBackend:
             time.sleep(interval_ms / 1000)
         return False
 
-    def category_expanded(self, category_box) -> bool | None:
+    def category_expanded(self, category_box, *, frame=_FRAME_UNSET) -> bool | None:
         """根据类别行右侧的上/下箭头判断手风琴是否展开。"""
-        frame = self.capture_frame()
-        if frame is None or frame.ndim < 3:
+        if frame is _FRAME_UNSET:
+            frame = self.capture_frame()
+        if not isinstance(frame, np.ndarray) or frame.ndim < 3:
             return None
 
         arrow_center_x, arrow_y_offset = self.layout.fixed_point(

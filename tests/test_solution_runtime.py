@@ -365,9 +365,10 @@ class SolutionRuntimeTests(unittest.TestCase):
 
     def test_completed_status_requires_both_markers(self) -> None:
         _backend, navigator, _controller = self.make_backend([True, False])
-        name_detail = SimpleNamespace(
+        name_detail = MagicMock(
             hit=True,
             box=SimpleNamespace(x=91, y=447, w=270, h=25),
+            frame=np.zeros((720, 1280, 3)), top=190, bottom=600,
         )
 
         self.assertFalse(navigator.is_puzzle_completed(name_detail))
@@ -452,8 +453,8 @@ class SolutionRuntimeTests(unittest.TestCase):
         visible = SimpleNamespace(x=79, y=300, w=60, h=25)
         navigator.find_in_scroll_list = MagicMock(
             side_effect=[
-                SimpleNamespace(hit=True, box=clipped),
-                SimpleNamespace(hit=True, box=visible),
+                SimpleNamespace(hit=True, box=clipped, frame=object()),
+                SimpleNamespace(hit=True, box=visible, frame=object()),
             ]
         )
         backend.category_expanded = MagicMock(return_value=True)
@@ -462,7 +463,7 @@ class SolutionRuntimeTests(unittest.TestCase):
             {"display_name": "协作②", "pattern": "^协作②$", "scope": "list"},
             (430, 260), (430, 570), 2, ".*熟练运用.*协作.*",
         ))
-        backend.category_expanded.assert_called_once_with(visible)
+        backend.category_expanded.assert_called_once_with(visible, frame=ANY)
         controller.post_swipe.assert_called_once_with(430, 570, 430, 260, 900)
         controller.post_click.assert_not_called()
 
@@ -490,6 +491,74 @@ class SolutionRuntimeTests(unittest.TestCase):
 
         self.assertTrue(result)
         controller.post_click.assert_not_called()
+
+    @patch("runtime.puzzle_navigator.time.sleep")
+    def test_same_name_outside_selected_group_is_never_clicked_or_skipped(self, _sleep):
+        group = {"display_name": "协作②", "pattern": "^协作(②|2)$", "scope": "list"}
+        pattern = ".*学习.*协作.*"
+        for arrow, y in ((None, 215), (True, 215), (True, 505)):
+            with self.subTest(arrow=arrow, y=y):
+                backend, navigator, controller = self.make_backend([])
+                backend.category_expanded = MagicMock(return_value=arrow)
+                next_group = SimpleNamespace(text="协作1", box=[79, 445, 105, 23])
+                header = SimpleNamespace(hit=True, box=SimpleNamespace(x=79, y=300, w=105, h=23),
+                                         all_results=[next_group])
+                row = SimpleNamespace(hit=True, box=SimpleNamespace(x=90, y=y, w=240, h=26))
+
+                def recognize(node, frame, override):
+                    if node == navigator.nodes.category:
+                        return header
+                    self.assertEqual(node, navigator.nodes.name)
+                    self.assertEqual(override[node]["roi"], [55, 323, 490, 122])
+                    return row
+
+                backend.context.run_recognition.side_effect = recognize
+                active = navigator.activate_category(group, (430, 260), (430, 570), 6, pattern)
+                self.assertEqual(active, arrow is True)
+                if active:
+                    self.assertIsNone(navigator.select_puzzle(
+                        pattern, 1135, 500, (430, 260), (430, 570), 6, skip_completed=True))
+                controller.post_click.assert_not_called()
+                controller.post_swipe.assert_not_called()
+
+    @patch("runtime.puzzle_navigator.time.sleep")
+    def test_group_suffix_title_and_both_completion_markers_use_same_frame(self, _sleep):
+        backend, navigator, controller = self.make_backend([])
+        backend.category_expanded = MagicMock(return_value=None)
+        header = SimpleNamespace(hit=True, box=SimpleNamespace(x=79, y=225, w=105, h=23))
+        row = SimpleNamespace(hit=True, box=SimpleNamespace(x=90, y=303, w=260, h=26))
+        group = {"display_name": "护符主教②", "pattern": "^护符主教$", "suffix_pattern": ".*(②|2)$"}
+        pattern = ".*学习.*护符主教.*"
+
+        def recognize(node, frame, override):
+            return row if node == navigator.nodes.name else header
+
+        backend.context.run_recognition.side_effect = recognize
+        self.assertTrue(navigator.activate_category(group, (430, 260), (430, 570), 6, pattern))
+        self.assertEqual(navigator.select_puzzle(
+            pattern, 1135, 500, (430, 260), (430, 570), 6, skip_completed=True), "completed")
+        reads = backend.context.run_recognition.call_args_list[-5:]
+        self.assertEqual([read.args[0] for read in reads], [
+            navigator.nodes.category, navigator.nodes.category, navigator.nodes.name,
+            navigator.nodes.completed, navigator.nodes.reward_claimed])
+        self.assertTrue(all(read.args[1] is reads[0].args[1] for read in reads))
+        controller.post_click.assert_not_called()
+
+    @patch("runtime.puzzle_navigator.time.sleep")
+    def test_unique_title_can_scroll_beyond_a_verified_expanded_group(self, _sleep):
+        backend, navigator, controller = self.make_backend([])
+        backend.category_expanded = MagicMock(return_value=True)
+        header = SimpleNamespace(hit=True, box=SimpleNamespace(x=79, y=225, w=105, h=23))
+        row = SimpleNamespace(hit=True, box=SimpleNamespace(x=90, y=303, w=260, h=26))
+        group = {"display_name": "基本能力①", "pattern": "基本能力(①|1)"}
+        pattern = ".*守护.*疾驰.*"
+        backend.context.run_recognition.side_effect = [
+            header, header, SimpleNamespace(hit=False), row, row, SimpleNamespace(hit=True)]
+        self.assertTrue(navigator.activate_category(group, (430, 260), (430, 570), 6, pattern))
+        self.assertEqual(navigator.select_puzzle(
+            pattern, 1135, 500, (430, 260), (430, 570), 6), "selected")
+        controller.post_swipe.assert_called_once()
+        self.assertEqual(controller.post_click.call_args_list, [call(220, 316), call(1135, 500)])
 
     @patch("runtime.puzzle_navigator.time.sleep")
     def test_category_suffix_is_verified_with_precise_ocr_roi(
@@ -571,7 +640,9 @@ class SolutionRuntimeTests(unittest.TestCase):
         backend.context.run_recognition.side_effect = [
             SimpleNamespace(hit=True, box=category_box),
             SimpleNamespace(hit=True, box=category_box),
+            SimpleNamespace(hit=True, box=category_box),
             SimpleNamespace(hit=True, box=puzzle_box),
+            SimpleNamespace(hit=True, box=category_box),
             SimpleNamespace(hit=True, box=puzzle_box),
         ]
         backend.category_expanded = MagicMock(return_value=False)
