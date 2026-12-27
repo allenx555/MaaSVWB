@@ -4,7 +4,7 @@ from pathlib import Path
 from collections.abc import Mapping
 from typing import Callable
 
-from maa.controller import AdbController
+from maa.controller import AdbController, Controller
 from maa.custom_action import CustomAction
 from maa.resource import Resource
 from maa.tasker import Tasker
@@ -46,8 +46,8 @@ def connect_controller(device, short_side: int = 720) -> AdbController:
 
 def create_tasker(
     project_root: Path,
-    controller: AdbController,
-    action: CustomAction,
+    controller: Controller,
+    action: CustomAction | None = None,
     extra_actions: Mapping[str, CustomAction] | None = None,
 ) -> Tasker:
     resource_root = next(
@@ -67,9 +67,13 @@ def create_tasker(
     bundle = resource.post_bundle(str(resource_root)).wait()
     if not bundle.succeeded:
         raise RuntimeError("资源加载失败，请检查 Pipeline 和 debug 日志")
-    if not resource.register_custom_action("ExecuteSolution", action):
-        raise RuntimeError("注册 ExecuteSolution 自定义动作失败")
-    for name, extra_action in (extra_actions or {}).items():
+    if action is None and extra_actions is None:
+        from actions.registry import instances
+        extra_actions = instances()
+    actions = dict(extra_actions or {})
+    if action is not None:
+        actions["ExecuteSolution"] = action
+    for name, extra_action in actions.items():
         if not resource.register_custom_action(name, extra_action):
             raise RuntimeError(f"注册 {name} 自定义动作失败")
 

@@ -62,6 +62,7 @@ class RunAndroidTests(unittest.TestCase):
 
                 with ExitStack() as stack:
                     stack.enter_context(patch("sys.argv", ["run_android", "--execute", "--stop-file", str(stop_file)]))
+                    stack.enter_context(patch("run_android.data_directory", return_value=Path(temporary)))
                     stack.enter_context(patch("run_android.configure_utf8_stdio"))
                     stack.enter_context(patch("run_android.Toolkit.init_option"))
                     stack.enter_context(patch("run_android.choose_device"))
@@ -95,6 +96,7 @@ class RunAndroidTests(unittest.TestCase):
             tasker.post_stop.side_effect = stop
             with ExitStack() as stack:
                 stack.enter_context(patch("sys.argv", ["run_android", "--execute", "--stop-file", str(stop_file)]))
+                stack.enter_context(patch("run_android.data_directory", return_value=Path(temporary)))
                 for name in ("configure_utf8_stdio", "Toolkit.init_option", "choose_device", "connect_controller", "emit_event"):
                     stack.enter_context(patch("run_android." + name))
                 stack.enter_context(patch("run_android.save_screenshot", return_value=(1280, 720)))

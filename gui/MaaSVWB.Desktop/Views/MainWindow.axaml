@@ -31,6 +31,9 @@
     </Border>
 
     <TabControl Grid.Row="1" Classes="mainTabs">
+      <TabItem Header="日常">
+        <views:DailyView DataContext="{Binding Daily}" />
+      </TabItem>
       <TabItem Header="盘面解密">
         <views:TaskTabView DataContext="{Binding Puzzle}" />
       </TabItem>

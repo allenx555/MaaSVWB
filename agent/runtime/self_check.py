@@ -6,9 +6,10 @@ from pathlib import Path
 
 from maa.resource import Resource
 
-from actions.execute_dungeon import ExecuteDungeon
-from actions.execute_solution import ExecuteSolution
-from actions.execute_tracker import ExecuteDeckTracker
+from actions.registry import instances
+from daily.observation import Reader
+from daily.tasks import HANDLERS
+from routine.config import Catalog
 from battle_engine.repository import BattleProfileRepository, CardCatalogRepository
 from solution_engine.layout import BoardLayout
 from solution_engine.repository import SolutionRepository
@@ -49,8 +50,9 @@ def check_runtime(project_root: Path, role: str) -> dict:
         if not data.get("items"):
             raise RuntimeError(f"Empty catalog: {category}")
 
-    actions = {"ExecuteSolution": ExecuteSolution(), "ExecuteDungeon": ExecuteDungeon(),
-               "ExecuteDeckTracker": ExecuteDeckTracker()}
+    Catalog(root, set(HANDLERS))
+    Reader(resource_root / "layouts" / "daily.json")
+    actions = instances()
     if role == "runner":
         resource = Resource()
         if not resource.post_bundle(str(resource_root)).wait().succeeded:

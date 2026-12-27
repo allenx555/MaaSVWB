@@ -44,7 +44,7 @@ class SelfCheckTests(unittest.TestCase):
             instance = resource.return_value
             instance.post_bundle.assert_called_once_with(str(root / "resource"))
             self.assertEqual({call.args[0] for call in instance.register_custom_action.call_args_list},
-                             {"ExecuteSolution", "ExecuteDungeon", "ExecuteDeckTracker"})
+                             {"ExecuteSolution", "ExecuteDungeon", "ExecuteDeckTracker", "ExecuteRoutine"})
             emit.assert_called_once()
 
     def test_missing_model_or_corrupt_profile_fails_before_native_load(self):

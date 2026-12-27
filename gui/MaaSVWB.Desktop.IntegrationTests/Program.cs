@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using MaaSVWB.Desktop.Models;
 using MaaSVWB.Desktop.Services;
+using MaaSVWB.Desktop.ViewModels;
 
 // No UI or additional test packages: run the production service against a real
 // Python child, using its real CLI parser and event emitter.
@@ -20,6 +21,7 @@ internal static class Program
         var tests = new (string Name, Func<Task> Run)[]
         {
             ("arguments and Python events", ArgumentsAndEvents),
+            ("daily CLI, presets, deduplication and partial outcome", Daily),
             ("puzzle and tracker CLI routing", CategoryRouting),
             ("stderr and nonzero exit", ErrorExit),
             ("malformed events do not break the output reader", MalformedEvents),
@@ -81,6 +83,51 @@ internal static class Program
         Check(snapshot.SessionId == "integration-session" && snapshot.Sequence == 1 && snapshot.State == "tracking", "Event metadata mismatch");
         Check(fixture.Output.Contains("最后一行输出"), "Last output line was lost");
         await fixture.AssertStopped();
+    }
+
+    private static async Task Daily()
+    {
+        using var fixture = new Fixture("daily");
+        var view = new DailyViewModel(_source, (_, _) => Task.CompletedTask, new RelayCommand(() => { }), fixture.Root);
+        Check(view.Selected?.Id == "quick" && view.Items.Count == 4, "Default daily catalog");
+        view.Items.Single(i => i.Task.Id == "scan_missions").Enabled = false;
+        Check(view.Items.Single(i => i.Task.Id == "scan_missions").Enabled, "Required scan lost");
+        view.Items.Single(i => i.Task.Id == "daily_free_pack").Enabled = false;
+        view.Name = "测试预设";
+        view.Save.Execute(null);
+        Check(view.Selected?.Id.StartsWith("user_") == true, "User preset not saved");
+        var fresh = new DailyProgress();
+        Check(fresh.Status(0, false).Contains("未确认"), "Missing run_finished treated as success");
+        var accepted = new List<long>();
+        var code = await fixture.Service.RunAsync(fixture.Root, _python, "", "test", "daily",
+            "quick", true, true, false, fixture.Output.Enqueue, deckCode: "never-send",
+            onDaily: update =>
+            {
+                if (fresh.Accept(update)) accepted.Add(update.Seq);
+                view.Apply(update);
+            });
+        Check(accepted.SequenceEqual(new long[] { 1, 2, 3, 4 }), "Duplicate or stale daily event accepted");
+        Check(code == 2 && view.End(code, false) == "部分项目未确认", "Lost daily business result");
+        Check(view.Goals.Count == 3 && view.Goals[0].Status.Contains("真人") &&
+              view.Results.Single().Message == "一个任务未知", "Mission summary lost");
+        using var args = fixture.Arguments();
+        var root = args.RootElement;
+        Check(root.GetProperty("preset").GetString() == "quick" &&
+              root.GetProperty("solution").ValueKind == JsonValueKind.Null &&
+              root.GetProperty("deck_code").ValueKind == JsonValueKind.Null &&
+              !root.GetProperty("skip_completed").GetBoolean(), "Daily arguments leaked unrelated options");
+        var restored = new DailyViewModel(_source, (_, _) => Task.CompletedTask, new RelayCommand(() => { }), fixture.Root);
+        Check(restored.Presets.Any(p => p.Label == "测试预设" && p.Tasks.Length == 3)
+            && restored.Goals.Count == 3, "Saved preset or previous results missing");
+        await fixture.AssertStopped();
+        using var single = new Fixture("daily");
+        await single.Service.RunAsync(single.Root, _python, "", "test", "daily", "selection",
+            true, false, false, single.Output.Enqueue, dailyTasks: "scan_missions,claim_missions");
+        using var singleArgs = single.Arguments();
+        Check(singleArgs.RootElement.GetProperty("daily_tasks").GetString() == "scan_missions,claim_missions"
+            && singleArgs.RootElement.GetProperty("preset").ValueKind == JsonValueKind.Null,
+            "Single daily task did not use the ordered selection");
+        await single.AssertStopped();
     }
 
     private static async Task ErrorExit()

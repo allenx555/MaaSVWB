@@ -45,6 +45,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         DungeonRunCommand = new AsyncCommand(RunDungeonAsync, () => !IsBusy);
         TrackerRunCommand = new AsyncCommand(RunTrackerAsync, () => !IsBusy);
         StopCommand = new RelayCommand(Stop, () => IsBusy);
+        Daily = new DailyViewModel(ProjectRoot, RunDailyAsync, StopCommand);
         SaveSettingsCommand = new RelayCommand(SaveSettings);
         ClearLogCommand = new RelayCommand(() => LogText = string.Empty);
         ParseDeckCodeCommand = new RelayCommand(RebuildInitialTracker, () => !IsBusy);
@@ -87,6 +88,8 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     }
 
     public TaskTabViewModel Puzzle { get; }
+
+    public DailyViewModel Daily { get; }
 
     public TaskTabViewModel Tutorial { get; }
 
@@ -195,6 +198,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         {
             if (SetProperty(ref _isBusy, value))
             {
+                Daily.Idle = !value;
                 RefreshDevicesCommand.RaiseCanExecuteChanged();
                 TestConnectionCommand.RaiseCanExecuteChanged();
                 DungeonRunCommand.RaiseCanExecuteChanged();
@@ -322,7 +326,8 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         string displayName,
         bool execute,
         bool skipCompleted,
-        int battleCount = 1)
+        int battleCount = 1,
+        string? dailyTasks = null)
     {
         if (IsBusy)
         {
@@ -354,7 +359,15 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
                 SaveDraw,
                 AppendLog,
                 battleCount,
-                deckCode: string.IsNullOrWhiteSpace(TrackerDeckCode) ? null : TrackerDeckCode);
+                deckCode: category == "daily" || string.IsNullOrWhiteSpace(TrackerDeckCode) ? null : TrackerDeckCode,
+                dailyTasks: dailyTasks,
+                onDaily: update => Dispatcher.UIThread.Invoke(() => Daily.Apply(update)));
+            if (category == "daily")
+            {
+                StatusText = Daily.End(exitCode, _automation.WasStopped);
+                AppendLog(StatusText);
+                return exitCode == 0 && !_automation.WasStopped && Daily.Succeeded;
+            }
             if (_automation.WasStopped || exitCode == 130)
             {
                 StatusText = "任务已停止";
@@ -367,7 +380,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         }
         catch (Exception exception)
         {
-            StatusText = "执行失败";
+            StatusText = category == "daily" ? Daily.End(-1, false) : "执行失败";
             AppendLog($"[错误] {exception.Message}");
             return false;
         }
@@ -377,6 +390,13 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             TrackerStatus = $"{StatusText}；当前列表为预览或最后一次估计，已不再更新";
             IsBusy = false;
         }
+    }
+
+    private async Task RunDailyAsync(string preset, string? tasks)
+    {
+        SaveSettings();
+        await RunAutomationAsync("daily", preset, "日常检查", execute: true,
+            skipCompleted: false, dailyTasks: tasks);
     }
 
     private async Task RunDungeonAsync()

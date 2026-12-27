@@ -65,6 +65,24 @@ def build_interface() -> dict[str, Any]:
             "cases": cases,
         }
 
+    presets = load_json(PROJECT_ROOT / "assets" / "catalog" / "routine_presets.json")["presets"]
+    tasks.append({
+        "name": "run_daily",
+        "label": "日常检查",
+        "entry": "执行计划",
+        "controller": ["安卓模拟器"],
+        "resource": ["默认资源"],
+        "option": ["daily_preset"],
+    })
+    options["daily_preset"] = {
+        "type": "select",
+        "label": "日常预设",
+        "default_case": "scan",
+        "cases": [{
+            "name": preset["id"], "label": preset["label"],
+            "pipeline_override": {"执行计划": {"custom_action_param": {"preset": preset["id"]}}},
+        } for preset in presets],
+    }
     interface["task"] = tasks
     interface["option"] = options
     return interface

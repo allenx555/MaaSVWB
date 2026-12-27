@@ -35,6 +35,19 @@ def main() -> int:
                                  stderr=subprocess.DEVNULL)
         (root / "descendant.pid").write_text(str(child.pid), encoding="utf-8")
     emit_event("fixture", "子进程就绪", state="ready")
+    if mode == "daily":
+        stream = dict(protocol=1, run_id="test-run", timestamp="2026-01-01T01:02:03+00:00")
+        emit_event("run_started", "开始日常", seq=1, **stream)
+        emit_event("item_started", "正在扫描", seq=2, item_id="scan_missions", state="running", **stream)
+        emit_event("item_started", "重复消息", seq=2, item_id="scan_missions", state="running", **stream)
+        emit_event("run_finished", "其他进程", protocol=1, run_id="old", seq=99, state="succeeded")
+        summary = dict(total=3, complete=1, manual=1, unknown=1,
+                       goals=[dict(label="阶位对战", mode="pvp", state="manual", current=1, total=2),
+                              dict(label="完成", state="complete"), dict(label="待核实", state="unknown")])
+        emit_event("missions_observed", "读取任务", seq=3, mission_summary=summary, **stream)
+        emit_event("run_finished", "部分项目未确认", seq=4, state="partial", mission_summary=summary,
+                   items={"scan_missions": dict(state="partial", message="一个任务未知")}, **stream)
+        return 2
     if mode in {"graceful", "ignore-stop", "cancel", "dispose"}:
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:

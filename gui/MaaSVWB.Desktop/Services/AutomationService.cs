@@ -52,7 +52,9 @@ public sealed class AutomationService : IDisposable
         Action<string> onOutput,
         int battleCount = 1,
         string? deckCode = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? dailyTasks = null,
+        Action<DailyEvent>? onDaily = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -97,7 +99,13 @@ public sealed class AutomationService : IDisposable
         }
         startInfo.ArgumentList.Add("--task");
         startInfo.ArgumentList.Add(category);
-        if (string.Equals(category, "dungeon", StringComparison.OrdinalIgnoreCase))
+        var daily = category == "daily";
+        if (daily)
+        {
+            startInfo.ArgumentList.Add(dailyTasks is null ? "--preset" : "--daily-tasks");
+            startInfo.ArgumentList.Add(dailyTasks ?? solutionId);
+        }
+        else if (string.Equals(category, "dungeon", StringComparison.OrdinalIgnoreCase))
         {
             startInfo.ArgumentList.Add("--profile");
             startInfo.ArgumentList.Add(solutionId);
@@ -113,7 +121,7 @@ public sealed class AutomationService : IDisposable
         {
             startInfo.ArgumentList.Add("--execute");
         }
-        if (skipCompleted)
+        if (skipCompleted && !daily)
         {
             startInfo.ArgumentList.Add("--skip-completed");
         }
@@ -121,7 +129,7 @@ public sealed class AutomationService : IDisposable
         {
             startInfo.ArgumentList.Add("--save-draw");
         }
-        if (!string.IsNullOrWhiteSpace(deckCode))
+        if (!daily && !string.IsNullOrWhiteSpace(deckCode))
         {
             startInfo.ArgumentList.Add("--deck-code");
             startInfo.ArgumentList.Add(deckCode);
@@ -137,7 +145,7 @@ public sealed class AutomationService : IDisposable
         {
             if (args.Data is not null)
             {
-                var formatted = FormatOutputLine(args.Data, out var snapshot);
+                var formatted = FormatOutputLine(args.Data, out var snapshot, daily ? onDaily : null);
                 if (snapshot is not null)
                 {
                     TrackerUpdated?.Invoke(this, snapshot);
@@ -272,7 +280,8 @@ public sealed class AutomationService : IDisposable
         await exited;
     }
 
-    private static string? FormatOutputLine(string line, out TrackerSnapshot? snapshot)
+    private static string? FormatOutputLine(string line, out TrackerSnapshot? snapshot,
+        Action<DailyEvent>? onDaily)
     {
         snapshot = null;
         const string prefix = "@maasvwb-event ";
@@ -287,6 +296,11 @@ public sealed class AutomationService : IDisposable
             if (root.TryGetProperty("event", out var eventProp))
             {
                 var eventType = eventProp.GetString();
+                if (onDaily is not null && root.TryGetProperty("run_id", out _))
+                {
+                    if (root.Deserialize<DailyEvent>(DailyEvent.Json) is { } update)
+                        onDaily(update);
+                }
                 if (eventType == "deck_update")
                 {
                     snapshot = ParseTrackerSnapshot(root);

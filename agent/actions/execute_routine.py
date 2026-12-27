@@ -1,0 +1,56 @@
+from __future__ import annotations
+
+import json
+import logging
+from pathlib import Path
+
+from maa.context import Context
+from maa.custom_action import CustomAction
+
+from daily.observation import Reader
+from daily.tasks import HANDLERS, execute_daily
+from routine.config import Catalog, data_directory
+from routine.journal import Journal, device_lock
+from routine.runner import RoutineRunner
+from runtime.backend import MaaBackend
+from runtime.navigation import LiveScreen, Navigator
+from runtime.runner import find_resource_root, resolve_project_root
+
+
+def run_callback(root: Path, context: Context, argv: CustomAction.RunArg, run: RoutineRunner) -> bool:
+    run.task_id = argv.task_detail.task_id
+    layouts = find_resource_root(root) / "layouts"
+    reader = Reader(layouts / "daily.json")
+    backend = MaaBackend(context, reader.layout)
+    nav = Navigator(LiveScreen(backend, reader), reader, run.journal, run.plan, run.stopped)
+    return execute_daily(run, nav)
+
+
+class ExecuteRoutine(CustomAction):
+    def __init__(self, run: RoutineRunner | None = None):
+        super().__init__()
+        self.host = run
+
+    def run(self, context: Context, argv: CustomAction.RunArg) -> bool:
+        try:
+            root = resolve_project_root()
+            if self.host:
+                return run_callback(root, context, argv, self.host)
+            # Agent mode has no CLI host. Only expose packaged presets.
+            catalog = Catalog(root, set(HANDLERS))
+            preset = json.loads(argv.custom_action_param or "{}").get("preset", "scan")
+            plan = catalog.presets[preset]
+            folder = data_directory()
+            device = context.tasker.controller.uuid
+            with device_lock(folder, device):
+                journal = Journal(folder, plan, device)
+                try:
+                    journal.recover_interrupted()
+                    run = RoutineRunner(plan, journal, lambda: context.tasker.stopping)
+                    ok = run_callback(root, context, argv, run)
+                    return run.finish(ok) == 0
+                finally:
+                    journal.close()
+        except Exception:
+            logging.exception("执行计划失败")
+            return False

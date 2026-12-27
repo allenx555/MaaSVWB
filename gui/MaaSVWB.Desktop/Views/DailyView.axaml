@@ -1,0 +1,95 @@
+<UserControl
+    x:Class="MaaSVWB.Desktop.Views.DailyView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Grid Margin="24" ColumnDefinitions="11*,10*" ColumnSpacing="18">
+    <Border Classes="card">
+      <Grid RowDefinitions="Auto,*,Auto" RowSpacing="14">
+        <Grid ColumnDefinitions="*,Auto" IsEnabled="{Binding Idle}">
+          <TextBlock Classes="sectionTitle" Text="日常预设" VerticalAlignment="Center" />
+          <ComboBox Grid.Column="1" Width="180" ItemsSource="{Binding Presets}"
+                    SelectedItem="{Binding Selected}" PlaceholderText="自定义" />
+        </Grid>
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+          <StackPanel Spacing="12" IsEnabled="{Binding Idle}">
+            <TextBlock Classes="caption" TextWrapping="Wrap"
+                       Text="从已登录的中文主页开始，使用 1280 × 720 横屏。检查后返回主页。" />
+            <ItemsControl ItemsSource="{Binding Items}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Padding="0,4" BorderThickness="0,0,0,1" BorderBrush="#E5E9ED">
+                    <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="5">
+                      <StackPanel>
+                        <CheckBox Content="{Binding Task.Label}" FontWeight="SemiBold"
+                                  IsChecked="{Binding Enabled, Mode=TwoWay}" />
+                        <TextBlock Classes="caption" Margin="28,0,6,2" TextWrapping="Wrap"
+                                   Text="{Binding Task.Description}" />
+                      </StackPanel>
+                      <Button Grid.Column="1" Classes="secondary" Padding="8,6" Command="{Binding MoveUp}" Content="↑" ToolTip.Tip="上移"
+                              VerticalAlignment="Center" />
+                      <Button Grid.Column="2" Classes="secondary" Padding="8,6" Command="{Binding MoveDown}" Content="↓" ToolTip.Tip="下移"
+                              VerticalAlignment="Center" />
+                      <Button Grid.Column="3" Command="{Binding Run}" Content="单项" Classes="secondary"
+                              Padding="10,6" VerticalAlignment="Center" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBox Watermark="自定义预设名称" Text="{Binding Name}" MaxLength="24" />
+              <Button Grid.Column="1" Classes="secondary" Command="{Binding Save}" Content="另存预设" />
+            </Grid>
+            <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding Hint}" />
+          </StackPanel>
+        </ScrollViewer>
+        <StackPanel Grid.Row="2" Spacing="10">
+          <Border Padding="12" Background="#FFF6E5" CornerRadius="7">
+            <TextBlock TextWrapping="Wrap" Foreground="#80601D" FontSize="13"
+                       Text="仅查看页面，不领奖、不开包、不消费、不进入对战。" />
+          </Border>
+          <Button Classes="primary" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                  Command="{Binding Start}" IsVisible="{Binding Idle}" Content="开始检查" />
+          <Button Classes="secondary" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                  Command="{Binding Stop}" IsVisible="{Binding !Idle}" Content="停止运行" />
+        </StackPanel>
+      </Grid>
+    </Border>
+    <Border Grid.Column="1" Classes="card">
+      <ScrollViewer>
+        <StackPanel Spacing="12">
+          <TextBlock Classes="sectionTitle" Text="运行结果" />
+          <TextBlock Foreground="#2F6F73" FontWeight="SemiBold" Text="{Binding Heading}" TextWrapping="Wrap" />
+          <ItemsControl ItemsSource="{Binding Results}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" Margin="0,5,0,7">
+                  <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
+                  <TextBlock Grid.Column="1" FontWeight="SemiBold" Foreground="{Binding StatusColor}" Text="{Binding Status}" />
+                  <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Classes="caption" TextWrapping="Wrap"
+                             Margin="0,3,0,0" Text="{Binding Message}" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Border Height="1" Background="#E5E9ED" Margin="0,6" />
+          <TextBlock Classes="sectionTitle" Text="游戏内常规任务" />
+          <Border Padding="12" Background="#ECF6F5" CornerRadius="7">
+            <TextBlock Foreground="#2F6F73" FontWeight="SemiBold" Text="{Binding Summary}" />
+          </Border>
+          <ItemsControl ItemsSource="{Binding Goals}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,6">
+                  <TextBlock TextWrapping="Wrap" Text="{Binding Title}" />
+                  <TextBlock Grid.Column="1" Classes="caption" VerticalAlignment="Center" Text="{Binding Status}" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Classes="caption" TextWrapping="Wrap" Text="“完成”仅表示游戏目标达成，奖励到账需要单独确认。" />
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+  </Grid>
+</UserControl>

@@ -24,9 +24,7 @@ def main():
     from maa.agent.agent_server import AgentServer
     from maa.tasker import Tasker
 
-    from actions.execute_solution import ExecuteSolution
-    from actions.execute_dungeon import ExecuteDungeon
-    from actions.execute_tracker import ExecuteDeckTracker
+    from actions.registry import ACTIONS
 
     project_root = (
         Path(sys.executable).resolve().parent.parent
@@ -34,9 +32,8 @@ def main():
         else Path(__file__).resolve().parents[1]
     )
     Tasker.set_log_dir(project_root / "debug")
-    AgentServer.custom_action("ExecuteSolution")(ExecuteSolution)
-    AgentServer.custom_action("ExecuteDungeon")(ExecuteDungeon)
-    AgentServer.custom_action("ExecuteDeckTracker")(ExecuteDeckTracker)
+    for name, action in ACTIONS.items():
+        AgentServer.custom_action(name)(action)
 
     socket_id = sys.argv[-1]
 

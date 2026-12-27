@@ -1,0 +1,105 @@
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+import logging
+from typing import Callable
+
+from routine.config import Plan
+from routine.journal import Blocked, Cancelled, Journal
+from runtime.events import emit_event
+
+CODES = {"succeeded": 0, "failed": 1, "partial": 2, "blocked": 3, "cancelled": 130}
+LABELS = {"succeeded": "所选项目已完成", "partial": "部分项目未确认", "blocked": "需要人工检查",
+          "failed": "日常执行失败", "cancelled": "已停止"}
+
+
+@dataclass(frozen=True)
+class Outcome:
+    state: str
+    message: str
+    reason: str
+    frame: int = 0
+
+
+class RoutineRunner:
+    """A host owns one run. Its single synchronous callback only computes business results."""
+    def __init__(self, plan: Plan, journal: Journal, stopped: Callable[[], bool], *, replay: bool = False):
+        self.plan = plan
+        self.journal = journal
+        self.stopped = stopped
+        self.replay = replay
+        self.seq = 0
+        self.task_id: int | None = None
+        self.results: dict[str, Outcome] = {}
+        self.state: str | None = None
+        self.reason = ""
+        self.missions: dict = {}
+        self.finished = False
+        self._executing = False
+        self.event("run_started", "开始离线回放" if replay else "开始日常", plan=asdict(plan))
+
+    def event(self, name: str, message: str, **details) -> None:
+        self.seq += 1
+        emit_event(name, message, protocol=1, run_id=self.journal.run_id, seq=self.seq,
+                   timestamp=datetime.now(timezone.utc).isoformat(), task_id=self.task_id,
+                   replay=self.replay, **details)
+
+    def record(self, name: str, outcome: Outcome) -> None:
+        self.results[name] = outcome
+        self.journal.item(name, outcome.state, asdict(outcome))
+        self.event("item_finished", outcome.message, item_id=name, state=outcome.state,
+                   reason=outcome.reason, frame=outcome.frame)
+
+    def execute(self, handlers: dict[str, Callable[[], Outcome]], check: Callable[[], None],
+                finish: Callable[[], None]) -> bool:
+        if self._executing or self.finished:
+            return False
+        self._executing = True
+        active = ""
+        try:
+            for name in self.plan.tasks:
+                check()
+                active = name
+                self.journal.item(name, "running", {})
+                self.event("item_started", "正在执行日常项目", item_id=name, state="running")
+                result = handlers[name]()
+                self.record(name, result)
+                active = ""
+                if result.state not in ("succeeded", "partial"):
+                    self.state, self.reason = result.state, result.message
+                    return False
+            check()
+            finish()
+            check()
+            self.state = "partial" if any(r.state == "partial" for r in self.results.values()) else "succeeded"
+        except (Blocked, Cancelled) as error:
+            self.state = "cancelled" if isinstance(error, Cancelled) else "blocked"
+            self.reason = str(error) or LABELS[self.state]
+        except Exception:
+            logging.exception("日常执行异常")
+            self.state, self.reason = "failed", "执行异常，请检查日志"
+        if active and self.state:
+            self.record(active, Outcome(self.state, self.reason, self.state))
+        return self.state == "succeeded"
+
+    def finish(self, framework_ok: bool, *, cancelled: bool = False, error: str = "") -> int:
+        if self.finished:
+            return CODES[self.state or "failed"]
+        if cancelled or self.stopped():
+            self.state, self.reason = "cancelled", LABELS["cancelled"]
+        elif self.state is None or (self.state == "succeeded" and not framework_ok):
+            self.state, self.reason = "failed", error or "执行计划缺少业务结果或框架未成功"
+        state = self.state
+        for name in self.plan.tasks:
+            if name not in self.results:
+                self.record(name, Outcome("skipped", "未执行", state))
+        message = LABELS[state]
+        if self.reason and message != self.reason:
+            message += " · " + self.reason
+        result = dict(state=state, reason=self.reason, mission_summary=self.missions,
+                      items={name: asdict(value) for name, value in self.results.items()})
+        self.journal.finish(state, result)
+        self.finished = True
+        self.event("run_finished", message, **result)
+        return CODES[state]

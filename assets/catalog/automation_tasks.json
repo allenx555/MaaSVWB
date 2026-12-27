@@ -1,0 +1,9 @@
+{
+    "schema_version": 1,
+    "tasks": [
+        { "id": "login_rewards", "label": "登录奖励", "requires": [], "description": "核对今日登录奖励的到账提示" },
+        { "id": "scan_missions", "label": "扫描常规任务", "requires": [], "description": "读取三个任务格，标记手动目标" },
+        { "id": "daily_free_pack", "label": "每日免费包", "requires": [], "description": "核对当日免费资格，跳过付费及卡包券入口" },
+        { "id": "claim_missions", "label": "复查任务奖励", "requires": ["scan_missions"], "description": "复查同一目标，区分完成与已领取" }
+    ]
+}

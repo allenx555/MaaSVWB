@@ -1,0 +1,69 @@
+using System.Text.Json;
+
+namespace MaaSVWB.Desktop.Models;
+
+public sealed record DailyDefinition(string Id, string Label, string Description, string[] Requires);
+public sealed record DailyPreset(string Id, string Label, string[] Tasks, int SchemaVersion = 1,
+    int RunMinutes = 5, int RecoveryAttempts = 2, string Finish = "home")
+{
+    public override string ToString() => Label;
+}
+
+public sealed record DailyGoal(string Label, string State, int? Current, int? Total, string Mode)
+{
+    public string Title => Current.HasValue ? $"{Label}   {Current}/{Total}" : Label;
+    public string Status => State switch
+    {
+        "manual" => Mode == "pvp" ? "真人对战 · 手动" : "需手动",
+        "complete" => "领奖未确认", "claimable" => "待领取", "claimed" => "已领取", _ => "未知"
+    };
+}
+
+public sealed record MissionSummary(int Complete, int Manual, int Unknown, int Total, DailyGoal[]? Goals);
+public sealed record DailyResult(string State, string Message);
+public sealed record DailyEvent(int Protocol, string RunId, long Seq, string Event, string Message,
+    string? State, string? ItemId, MissionSummary? MissionSummary, Dictionary<string, DailyResult>? Items,
+    DateTimeOffset Timestamp)
+{
+    public static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
+}
+
+// One stream per child. Neither a stale event nor exit code zero can manufacture success.
+public sealed class DailyProgress
+{
+    private string? _id;
+    private long _seq;
+    public DailyEvent? Final { get; private set; }
+
+    public bool Accept(DailyEvent update)
+    {
+        if (Final is not null || update.Protocol != 1 || update.Seq <= _seq ||
+            string.IsNullOrEmpty(update.RunId) || string.IsNullOrEmpty(update.Message)) return false;
+        if (_id is null)
+        {
+            if (update.Event != "run_started") return false;
+            _id = update.RunId;
+        }
+        else if (_id != update.RunId || update.Event == "run_started") return false;
+        _seq = update.Seq;
+        if (update.Event == "run_finished") Final = update;
+        return true;
+    }
+
+    public bool MatchesExit(int code) => (code, Final?.State) is
+        (0, "succeeded") or (1, "failed") or (2, "partial") or (3, "blocked") or (130, "cancelled");
+
+    public string Status(int code, bool stopped)
+    {
+        if (stopped || code == 130) return "日常已停止";
+        if (Final is null) return "缺少结束记录，结果未确认";
+        if (!MatchesExit(code)) return "退出状态不一致，结果未确认";
+        return Final.State switch
+        {
+            "succeeded" => "所选项目已完成",
+            "partial" => "部分项目未确认",
+            "blocked" => "需要人工检查",
+            _ => "日常执行失败"
+        };
+    }
+}

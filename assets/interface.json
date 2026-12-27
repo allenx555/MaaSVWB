@@ -60,6 +60,20 @@
             "option": [
                 "tutorial_solution"
             ]
+        },
+        {
+            "name": "run_daily",
+            "label": "日常检查",
+            "entry": "执行计划",
+            "controller": [
+                "安卓模拟器"
+            ],
+            "resource": [
+                "默认资源"
+            ],
+            "option": [
+                "daily_preset"
+            ]
         }
     ],
     "option": {
@@ -357,6 +371,35 @@
                         "执行解法": {
                             "custom_action_param": {
                                 "solution": "tutorial_spec_latest_barbaros"
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+        "daily_preset": {
+            "type": "select",
+            "label": "日常预设",
+            "default_case": "scan",
+            "cases": [
+                {
+                    "name": "scan",
+                    "label": "只查任务",
+                    "pipeline_override": {
+                        "执行计划": {
+                            "custom_action_param": {
+                                "preset": "scan"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "quick",
+                    "label": "快速日常",
+                    "pipeline_override": {
+                        "执行计划": {
+                            "custom_action_param": {
+                                "preset": "quick"
                             }
                         }
                     }
