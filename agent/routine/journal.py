@@ -43,6 +43,8 @@ class Journal:
         self._account_root = folder.parent if folder.name.lower() == "windows" else folder
         self._accounts: sqlite3.Connection | None = None
         self._account_lock: sqlite3.Connection | None = None
+        self._retry_account = ""
+        self._retry_operations: dict[str, str] = {}
         self._other_matches = 0
         with self.db:
             self.db.execute("""INSERT INTO runs(id,device,day,plan,state)
@@ -84,33 +86,46 @@ class Journal:
         active = self.db.execute("SELECT state FROM runs WHERE id=?", (self.run_id,)).fetchone()
         if not active or active[0] != "running":
             raise Blocked("等待期间设备已由其他任务接管，已取消补跑")
-        if self.action_started or (self.account and (self.pending_match() or "pending" in self.operations().values())):
+        if self.action_started:
             raise Blocked("已有操作记录或待核对结果，未补跑")
+        account = self._retry_account or self.account
+        if account:
+            scope = f"cn/{account}/{self.day}"
+            operations = self._operations(scope)
+            if "pending" in operations.values() or self._pending_match(scope):
+                raise Blocked("已有操作记录或待核对结果，未补跑")
+            if self._retry_account and (operations != self._retry_operations
+                                        or self._completed_elsewhere(scope) != self._other_matches):
+                raise Blocked("等待期间其他任务已更新账号进度，请重新扫描，未补跑")
+
+    def _check_account(self, account: str) -> None:
+        expected = self._retry_account or self.account
+        if not account or expected and account != expected:
+            raise Blocked("账号标识缺失或已变化，停止输入")
 
     def bind(self, account: str) -> None:
-        if not account or self.account and account != self.account:
-            raise Blocked("账号标识缺失或已变化，停止输入")
-        if not self.account:
+        self._check_account(account)
+        if not self.account and not self._retry_account:
             scope = f"cn/{account}/{self.day}"
             first = date.fromisoformat(self.day) - timedelta(days=6)
             if self.accounts.execute("""SELECT 1 FROM import_conflicts WHERE scope=? OR
                     (name='park_guild_emote' AND scope BETWEEN ? AND ?) LIMIT 1""",
                     (scope, f"cn/{account}/{first}", scope)).fetchone():
                 raise Blocked("旧版账号记录冲突，请先核对两端日常记录")
-            self.account = account
-            self._other_matches = self._completed_elsewhere()
+            self._other_matches = self._completed_elsewhere(scope)
             with self.db:
                 self.db.execute("UPDATE runs SET account=? WHERE id=?", (account, self.run_id))
+        self.account = account
 
     def bind_active(self, account: str) -> None:
         """Hold the account across observations, controller calls and settlement.
 
         The ledger transaction only serializes individual writes. A second
         navigator must not interpret a live session's progress as crash recovery.
-        The host closes this connection after the callback, possibly on another
-        thread. Process termination also releases the OS lock.
+        The host releases this lock after draining the attempt's callbacks.
+        Process termination also releases the OS lock.
         """
-        self.bind(account)
+        self._check_account(account)
         if self._account_lock is not None:
             return
         path = self._account_root / f"account-{digest('cn/' + account)}.lock"
@@ -120,7 +135,28 @@ class Journal:
         except sqlite3.Error as error:
             lock.close()
             raise Blocked("该账号正在其他任务中执行或无法加锁，已停止") from error
+        try:
+            # Progress may have changed between device lookup and the first
+            # stable observation. Only publish an account after rechecking it.
+            if self._retry_account:
+                self.check_retry()
+            self.bind(account)
+        except BaseException:
+            lock.close()
+            raise
         self._account_lock = lock
+
+    def release_account(self, *, retry: bool = False) -> None:
+        """An old identity constrains a retry but cannot authorize any input."""
+        try:
+            if retry and self.account and not self.action_started:
+                self._retry_account = self.account
+                self._retry_operations = self.operations()
+        finally:
+            self.account = ""
+            if self._account_lock is not None:
+                self._account_lock.close()
+                self._account_lock = None
 
     def check_day(self) -> None:
         if self.day != game_day():
@@ -133,7 +169,10 @@ class Journal:
         return f"cn/{self.account}/{self.day}"
 
     def operations(self) -> dict[str, str]:
-        return dict(self.accounts.execute("SELECT name,state FROM operations WHERE scope=?", (self.scope,)))
+        return self._operations(self.scope)
+
+    def _operations(self, scope: str) -> dict[str, str]:
+        return dict(self.accounts.execute("SELECT name,state FROM operations WHERE scope=?", (scope,)))
 
     def guild_emote_state(self, days_left: int | None) -> str | None:
         """Include old daily reservations, even after a disconnect or device change."""
@@ -233,8 +272,11 @@ class Journal:
                 (self.scope, name, self.run_id, evidence))
 
     def pending_match(self) -> tuple[str, dict] | None:
+        return self._pending_match(self.scope)
+
+    def _pending_match(self, scope: str) -> tuple[str, dict] | None:
         row = self.accounts.execute("SELECT id,targets FROM matches WHERE scope=? AND state='pending'",
-                                    (self.scope,)).fetchone()
+                                    (scope,)).fetchone()
         return (row[0], json.loads(row[1])) if row else None
 
     def dungeon_completed(self) -> bool:
@@ -249,9 +291,9 @@ class Journal:
             raise Blocked("仅核实了任务进度，未确认地城结算，今日不重复开局")
         return False
 
-    def _completed_elsewhere(self) -> int:
+    def _completed_elsewhere(self, scope: str) -> int:
         return self.accounts.execute("""SELECT COUNT(*) FROM matches
-            WHERE scope=? AND run_id<>? AND state<>'pending'""", (self.scope, self.run_id)).fetchone()[0]
+            WHERE scope=? AND run_id<>? AND state<>'pending'""", (scope, self.run_id)).fetchone()[0]
 
     def begin_match(self, mode: str, targets: dict) -> str:
         attempt = uuid4().hex
@@ -260,7 +302,7 @@ class Journal:
                 raise Blocked("上次操作结果待核对，禁止继续开局")
             if mode == "dungeon" and not targets and self.dungeon_completed():
                 raise Blocked("今日地城已由其他任务完成，不重复开局")
-            if self._completed_elsewhere() != self._other_matches:
+            if self._completed_elsewhere(self.scope) != self._other_matches:
                 raise Blocked("其他任务已更新本账号的对局记录，请重新扫描后再开局")
             self.accounts.execute("""INSERT INTO matches(id,run_id,scope,mode,state,targets,evidence)
                 VALUES (?,?,?,?,'pending',?,'')""",
@@ -277,16 +319,16 @@ class Journal:
             if written.rowcount != 1:
                 raise Blocked("单局记录与账号或游戏日不一致")
             if outcome == "reconciled":
-                self._other_matches = self._completed_elsewhere()
+                self._other_matches = self._completed_elsewhere(self.scope)
 
     def item(self, name: str, state: str, detail: dict) -> None:
         with self.db:
-            self.db.execute("UPDATE items SET state=?, detail=? WHERE run_id=? AND item_id=?",
+            self.db.execute("UPDATE items SET state=?, detail=? WHERE run_id=? AND item_id=? AND state<>'interrupted'",
                             (state, json.dumps(detail, ensure_ascii=False), self.run_id, name))
 
     def finish(self, state: str, result: dict, *, export: bool = True) -> None:
         with self.db:
-            self.db.execute("UPDATE runs SET state=?, result=? WHERE id=?",
+            self.db.execute("UPDATE runs SET state=?, result=? WHERE id=? AND state='running'",
                             (state, json.dumps(result, ensure_ascii=False), self.run_id))
         if export:
             results = self.folder / "results"
@@ -300,8 +342,7 @@ class Journal:
             temporary.replace(results / f"{self.run_id}.json")
 
     def close(self) -> None:
+        self.release_account()
         if self._accounts is not None:
             self._accounts.close()
         self.db.close()
-        if self._account_lock is not None:
-            self._account_lock.close()

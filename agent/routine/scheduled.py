@@ -39,7 +39,7 @@ def _wait(schedule: Schedule, run: RoutineRunner) -> None:
 def _run_slot(schedule: Schedule, run: RoutineRunner, attempt: Callable[[DeviceLease], int]) -> int:
     for number in range(schedule.retry_count + 1):
         if number:
-            _wait(schedule, run)  # No device lock or stale controller held while waiting.
+            _wait(schedule, run)  # Only the slot journal survives between attempts.
             _check_schedule(schedule, run)
             run.begin_retry()
         if run.stopped():
@@ -50,7 +50,18 @@ def _run_slot(schedule: Schedule, run: RoutineRunner, attempt: Callable[[DeviceL
                 # journal or device lock is being acquired, just like a retry.
                 _check_schedule(schedule, run)
                 run.journal.recover_interrupted()
-                code = attempt(lease)
+                try:
+                    code = attempt(lease)
+                except Transient:
+                    run.retryable = True
+                    raise
+                finally:
+                    # Stop lending before dropping the account, then let the
+                    # outer context release the device for manual takeover.
+                    try:
+                        lease.close()
+                    finally:
+                        run.journal.release_account(retry=run.retryable and number < schedule.retry_count)
                 if code == 130 or run.stopped():
                     raise Cancelled()
                 if not run.retryable:
