@@ -354,7 +354,7 @@ class ScheduleTests(unittest.TestCase):
         with closing(Journal(self.folder, plan, "device")) as journal, \
                 patch("routine.batch.run_solution", side_effect=solved) as solve:
             run = RoutineRunner(plan, journal, lambda: False)
-            self.assertFalse(execute_batch(context, run))
+            self.assertFalse(execute_batch(context, run, run.stopped))
             self.assertEqual(run.finish(False), 130)
             solve.assert_called_once()
             self.assertEqual(run.results[first].reason, "already_claimed")

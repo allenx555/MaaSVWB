@@ -57,9 +57,31 @@ class DeviceLease:
         finally:
             self._using.release()
 
+    def revoke(self) -> None:
+        """Close admission before asking Maa to stop. Never wait here."""
+        self._active = False
+
+    @property
+    def revoked(self) -> bool:
+        return not self._active
+
+    def checkpoint(self) -> None:
+        if not self._active:
+            raise Cancelled()
+
     def close(self) -> None:
-        with self._using:
-            self._active = False
+        self.revoke()
+        # The callback may still need the journal to undo an unsent reservation.
+        # A second Ctrl+C must not unwind its owner while it is doing so.
+        interrupted = False
+        while True:
+            try:
+                with self._using:
+                    break
+            except KeyboardInterrupt:
+                interrupted = True
+        if interrupted:
+            raise KeyboardInterrupt
 
 
 @contextmanager

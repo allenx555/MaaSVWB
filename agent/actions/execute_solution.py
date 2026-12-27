@@ -35,6 +35,7 @@ class ExecuteSolution(DeviceAction):
                     skip_completed=params.get("skip_completed", False),
                     reset_before_execute=params.get("reset_before_execute", False),
                     start_step=params.get("start_step", 1),
+                    checkpoint=self.lease.checkpoint if self.lease else None,
                 )
             print(f"自定义动作结束: {solution_id}", flush=True)
             return True

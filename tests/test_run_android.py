@@ -13,9 +13,12 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "tools"))
 
 from run_android import main, request_task_stop, start_stop_monitor, wait_task_interruptibly  # noqa: E402
+from routine.device import Blocked, Cancelled, DeviceLease  # noqa: E402
 
 
 class _PollingJob:
+    succeeded = True
+
     def __init__(self, done_after: int) -> None:
         self.done_after = done_after
         self.polls = 0
@@ -27,6 +30,29 @@ class _PollingJob:
 
 
 class RunAndroidTests(unittest.TestCase):
+    def test_existing_marker_stops_before_discovery_and_is_not_deleted(self):
+        with tempfile.TemporaryDirectory() as folder:
+            marker = Path(folder) / "existing"
+            marker.write_text("stop")
+            with (patch("sys.argv", ["runner", "--execute", "--stop-file", str(marker)]),
+                  patch("run_android.configure_utf8_stdio"), patch("run_android.emit_event"),
+                  patch("run_android.Toolkit.init_option", side_effect=AssertionError("unexpected initialization"))):
+                self.assertEqual(main(), 130)
+            self.assertEqual(marker.read_text(), "stop")
+
+    @patch("run_android.emit_event")
+    @patch("run_android.check_window", side_effect=RuntimeError("窗口失效"))
+    def test_invalid_window_revokes_callback_even_if_native_stop_fails(self, _check, _emit):
+        tasker = MagicMock()
+        tasker.post_stop.return_value.succeeded = False
+        lease = DeviceLease("test")
+        with lease.borrow(), self.assertRaisesRegex(RuntimeError, "未确认"):
+            wait_task_interruptibly(tasker, _PollingJob(2), window=MagicMock(), lease=lease)
+        with self.assertRaises(Cancelled):
+            lease.checkpoint()
+        with self.assertRaises(Blocked), lease.borrow():
+            self.fail("late callback admitted")
+
     @patch("run_android.emit_event")
     def test_monitor_consumes_an_existing_stop_without_deleting_it(self, _emit) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -131,6 +157,13 @@ class RunAndroidTests(unittest.TestCase):
         emit_event.assert_called_once_with(
             "control", "收到 Ctrl+C，正在停止 Maa 任务", state="stopping"
         )
+
+    @patch("run_android.emit_event")
+    def test_completed_but_failed_stop_is_never_reported_as_confirmed(self, emit):
+        tasker = MagicMock()
+        tasker.post_stop.return_value.succeeded = False
+        self.assertFalse(request_task_stop(tasker, "停止测试", 0))
+        self.assertIn("未确认", emit.call_args.args[1])
 
     @patch("run_android.emit_event")
     def test_shared_stop_request_waits_for_completion(

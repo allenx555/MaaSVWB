@@ -12,6 +12,7 @@ from daily.observation import Reader
 from daily.tasks import HANDLERS, execute_daily
 from routine.batch import execute_batch
 from routine.config import Catalog, data_directory
+from routine.device import DeviceLease, NotSubmitted
 from routine.journal import Journal
 from routine.runner import RoutineRunner
 from runtime.backend import MaaBackend
@@ -19,14 +20,24 @@ from runtime.navigation import LiveScreen, Navigator
 from runtime.paths import find_resource_root, resolve_project_root
 
 
-def run_callback(root: Path, context: Context, argv: CustomAction.RunArg, run: RoutineRunner) -> bool:
+def run_callback(root: Path, context: Context, argv: CustomAction.RunArg, run: RoutineRunner,
+                 lease: DeviceLease | None = None) -> bool:
+    def stopped() -> bool:
+        return (lease is not None and lease.revoked) or run.stopped()
+
     run.task_id = argv.task_detail.task_id
     if run.plan.category != "daily":
-        return execute_batch(context, run)
+        return execute_batch(context, run, stopped)
     layouts = find_resource_root(root) / "layouts"
     reader = Reader(layouts / "daily.json")
-    backend = MaaBackend(context, reader.layout)
-    nav = Navigator(LiveScreen(backend, reader), reader, run.journal, run.plan, run.stopped)
+
+    def before_input() -> None:
+        # The host may have stopped even if Maa did not accept post_stop.
+        if stopped():
+            raise NotSubmitted()
+
+    backend = MaaBackend(context, reader.layout, checkpoint=before_input)
+    nav = Navigator(LiveScreen(backend, reader), reader, run.journal, run.plan, stopped)
     return execute_daily(run, nav)
 
 
@@ -40,7 +51,7 @@ class ExecuteRoutine(DeviceAction):
             root = resolve_project_root()
             if self.host:
                 with self.device(context):
-                    return run_callback(root, context, argv, self.host)
+                    return run_callback(root, context, argv, self.host, self.lease)
             # Generic Maa clients order independent daily items in their own task list.
             catalog = Catalog(root, set(HANDLERS))
             request = json.loads(argv.custom_action_param or "{}")

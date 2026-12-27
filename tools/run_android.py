@@ -235,6 +235,7 @@ def start_stop_monitor(
     done_event: threading.Event,
     stop_event: threading.Event,
     submission_lock: LockType | None = None,
+    lease: DeviceLease | None = None,
 ) -> threading.Thread | None:
     if stop_file is None:
         return None
@@ -245,10 +246,16 @@ def start_stop_monitor(
     def monitor() -> None:
         while not done_event.is_set():
             with gate:
-                if stop_file.is_file():
-                    stop_event.set()
-                    request_task_stop(tasker, "收到停止请求，正在停止 Maa 任务")
+                if done_event.is_set():
                     return
+                requested = stop_file.is_file()
+                if requested:
+                    if lease:
+                        lease.revoke()
+                    stop_event.set()
+            if requested:
+                request_task_stop(tasker, "收到停止请求，正在停止 Maa 任务", STOP_WAIT_TIMEOUT_SECONDS)
+                return
             done_event.wait(0.2)
 
     thread = threading.Thread(target=monitor, name="maasvwb-stop-monitor", daemon=True)
@@ -267,33 +274,46 @@ def request_task_stop(
         stop_job = tasker.post_stop()
         if timeout_seconds is None:
             stop_job.wait()
-            return True
-        deadline = time.monotonic() + timeout_seconds
-        while not stop_job.done and time.monotonic() < deadline:
-            time.sleep(0.05)
-        return bool(stop_job.done)
+        else:
+            deadline = time.monotonic() + timeout_seconds
+            while not stop_job.done and time.monotonic() < deadline:
+                time.sleep(0.05)
+            if not stop_job.done:
+                emit_event("control", "Maa 停止超时，未确认停止，等待回调退出", state="failed")
+                return False
+        if not stop_job.succeeded:
+            emit_event("control", "Maa 停止作业失败，未确认停止，等待回调退出", state="failed")
+            return False
+        return True
     except Exception as error:
-        emit_event("control", f"Maa 停止请求失败：{error}", state="failed")
+        emit_event("control", f"Maa 停止请求失败，未确认停止：{error}", state="failed")
         return False
 
 
 def wait_task_interruptibly(tasker: Tasker, task, poll_interval: float = 0.1,
                             stop_event: threading.Event | None = None,
-                            window: GameWindow | None = None) -> bool:
+                            window: GameWindow | None = None, lease: DeviceLease | None = None) -> bool:
     """等待 Maa 任务，同时让 Windows 主线程能够及时处理 Ctrl+C。"""
     try:
         while not task.done:
+            if stop_event and stop_event.is_set():
+                return False
             if window is not None:
                 try:
                     check_window(window)
                 except RuntimeError as error:
+                    if lease:
+                        lease.revoke()
                     if stop_event:
                         stop_event.set()
-                    request_task_stop(tasker, str(error), STOP_WAIT_TIMEOUT_SECONDS)
+                    if not request_task_stop(tasker, str(error), STOP_WAIT_TIMEOUT_SECONDS):
+                        raise RuntimeError(f"{error}，未确认 Maa 停止") from error
                     raise
             time.sleep(poll_interval)
         return True
     except KeyboardInterrupt:
+        if lease:
+            lease.revoke()
         if stop_event:
             stop_event.set()
         print("\n[停止] 收到 Ctrl+C，正在停止 Maa 任务", flush=True)
@@ -353,6 +373,9 @@ def launch_windows_game(config: windows_launcher.Startup, stop_file: Path | None
 def main() -> int:
     configure_utf8_stdio()
     args = parse_args()
+    if args.stop_file is not None and args.stop_file.is_file():
+        emit_event("run", "启动前已收到停止请求", state="stopped")
+        return 130
     if args.task == "launch":
         config = windows_launcher.Startup(args.windows_start or "launcher", args.windows_entry, args.mumu_index,
                                           args.launcher_foreground)
@@ -619,7 +642,8 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
         }
     done_event = threading.Event()
     submission_lock = threading.Lock()
-    monitor = start_stop_monitor(tasker, args.stop_file, done_event, stop_event, submission_lock)
+    assert lease is not None
+    monitor = start_stop_monitor(tasker, args.stop_file, done_event, stop_event, submission_lock, lease)
     try:
         print(f"即将执行: {args.task} / {display_target}")
         emit_event("run", f"即将执行：{args.task} / {display_target}", state="starting")
@@ -633,28 +657,43 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
             if window is not None:
                 check_window(window)
             task = tasker.post_task(entry, override)
-        if not wait_task_interruptibly(tasker, task, 0.1, stop_event, window):
-            emit_event("run", "任务已由用户停止", state="stopped")
-            return 130
-        if stop_event.is_set() or (args.stop_file is not None and args.stop_file.is_file()):
-            stop_event.set()
-            emit_event("run", "任务已由用户停止", state="stopped")
-            return 130
-        if not task.succeeded:
-            if run:
-                return 1
-            raise RuntimeError("任务执行失败，请检查 debug/maafw.log")
-        detail = task.get()
-        if detail is None:
-            raise RuntimeError("任务成功但未能读取任务详情，请检查 debug/maafw.log")
-        print(f"任务执行完成: task_id={detail.task_id}, entry={detail.entry}")
-        return 0
+        completed = wait_task_interruptibly(tasker, task, 0.1, stop_event, window, lease)
+    except KeyboardInterrupt:
+        # Ctrl+C can also arrive in post_task, before the polling loop starts.
+        lease.revoke()
+        stop_event.set()
+        request_task_stop(tasker, "提交期间收到 Ctrl+C，正在停止 Maa 任务", STOP_WAIT_TIMEOUT_SECONDS)
+        completed = False
+    except Exception:
+        # A broken submission or status poll can leave Maa executing. Abort the
+        # loan without classifying a host failure as a user cancellation.
+        if not lease.revoked:
+            lease.revoke()
+            request_task_stop(tasker, "Maa 任务提交或轮询异常，正在停止", STOP_WAIT_TIMEOUT_SECONDS)
+        raise
     finally:
         done_event.set()
+        # Even when the native stop timed out, no host may finish or close
+        # its journal until the last admitted action has returned.
+        lease.close()
         if monitor is not None:
-            monitor.join(timeout=1)
+            monitor.join(timeout=STOP_WAIT_TIMEOUT_SECONDS + 1)
+        if args.stop_file is not None and args.stop_file.is_file():
+            stop_event.set()
         if args.stop_file is not None:
-            args.stop_file.resolve().unlink(missing_ok=True)
+            args.stop_file.unlink(missing_ok=True)
+    if not completed or stop_event.is_set():
+        emit_event("run", "任务已取消", state="stopped")
+        return 130
+    if not task.succeeded:
+        if run:
+            return 1
+        raise RuntimeError("任务执行失败，请检查 debug/maafw.log")
+    detail = task.get()
+    if detail is None:
+        raise RuntimeError("任务成功但未能读取任务详情，请检查 debug/maafw.log")
+    print(f"任务执行完成: task_id={detail.task_id}, entry={detail.entry}")
+    return 0
 
 
 if __name__ == "__main__":

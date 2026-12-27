@@ -1,6 +1,7 @@
 """Run a validated solution list in one Maa callback and one device session."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
@@ -22,9 +23,9 @@ def batch_plan(root: Path, category: str, selection: str) -> Plan:
     return Plan(f"batch_{category}", ids, finish="stay", category=category)
 
 
-def execute_batch(context: Context, run: RoutineRunner) -> bool:
+def execute_batch(context: Context, run: RoutineRunner, stopped: Callable[[], bool]) -> bool:
     def check() -> None:
-        if run.stopped() or context.tasker.stopping:
+        if stopped() or context.tasker.stopping:
             raise Cancelled()
 
     def solve(name: str) -> Outcome:

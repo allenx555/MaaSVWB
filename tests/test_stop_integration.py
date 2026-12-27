@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 import sys
 import tempfile
@@ -13,7 +15,12 @@ from unittest.mock import MagicMock, patch
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(PROJECT_ROOT / "agent"), str(PROJECT_ROOT / "tools")]
 
+import run_android as runner  # noqa: E402
 from run_android import start_stop_monitor  # noqa: E402
+from routine import digest  # noqa: E402
+from routine.device import Blocked, DeviceLease  # noqa: E402
+from routine.journal import Journal  # noqa: E402
+from test_daily import park_card  # noqa: E402
 from runtime.backend import MaaBackend  # noqa: E402
 from solution_engine.executor import SolutionExecutor  # noqa: E402
 from solution_engine.layout import BoardLayout  # noqa: E402
@@ -21,6 +28,7 @@ from solution_engine.models import Solution, SolutionError  # noqa: E402
 
 
 class _Job:
+    done = True
     succeeded = True
 
     def wait(self):
@@ -28,6 +36,80 @@ class _Job:
 
 
 class StopIntegrationTests(unittest.TestCase):
+    def test_stop_timeout_drains_hosted_callback_before_reporting_and_releasing_account(self):
+        for error, exit_code in ((KeyboardInterrupt, 130), (RuntimeError, 1)):
+            with self.subTest(error=error):
+                self._interrupt_during_recheck(error, exit_code)
+
+    def _interrupt_during_recheck(self, error, exit_code):
+        reading, draining = threading.Event(), threading.Event()
+        events, input_log, borrowed = [], [], []
+        close = DeviceLease.close
+
+        def drain(owner):
+            draining.set()
+            close(owner)
+
+        class Interrupted:
+            @property
+            def done(self):
+                raise error("polling interrupted")
+
+        class PausedReplay(runner.Replay):
+            def read(self):
+                if self.frame == 2:  # After reservation, before a controller post.
+                    reading.set()
+                    if not draining.wait(3):
+                        raise TimeoutError("host did not drain")
+                    with closing(Journal(folder / "windows", host.plan, "other")) as other:
+                        try:
+                            other.bind_active(digest("000000000001"))
+                        except Blocked:
+                            borrowed.append((host.finished, "exclusive"))
+                        else:
+                            borrowed.append((host.finished, "unlocked"))
+                return super().read()
+
+            def tap(self, action, point):
+                input_log.append(action)
+                return super().tap(action, point)
+
+        def submit(*_):
+            nonlocal host
+            callback = create.call_args.kwargs["extra_actions"]["ExecuteRoutine"]
+            host = callback.host
+            worker.submit(callback.run, MagicMock(), MagicMock())
+            self.assertTrue(reading.wait(3))
+            return Interrupted()
+
+        host = MagicMock()
+        tasker = MagicMock()
+        tasker.post_task.side_effect = submit
+        tasker.post_stop.return_value = SimpleNamespace(done=False)
+        device = SimpleNamespace(name="offline", address="test")
+        with (tempfile.TemporaryDirectory() as root, ThreadPoolExecutor(max_workers=1) as worker,
+              patch.object(sys, "argv", ["runner", "--execute", "--task", "daily", "--daily-tasks", "park_key"]),
+              patch("run_android.data_directory", return_value=Path(root)),
+              patch("run_android.configure_utf8_stdio"), patch("run_android.Toolkit.init_option"),
+              patch("run_android.choose_device", return_value=device), patch("run_android.connect_daily_controller"),
+              patch("run_android.save_screenshot", return_value=(1280, 720)),
+              patch("run_android.create_tasker", return_value=tasker) as create,
+              patch("run_android.STOP_WAIT_TIMEOUT_SECONDS", 0), patch("run_android.emit_event") as control,
+              patch("routine.runner.emit_event", side_effect=lambda name, *a, **kw: events.append(name)),
+              patch.object(DeviceLease, "close", drain),
+              patch("actions.execute_routine.LiveScreen",
+                    side_effect=lambda _, reader: PausedReplay(reader, [park_card("park_key", "领取")]))):
+            folder = Path(root)
+            self.assertEqual(runner.main(), exit_code)
+            self.assertEqual(borrowed, [(False, "exclusive")])
+            self.assertFalse(input_log)
+            self.assertEqual(events.count("run_finished"), 1)
+            self.assertEqual(events[-1], "run_finished")
+            self.assertTrue(any("未确认" in call.args[1] for call in control.call_args_list))
+            with closing(Journal(folder, host.plan, "test")) as recovered:
+                recovered.bind_active(digest("000000000001"))
+                self.assertEqual(recovered.operations(), {})
+
     def test_running_solution_stops_posting_inputs_after_monitor_accepts_stop(self):
         following_steps = [
             {"action": "tap", "point": [2, 2]},
