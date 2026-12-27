@@ -314,7 +314,7 @@ def replay_daily(plan: Plan, path: Path) -> int:
         run = RoutineRunner(plan, journal, lambda: False, replay=True)
         nav = Navigator(io, reader, journal, plan, run.stopped)
         ok = execute_daily(run, nav)
-        if len(io.steps) != 1 or io.steps[0].get("expect"):
+        if run.state == "succeeded" and (len(io.steps) != 1 or io.steps[0].get("expect")):
             run.state, run.reason = "failed", "离线回放未消费全部预期输入"
         return run.finish(ok)
 
@@ -389,8 +389,7 @@ def main() -> int:
         if args.preset is not None:
             plan = catalog.resolve(args.preset)
         else:
-            tasks = args.daily_tasks.split(",") if args.daily_tasks is not None else (
-                list(catalog.defaults) if args.execute else ["scan_missions"])
+            tasks = args.daily_tasks.split(",") if args.daily_tasks is not None else list(catalog.defaults)
             options = {k: v for k, v in vars(args).items()
                        if k in {"refresh_strategy", "max_matches", "run_minutes", "auto_start"} and v is not None}
             plan = catalog.queue({"tasks": tasks, **options})

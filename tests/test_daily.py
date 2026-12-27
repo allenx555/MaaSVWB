@@ -21,7 +21,7 @@ from routine.journal import Blocked, Journal, device_lock, digest
 from routine.runner import RoutineRunner
 from runtime.battle_runner import BattleOutcome
 from runtime.game_display import locate_display
-from runtime.navigation import LiveScreen, Navigator, Replay
+from runtime.navigation import LiveScreen, Navigator, Replay, Simulation
 from runtime.solo import enter_dungeon
 import run_android
 
@@ -97,9 +97,12 @@ class DailyReplayCase(unittest.TestCase):
     def capture(self, name, message, **data):
         self.events.append(dict(event=name, message=message, **data))
 
-    def play(self, selection, steps, *, stop=None, code=0, **options):
+    def simulate(self, selection, steps, **options):
+        return self.play(selection, steps, adapter=Simulation, **options)
+
+    def play(self, selection, steps, *, stop=None, code=0, adapter=Replay, **options):
         plan = self.catalog.queue({"tasks": selection.split(","), **options})
-        io = Replay(self.reader, steps)
+        io = adapter(self.reader, steps)
         with closing(Journal(self.folder, plan, "test")) as journal:
             run = RoutineRunner(plan, journal, stop or (lambda: self.stop), replay=True)
             nav = Navigator(io, self.reader, journal, plan, run.stopped)
@@ -148,7 +151,7 @@ class DailyTests(DailyReplayCase):
                         self.catalog.resolve(user_id)
 
     def test_offline_command_never_touches_device_and_keeps_goal_and_claim_separate(self):
-        with patch.object(sys, "argv", ["runner", "--task", "daily", "--plan-only", str(SAMPLE)]), \
+        with patch.object(sys, "argv", ["runner", "--task", "daily", "--preset", "scan", "--plan-only", str(SAMPLE)]), \
                 patch("run_android.configure_utf8_stdio"), patch("run_android.Toolkit") as toolkit, \
                 patch("run_android.choose_device") as discover:
             self.assertEqual(run_android.main(), 0)
@@ -183,7 +186,7 @@ class DailyTests(DailyReplayCase):
     def test_login_and_pack_evidence_and_same_day_deduplication(self):
         free = [word(1140, 547, "每日免费1包")]
         used = [word(1130, 547, "今日免费次数已用完")]
-        _, io = self.play("login_rewards,daily_free_pack", [
+        _, io = self.simulate("login_rewards,daily_free_pack", [
             step("login", "login", [word(604, 305, "今日奖励"), word(640, 552, "领取")], lit=False),
             step("login", "close_login", [word(620, 306, "今日已领取"), word(640, 552, "关闭")], lit=False),
             step("home", "shop"), step("shop", "packs"), step("packs", "free_pack", free),
@@ -227,7 +230,7 @@ class DailyTests(DailyReplayCase):
 
     def test_pending_survives_disconnect_recheck_does_not_redraw(self):
         free = [word(1140, 547, "每日免费1包")]
-        self.play("daily_free_pack", [
+        self.simulate("daily_free_pack", [
             step("packs", "free_pack", free), step("home", lit=False)
         ], code=3)
         _, io = self.play("daily_free_pack", [step("packs", extra=free)], code=3)
@@ -285,7 +288,7 @@ class DailyTests(DailyReplayCase):
 
     def test_standalone_dungeon_counts_completed_mission_match_even_on_defeat(self):
         done = [word(779, 325, "完成"), word(1088, 325, "完成")]
-        run, io = self.play("advance_solo_missions,dungeon_once", [
+        run, io = self.simulate("advance_solo_missions,dungeon_once", [
             battle(card(471, "使用10次法术", "9/10") + done, "defeat"),
             step("missions", "home", [word(471, 325, "完成")] + done), step("home")
         ])
@@ -294,7 +297,7 @@ class DailyTests(DailyReplayCase):
         _, again = self.play("dungeon_once", [step("home")])
         self.assertEqual(again.actions, [])
         other = "000000000002"
-        _, later = self.play("dungeon_once", [
+        _, later = self.simulate("dungeon_once", [
             dict(step("home", "play_dungeon", account=other), mode="dungeon", outcome="settled"),
             step("home", account=other)
         ])
@@ -302,13 +305,13 @@ class DailyTests(DailyReplayCase):
 
     def test_optional_dungeon_plays_once_when_no_goal_requires_a_battle(self):
         done = [word(x, 325, "完成") for x in (471, 779, 1088)]
-        run, io = self.play("advance_solo_missions,dungeon_once", [
+        run, io = self.simulate("advance_solo_missions,dungeon_once", [
             battle(done, "victory"), step("home")
         ])
         self.assertEqual(io.actions, ["play_dungeon"])
         self.assertEqual(run.results["dungeon_once"].reason, "dungeon_played")
         with patch("routine.journal.game_day", return_value="2099-01-01"):
-            _, again = self.play("dungeon_once", [battle(done, "unknown"), step("home")], code=3)
+            _, again = self.simulate("dungeon_once", [battle(done, "unknown"), step("home")], code=3)
             self.assertEqual(again.actions, ["play_dungeon"])
             _, blocked = self.play("dungeon_once", [step("home")], code=3)
             self.assertEqual(blocked.actions, [])
@@ -328,7 +331,7 @@ class DailyTests(DailyReplayCase):
         done = [word(779, 325, "完成"), word(1088, 325, "完成")]
         finished = [word(471, 325, "完成")] + done
         selected = ",".join([*self.catalog.defaults, "dungeon_once"])
-        run, io = self.play(selected, [
+        run, io = self.simulate(selected, [
             step("login", "visit_pack", [word(631, 220, "获取今天的免费卡包吧！"), word(640, 548, "立刻前往")], lit=False),
             step("packs", "login_pack_offer", [word(655, 543, "登录奖励"), word(655, 572, "免费购买")]),
             step("packs", "open_login_pack", [word(638, 148, "购买卡包"), word(633, 255, "可以免费购买1包星光冰雪节卡包。"),
@@ -377,7 +380,7 @@ class DailyTests(DailyReplayCase):
                  step("home", "park_lobby"), lobby("park_tasks"), park_card("leave_park_tasks"),
                  lobby("home"), step("home", "missions"),
                  step("missions", "home", card(471, "使用10次法术", "1/10") + done), step("home")]
-        run, io = self.play("dungeon_once,park_key,advance_solo_missions", steps, max_matches=1, code=2)
+        run, io = self.simulate("dungeon_once,park_key,advance_solo_missions", steps, max_matches=1, code=2)
         self.assertEqual(run.results["advance_solo_missions"].reason, "match_limit")
         self.assertEqual(io.actions.count("play_dungeon"), 1)
         self.assertEqual(io.actions.count("park_key"), 0)
@@ -410,7 +413,7 @@ class DailyTests(DailyReplayCase):
 
     def test_mission_settlement_counts_even_when_post_match_scan_is_interrupted(self):
         before = card(471, "使用10次法术", "1/10") + [word(779, 325, "完成"), word(1088, 325, "完成")]
-        interrupted, _ = self.play("advance_solo_missions,dungeon_once",
+        interrupted, _ = self.simulate("advance_solo_missions,dungeon_once",
                                    [battle(before), step("home", lit=False)], code=3)
         self.assertEqual(interrupted.results["dungeon_once"].reason, "dungeon_credited")
         self.assertEqual(interrupted.results["advance_solo_missions"].state, "blocked")
@@ -530,7 +533,7 @@ class DailyTests(DailyReplayCase):
                     + card(779, "使用10次法术", "0/10", 0.95)
                     + card(1087, "进化或超进化10次", f"{b}/10", 0.89))
         before, after = observed(0, 0), observed(2, 1)
-        run, io = self.play("advance_solo_missions", [
+        run, io = self.simulate("advance_solo_missions", [
             battle(before, "settled"), battle(after, "victory"), step("missions", "home", after), step("home")
         ], code=2)
         self.assertEqual(io.actions, ["play_dungeon", "play_dungeon", "home"])
@@ -548,7 +551,7 @@ class DailyTests(DailyReplayCase):
         new = card(779, "进行1次随机对战", "0/1")
         second = card(471, "使用10次法术", "9/10") + new + done
         final = card(471, "使用10次法术", "10/10") + new + done
-        run, io = self.play("advance_solo_missions", [
+        run, io = self.simulate("advance_solo_missions", [
             dict(step("missions", "change_random", first), point=[471, 531]), battle(second),
             step("missions", "home", final), step("home")
         ])
@@ -563,7 +566,7 @@ class DailyTests(DailyReplayCase):
         first = card(471, "使用20次随从", "19/20") + card(779, "使用10次法术", "9/10") + done
         second = card(471, "使用10次法术", "9/10") + [word(779, 325, "完成")] + done
         final = [word(471, 325, "完成"), word(779, 325, "完成")] + done
-        run, io = self.play("advance_solo_missions", [
+        run, io = self.simulate("advance_solo_missions", [
             battle(first), battle(second), step("missions", "home", final), step("home")
         ])
         self.assertEqual(io.actions, ["play_dungeon", "play_dungeon", "home"])
@@ -574,7 +577,7 @@ class DailyTests(DailyReplayCase):
     def test_free_change_to_nonrandom_routes_to_dungeon(self):
         done = [word(471, 325, "完成"), word(1087, 325, "完成")]
         screen = done + card(779, "在随机对战中胜利1次", "0/1")
-        _, io = self.play("advance_solo_missions", [
+        _, io = self.simulate("advance_solo_missions", [
             step("missions", "change_random", screen),
             step("home", "confirm_free_change", [word(650, 130, "变更任务"), word(760, 545, "免费变更")], lit=False),
             battle(done + card(779, "抽取30张卡牌", "0/30")),
@@ -600,12 +603,12 @@ class DailyTests(DailyReplayCase):
     def test_limit_counts_all_matches_and_interrupted_match_requires_progress(self):
         def observed(i):
             return card(471, "使用10次法术", f"{i}/10") + [word(779, 325, "完成"), word(1087, 325, "完成")]
-        run, io = self.play("advance_solo_missions", [
+        run, io = self.simulate("advance_solo_missions", [
             *(battle(observed(i)) for i in range(3)), step("missions", "home", observed(3)), step("home")
         ], code=2)
         self.assertEqual(run.results["advance_solo_missions"].reason, "match_limit")
         self.assertEqual(io.actions.count("play_dungeon"), 3)
-        self.play("advance_solo_missions", [
+        self.simulate("advance_solo_missions", [
             battle(observed(3), "unknown"), step("missions", extra=observed(3))
         ], code=3)
         _, io = self.play("advance_solo_missions", [step("missions", extra=observed(3))], code=3)
@@ -615,7 +618,7 @@ class DailyTests(DailyReplayCase):
         other = card(471, "进行1次随机对战", "0/1") + [word(1088, 325, "完成")]
         old = other + card(779, "使用法术10次", "9/10")
         done = other + [word(779, 325, "完成")]
-        run, io = self.play("advance_solo_missions", [
+        run, io = self.simulate("advance_solo_missions", [
             step("missions", "change_random", old), battle(old), step("missions", "home", done), step("home")
         ], code=2)
         self.assertEqual(io.actions, ["change_random", "play_dungeon", "home"])
@@ -644,7 +647,7 @@ class DailyTests(DailyReplayCase):
     def test_remaining_budget_stops_before_next_match(self):
         done = [word(779, 325, "完成"), word(1087, 325, "完成")]
         with patch.object(Navigator, "remaining_seconds", 0):
-            run, io = self.play("advance_solo_missions", [
+            run, io = self.simulate("advance_solo_missions", [
                 battle(card(471, "使用10次法术", "0/10") + done),
                 step("missions", "home", card(471, "使用10次法术", "2/10") + done), step("home")
             ], code=2)

@@ -5,6 +5,7 @@ import time
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from enum import Enum
+from typing import Protocol
 
 from battle_engine.deck_tracker import DeckTracker
 from battle_engine.models import ActionPlan, BattleState, CardCatalog, CardRule, PlannedCardPlay, Target
@@ -60,6 +61,24 @@ class Settlement:
 DUNGEON_SETTLEMENT = Settlement("dungeon", BATTLE_VICTORY, BATTLE_DEFEAT)
 PRACTICE_SETTLEMENT = Settlement("practice", "识别_练习胜利", "识别_练习失败")
 QUEST_SETTLEMENT = Settlement("quest", "识别_单人任务胜利", "识别_单人任务失败")
+
+
+class OutcomeReader(Protocol):
+    def verify(self, node: str, frame, /) -> bool: ...
+
+
+def recognize_outcome(backend: OutcomeReader, settlement: Settlement, frame) -> BattleOutcome | None:
+    won = backend.verify(settlement.victory, frame)
+    lost = backend.verify(settlement.defeat, frame)
+    if won and lost:
+        return BattleOutcome.UNKNOWN
+    if won or lost:
+        return BattleOutcome.VICTORY if won else BattleOutcome.DEFEAT
+    if (settlement.mode == "dungeon" and backend.verify(DUNGEON_RETURN, frame)
+            and backend.verify(DUNGEON_REPLAY, frame)):
+        # The result page (including +0 silver) proves only that the match ended.
+        return BattleOutcome.SETTLED
+    return None
 
 
 @dataclass(frozen=True)
@@ -367,18 +386,7 @@ class BattleRunner:
         return BattleOutcome.UNKNOWN
 
     def _recognize_outcome(self, frame) -> BattleOutcome | None:
-        won = self.backend.verify(self.settlement.victory, frame)
-        lost = self.backend.verify(self.settlement.defeat, frame)
-        if won and lost:
-            return BattleOutcome.UNKNOWN
-        if won or lost:
-            return BattleOutcome.VICTORY if won else BattleOutcome.DEFEAT
-        if (self.settlement.mode == "dungeon" and self.backend.verify(DUNGEON_RETURN, frame)
-                and self.backend.verify(DUNGEON_REPLAY, frame)):
-            # The generic result page (including +0 silver) proves only that
-            # the match ended. Daily objectives can still have advanced.
-            return BattleOutcome.SETTLED
-        return None
+        return recognize_outcome(self.backend, self.settlement, frame)
 
     @staticmethod
     def _is_new_turn_energy(

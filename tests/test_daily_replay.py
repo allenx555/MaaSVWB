@@ -1,0 +1,104 @@
+from __future__ import annotations
+
+from contextlib import closing
+import json
+import sys
+from unittest.mock import Mock, patch
+
+from test_daily import DailyReplayCase, step, word
+from daily.tasks import execute_daily
+from routine.journal import Journal
+from routine.runner import RoutineRunner
+from runtime.navigation import LiveScreen, Navigator, Replay
+from runtime.solo import available_modes
+import run_android
+
+
+def dungeon_route() -> list[dict]:
+    solo = [word(270, 680, "单人模式")]
+    stage = solo + [word(149, 50, "地城试炼"), word(526, 210, "第1层")]
+    return [
+        step("home", "solo"),
+        step("home", "computer", solo + [word(96, 52, "单人模式"), word(250, 493, "电脑对战")]),
+        step("home", "dungeon", solo + [word(149, 50, "电脑對战"), word(968, 469, "地城试炼")]),
+        step("home", "dungeon_first", stage + [word(480, 434, "关卡1")]),
+        step("home", "challenge_stage", stage + [word(153, 434, "关卡1"), word(1032, 438, "通关奖励"),
+                                                  word(931, 532, "挑战")], lit=False),
+        step("home", "play_dungeon", [word(640, 66, "确认牌组"), word(632, 163, "使用以下牌组进行对战。"),
+                                       word(531, 336, "梦魇(2)"), word(510, 629, "取消"), word(766, 629, "决定")], lit=False),
+    ]
+
+
+class ReplayTests(DailyReplayCase):
+    def test_cli_default_queue_and_validation_agree_with_execution(self):
+        args = ["runner", "--task", "daily"]
+        with (patch("run_android.configure_utf8_stdio"), patch("run_android.Toolkit.init_option"),
+              patch("run_android.data_directory", return_value=self.folder),
+              patch("run_android.choose_device", return_value=Mock(address="test")) as choose,
+              patch("run_android.run_device", return_value=1) as live,
+              patch("run_android.replay_daily", return_value=0) as replay):
+            with patch.object(sys, "argv", [*args, "--plan-only", "fixture.json"]):
+                self.assertEqual(run_android.main(), 0)
+            choose.assert_not_called()
+            with patch.object(sys, "argv", [*args, "--execute"]):
+                run_android.main()
+            self.assertEqual(replay.call_args.args[0], live.call_args.args[4].plan)
+            self.assertEqual(replay.call_args.args[0].tasks, self.catalog.defaults)
+            for mode in (["--execute"], ["--plan-only", "fixture.json"]):
+                with (patch.object(sys, "argv", [*args, *mode, "--solution", "puzzle_001"]),
+                      patch("sys.stderr"), self.assertRaises(SystemExit)):
+                    run_android.main()
+            replay.assert_called_once()
+            choose.assert_called_once()
+
+    def test_login_claim_and_modes_agree_with_live_policy(self):
+        plan = self.catalog.queue({"tasks": ["login_rewards"]})
+        steps = [
+            step("login", "login", [word(604, 305, "今日奖励"), word(640, 552, "领取")], lit=False),
+            step("login", "close_login", [word(620, 306, "今日已领取"), word(640, 552, "关闭")], lit=False),
+            step("home"),
+        ]
+        statuses = []
+        for live in (False, True):
+            replay = Replay(self.reader, steps)
+            backend = Mock()
+            backend.is_stopping.return_value = False
+            io = replay
+            if live:
+                io = LiveScreen(backend, self.reader)
+                io.read = replay.read
+                io.wait = replay.wait
+            with closing(Journal(self.folder / str(live), plan, "offline")) as journal:
+                run = RoutineRunner(plan, journal, lambda: False, replay=True)
+                nav = Navigator(io, self.reader, journal, plan, run.stopped)
+                code = run.finish(execute_daily(run, nav))
+                statuses.append((code, run.reason, available_modes(nav), journal.operations(),
+                                 backend.tap.call_count if live else len(replay.actions)))
+        self.assertEqual(*statuses)
+        self.assertEqual(statuses[0], (3, "检测到登录奖励提示，请手动处理后再运行", {"dungeon"}, {}, 0))
+        path = self.folder / "steps.json"
+        path.write_text(json.dumps({"steps": steps, "simulate": True}), encoding="utf8")
+        self.assertEqual(run_android.replay_daily(plan, path), 3)
+        self.assertIn("手动处理", self.events[-1]["reason"])
+
+    def test_shortcut_does_not_prove_dungeon_entry_or_settlement(self):
+        plan = self.catalog.queue({"tasks": ["dungeon_once"]})
+        path = self.folder / "dungeon.json"
+        steps = [dict(step("home", "play_dungeon"), mode="dungeon", outcome="victory"), step("home")]
+        path.write_text(json.dumps({"steps": steps}), encoding="utf8")
+        self.assertEqual(run_android.replay_daily(plan, path), 3)
+        self.assertFalse(self.events[-1]["matches"])
+
+    def test_verified_dungeon_requires_observed_settlement_and_return(self):
+        plan = self.catalog.queue({"tasks": ["dungeon_once"]})
+        for complete in (False, True):
+            steps = dungeon_route()
+            steps[-1]["outcome"] = "victory"
+            if complete:
+                steps.append(step("home", "return_dungeon", [word(310, 88, "失败"), word(1150, 630, "返回乐园")]))
+            steps.append(step("home"))
+            path = self.folder / "dungeon.json"
+            path.write_text(json.dumps({"steps": steps}), encoding="utf8")
+            with self.subTest(complete=complete):
+                self.assertEqual(run_android.replay_daily(plan, path), 0 if complete else 3)
+                self.assertEqual(self.events[-1]["matches"][0]["outcome"], "defeat" if complete else "unknown")

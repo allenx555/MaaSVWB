@@ -21,7 +21,7 @@ from routine.journal import Blocked, Cancelled, Journal, Transient, device_lock
 from routine.scheduled import _wait
 from routine.runner import Outcome, RoutineRunner
 from routine.schedule import Schedule, Trigger
-from runtime.navigation import Navigator, Replay
+from runtime.navigation import Navigator, Simulation
 from test_daily import battle, card, park_card, lobby, step, word
 import run_android
 
@@ -98,7 +98,7 @@ class ScheduleTests(unittest.TestCase):
         })
         done = [word(779, 325, "完成"), word(1087, 325, "完成")]
         reader = Reader(ROOT / "assets/resource/layouts/daily.json")
-        io = Replay(reader, [
+        io = Simulation(reader, [
             step("home", "park_lobby"), lobby("park_tasks"), park_card("leave_park_tasks"),
             lobby("home"), step("home", "missions"),
             battle(card(471, "使用10次法术", "9/10") + done, "defeat"),

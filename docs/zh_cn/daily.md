@@ -132,7 +132,7 @@ MuMu 有多个显示屏时，安卓日常只对唯一定位到的游戏显示屏
 下面的命令只读取脱敏 OCR 样例，不发现设备、不连接 ADB，也不写入正式运行记录。
 
 ```powershell
-.\.venv\Scripts\python.exe tools/run_android.py --task daily --plan-only tests/fixtures/daily_scan.json
+.\.venv\Scripts\python.exe tools/run_android.py --task daily --preset scan --plan-only tests/fixtures/daily_scan.json
 .\.venv\Scripts\python.exe -m unittest tests.test_daily
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_park_activities.py"
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_daily_rewards.py"
@@ -140,5 +140,9 @@ MuMu 有多个显示屏时，安卓日常只对唯一定位到的游戏显示屏
 
 回放文件的 `steps` 按页面排列。每项包含 `ocr`（矩形、置信度、文字）、`nav_lit`（底栏高亮）、
 `expect`（下一次预期动作）以及可选的 `point`。最后一页不配置动作。
-单局回放还可指定 `expect` 为 `play_dungeon`、`mode` 为 `dungeon`、`outcome` 为 `victory`、`defeat` 或 `settled`。回放通过只能证明流程逻辑，实机验收范围见
+`--plan-only` 与正式执行使用相同的默认队列、动作白名单和玩法限制，遇到需要人工处理的步骤会报告原因。仅回放扫描时需指定 `--preset scan`。
+地城回放需提供单人模式、电脑对战、地城、关卡、牌组和决定按钮的连续观测。
+`play_dungeon` 后接带结算及返回按钮 OCR 的画面，预期动作是 `return_dungeon`，再提供返回后的页面。
+回放只核对进入和结算流程，不模拟局内出牌。仅提供 `mode` 和 `outcome` 的旧捷径只供 Python 测试中的 `Simulation` 使用。
+回放通过只能证明流程逻辑，实机验收范围见
 [架构与验收记录](develop/daily-architecture.md)。

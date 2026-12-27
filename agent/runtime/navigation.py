@@ -19,12 +19,15 @@ from runtime.backend import MaaBackend
 class ScreenIO(Protocol):
     def read(self) -> Screen: ...
     def supports(self, action: str) -> bool: ...
+    def validate(self, action: str, point: Point) -> None: ...
     def tap(self, action: str, point: Point) -> bool: ...
     def stopping(self) -> bool: ...
     def wait(self, seconds: float) -> None: ...
 
 
-class LiveScreen:
+class _DailyActions:
+    reader: Reader
+
     # Only allow named actions. Configuration and OCR labels cannot create inputs.
     VERIFIED_ACTIONS = frozenset({
         "continue_session", "reconnect", "close_notice", "close_login",
@@ -42,6 +45,15 @@ class LiveScreen:
         "visit_pack", "login_pack_offer", "open_login_pack", "skip_pack_animation", "close_login_pack",
     })
 
+    def supports(self, action: str) -> bool:
+        return action in self.VERIFIED_ACTIONS
+
+    def validate(self, action: str, point: Point) -> None:
+        if not self.supports(action) or (action in self.reader.points and self.reader.points[action] != point):
+            raise Blocked("该操作尚未完成实机校准，未点击")
+
+
+class LiveScreen(_DailyActions):
     def __init__(self, backend: MaaBackend, reader: Reader):
         self.backend = backend
         self.reader = reader
@@ -83,12 +95,8 @@ class LiveScreen:
                 screen = self.reader.read(words, self.frame, captured, nav_lit, active, cues)
         return screen
 
-    def supports(self, action: str) -> bool:
-        return action in self.VERIFIED_ACTIONS
-
     def tap(self, action: str, point: Point) -> bool:
-        if not self.supports(action) or (action in self.reader.points and self.reader.points[action] != point):
-            raise Blocked("该操作尚未完成实机校准，未点击")
+        self.validate(action, point)
         return self.backend.tap(*point)
 
     def stopping(self) -> bool:
@@ -98,7 +106,7 @@ class LiveScreen:
         time.sleep(seconds)
 
 
-class Replay:
+class Replay(_DailyActions):
     """Each step lasts until its expected input. No Controller or ADB access."""
     def __init__(self, reader: Reader, steps: list[dict]):
         self.reader = reader
@@ -112,26 +120,21 @@ class Replay:
 
     def read(self) -> Screen:
         self.frame += 1
+        if not self.steps:
+            raise Blocked("回放缺少后续画面")
         step = self.steps[0]
         words = [Word.from_ocr(*entry) for entry in step["ocr"]]
         return self.reader.read(words, self.frame, time.monotonic(), step["nav_lit"],
                                 step.get("park_card_active", False), frozenset(step.get("cues", ())))
 
-    def supports(self, action: str) -> bool:
-        return True
-
-    def play_one(self, mode: str) -> str:
-        step = self.steps[0]
-        if step.get("expect") != f"play_{mode}" or step.get("mode") != mode:
-            raise AssertionError(f"回放没有预期的单局入口 {mode}")
-        self.actions.append(f"play_{mode}")
-        self.steps.pop(0)
-        return step.get("outcome", "unknown")
-
     def tap(self, action: str, point: Point) -> bool:
+        self.validate(action, point)
+        return self.consume(action, point)
+
+    def consume(self, action: str, point: Point) -> bool:
         step = self.steps[0]
         if step.get("expect") != action or ("point" in step and tuple(step["point"]) != point):
-            raise AssertionError(f"离线回放出现未预期输入 {action} {point}")
+            raise Blocked(f"离线回放缺少正式路径所需的动作 {action} {point}")
         self.actions.append(action)
         self.steps.pop(0)
         return True
@@ -141,6 +144,20 @@ class Replay:
 
     def wait(self, seconds: float) -> None:
         pass
+
+
+class Simulation(Replay):
+    """Explicit Python test fixture. Replay files cannot enable these shortcuts."""
+    def supports(self, action: str) -> bool:
+        return True
+
+    def play_one(self, mode: str) -> str:
+        step = self.steps[0]
+        if step.get("expect") != f"play_{mode}" or step.get("mode") != mode:
+            raise AssertionError(f"模拟没有预期的单局入口 {mode}")
+        self.actions.append(f"play_{mode}")
+        self.steps.pop(0)
+        return step.get("outcome", "unknown")
 
 
 class Navigator:
