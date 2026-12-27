@@ -43,7 +43,8 @@ python tools/archive_release.py --source install --output build/release/local.zi
 python tools/smoke_release.py --archive build/release/local.zip
 ```
 
-发布流水线先复用完整检查工作流，通过后才构建。构建完成后先上传 ZIP，再下载同一
+发布流水线先复用完整检查工作流，通过后才构建。Python 单测、内容校验、工具和版本校验、
+接口检查及编译分别作为独立步骤运行，任一步骤失败都会阻止构建。构建完成后先上传 ZIP，再下载同一
 Artifact，解压到独立临时目录；只有冒烟通过后，构建
 job 才成功，发布 job 才能继续。不会修改 GitHub 上已有的发布包。
 
