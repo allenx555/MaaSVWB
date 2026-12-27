@@ -44,17 +44,13 @@ class DungeonRunner:
         self.session = session
 
     def play_one(self, *, enter: Callable[[], None] | None = None) -> BattleOutcome:
-        """The daily adapter supplies a checked entry and never clicks replay."""
+        """Stop at settlement. The caller owns persistence and return navigation."""
         self.battle_runner.reset_tracker()
         if enter is None:
             self._enter_or_resume_battle()
         else:
             enter()
-        outcome = self.battle_runner.run()
-        if enter is not None and outcome is not BattleOutcome.UNKNOWN:
-            if not self.backend.tap_recognition(DUNGEON_RETURN, 15_000):
-                raise SolutionError("未能从地城结算返回")
-        return outcome
+        return self.battle_runner.run()
 
     def run(self) -> None:
         while True:

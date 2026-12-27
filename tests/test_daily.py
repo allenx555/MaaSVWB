@@ -19,6 +19,7 @@ from daily.tasks import DailyTasks, HANDLERS, execute_daily
 from routine.config import Catalog
 from routine.journal import Blocked, Journal, device_lock, digest
 from routine.runner import RoutineRunner
+from runtime.battle_runner import BattleOutcome
 from runtime.game_display import locate_display
 from runtime.navigation import LiveScreen, Navigator, Replay
 from runtime.solo import enter_dungeon
@@ -380,6 +381,32 @@ class DailyTests(DailyReplayCase):
         self.assertEqual(run.results["advance_solo_missions"].reason, "match_limit")
         self.assertEqual(io.actions.count("play_dungeon"), 1)
         self.assertEqual(io.actions.count("park_key"), 0)
+
+    def test_live_adapter_persists_settlement_before_return_and_lobby_check(self):
+        plan = self.catalog.queue({"tasks": ["dungeon_once"]})
+        for returned in (False, True):
+            account = digest(str(returned))
+            nav = MagicMock()
+            nav.io = LiveScreen(MagicMock(), self.reader)
+            home = Replay(self.reader, [step("home")]).read()
+            nav.observe.side_effect = [home, Blocked("未确认返回页面")]
+            with (self.subTest(returned=returned), closing(Journal(self.folder, plan, "test")) as journal,
+                  patch("runtime.solo.enter_dungeon", side_effect=lambda nav, reserve: reserve()),
+                  patch("runtime.solo.MaaBackend") as backend, patch("runtime.solo.BattleRunner") as battle):
+                journal.bind(account)
+                battle.return_value.run.return_value = BattleOutcome.VICTORY
+                backend.return_value.tap_recognition.return_value = returned
+                run = RoutineRunner(plan, journal, lambda: False, replay=True)
+                with self.assertRaisesRegex(Blocked, "返回"):
+                    DailyTasks(run, nav).dungeon_once()
+                self.assertEqual(run.matches[0]["outcome"], "victory")
+                self.assertIsNone(journal.pending_match())
+                self.assertTrue(journal.dungeon_completed())
+            with closing(Journal(self.folder, plan, "new-device")) as journal:
+                journal.bind(account)
+                with self.assertRaisesRegex(Blocked, "地城已由其他任务完成"):
+                    journal.begin_match("dungeon", {})
+                journal.reserve("park_key", 9)
 
     def test_mission_settlement_counts_even_when_post_match_scan_is_interrupted(self):
         before = card(471, "使用10次法术", "1/10") + [word(779, 325, "完成"), word(1088, 325, "完成")]

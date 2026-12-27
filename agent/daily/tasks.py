@@ -218,17 +218,19 @@ class DailyTasks:
             title = "、".join(g.label for g in choice.targets) or "完成一局"
             self.run.event("match_started", f"地城试炼 · 第 {number} 局 · {title}", **entry)
 
-        outcome = play_one(self.nav, mode, before_start, goals=goals)
+        def on_settled(outcome: BattleOutcome) -> None:
+            # Persist before any return click, navigation or mission recheck can fail.
+            entry["outcome"] = outcome.value
+            entry["duration_seconds"] = round(time.monotonic() - started, 1)
+            self.journal.end_match(attempt, outcome.value, entry)
+            if (mode == "dungeon" and targets and "dungeon_once" in self.run.plan.tasks
+                    and "dungeon_once" not in self.run.results):
+                self.run.record("dungeon_once", Outcome(
+                    "succeeded", "完成每日任务时已打完 1 局地城", "dungeon_credited", self.nav.last_frame))
+
+        outcome = play_one(self.nav, mode, before_start, on_settled=on_settled, goals=goals)
         if outcome == BattleOutcome.UNKNOWN:
             raise Blocked("单局结束未确认，停止后续操作")
-        entry["outcome"] = outcome.value
-        entry["duration_seconds"] = round(time.monotonic() - started, 1)
-        # A verified settlement counts even if the subsequent mission scan fails.
-        self.journal.end_match(attempt, outcome.value, entry)
-        if (mode == "dungeon" and targets and "dungeon_once" in self.run.plan.tasks
-                and "dungeon_once" not in self.run.results):
-            self.run.record("dungeon_once", Outcome(
-                "succeeded", "完成每日任务时已打完 1 局地城", "dungeon_credited", self.nav.last_frame))
         return entry
 
     def dungeon_once(self) -> Outcome:

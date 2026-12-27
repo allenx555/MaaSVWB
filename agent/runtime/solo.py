@@ -7,6 +7,7 @@ from collections.abc import Callable
 from battle_engine.policy import BattlePolicy
 from battle_engine.objectives import BattleGoals
 from battle_engine.repository import BattleProfileRepository, CardCatalogRepository
+from pipeline_nodes import DUNGEON_RETURN
 from routine.config import SOLO_MODES
 from routine.journal import Blocked
 from runtime.backend import MaaBackend
@@ -75,6 +76,7 @@ def available_modes(nav: Navigator) -> set[str]:
 
 
 def play_one(nav: Navigator, mode: str, before_start: Callable[[], None], *,
+             on_settled: Callable[[BattleOutcome], None],
              goals: BattleGoals = BattleGoals()) -> BattleOutcome:
     nav.check()
     if mode not in available_modes(nav):
@@ -82,8 +84,11 @@ def play_one(nav: Navigator, mode: str, before_start: Callable[[], None], *,
     if isinstance(nav.io, Replay):
         before_start()
         result = nav.io.play_one(mode)
+        outcome = BattleOutcome(result) if result in {"victory", "defeat", "settled"} else BattleOutcome.UNKNOWN
+        if outcome != BattleOutcome.UNKNOWN:
+            on_settled(outcome)
         nav.check()
-        return BattleOutcome(result) if result in {"victory", "defeat", "settled"} else BattleOutcome.UNKNOWN
+        return outcome
     if not isinstance(nav.io, LiveScreen):
         raise Blocked("不支持的单人控制器")
 
@@ -99,6 +104,10 @@ def play_one(nav: Navigator, mode: str, before_start: Callable[[], None], *,
     if mode == "dungeon":
         dungeon = DungeonRunner(backend, layout, battle, DungeonSession(1))
         outcome = dungeon.play_one(enter=lambda: enter_dungeon(nav, before_start))
+        if outcome != BattleOutcome.UNKNOWN:
+            on_settled(outcome)
+            if not backend.tap_recognition(DUNGEON_RETURN, 15_000):
+                raise Blocked("地城已结算，未能从结算页返回")
     else:
         menu = nav.goto("solo")
         nav.input(menu, binding.entry, dict(menu.options).get(binding.entry))
@@ -113,6 +122,7 @@ def play_one(nav: Navigator, mode: str, before_start: Callable[[], None], *,
             result = nav.observe({mode + "_result"})
             if result.status != outcome.value:
                 raise Blocked("单人结算证据不一致")
+            on_settled(outcome)
             nav.input(result, "return_solo", result.button)
     if outcome != BattleOutcome.UNKNOWN:
         returned = nav.observe({"home", "solo", "computer", "park", binding.entry}, extra_reads=12)
