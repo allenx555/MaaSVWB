@@ -33,6 +33,25 @@ def running() -> bool:
 
 
 class WindowsStartupTests(unittest.TestCase):
+    @patch("runtime.windows_ready.pause")
+    def test_receipts_reach_daily_recovery_without_a_startup_click(self, _pause):
+        image = np.zeros((720, 1280, 3), dtype=np.uint8)
+        reader = ready.Reader(Path(__file__).resolve().parents[1] / "assets/resource/layouts/daily.json")
+        for page, words in (
+            ("park_receipt", [Word("获得奖励", 1, (640, 120)), Word("宝箱钥匙1把", 1, (640, 307)),
+                              Word("好的", 1, (640, 556))]),
+            ("login_pack_result", [Word("获得卡牌", 1, (640, 70)), Word("好的", 1, (637, 635))]),
+            ("reward_receipt", [Word("领取成功", 1, (640, 120)), Word("来自礼物箱", 1, (640, 307)),
+                                Word("关闭", 1, (640, 556))]),
+        ):
+            with self.subTest(page=page):
+                scene = ready.classify(words, image, reader)
+                self.assertEqual((scene.name, scene.page), (ready.READY, page))
+                tap = Mock()
+                self.assertFalse(ready.wait_for_daily(Mock(side_effect=[scene, scene]), tap, running, Mock(), False))
+                tap.assert_not_called()
+                self.assertEqual(ready.classify(words[:-1], image, reader).name, ready.UNKNOWN)
+
     def test_launch_requires_explicit_windows_and_rejects_daily_or_incomplete_mumu_options(self):
         launch = ["--platform", "windows", "--task", "launch", "--execute"]
         for args in (launch[:-1], launch[2:], [*launch, "--windows-restart"], [*launch, "--windows-close"],

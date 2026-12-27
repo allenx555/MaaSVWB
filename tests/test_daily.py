@@ -651,6 +651,21 @@ class DailyTests(DailyReplayCase):
         self.assertEqual(run.results["advance_solo_missions"].reason, "match_time_limit")
         self.assertEqual(io.actions, ["play_dungeon", "home"])
 
+    def test_windows_receipt_recovery_survives_window_change_and_requires_selected_task(self):
+        plan = self.catalog.queue({"tasks": ["park_key"]})
+        receipt = [word(640, 120, "获得奖励"), word(640, 307, "宝箱钥匙1把"), word(640, 556, "好的")]
+        with closing(Journal(self.folder, plan, "win32:123:456")) as journal:
+            journal.bind(digest("000000000001"))
+            journal.reserve("park_key", 2)
+        with closing(Journal(self.folder, self.catalog.queue({"tasks": ["scan_missions"]}), "win32:startup")) as journal:
+            self.assertFalse(journal.has_pending_receipt())
+        with closing(Journal(self.folder, plan, "win32:startup")) as journal:
+            run = RoutineRunner(plan, journal, lambda: False, replay=True)
+            io = Replay(self.reader, [step("home", "close_key_receipt", receipt, lit=False), park_card()])
+            DailyTasks(run, Navigator(io, self.reader, journal, plan, run.stopped)).recover_receipt()
+            self.assertEqual(io.actions, ["close_key_receipt"])
+            self.assertEqual(journal.operations()["park_key"], "confirmed")
+
     def test_recover_key_receipt_only_for_reserved_account(self):
         receipt = [word(640, 120, "获得奖励"), word(640, 307, "宝箱钥匙1把"), word(640, 556, "好的")]
         _, io = self.play("park_key", [park_card("park_key", "领取"), step("home", lit=False)], code=3)

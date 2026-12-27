@@ -100,9 +100,14 @@ def classify(words: list[Word], image: np.ndarray, reader: Reader) -> Scene:
         x, y, width, height = reader.regions[key]
         return bool(np.percentile(image[y:y + height, x:x + width, :3].min(axis=2), 99) >= 222)
 
-    page = reader.read(words, 1, time.monotonic(), any(lit(k) for k in ("nav_home", "nav_shop", "nav_solo")))
+    nav_lit = any(lit(k) for k in ("nav_home", "nav_shop", "nav_solo", "nav_park"))
+    page = reader.read(words, 1, time.monotonic(), nav_lit)
     if page.page == "blocked":
         return Scene(BLOCKED)
+    if page.page in {"park_receipt", "login_pack_result", "reward_receipt"} and page.button:
+        # The daily queue re-reads the receipt and checks the reservation before
+        # any input. Startup has no authority to dismiss a reward dialog.
+        return Scene(READY, page=page.page, account=page.account)
     if page.page in {"home", "missions", "shop", "packs", "solo", "park", "login", "notice"}:
         return Scene(READY, page=page.page, account=page.account)
     return Scene(UNKNOWN)

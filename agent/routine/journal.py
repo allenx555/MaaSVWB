@@ -147,11 +147,13 @@ class Journal:
         return state
 
     def has_pending_receipt(self) -> bool:
-        # This is only a hint to inspect the first page. Recovery still needs a
-        # matching account, game day, selected item and positive receipt.
-        return self.db.execute("""SELECT 1 FROM operations o JOIN runs r ON r.id=o.run_id
+        # A restarted Windows client can have a different PID/HWND. This hint
+        # only requests a read. Recovery checks the bound account and evidence.
+        pending = self.db.execute("""SELECT o.name FROM operations o JOIN runs r ON r.id=o.run_id
             WHERE o.state='pending' AND o.name IN ('free_pack','park_key','gift_box','free_pass')
-            AND r.device=? AND r.day=? LIMIT 1""", (self.device, self.day)).fetchone() is not None
+            AND r.day=?""", (self.day,))
+        return any(("daily_free_pack" if name == "free_pack" else name) in self.plan.tasks
+                   for name, in pending)
 
     def pending_evidence(self, name: str) -> dict:
         row = self.db.execute("SELECT evidence FROM operations WHERE scope=? AND name=? AND state='pending'",
