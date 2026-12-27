@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -70,12 +69,6 @@ class BattleProfileRepository:
         )
         profile_root = next((path for path in candidates if path.is_dir()), candidates[0])
         return cls(profile_root, resolved_catalog)
-
-    @staticmethod
-    def user_profile_root() -> Path:
-        app_data = os.environ.get("APPDATA")
-        base = Path(app_data) if app_data else Path.home() / ".config"
-        return base / "MaaSVWB" / "battle_profiles"
 
     def load(self, profile_id: str) -> BattleProfile:
         if not isinstance(profile_id, str) or not VALID_ID.fullmatch(profile_id):

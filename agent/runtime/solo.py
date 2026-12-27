@@ -22,8 +22,7 @@ from runtime.battle_runner import (
 from runtime.dungeon_runner import DungeonRunner
 from runtime.dungeon_session import DungeonSession
 from runtime.navigation import LiveScreen, Navigator, Replay, Simulation
-from runtime.paths import find_resource_root, resolve_project_root
-from runtime.runner import _load_layout
+from runtime.paths import find_resource_root, load_layout, resolve_project_root
 
 
 @dataclass(frozen=True)
@@ -136,7 +135,7 @@ def play_one(nav: Navigator, mode: str, before_start: Callable[[], str], *,
         on_started()
 
     if isinstance(nav.io, LiveScreen):
-        layout = _load_layout(root)
+        layout = load_layout(root)
         backend = MaaBackend(nav.io.backend.context, layout, checkpoint=nav.check)
         cards = CardCatalogRepository.for_project(root).load()
         profile = BattleProfileRepository.for_project(root, cards).load(binding.profile)

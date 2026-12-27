@@ -15,7 +15,7 @@ from daily.observation import Point, Reader, Word
 from daily.session import BLOCKED, DOWNLOAD, LOGIN, OPTIMIZE, READY, RECONNECT, RESTART, TITLE, UNKNOWN, Scene, boot_scene
 from routine.device import Blocked
 from runtime import windows_hd as hd
-from runtime.runner import find_resource_root
+from runtime.paths import find_resource_root
 from runtime.session import create_tasker
 from runtime.windows_launcher import check_stop, pause
 

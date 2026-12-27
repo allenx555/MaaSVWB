@@ -37,7 +37,7 @@ from routine.journal import Journal  # noqa: E402
 from routine.runner import RoutineRunner  # noqa: E402
 from runtime.game_display import connect_daily_controller, ensure_game  # noqa: E402
 from runtime.navigation import Navigator, Replay  # noqa: E402
-from runtime.runner import find_resource_root  # noqa: E402
+from runtime.paths import find_resource_root  # noqa: E402
 from battle_engine.deck_tracker import DeckTracker  # noqa: E402
 from battle_engine.repository import CardCatalogRepository  # noqa: E402
 from runtime.events import JsonContextEventSink, JsonTaskEventSink, emit_event  # noqa: E402

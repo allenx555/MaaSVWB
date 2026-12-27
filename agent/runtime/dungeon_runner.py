@@ -25,7 +25,7 @@ from .backend import MaaBackend
 from .battle_runner import BattleOutcome, BattleRunner
 from .dungeon_session import DungeonSession, DungeonSettlementAction
 from .events import emit_event
-from .runner import _load_layout, resolve_project_root
+from .paths import load_layout, resolve_project_root
 
 
 LOGGER = logging.getLogger("maasvwb.dungeon")
@@ -169,7 +169,7 @@ def run_dungeon(
     project_root = resolve_project_root()
     catalog = CardCatalogRepository.for_project(project_root).load()
     profile = BattleProfileRepository.for_project(project_root, catalog).load(profile_id)
-    layout = _load_layout(project_root)
+    layout = load_layout(project_root)
     backend = MaaBackend(context, layout)
     battle_runner = BattleRunner(
         backend,

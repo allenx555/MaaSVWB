@@ -16,7 +16,7 @@ from routine.journal import Journal
 from routine.runner import RoutineRunner
 from runtime.backend import MaaBackend
 from runtime.navigation import LiveScreen, Navigator
-from runtime.runner import find_resource_root, resolve_project_root
+from runtime.paths import find_resource_root, resolve_project_root
 
 
 def run_callback(root: Path, context: Context, argv: CustomAction.RunArg, run: RoutineRunner) -> bool:

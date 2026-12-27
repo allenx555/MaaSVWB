@@ -3,8 +3,6 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable
-from functools import lru_cache
-from pathlib import Path
 
 from maa.context import Context
 
@@ -29,7 +27,7 @@ from solution_engine.repository import validate_solution
 
 from .backend import MaaBackend
 from .events import emit_event
-from .paths import find_resource_root, resolve_project_root
+from .paths import load_layout, resolve_project_root
 from .puzzle_identity import PuzzleIdentity
 from .puzzle_navigator import ListNavigationNodes, PuzzleNavigator
 
@@ -114,11 +112,6 @@ def dismiss_puzzle_goal(backend: MaaBackend, layout: BoardLayout, identity: Puzz
     time.sleep(1.0)
 
 
-@lru_cache(maxsize=4)
-def _load_layout(project_root: Path) -> BoardLayout:
-    return BoardLayout.load(find_resource_root(project_root) / "layouts" / "default.json")
-
-
 def _select_puzzle(
     navigator: PuzzleNavigator,
     navigation: dict,
@@ -166,7 +159,7 @@ def run_solution(
         skip_completed=skip_completed, reset_before_execute=reset_before_execute,
         start_step=start_step, require_list=require_list,
     )
-    layout = _load_layout(project_root)
+    layout = load_layout(project_root)
     backend = MaaBackend(context, layout, checkpoint=checkpoint)
     list_node = PUZZLE_LIST
     list_label = "盘面解密"

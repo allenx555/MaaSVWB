@@ -12,7 +12,7 @@ def configure_utf8_stdio() -> None:
 def main():
     configure_utf8_stdio()
     if sys.argv[1:] == ["--self-check"]:
-        from runtime.runner import resolve_project_root
+        from runtime.paths import resolve_project_root
         from runtime.self_check import check_runtime
         check_runtime(resolve_project_root(), "agent")
         return 0
