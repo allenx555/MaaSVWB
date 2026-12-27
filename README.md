@@ -9,7 +9,7 @@
 <div>
   <img alt="Python" src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&amp;logoColor=white" />
   <img alt=".NET" src="https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&amp;logoColor=white" />
-  <a href="https://github.com/allenx555/MaaSVWB/blob/main/LICENSE"><img alt="license" src="https://img.shields.io/github/license/allenx555/MaaSVWB" /></a>
+  <a href="./LICENSE"><img alt="License: MITNC-1.0" src="https://img.shields.io/badge/License-MITNC--1.0-blue" /></a>
 </div>
 <div>
   <a href="https://github.com/allenx555/MaaSVWB/releases"><img alt="release" src="https://img.shields.io/github/v/release/allenx555/MaaSVWB?display_name=tag" /></a>
@@ -224,12 +224,14 @@ MaaFramework Skill 和可选的 MaaMCP 配置。
 
 ## 许可
 
-MaaSVWB 使用 [MIT License](./LICENSE)。发布包中的 MaaFramework、MaaAgentBinary、
-Avalonia 等第三方组件适用各自许可证，详见
-[第三方许可声明](./docs/release/THIRD_PARTY_NOTICES.md)。
+MaaSVWB 的原创部分采用 [MIT + NO CLAUDE（MITNC-1.0）](./LICENSE) 源码可用许可证。
+该协议不向 Anthropic、其关联方及第 2 条列明的其他主体授权。独立开发者为自身目的
+仍可选择 Claude Code 等工具，但 Anthropic 不因此获得保留代码、训练模型或评测的权利。
+
+此前按 MIT 发布的内容保留原有授权。MaaXYZ 的 MIT 声明及 MaaFramework、MaaAgentBinary、
+Avalonia 等组件的许可信息见[第三方许可声明](./docs/release/THIRD_PARTY_NOTICES.md)。
 
 使用自动化工具前，请确认符合游戏服务条款并自行承担风险。
 
-MaaSVWB 是非官方开源项目，与《影之诗：超凡世界》的开发商、发行商及运营方无关。
-相关游戏名称、角色形象及美术素材的权利归原权利人所有；项目的 MIT License 不对这些
-第三方内容作出授权。
+MaaSVWB 是非官方项目，与《影之诗：超凡世界》的开发商、发行商及运营方无关。
+游戏名称、角色形象及美术素材的权利归原权利人所有，本项目的许可证不涵盖这些内容。
