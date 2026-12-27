@@ -16,7 +16,7 @@ def _tasks(nav: Navigator, page: Screen) -> Screen:
 
 def _visit(nav: Navigator, tasks: Screen) -> Screen:
     nav.input(tasks, "leave_park_tasks", nav.reader.points["leave_park_tasks"])
-    page = nav.observe({"park_lobby", "park"})
+    page = nav.observe({"park_lobby", "park"}, extra_reads=8)
     if page.page == "park_lobby":
         if page.status != "ready":
             raise Blocked("未确认乐园广场入口")
@@ -51,14 +51,21 @@ def collect_park_key(nav: Navigator) -> Outcome:
     if tasks.status != "claimable":
         return Outcome("partial", "未确认进入乐园的每日钥匙可领，保留待核实", "park_unconfirmed", tasks.frame)
     nav.input(tasks, "park_key", tasks.button, "park_key")
-    result = nav.observe({"park_tasks", "park_receipt"})
+    result = nav.observe({"park_tasks", "park_receipt"}, extra_reads=6)
+    return verify_key(nav, result)
+
+
+def verify_key(nav: Navigator, result: Screen) -> Outcome:
+    """Finish a reserved claim without ever touching the card again."""
+    if nav.journal.operations().get("park_key") != "pending":
+        raise Blocked("没有本账号的乐园钥匙领取记录")
     if result.page == "park_receipt":
         nav.input(result, "close_key_receipt", result.button)
-        result = nav.observe({"park_tasks"})
+        result = nav.observe({"park_tasks"}, extra_reads=6)
     if result.status != "done":
         nav.pause(0.8)
         result = nav.observe({"park_tasks"})
     if result.status != "done":
         raise Blocked("点击每日钥匙后未看到完成标记，未重复领取")
-    ledger.confirm("park_key", f"claim={tasks.frame} complete={result.frame}")
+    nav.journal.confirm("park_key", f"complete={result.frame}")
     return Outcome("succeeded", "领取后已确认进入乐园任务完成", "park_claimed", result.frame)

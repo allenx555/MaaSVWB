@@ -147,6 +147,10 @@ class Navigator:
         self.retries = plan.recovery_attempts
         self.last_frame = 0
 
+    @property
+    def remaining_seconds(self) -> float:
+        return max(0.0, self.deadline - time.monotonic())
+
     def check(self) -> None:
         if self.stopped() or self.io.stopping():
             raise Cancelled()
@@ -172,7 +176,8 @@ class Navigator:
                 raise Blocked("检测到验证、消费或异常弹窗")
             if current.account and self.journal.account and current.account != self.journal.account:
                 raise Blocked("账号已变化，停止输入")
-            if (current.page != "unknown" and (pages is None or current.page in pages)
+            if (current.account and current.page != "unknown" and current.status != "loading"
+                    and (pages is None or current.page in pages)
                     and previous and previous.agrees_with(current)
                     and current.frame > previous.frame):
                 self.journal.bind(current.account)
@@ -182,7 +187,7 @@ class Navigator:
         raise Blocked("未能连续确认目标页面，请检查登录、遮罩及分辨率")
 
     def input(self, screen: Screen, action: str, point: Point | None,
-              operation: str | None = None) -> None:
+              operation: str | None = None, *, evidence: dict | None = None) -> None:
         self.check()
         if (not point or screen.frame != self.last_frame or screen.account != self.journal.account
                 or time.monotonic() - screen.captured > 4):
@@ -191,7 +196,7 @@ class Navigator:
         if not self.io.supports(action):
             raise Blocked("该操作尚未完成实机校准，未点击")
         if operation:
-            self.journal.reserve(operation, screen.frame)
+            self.journal.reserve(operation, screen.frame, evidence=evidence)
         self.check()
         if not self.io.tap(action, point):
             self.check()
@@ -204,10 +209,10 @@ class Navigator:
         self.input(park, "park_menu", self.reader.points["park_menu"])
         menu = self.observe({"park_menu"})
         self.input(menu, "exit_park", menu.button)
-        confirm = self.observe({"park_exit", "home"})
+        confirm = self.observe({"park_exit", "home"}, extra_reads=6)
         if confirm.page == "park_exit":
             self.input(confirm, "confirm_home", confirm.button)
-            return self.observe({"home"})
+            return self.observe({"home"}, extra_reads=12)
         return confirm
 
     def goto(self, target: str) -> Screen:
@@ -239,5 +244,5 @@ class Navigator:
             if (current.page, step) not in self.ROUTES:
                 raise Blocked("当前页面没有已校准的导航路径")
             self.input(current, step, self.reader.points[step])
-            current = self.observe({step})
+            current = self.observe({step}, extra_reads=8 if step == "park_lobby" else 0)
         raise Blocked("超过导航步数上限")

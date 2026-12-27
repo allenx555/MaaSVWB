@@ -1,6 +1,7 @@
 """Pure decisions from fresh task-page evidence. Never infer progress from a win."""
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 import re
 
@@ -24,6 +25,30 @@ def mission_summary(screen: Screen) -> dict:
 def unique_target(missions: tuple[Mission, ...], target: str) -> Mission | None:
     matches = [m for m in missions if m.target_id and m.target_id == target]
     return matches[0] if len(matches) == 1 else None
+
+
+def mission_keys(missions: tuple[Mission, ...]) -> list[str]:
+    """Track the three identities, including repeated anonymous completion badges."""
+    if len(missions) != 3 or any(g.state == "unknown" or g.confidence < 0.88 for g in missions):
+        return []
+    return [g.target_id or g.state for g in missions]
+
+
+def refresh_result(evidence: dict, now: tuple[Mission, ...]) -> str:
+    """Require a single replacement of the selected card, even after reordering."""
+    before, target = evidence.get("before"), evidence.get("target")
+    if (not isinstance(before, list) or len(before) != 3 or not all(isinstance(k, str) for k in before)
+            or not isinstance(target, str) or not target or before.count(target) != 1):
+        return "unknown"
+    old, new = Counter(before), Counter(mission_keys(now))
+    if new == old:
+        return "unchanged"
+    if old - new != Counter([target]) or (new - old).total() != 1:
+        return "unknown"
+    replacement = unique_target(now, next(iter(new - old)))
+    if replacement and replacement.state == "manual" and replacement.confidence >= 0.95:
+        return "changed"
+    return "unknown"
 
 
 @dataclass(frozen=True)
@@ -127,3 +152,15 @@ def advanced(choice: MatchChoice, now: tuple[Mission, ...],
                 and all(unique_target(now, key) for key in new_ids)):
             progressed.extend(sorted(missing))
     return tuple(progressed)
+
+
+def progress_details(choice: MatchChoice, now: tuple[Mission, ...], changes: tuple[str, ...]) -> list[dict]:
+    """Use only re-read values, including unambiguous cards replaced by a completion badge."""
+    rows = []
+    for goal in choice.targets:
+        current = unique_target(now, goal.target_id)
+        after = current.current if current and current.confidence >= 0.88 else None
+        if after is None and goal.target_id in changes:
+            after = goal.total
+        rows.append(dict(label=goal.label, before=goal.current, after=after, total=goal.total))
+    return rows

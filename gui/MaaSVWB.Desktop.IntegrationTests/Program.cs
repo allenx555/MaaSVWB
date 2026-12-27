@@ -125,6 +125,10 @@ internal static class Program
         Check(code == 2 && view.End(code, false) == "部分项目未确认", "Lost daily business result");
         Check(view.Goals.Count == 3 && view.Goals[0].Status.Contains("真人") &&
               view.Results.Single().Message == "一个任务未知", "Mission summary lost");
+        var match = view.Matches.Single();
+        Check(match.Title.Contains("失败") && match.Title.Contains("90 秒") &&
+              match.Details.Contains("2 → 4") && match.Details.Contains("7 → 未确认"),
+            "Missing progress or unconfirmed goal displayed as completed");
         using var args = fixture.Arguments();
         var root = args.RootElement;
         Check(root.GetProperty("preset").ValueKind == JsonValueKind.Null &&
@@ -135,6 +139,7 @@ internal static class Program
               root.GetProperty("deck_code").ValueKind == JsonValueKind.Null &&
               !root.GetProperty("skip_completed").GetBoolean(), "Daily arguments leaked unrelated options");
         var restored = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }), fixture.Root);
+        Check(restored.Matches.Single().Details == match.Details, "Match history was lost on restart");
         Check(restored.Snapshot().Tasks.SequenceEqual(view.Snapshot().Tasks) && restored.MaxMatches == 2 &&
             restored.RunMinutes == 18 && restored.SelectedStrategy?.Id == "never" && restored.Goals.Count == 3,
             "Saved daily list, limits or previous results missing");

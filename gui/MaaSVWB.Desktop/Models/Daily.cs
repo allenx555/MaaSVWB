@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace MaaSVWB.Desktop.Models;
 
@@ -28,10 +29,31 @@ public sealed record DailyGoal(string Label, string State, int? Current, int? To
 }
 
 public sealed record MissionSummary(int Complete, int Manual, int Unknown, int Total, DailyGoal[]? Goals);
+public sealed record DailyChange(string Label, int? Before, int? After, int? Total);
+public sealed record DailyMatch(int Number, string Outcome, double? DurationSeconds, DailyChange[]? Progress)
+{
+    [JsonIgnore]
+    public string Title
+    {
+        get
+        {
+            var result = Outcome switch
+            {
+                "victory" => "胜利", "defeat" => "失败", "settled" => "已结算", _ => "结算未确认"
+            };
+            var duration = DurationSeconds is double seconds ? $" · {seconds:0} 秒" : "";
+            return $"第 {Number} 局 · {result}{duration}";
+        }
+    }
+
+    [JsonIgnore]
+    public string Details => string.Join(Environment.NewLine, (Progress ?? []).Select(change =>
+        $"{change.Label}   {change.Before?.ToString() ?? "?"} → {change.After?.ToString() ?? "未确认"}"));
+}
 public sealed record DailyResult(string State, string Message);
 public sealed record DailyEvent(int Protocol, string RunId, long Seq, string Event, string Message,
     string? State, string? ItemId, MissionSummary? MissionSummary, Dictionary<string, DailyResult>? Items,
-    DateTimeOffset Timestamp)
+    DateTimeOffset Timestamp, DailyMatch[]? Matches = null)
 {
     public static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
 }

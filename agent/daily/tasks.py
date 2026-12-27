@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 from functools import partial
+import time
 
 from daily.observation import Point, Screen
-from daily.planner import advanced, choose_match, choose_refresh, mission_summary, unique_target
-from daily.park import collect_park_key
+from daily.planner import (
+    MatchChoice, advanced, choose_match, choose_refresh, mission_keys, mission_summary,
+    progress_details, refresh_result, unique_target,
+)
+from daily.park import collect_park_key, verify_key
 from runtime.battle_runner import BattleOutcome
 from runtime.solo import available_modes, play_one
 from routine.journal import Blocked
@@ -20,6 +24,20 @@ class DailyTasks:
 
     def _reward(self, screen: Screen, operation: str, button: Point | None) -> None:
         self.nav.input(screen, operation.split("/")[0], button, operation)
+
+    def recover_receipt(self) -> None:
+        """On restart, close only a matching receipt for an item in this queue."""
+        if not self.journal.has_pending_receipt():
+            return
+        screen = self.nav.observe()
+        if (screen.page == "park_receipt" and "park_key" in self.run.plan.tasks
+                and self.journal.operations().get("park_key") == "pending"):
+            verify_key(self.nav, screen)
+            self.run.event("receipt_recovered", "已核对上次乐园钥匙领取结果")
+        elif (screen.page == "login_pack_result" and "daily_free_pack" in self.run.plan.tasks
+              and self.journal.pending_evidence("free_pack").get("offer") == "login_pack"):
+            self._verify_login_pack(screen)
+            self.run.event("receipt_recovered", "已核对上次登录卡包结果")
 
     def login_rewards(self) -> Outcome:
         screen = self.nav.observe()
@@ -56,6 +74,9 @@ class DailyTasks:
 
     def _observe_missions(self, screen: Screen | None = None) -> Screen:
         screen = screen or self.nav.goto("missions")
+        if any(g.state == "unknown" for g in screen.missions):
+            self.nav.pause(0.8)
+            screen = self.nav.observe({"missions"})
         summary = mission_summary(screen)
         self.run.missions = summary
         self.run.event("missions_observed", f"常规目标完成 {summary['complete']}/{summary['total']}",
@@ -102,11 +123,14 @@ class DailyTasks:
     def _open_login_pack(self, offer: Screen) -> Outcome:
         self.nav.input(offer, "login_pack_offer", offer.button)
         confirm = self.nav.observe({"login_pack_confirm"})
-        self.nav.input(confirm, "open_login_pack", confirm.button, "free_pack")
-        result = self.nav.observe({"pack_animation", "login_pack_result"})
+        self.nav.input(confirm, "open_login_pack", confirm.button, "free_pack", evidence={"offer": "login_pack"})
+        result = self.nav.observe({"pack_animation", "login_pack_result"}, extra_reads=6)
         if result.page == "pack_animation":
             self.nav.input(result, "skip_pack_animation", result.button)
-            result = self.nav.observe({"login_pack_result"})
+            result = self.nav.observe({"login_pack_result"}, extra_reads=6)
+        return self._verify_login_pack(result)
+
+    def _verify_login_pack(self, result: Screen) -> Outcome:
         self.nav.input(result, "close_login_pack", result.button)
         checked = self.nav.observe({"packs"})
         if checked.status not in {"paid", "used"}:
@@ -133,32 +157,49 @@ class DailyTasks:
         operation = "change_random"
         status = self.journal.operations().get(operation)
         if status == "pending":
-            raise Blocked("上次任务变更结果待核对，未重复变更")
-        if (status or not self.nav.io.supports(operation)
-                or any(g.state == "unknown" for g in screen.missions)):
+            if refresh_result(self.journal.pending_evidence(operation), screen.missions) != "changed":
+                raise Blocked("上次任务变更结果待核对，未重复变更")
+            self.journal.confirm(operation, f"reconciled frame={screen.frame}")
+            self.run.event("missions_rechecked", "已从任务页核对上次变更，未重复点击")
+            return screen
+        before = mission_keys(screen.missions)
+        if status or not self.nav.io.supports(operation) or not before:
             return screen
         goal = choose_refresh(screen.missions, self.run.plan.refresh_strategy)
         if not goal:
             return screen
-        self.nav.input(screen, operation, goal.change, operation)
-        result = self.nav.observe({"missions", "change_dialog"})
-        if result.page == "change_dialog":
-            self.nav.input(result, "confirm_free_change", result.button)
-            result = self.nav.observe({"missions"})
-        if unique_target(result.missions, goal.target_id):
-            self.nav.pause(0.8)
-            result = self.nav.observe({"missions"})
+        evidence = {"before": before, "target": goal.target_id}
+        self.nav.input(screen, operation, goal.change, operation, evidence=evidence)
+        pages = {"missions", "change_dialog"}
+        for attempt in range(2):
+            if attempt:
+                self.nav.pause(0.8)
+            result = self.nav.observe(pages, extra_reads=4)
+            if result.page == "change_dialog":
+                self.nav.input(result, "confirm_free_change", result.button)
+                pages = {"missions"}
+                result = self.nav.observe(pages, extra_reads=4)
+            if refresh_result(evidence, result.missions) == "changed":
+                break
         screen = self._observe_missions(result)
-        if any(g.state == "unknown" for g in screen.missions):
-            raise Blocked("变更后任务信息不完整，未重复变更")
-        self.journal.confirm(operation, f"attempted once, rechecked frame={screen.frame}")
-        self.run.event("missions_rechecked", "已尝试变更并复查，剩余随机对战目标跳过")
+        outcome = refresh_result(evidence, screen.missions)
+        if outcome == "unchanged":
+            self.journal.mark_attempted(operation)
+            self.run.event("missions_rechecked", "任务未变，今日不再变更，跳过随机对战目标")
+        elif outcome == "changed":
+            self.journal.confirm(operation, f"replaced frame={screen.frame}")
+            self.run.event("missions_rechecked", "已确认目标替换，跳过剩余随机对战目标")
+        else:
+            raise Blocked("无法核对被替换的任务，未重复变更")
         return screen
 
-    def _play(self, screen: Screen, mode: str, targets: dict[str, int | None]) -> dict:
+    def _play(self, screen: Screen, choice: MatchChoice) -> dict:
+        mode = choice.mode
+        targets = {goal.target_id: goal.current for goal in choice.targets}
         number = len(self.run.matches) + 1
-        entry = dict(mode=mode, number=number, outcome="unknown",
-                     before_frame=screen.frame, targets=list(targets))
+        started = time.monotonic()
+        entry: dict = dict(mode=mode, number=number, outcome="unknown",
+                           before_frame=screen.frame, targets=list(targets))
         attempt = ""
 
         def before_start() -> None:
@@ -166,12 +207,14 @@ class DailyTasks:
             attempt = self.journal.begin_match(mode, targets)
             entry["attempt_id"] = attempt
             self.run.matches.append(entry)
-            self.run.event("match_started", f"地城试炼 · 第 {number} 局", **entry)
+            title = "、".join(g.label for g in choice.targets) or "完成一局"
+            self.run.event("match_started", f"地城试炼 · 第 {number} 局 · {title}", **entry)
 
         outcome = play_one(self.nav, mode, before_start)
         if outcome == BattleOutcome.UNKNOWN:
             raise Blocked("单局结束未确认，停止后续操作")
         entry["outcome"] = outcome.value
+        entry["duration_seconds"] = round(time.monotonic() - started, 1)
         # A verified settlement counts even if the subsequent mission scan fails.
         self.journal.end_match(attempt, outcome.value, entry)
         if (mode == "dungeon" and targets and "dungeon_once" in self.run.plan.tasks
@@ -186,7 +229,7 @@ class DailyTasks:
             return Outcome("succeeded", "今日已有地城结算，已计入 1 局", "dungeon_credited", screen.frame)
         if self.journal.pending_match():
             raise Blocked("上一局结果未确认，未重新开局")
-        entry = self._play(screen, "dungeon", {})
+        entry = self._play(screen, MatchChoice("dungeon", ()))
         self.run.event("match_finished", "今日地城已完成 1 局", **entry)
         return Outcome("succeeded", "今日地城已完成 1 局", "dungeon_played", self.nav.last_frame)
 
@@ -212,12 +255,17 @@ class DailyTasks:
                                else "暂无已校准的适用玩法，请手动完成剩余目标")
                     return Outcome("partial", message, "no_progress" if excluded else "no_verified_mode", screen.frame)
                 skipped = sum(g.state == "manual" and g.mode == "pvp" for g in screen.missions)
+                if self.journal.operations().get("change_random") == "attempted":
+                    return Outcome("partial", f"变更未确认，跳过 {skipped} 项多人目标，今日不再变更",
+                                   "refresh_unconfirmed", screen.frame)
                 return Outcome("succeeded", f"已复查单人目标，执行 {played} 局，跳过 {skipped} 项多人目标",
                                "solo_checked", screen.frame)
             if len(self.run.matches) >= plan.max_matches:
                 return Outcome("partial", "已达单人场数上限", "match_limit", screen.frame)
+            if self.run.matches and self.nav.remaining_seconds <= self.run.matches[-1]["duration_seconds"]:
+                return Outcome("partial", "剩余时间不足以再打一局并核对任务，未再开局", "match_time_limit", screen.frame)
             played += 1
-            entry = self._play(screen, choice.mode, {g.target_id: g.current for g in choice.targets})
+            entry = self._play(screen, choice)
             before = screen.missions
             screen = self._observe_missions()
             changes = advanced(choice, screen.missions, before)
@@ -225,8 +273,11 @@ class DailyTasks:
                 self.nav.pause(0.8)
                 screen = self._observe_missions()
                 changes = advanced(choice, screen.missions, before)
-            entry.update(after_frame=screen.frame, progressed=list(changes))
-            self.run.event("match_finished", f"第 {entry['number']} 局复查，{len(changes)} 项有进展", **entry)
+            details = progress_details(choice, screen.missions, changes)
+            entry.update(after_frame=screen.frame, progressed=list(changes), progress=details)
+            summary = "、".join(f"{d['label']} {d['before']}→{d['after'] if d['after'] is not None else '?'}"
+                               for d in details)
+            self.run.event("match_finished", f"第 {entry['number']} 局 · {summary}", **entry)
             if not changes:
                 excluded.add(choice.mode)
 
@@ -247,5 +298,11 @@ HANDLERS = {
 
 def execute_daily(run: RoutineRunner, nav: Navigator) -> bool:
     tasks = DailyTasks(run, nav)
-    handlers = {key: partial(method, tasks) for key, method in HANDLERS.items()}
+
+    def dispatch(method) -> Outcome:
+        if not run.results:
+            tasks.recover_receipt()
+        return method(tasks)
+
+    handlers = {key: partial(dispatch, method) for key, method in HANDLERS.items()}
     return run.execute(handlers, nav.check, tasks.finish)

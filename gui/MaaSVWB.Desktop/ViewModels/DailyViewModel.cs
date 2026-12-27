@@ -61,6 +61,7 @@ public sealed class DailyViewModel : ViewModelBase
     public int[] TimeLimits { get; } = Enumerable.Range(1, 30).ToArray();
     public ObservableCollection<DailyRow> Results { get; } = [];
     public ObservableCollection<DailyGoal> Goals { get; } = [];
+    public ObservableCollection<DailyMatch> Matches { get; } = [];
     public AsyncCommand Start { get; }
     public RelayCommand Stop { get; }
     public ScheduleViewModel? Schedule { get; }
@@ -219,6 +220,7 @@ public sealed class DailyViewModel : ViewModelBase
         _progress = new();
         Results.Clear();
         Goals.Clear();
+        Matches.Clear();
         Heading = "正在连接设备…";
         Summary = "尚未扫描";
         foreach (var id in queue.Tasks) Results.Add(new DailyRow(Label(id), "等待", ""));
@@ -243,7 +245,7 @@ public sealed class DailyViewModel : ViewModelBase
     private void Show(DailyEvent update)
     {
         if (update.Event == "run_started") Heading = "正在执行";
-        if (update.Event is "window_state" or "match_started" or "match_finished" or "missions_rechecked")
+        if (update.Event is "window_state" or "match_started" or "match_finished" or "missions_rechecked" or "receipt_recovered")
             Heading = update.Message;
         if (update.ItemId is { } itemId)
         {
@@ -262,6 +264,8 @@ public sealed class DailyViewModel : ViewModelBase
         if (update is { Event: "run_finished", Items: not null })
         {
             Heading = $"{update.Timestamp.ToLocalTime():MM-dd HH:mm}   {update.Message}";
+            Matches.Clear();
+            foreach (var match in update.Matches ?? []) Matches.Add(match);
             Results.Clear();
             foreach (var (id, result) in update.Items)
                 Results.Add(Row(Label(id), result.State, result.Message));

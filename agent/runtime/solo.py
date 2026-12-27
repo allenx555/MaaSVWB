@@ -102,7 +102,7 @@ def play_one(nav: Navigator, mode: str, before_start: Callable[[], None]) -> Bat
                 raise Blocked("单人结算证据不一致")
             nav.input(result, "return_solo", result.button)
     if outcome != BattleOutcome.UNKNOWN:
-        returned = nav.observe({"home", "solo", "computer", "park", binding.entry})
+        returned = nav.observe({"home", "solo", "computer", "park", binding.entry}, extra_reads=12)
         if returned.page == "park":
             nav.exit_park(returned)
     return outcome

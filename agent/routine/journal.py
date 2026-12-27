@@ -124,17 +124,45 @@ class Journal:
     def operations(self) -> dict[str, str]:
         return dict(self.db.execute("SELECT name,state FROM operations WHERE scope=?", (self.scope,)))
 
-    def reserve(self, name: str, frame: int) -> None:
+    def has_pending_receipt(self) -> bool:
+        # This is only a hint to inspect the first page. Recovery still needs a
+        # matching account, game day, selected item and positive receipt.
+        return self.db.execute("""SELECT 1 FROM operations o JOIN runs r ON r.id=o.run_id
+            WHERE o.state='pending' AND o.name IN ('free_pack','park_key')
+            AND r.device=? AND r.day=? LIMIT 1""", (self.device, self.day)).fetchone() is not None
+
+    def pending_evidence(self, name: str) -> dict:
+        row = self.db.execute("SELECT evidence FROM operations WHERE scope=? AND name=? AND state='pending'",
+                              (self.scope, name)).fetchone()
+        if not row:
+            return {}
+        try:
+            evidence = json.loads(row[0])
+        except (TypeError, ValueError):
+            return {}  # Older reservations only had a frame number.
+        return evidence if isinstance(evidence, dict) else {}
+
+    def reserve(self, name: str, frame: int, *, evidence: dict | None = None) -> None:
         self.check_day()
         try:
             with self.db:
                 self.db.execute("BEGIN IMMEDIATE")
                 if self.pending_match() or "pending" in self.operations().values():
-                    raise Blocked("仍有奖励待核对，暂不执行其他领取操作")
+                    raise Blocked("上次操作结果待核对，暂不执行其他领取或变更操作")
                 self.db.execute("INSERT INTO operations VALUES (?,?,?,'pending',?)",
-                                (self.scope, name, self.run_id, f"frame={frame}"))
+                                (self.scope, name, self.run_id, json.dumps(dict(evidence or {}, frame=frame))))
         except sqlite3.IntegrityError as error:
-            raise Blocked("已有同一奖励记录，禁止重复操作") from error
+            raise Blocked("已有同一操作记录，禁止重复操作") from error
+
+    def mark_attempted(self, name: str) -> None:
+        """A stable unchanged page permits other work, never a second attempt."""
+        self.check_day()
+        with self.db:
+            updated = self.db.execute("""UPDATE operations SET state='attempted'
+                WHERE scope=? AND run_id=? AND name=? AND state='pending'""",
+                                      (self.scope, self.run_id, name))
+            if updated.rowcount != 1:
+                raise Blocked("操作记录与本次运行不一致")
 
     def confirm(self, name: str, evidence: str) -> None:
         self.check_day()

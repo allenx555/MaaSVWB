@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import closing
+from dataclasses import replace
 import json
 from pathlib import Path
 import sqlite3
@@ -496,6 +497,9 @@ class DailyTests(unittest.TestCase):
         ], code=2)
         self.assertEqual(io.actions, ["play_dungeon", "play_dungeon", "home"])
         self.assertEqual([len(m["progressed"]) for m in run.matches], [2, 0])
+        self.assertEqual([d["after"] for d in run.matches[0]["progress"]], [2, 0, 1])
+        self.assertEqual([d["before"] for d in run.matches[1]["progress"]], [2, 0, 1])
+        self.assertGreaterEqual(run.matches[0]["duration_seconds"], 0)
         self.assertEqual(run.results["advance_solo_missions"].reason, "no_progress")
 
     def test_only_random_is_changed_once_per_day_then_skipped_even_if_reordered(self):
@@ -524,6 +528,7 @@ class DailyTests(unittest.TestCase):
         ])
         self.assertEqual(io.actions, ["play_dungeon", "play_dungeon", "home"])
         self.assertEqual(run.missions["complete"], 3)
+        self.assertEqual(run.matches[0]["progress"][0]["after"], 20)
 
     def test_free_change_to_nonrandom_routes_to_dungeon(self):
         done = [word(471, 325, "完成"), word(1087, 325, "完成")]
@@ -537,6 +542,10 @@ class DailyTests(unittest.TestCase):
         self.assertEqual(io.actions, ["change_random", "confirm_free_change", "play_dungeon", "home"])
 
     def test_paid_change_or_unresolved_match_is_never_retried(self):
+        for danger in ("扣除100卢比", "支付金币", "收取费用", "变更券", "兑换", "免费变更"):
+            dialog = step("home", extra=[word(650, 130, "变更任务"), word(760, 545, "免费变更"),
+                                         word(553, 545, danger)], lit=False)
+            self.assertEqual(Replay(self.reader, [dialog]).read().page, "blocked")
         screen = [word(471, 325, "完成"), word(779, 325, "完成")] + card(1087, "进行随机对战", "0/1")
         _, io = self.play("advance_solo_missions", [
             step("missions", "change_random", screen),
@@ -560,6 +569,87 @@ class DailyTests(unittest.TestCase):
         ], code=3)
         _, io = self.play("advance_solo_missions", [step("missions", extra=observed(3))], code=3)
         self.assertEqual(io.actions, [])
+
+    def test_unchanged_refresh_is_not_reported_as_success_and_can_continue_solo(self):
+        other = card(471, "进行1次随机对战", "0/1") + [word(1088, 325, "完成")]
+        old = other + card(779, "使用法术10次", "9/10")
+        done = other + [word(779, 325, "完成")]
+        run, io = self.play("advance_solo_missions", [
+            step("missions", "change_random", old), battle(old), step("missions", "home", done), step("home")
+        ], code=2)
+        self.assertEqual(io.actions, ["change_random", "play_dungeon", "home"])
+        self.assertEqual(run.results["advance_solo_missions"].reason, "refresh_unconfirmed")
+        with closing(sqlite3.connect(self.folder / "daily.sqlite3")) as db:
+            self.assertEqual(db.execute("SELECT state FROM operations").fetchall(), [("attempted",)])
+        _, again = self.play("advance_solo_missions", [step("missions", "home", done), step("home")], code=2)
+        self.assertEqual(again.actions, ["home"])
+
+    def test_refresh_after_restart_requires_single_matching_replacement(self):
+        old = card(471, "进行1次随机对战", "0/1") + card(779, "进行阶位对战", "0/1") + [word(1088, 325, "完成")]
+        _, io = self.play("advance_solo_missions", [
+            step("missions", "change_random", old), step("home", lit=False)
+        ], code=3)
+        self.assertEqual(io.actions, ["change_random"])
+        ambiguous = card(471, "使用法术10次", "0/10") + [word(779, 325, "完成"), word(1088, 325, "完成")]
+        for bad in (old, ambiguous):
+            _, io = self.play("advance_solo_missions", [step("missions", extra=bad)], code=3)
+            self.assertEqual(io.actions, [])
+        resolved = card(471, "进行阶位对战", "0/1") + [word(779, 325, "完成")] + card(1088, "进行2次随机对战", "0/2")
+        _, io = self.play("advance_solo_missions", [step("missions", "home", resolved), step("home")])
+        self.assertEqual(io.actions, ["home"])
+        with closing(sqlite3.connect(self.folder / "daily.sqlite3")) as db:
+            self.assertEqual(db.execute("SELECT state FROM operations").fetchall(), [("confirmed",)])
+
+    def test_remaining_budget_stops_before_next_match(self):
+        done = [word(779, 325, "完成"), word(1087, 325, "完成")]
+        with patch.object(Navigator, "remaining_seconds", 0):
+            run, io = self.play("advance_solo_missions", [
+                battle(card(471, "使用10次法术", "0/10") + done),
+                step("missions", "home", card(471, "使用10次法术", "2/10") + done), step("home")
+            ], code=2)
+        self.assertEqual(run.results["advance_solo_missions"].reason, "match_time_limit")
+        self.assertEqual(io.actions, ["play_dungeon", "home"])
+
+    def test_recover_key_receipt_only_for_reserved_account(self):
+        receipt = [word(640, 120, "获得奖励"), word(640, 307, "宝箱钥匙1把"), word(640, 556, "好的")]
+        _, io = self.play("park_key", [park_card("park_key", "领取"), step("home", lit=False)], code=3)
+        self.assertEqual(io.actions, ["park_key"])
+        _, io = self.play("park_key", [
+            step("home", extra=receipt, lit=False, account="000000000002")
+        ], code=3)
+        self.assertEqual(io.actions, [])
+        run, io = self.play("park_key", [
+            step("home", "close_key_receipt", receipt, lit=False), park_card("leave_park_tasks"),
+            lobby("home"), step("home")])
+        self.assertEqual(io.actions, ["close_key_receipt", "leave_park_tasks", "home"])
+        self.assertEqual(run.results["park_key"].reason, "park_recorded")
+
+    def test_recover_login_pack_receipt_never_reopens_offer(self):
+        offer = [word(655, 543, "登录奖励"), word(655, 572, "免费购买")]
+        confirm = [word(638, 148, "购买卡包"), word(633, 255, "可以免费购买1包星光冰雪节卡包。"),
+                   word(640, 557, "免费购买")]
+        _, io = self.play("daily_free_pack", [
+            step("packs", "login_pack_offer", offer), step("packs", "open_login_pack", confirm, lit=False),
+            step("home", lit=False)
+        ], code=3)
+        self.assertEqual(io.actions, ["login_pack_offer", "open_login_pack"])
+        run, again = self.play("login_rewards,daily_free_pack", [
+            step("home", "close_login_pack", [word(640, 70, "获得卡牌"), word(637, 635, "好的")], lit=False),
+            step("packs", "home", [word(938, 546, "购买")]), step("home")
+        ])
+        self.assertEqual(again.actions, ["close_login_pack", "home"])
+        self.assertEqual(run.results["daily_free_pack"].reason, "already_opened")
+
+    def test_waits_for_lobby_loading_and_account_badge_without_tapping(self):
+        plan = self.catalog.queue({"tasks": ["park_key"]})
+        io = Replay(self.reader, [lobby("park_tasks")])
+        page = io.read()
+        frames = [replace(page, frame=i, account=page.account if i > 2 else "",
+                          status="loading" if i < 7 else "ready") for i in range(1, 9)]
+        with closing(Journal(self.folder, plan, "test")) as journal, patch.object(io, "read", side_effect=frames):
+            nav = Navigator(io, self.reader, journal, plan, lambda: False)
+            self.assertEqual(nav.observe({"park_lobby"}, extra_reads=8).frame, 8)
+            self.assertEqual(io.actions, [])
 
     def test_login_pack_requires_both_free_labels_and_result_then_never_repeats(self):
         plan = self.catalog.resolve("solo")

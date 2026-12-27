@@ -13,12 +13,15 @@ from unittest.mock import Mock, patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "agent"), str(ROOT / "tools")]
 
-from daily.tasks import HANDLERS
+from daily.observation import Reader
+from daily.tasks import HANDLERS, execute_daily
 from routine.batch import batch_plan, execute_batch
 from routine.config import Catalog
 from routine.journal import Journal, device_lock
 from routine.runner import RoutineRunner
 from routine.schedule import Schedule, Trigger
+from runtime.navigation import Navigator, Replay
+from test_daily import battle, card, park_card, lobby, step, word
 import run_android
 
 
@@ -79,6 +82,41 @@ class ScheduleTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 run_android.main()
             launch.assert_called_once()
+
+    def test_scheduled_queue_replays_one_match_then_blocks_same_time_slot(self):
+        schedule = replace(self.schedule, preset="queue", queue={
+            "tasks": ["park_key", "advance_solo_missions", "dungeon_once"],
+            "max_matches": 1, "run_minutes": 10, "refresh_strategy": "never",
+        })
+        done = [word(779, 325, "完成"), word(1087, 325, "完成")]
+        reader = Reader(ROOT / "assets/resource/layouts/daily.json")
+        io = Replay(reader, [
+            step("home", "park_lobby"), lobby("park_tasks"), park_card("leave_park_tasks"),
+            lobby("home"), step("home", "missions"),
+            battle(card(471, "使用10次法术", "9/10") + done, "defeat"),
+            step("missions", "home", [word(471, 325, "完成")] + done), step("home"),
+        ])
+
+        def simulate(_args, _device, _solution, _stop, run):
+            nav = Navigator(io, reader, run.journal, run.plan, run.stopped)
+            return 0 if execute_daily(run, nav) else 1
+
+        args = ["runner", "--task", "daily", "--execute", "--schedule", schedule.id]
+        trigger = schedule.trigger(datetime(2026, 1, 5, 15, 50, tzinfo=timezone.utc))
+        with (patch.object(sys, "argv", args), patch.object(Schedule, "load", return_value=schedule),
+              patch.object(Schedule, "trigger", return_value=trigger), patch("run_android.Toolkit.init_option"),
+              patch("run_android.choose_device") as choose, patch("run_android.run_device", side_effect=simulate)):
+            self.assertEqual(run_android.main(), 0)
+            self.assertEqual(run_android.main(), 3)
+            choose.assert_called_once()
+        self.assertEqual(io.actions.count("play_dungeon"), 1)
+        self.assertEqual(io.actions[-1], "home")
+        results = [json.loads(p.read_text(encoding="utf8")) for p in (self.folder / "results").glob("*.json")]
+        success = next(r for r in results if r["state"] == "succeeded")
+        self.assertEqual(success["items"]["dungeon_once"]["reason"], "dungeon_credited")
+        self.assertEqual(success["matches"][0]["progress"][0]["after"], 10)
+        self.assertEqual(success["scheduled_for"], trigger.scheduled_for)
+        self.assertTrue(any("已触发" in r["reason"] for r in results))
 
     def test_trigger_is_reserved_before_device_lookup_and_result_is_atomic_private_json(self):
         args = ["runner", "--task", "daily", "--execute", "--schedule", self.schedule.id]

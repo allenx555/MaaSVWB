@@ -187,10 +187,12 @@ class Reader:
         if (has("dialog_title", "获得奖励|获得道具|领取奖励") and has("dialog_text", "宝箱钥匙(?:[×xX]?1把?)?")
                 and not re.search("消耗|购买|支付|兑换|钻石|取消|开启宝箱", middle)):
             return screen("park_receipt", "received", unique_button(actions, {"好的", "关闭"}))
-        if not nav_lit and has("dialog_title", "变更任务|任务变更") and not danger:
+        if not nav_lit and has("dialog_title", "变更任务|任务变更"):
+            if (danger or re.search("卢比|收费|扣除|兑换|花费|点券|付出", middle)
+                    or any(w.text not in {"取消", "免费变更"} for w in actions)):
+                return screen("blocked")
             change = unique_button(actions, {"免费变更"})
-            if change:
-                return screen("change_dialog", "free", change)
+            return screen("change_dialog", "free", change) if change else screen("blocked")
         if (not nav_lit and has("dialog_title", "(每日)?登录奖励")
                 and has("dialog_text", "获取今天的免费卡包吧[！!]") and not danger):
             return screen("login", "pack_link", unique_button(actions, {"立刻前往"}))

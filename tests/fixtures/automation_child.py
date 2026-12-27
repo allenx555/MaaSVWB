@@ -46,6 +46,9 @@ def main() -> int:
                               dict(label="完成", state="complete"), dict(label="待核实", state="unknown")])
         emit_event("missions_observed", "读取任务", seq=3, mission_summary=summary, **stream)
         emit_event("run_finished", "部分项目未确认", seq=4, state="partial", mission_summary=summary,
+                   matches=[dict(number=1, outcome="defeat", duration_seconds=89.9,
+                                 progress=[dict(label="使用10次法术", before=2, after=4, total=10),
+                                           dict(label="使用20次随从", before=7, after=None, total=20)])],
                    items={"advance_solo_missions": dict(state="partial", message="一个任务未知")}, **stream)
         return 2
     if mode in {"graceful", "ignore-stop", "cancel", "dispose"}:
