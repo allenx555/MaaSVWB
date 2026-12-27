@@ -29,6 +29,9 @@ class Schedule:
     enabled: bool = True
     adb: str = ""
     queue: dict | None = None
+    notify_result: bool = False
+    retry_count: int = 0
+    retry_delay_minutes: int = 3
 
     @classmethod
     def load(cls, folder: Path, key: str) -> Schedule:
@@ -40,7 +43,7 @@ class Schedule:
             schedule = cls(**raw)
         except TypeError as error:
             raise ValueError("定时计划字段无效") from error
-        if (schedule.id != key or type(schedule.enabled) is not bool
+        if (schedule.id != key or type(schedule.enabled) is not bool or type(schedule.notify_result) is not bool
                 or not isinstance(schedule.serial, str) or not schedule.serial.strip()
                 or not isinstance(schedule.preset, str) or not isinstance(schedule.adb, str)
                 or (schedule.preset == "queue") != (schedule.queue is not None)
@@ -49,8 +52,9 @@ class Schedule:
                 or len(set(schedule.weekdays)) != len(schedule.weekdays)
                 or any(type(value) is not int or not lo <= value <= hi for value, lo, hi in (
                     (schedule.hour, 0, 23), (schedule.minute, 0, 59),
+                    (schedule.retry_count, 0, 2), (schedule.retry_delay_minutes, 1, 10),
                     (schedule.utc_offset_minutes, -720, 840), (schedule.catch_up_minutes, 0, 1439)))):
-            raise ValueError("定时计划的时间、星期或设备无效")
+            raise ValueError("定时计划的时间、星期、设备或通知补跑选项无效")
         return schedule
 
     def trigger(self, now: datetime | None = None) -> Trigger:

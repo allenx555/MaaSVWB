@@ -79,9 +79,13 @@
             <TextBlock Classes="caption" IsVisible="{Binding HasHint}" TextWrapping="Wrap" Text="{Binding Hint}" />
             <Expander Header="Windows 定时计划" IsVisible="{Binding CanSchedule}" HorizontalAlignment="Stretch">
               <StackPanel DataContext="{Binding Schedule}" Spacing="9" IsEnabled="{Binding Idle}" Margin="4,10">
-                <ComboBox ItemsSource="{Binding Plans}" SelectedItem="{Binding Selected}" PlaceholderText="新计划" HorizontalAlignment="Stretch" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <ComboBox ItemsSource="{Binding Plans}" SelectedItem="{Binding Selected}" PlaceholderText="新计划" HorizontalAlignment="Stretch" />
+                  <Button Grid.Column="1" Command="{Binding Refresh}" Classes="secondary" Content="刷新结果" />
+                </Grid>
+                <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding LastResult}" />
                 <TextBlock Classes="caption" TextWrapping="Wrap" Text="保存时记录当前列表、启动选项和设备。运行时需已登录 Windows 并启动模拟器。未勾选自动启动时，请将游戏停在主页。" />
-                <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="5">
+                <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="5">
                   <TextBlock Text="时间  HH:mm" />
                   <TextBlock Grid.Column="1" Text="星期  1 周一至 7 周日" />
                   <TextBox Grid.Row="1" Text="{Binding Time}" MaxLength="5" />
@@ -90,7 +94,16 @@
                   <TextBlock Grid.Row="2" Grid.Column="1" Text="补跑窗口（分钟）" />
                   <TextBox Grid.Row="3" Text="{Binding Offset}" />
                   <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding Grace}" />
+                  <TextBlock Grid.Row="4" Text="失败补跑次数" />
+                  <TextBlock Grid.Row="4" Grid.Column="1" Text="间隔（分钟）" />
+                  <ComboBox Grid.Row="5" HorizontalAlignment="Stretch" ItemsSource="{Binding RetryCounts}"
+                            SelectedItem="{Binding RetryCount, Mode=TwoWay}" />
+                  <ComboBox Grid.Row="5" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding RetryDelays}"
+                            SelectedItem="{Binding RetryDelayMinutes, Mode=TwoWay}" />
                 </Grid>
+                <TextBlock Classes="caption" TextWrapping="Wrap"
+                           Text="0 次表示关闭。仅在补跑窗口内重试设备忙、离线或截图中断。已尝试领奖、刷新、发表情或开局后不补跑。" />
+                <CheckBox Content="执行结束时发送本机 Windows 通知" IsChecked="{Binding NotifyResult, Mode=TwoWay}" />
                 <WrapPanel>
                   <Button Command="{Binding New}" Classes="secondary" Content="新建" Margin="0,0,6,0" />
                   <Button Command="{Binding Load}" Classes="secondary" Content="载入列表" Margin="0,0,6,0" />

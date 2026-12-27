@@ -17,8 +17,9 @@ from daily.observation import Reader
 from daily.tasks import HANDLERS, execute_daily
 from routine.batch import batch_plan, execute_batch
 from routine.config import Catalog
-from routine.journal import Journal, device_lock
-from routine.runner import RoutineRunner
+from routine.journal import Blocked, Cancelled, Journal, Transient, device_lock
+from routine.scheduled import _wait
+from routine.runner import Outcome, RoutineRunner
 from routine.schedule import Schedule, Trigger
 from runtime.navigation import Navigator, Replay
 from test_daily import battle, card, park_card, lobby, step, word
@@ -57,12 +58,19 @@ class ScheduleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             Schedule.load(self.folder, "../schedule")
         for bad in ({"serial": ""}, {"hour": 24}, {"weekdays": [True]}, {"weekdays": [1, 1]},
+                    {"retry_count": -1}, {"retry_count": 3}, {"retry_count": False},
+                    {"retry_delay_minutes": 0}, {"retry_delay_minutes": 11}, {"notify_result": 1},
                     {"enabled": "false"}, {"utc_offset_minutes": 880}, {"other": 1},
                     {"preset": "queue"}, {"queue": {"tasks": ["dungeon_once"]}}):
             path.write_text(json.dumps(dict(asdict(self.schedule), schema_version=1, **bad)), encoding="utf-8")
             with self.assertRaises(ValueError):
                 Schedule.load(self.folder, self.schedule.id)
         path.write_text(json.dumps(dict(asdict(self.schedule), schema_version=1)), encoding="utf-8")
+        self.assertEqual(Schedule.load(self.folder, self.schedule.id), self.schedule)
+        legacy = asdict(self.schedule)
+        for key in ("notify_result", "retry_count", "retry_delay_minutes"):
+            legacy.pop(key)
+        path.write_text(json.dumps(dict(legacy, schema_version=1)), encoding="utf-8")
         self.assertEqual(Schedule.load(self.folder, self.schedule.id), self.schedule)
 
     def test_schedule_uses_its_ordered_snapshot_and_never_falls_back_to_default(self):
@@ -148,6 +156,174 @@ class ScheduleTests(unittest.TestCase):
                 self.assertEqual(run_android.run_scheduled(args, self.schedule, self.plan), 3)
             self.assertEqual(run_android.run_scheduled(args, replace(self.schedule, enabled=False), self.plan), 3)
             init.assert_not_called()
+
+    def _prepare_retry(self):
+        self.schedule = replace(self.schedule, notify_result=True, retry_count=2, retry_delay_minutes=1)
+        self.trigger = Trigger(self.schedule.id, "2026-01-05T15:50:00+00:00")
+        patches = [patch.object(Schedule, "load", return_value=self.schedule),
+                   patch.object(Schedule, "trigger", return_value=self.trigger),
+                   patch("routine.notifications.notify_windows"), patch("run_android.choose_device"),
+                   patch("run_android.run_device"), patch("routine.scheduled._wait"),
+                   patch("run_android.Toolkit.init_option")]
+        self.load, self.slot, self.notify, self.choose, self.device, self.wait, _ = [p.start() for p in patches]
+        for p in patches:
+            self.addCleanup(p.stop)
+        self.summary_file = self.folder / "schedule-results" / f"{self.schedule.id}.json"
+
+    def _execute(self, expected=3):
+        code = run_android.run_scheduled(Mock(stop_file=None), self.schedule, self.plan)
+        self.assertEqual(code, expected)
+        result = json.loads(self.summary_file.read_text(encoding="utf-8"))
+        self.assertNotIn("private-", str(result))
+        path = self.folder / "results" / (result["run_id"] + ".json")
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_missing_device_recovers_once_with_a_single_private_result(self):
+        self._prepare_retry()
+        self.choose.side_effect = [RuntimeError("private-error"), Mock()]
+
+        def simulate(_args, _device, _solution, _stop, run):
+            outcomes = {name: lambda: Outcome("succeeded", "完成", "ok") for name in run.plan.tasks}
+            self.assertTrue(run.execute(outcomes, lambda: None, lambda: None))
+            return 0
+
+        def unlocked(_schedule, _run):
+            with device_lock(self.folder, self.schedule.serial):
+                pass
+
+        self.device.side_effect = simulate
+        self.wait.side_effect = unlocked
+        result = self._execute(0)
+        self.assertEqual(result["retry_count"], 1)
+        self.assertEqual(result["retry_reasons"], ["找不到定时计划指定的设备"])
+        self.assertNotIn("private-", str(result))
+        self.assertEqual(len(list((self.folder / "results").glob("*.json"))), 1)
+        self.assertEqual(self._execute(), result)  # Duplicates cannot overwrite the real outcome.
+        self.notify.assert_called_once()
+        self.assertIn("补跑 1 次", self.notify.call_args.args[0])
+        self.assertNotIn("private-", self.notify.call_args.args[0])
+        self.assertEqual(self.choose.call_count, 2)
+        self.device.assert_called_once()
+
+    def test_retry_count_is_bounded_and_notification_failure_preserves_result(self):
+        self._prepare_retry()
+        self.choose.side_effect = RuntimeError("private-error")
+        self.notify.side_effect = OSError("private-error")
+        with self.assertLogs(level="WARNING"):
+            result = self._execute()
+        self.assertEqual(self.choose.call_count, 3)
+        self.assertEqual(self.wait.call_count, 2)
+        self.assertEqual(result["state"], "blocked")
+        self.assertEqual(result["retry_count"], 2)
+        self.assertIn("通知请求失败", self.summary_file.read_text(encoding="utf-8"))
+        self.notify.assert_called_once()
+
+    def test_busy_device_retries_without_stealing_lock(self):
+        self._prepare_retry()
+        with device_lock(self.folder, self.schedule.serial):
+            result = self._execute()
+        self.assertEqual(result["retry_count"], 2)
+        self.choose.assert_not_called()
+
+    def test_disabled_or_changed_schedule_cancels_pending_retry(self):
+        self._prepare_retry()
+        self.choose.side_effect = RuntimeError()
+        self.load.return_value = replace(self.schedule, enabled=False)
+        self.assertIn("停用", self._execute()["reason"])
+        self.choose.assert_called_once()
+
+    def test_new_slot_never_runs_an_old_queued_retry(self):
+        self._prepare_retry()
+        self.choose.side_effect = RuntimeError()
+        self.slot.side_effect = [self.trigger, replace(self.trigger, scheduled_for="later")]
+        self.assertIn("窗口", self._execute()["reason"])
+        self.choose.assert_called_once()
+
+    def test_retry_keeps_account_and_skips_completed_items(self):
+        self._prepare_retry()
+        first, second, third = self.plan.tasks
+        success = Outcome("succeeded", "完成", "ok")
+        done = Mock(return_value=success)
+        resume = Mock(side_effect=[Transient("日常截图中断"), success])
+
+        def simulate(_args, _device, _solution, _stop, run):
+            if run.retries:
+                self.assertEqual(run.journal.account, "digest")
+            run.journal.bind("digest")
+            return 0 if run.execute({first: done, second: resume, third: lambda: success},
+                                    lambda: None, lambda: None) else 1
+
+        self.device.side_effect = simulate
+        self.assertEqual(self._execute(0)["retry_count"], 1)
+        done.assert_called_once()
+        self.assertEqual(resume.call_count, 2)
+
+    def test_no_retry_after_a_claim_even_if_transport_fails(self):
+        self._prepare_retry()
+
+        def simulate(_args, _device, _solution, _stop, run):
+            run.journal.bind("digest")
+            run.journal.reserve("free_pack", 1)
+            raise Transient("截图中断")
+
+        self.device.side_effect = simulate
+        self.assertEqual(self._execute()["retry_count"], 0)
+        self.wait.assert_not_called()
+        self.device.assert_called_once()
+
+    def test_check_wait_window_day_stop_and_handling_of_pending_operations(self):
+        trigger = Trigger(self.schedule.id, "slot")
+        stopped = False
+        with (closing(Journal(self.folder, self.plan, "device", trigger)) as journal,
+              patch.object(Schedule, "load", return_value=self.schedule),
+              patch.object(Schedule, "trigger", return_value=trigger) as slot,
+              patch("routine.scheduled.time.sleep") as sleep):
+            run = RoutineRunner(self.plan, journal, lambda: stopped)
+            journal.bind("digest")
+            with patch("routine.journal.game_day", return_value="next day"):
+                self.assertRaisesRegex(Blocked, "跨游戏日", _wait, self.schedule, run)
+            slot.return_value = replace(trigger, reason="计划窗口已结束")
+            self.assertRaisesRegex(Blocked, "窗口", _wait, self.schedule, run)
+            sleep.assert_not_called()
+            slot.return_value = trigger
+
+            def stop(_interval):
+                nonlocal stopped
+                stopped = True
+
+            sleep.side_effect = stop
+            self.assertRaises(Cancelled, _wait, self.schedule, run)
+            sleep.assert_called_once()
+            stopped = False
+            with closing(Journal(self.folder, self.plan, "another")) as other:
+                other.bind("digest")
+                other.reserve("park_key", 1)
+                self.assertRaisesRegex(Blocked, "待核对", _wait, self.schedule, run)
+                other.confirm("park_key", "seen")
+            attempt = journal.begin_match("dungeon", {"goal": 1})
+            journal.end_match(attempt, "defeat", {})
+            self.assertRaisesRegex(Blocked, "操作记录", journal.check_retry)
+
+    def test_user_stop_and_partial_results_do_not_retry(self):
+        self._prepare_retry()
+        self.device.return_value = 130
+        self.assertEqual(self._execute(130)["retry_count"], 0)
+        self.wait.assert_not_called()
+        self.slot.return_value = replace(self.trigger, scheduled_for="new")
+
+        def simulate(_args, _device, _solution, _stop, run):
+            run.record(run.plan.tasks[0], Outcome("partial", "未确认", "unknown"))
+            raise Transient("截图中断")
+
+        self.device.side_effect = simulate
+        self.assertEqual(self._execute()["retry_count"], 0)
+        self.wait.assert_not_called()
+
+    def test_verification_required_is_not_a_transport_error(self):
+        self._prepare_retry()
+        self.device.side_effect = Blocked("需手动登录或验证")
+        self.assertEqual(self._execute()["retry_count"], 0)
+        self.wait.assert_not_called()
 
     def test_one_validated_batch_callback_stops_between_solutions(self):
         first, second = "puzzle_001", "spec_amulet_bishop_1_01"

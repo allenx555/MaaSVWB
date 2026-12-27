@@ -30,6 +30,7 @@ from maa.toolkit import Toolkit  # noqa: E402
 from daily.observation import Reader  # noqa: E402
 from routine.batch import batch_plan  # noqa: E402
 from routine.schedule import Schedule  # noqa: E402
+from routine.scheduled import execute_slot  # noqa: E402
 from routine.config import REFRESH_STRATEGIES, Catalog, Plan, data_directory  # noqa: E402
 from routine.journal import Blocked, Cancelled, Journal, Transient, device_lock  # noqa: E402
 from routine.runner import RoutineRunner  # noqa: E402
@@ -496,26 +497,16 @@ def run_scheduled(args: argparse.Namespace, schedule: Schedule, plan: Plan) -> i
 
     with closing(Journal(folder, plan, schedule.serial, schedule.trigger())) as journal:
         run = RoutineRunner(plan, journal, stopped)
-        try:
-            journal.reserve_trigger()
-            with device_lock(folder, schedule.serial):
-                journal.recover_interrupted()
-                if stopped():
-                    return run.finish(False, cancelled=True)
-                Toolkit.init_option(str(PROJECT_ROOT))
-                try:
-                    device = choose_device(Path(schedule.adb) if schedule.adb else None, schedule.serial)
-                except RuntimeError as error:
-                    raise Blocked("找不到定时计划指定的设备") from error
-                code = run_device(args, device, None, stop_event, run)
-                return run.finish(code == 0, cancelled=code == 130)
-        except Blocked as error:
-            run.state, run.reason = "blocked", str(error)
-            return run.finish(False)
-        except KeyboardInterrupt:
-            return run.finish(False, cancelled=True)
-        except Exception:
-            return run.finish(False, error="定时运行异常，请检查本地日志")
+
+        def attempt() -> int:
+            Toolkit.init_option(str(PROJECT_ROOT))
+            try:
+                device = choose_device(Path(schedule.adb) if schedule.adb else None, schedule.serial)
+            except RuntimeError as error:
+                raise Transient("找不到定时计划指定的设备") from error
+            return run_device(args, device, None, stop_event, run)
+
+        return execute_slot(schedule, run, attempt)
 
 
 def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_event: threading.Event,

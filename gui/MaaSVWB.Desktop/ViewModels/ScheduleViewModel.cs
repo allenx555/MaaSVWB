@@ -13,12 +13,22 @@ public sealed class ScheduleViewModel : ViewModelBase
     private readonly DailyViewModel _owner;
     private DailySchedule? _selected;
     private bool _idle = true;
+    private bool _notifyResult;
+    private int _retryCount, _retryDelayMinutes = 3;
+    private string _lastResult = "";
     private string _time = "09:00", _days = "1234567", _offset = "480", _grace = "60", _status = "";
     public ObservableCollection<DailySchedule> Plans { get; } = [];
     public AsyncCommand Save { get; }
     public AsyncCommand Disable { get; }
     public RelayCommand New { get; }
     public RelayCommand Load { get; }
+    public RelayCommand Refresh { get; }
+    public int[] RetryCounts { get; } = [0, 1, 2];
+    public int[] RetryDelays { get; } = Enumerable.Range(1, 10).ToArray();
+    public bool NotifyResult { get => _notifyResult; set => SetProperty(ref _notifyResult, value); }
+    public int RetryCount { get => _retryCount; set => SetProperty(ref _retryCount, value); }
+    public int RetryDelayMinutes { get => _retryDelayMinutes; set => SetProperty(ref _retryDelayMinutes, value); }
+    public string LastResult { get => _lastResult; private set => SetProperty(ref _lastResult, value); }
     public string Time { get => _time; set => SetProperty(ref _time, value); }
     public string Days { get => _days; set => SetProperty(ref _days, value); }
     public string Offset { get => _offset; set => SetProperty(ref _offset, value); }
@@ -30,11 +40,16 @@ public sealed class ScheduleViewModel : ViewModelBase
         get => _selected;
         set
         {
-            if (!SetProperty(ref _selected, value) || value is null) return;
+            if (!SetProperty(ref _selected, value)) return;
+            ReadResult();
+            if (value is null) return;
             Time = $"{value.Hour:00}:{value.Minute:00}";
             Days = string.Concat(value.Weekdays);
             Offset = value.UtcOffsetMinutes.ToString();
             Grace = value.CatchUpMinutes.ToString();
+            NotifyResult = value.NotifyResult;
+            RetryCount = value.RetryCount;
+            RetryDelayMinutes = value.RetryDelayMinutes;
             Status = value.Queue is null
                 ? "旧计划仍按原配置执行。保存后改用当前日常列表和设备。"
                 : $"计划包含 {value.Queue.Tasks.Length} 项，原设备为 {value.Serial}。保存时使用上方列表和当前设备。";
@@ -48,7 +63,15 @@ public sealed class ScheduleViewModel : ViewModelBase
         _owner = owner;
         Save = new AsyncCommand(() => Apply(true));
         Disable = new AsyncCommand(() => Apply(false));
-        New = new RelayCommand(() => { Selected = null; Status = "保存将新建一条计划。"; });
+        Refresh = new RelayCommand(ReadResult);
+        New = new RelayCommand(() =>
+        {
+            Selected = null;
+            NotifyResult = false;
+            RetryCount = 0;
+            RetryDelayMinutes = 3;
+            Status = "保存将新建一条计划。";
+        });
         Load = new RelayCommand(() =>
         {
             Status = Selected?.Queue is not { } queue ? "请选择已保存日常列表的计划。"
@@ -67,6 +90,27 @@ public sealed class ScheduleViewModel : ViewModelBase
             {
                 Status = "部分计划读取失败。";
             }
+        }
+    }
+
+    private sealed record Result(DateTimeOffset Finished, string Summary);
+
+    private void ReadResult()
+    {
+        LastResult = "";
+        if (Selected is not { } plan || !plan.Valid()) return;
+        var file = Path.Combine(Path.GetDirectoryName(_directory)!, "schedule-results", plan.Id + ".json");
+        try
+        {
+            var result = File.Exists(file)
+                ? JsonSerializer.Deserialize<Result>(File.ReadAllText(file), DailyEvent.Json) : null;
+            LastResult = result is { Summary.Length: > 0 } && result.Finished != default
+                ? $"上次执行 {result.Finished.ToLocalTime():MM-dd HH:mm}（本机时间）\n{result.Summary}"
+                : "该计划还没有执行摘要。";
+        }
+        catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException)
+        {
+            LastResult = "未能读取上次执行摘要。";
         }
     }
 
@@ -95,8 +139,14 @@ public sealed class ScheduleViewModel : ViewModelBase
                     Status = "时间格式为 HH:mm，时差及补跑窗口使用整数分钟。";
                     return;
                 }
+                if (RetryCount > 0 && grace < RetryDelayMinutes)
+                {
+                    Status = "补跑窗口需至少覆盖一次重试间隔。";
+                    return;
+                }
                 plan = new DailySchedule(old?.Id ?? $"schedule_{Guid.NewGuid():N}", "queue", target.Serial,
-                    target.Adb, time.Hour, time.Minute, Days.Select(d => d - '0').ToArray(), offset, grace, Queue: queue);
+                    target.Adb, time.Hour, time.Minute, Days.Select(d => d - '0').ToArray(), offset, grace, Queue: queue,
+                    NotifyResult: NotifyResult, RetryCount: RetryCount, RetryDelayMinutes: RetryDelayMinutes);
             }
             await DailyScheduler.SaveAsync(_directory, plan, target);
             if (old is null) Plans.Add(plan);

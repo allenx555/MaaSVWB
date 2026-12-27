@@ -43,6 +43,8 @@ def device_lock(folder: Path, device: str):
         try:
             db.execute("BEGIN EXCLUSIVE")
         except sqlite3.OperationalError as error:
+            if getattr(error, "sqlite_errorcode", None) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                raise Transient("设备正由其他任务使用") from error
             raise Blocked("设备已被其他任务占用或无法加锁") from error
         yield
     finally:
@@ -62,6 +64,7 @@ class Journal:
         self.plan = plan
         self.day = game_day()
         self.account = ""
+        self.action_started = False
         self.device = digest(device)
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS runs(
@@ -106,6 +109,14 @@ class Journal:
                             (self.device, self.run_id))
             self.db.execute("""UPDATE runs SET state='interrupted'
                 WHERE device=? AND id<>? AND state='running'""", (self.device, self.run_id))
+
+    def check_retry(self) -> None:
+        self.check_day()
+        active = self.db.execute("SELECT state FROM runs WHERE id=?", (self.run_id,)).fetchone()
+        if not active or active[0] != "running":
+            raise Blocked("等待期间设备已由其他任务接管，已取消补跑")
+        if self.action_started or (self.account and (self.pending_match() or "pending" in self.operations().values())):
+            raise Blocked("已有操作记录或待核对结果，未补跑")
 
     def bind(self, account: str) -> None:
         if not account or self.account and account != self.account:
@@ -181,6 +192,7 @@ class Journal:
                     raise Blocked("上次操作结果待核对，暂不执行其他领取或变更操作")
                 self.db.execute("INSERT INTO operations VALUES (?,?,?,'pending',?)",
                                 (self.scope, name, self.run_id, json.dumps(dict(evidence or {}, frame=frame))))
+                self.action_started = True
         except sqlite3.IntegrityError as error:
             raise Blocked("已有同一操作记录，禁止重复操作") from error
 
@@ -222,6 +234,7 @@ class Journal:
                 raise Blocked("今日地城已由其他任务完成，不重复开局")
             self.db.execute("INSERT INTO matches VALUES (?,?,?,?,'pending',?,'')",
                             (attempt, self.run_id, self.scope, mode, json.dumps(targets)))
+            self.action_started = True
         return attempt
 
     def end_match(self, attempt: str, outcome: str, evidence: dict) -> None:

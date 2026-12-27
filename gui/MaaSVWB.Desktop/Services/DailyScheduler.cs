@@ -12,7 +12,8 @@ public sealed record ScheduleTarget(string Root, string Runner, string Adb, stri
 
 public sealed record DailySchedule(string Id, string Preset, string Serial, string Adb,
     int Hour, int Minute, int[] Weekdays, int UtcOffsetMinutes, int CatchUpMinutes,
-    bool Enabled = true, int SchemaVersion = 1, DailyQueue? Queue = null)
+    bool Enabled = true, int SchemaVersion = 1, DailyQueue? Queue = null,
+    bool NotifyResult = false, int RetryCount = 0, int RetryDelayMinutes = 3)
 {
     public override string ToString() =>
         $"{Hour:00}:{Minute:00}  {(Queue is null ? "旧计划" : $"{Queue.Tasks.Length} 项")}  {Serial}  {(Enabled ? "" : "已停用")}";
@@ -21,6 +22,7 @@ public sealed record DailySchedule(string Id, string Preset, string Serial, stri
         && (Preset == "queue" ? Queue is { Tasks.Length: > 0 } && Queue.Valid() : Queue is null)
         && Hour is >= 0 and < 24 && Minute is >= 0 and < 60
         && UtcOffsetMinutes is >= -720 and <= 840 && CatchUpMinutes is >= 0 and < 1440
+        && RetryCount is >= 0 and <= 2 && RetryDelayMinutes is >= 1 and <= 10
         && Weekdays is { Length: > 0 } && Weekdays.All(d => d is >= 1 and <= 7)
         && Weekdays.Distinct().Count() == Weekdays.Length;
 }
@@ -41,6 +43,7 @@ public static class DailyScheduler
         XNamespace ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
         XElement Node(string name, params object[] values) => new(ns + name, values);
         var days = plan.Weekdays.Select(day => Node(((DayOfWeek)(day % 7)).ToString())).ToArray();
+        var limitMinutes = 40 + plan.RetryCount * (40 + plan.RetryDelayMinutes);
         return Node("Task", new XAttribute("version", "1.2"),
             Node("Triggers", Node("CalendarTrigger",
                 Node("StartBoundary", start.ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture)),
@@ -52,7 +55,7 @@ public static class DailyScheduler
             Node("Settings", Node("MultipleInstancesPolicy", "IgnoreNew"),
                 Node("DisallowStartIfOnBatteries", false), Node("StopIfGoingOnBatteries", false),
                 Node("StartWhenAvailable", plan.CatchUpMinutes > 0),
-                Node("Enabled", plan.Enabled), Node("ExecutionTimeLimit", "PT40M")),
+                Node("Enabled", plan.Enabled), Node("ExecutionTimeLimit", $"PT{limitMinutes}M")),
             Node("Actions", new XAttribute("Context", "Owner"),
                 Node("Exec", Node("Command", runner), Node("Arguments", args), Node("WorkingDirectory", root)))
         ).ToString();

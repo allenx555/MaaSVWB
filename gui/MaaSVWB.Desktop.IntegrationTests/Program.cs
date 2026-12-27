@@ -377,21 +377,34 @@ internal static class Program
     {
         var id = "schedule_" + Guid.NewGuid().ToString("N");
         var plan = new DailySchedule(id, "queue", "test-serial", "", 9, 5, [1, 7], 480, 60,
-            Queue: new DailyQueue(["park_key", "advance_solo_missions"], "random_then_win", 4, 25));
+            Queue: new DailyQueue(["park_key", "advance_solo_missions"], "random_then_win", 4, 25, true),
+            RetryCount: 2, RetryDelayMinutes: 4, NotifyResult: true);
         Check(!(plan with { Queue = null }).Valid() && (plan with { Preset = "solo", Queue = null }).Valid(),
             "Malformed or legacy schedule validation failed");
         var stored = JsonSerializer.Serialize(plan, DailyEvent.Json);
         using var planData = JsonDocument.Parse(stored);
+        var legacy = JsonSerializer.Deserialize<DailySchedule>(
+            """{"id":"schedule_00000000000000000000000000000000","preset":"scan","serial":"d","adb":"","hour":9,"minute":0,"weekdays":[1],"utc_offset_minutes":480,"catch_up_minutes":60}""",
+            DailyEvent.Json);
+        Check(legacy is { RetryCount: 0, NotifyResult: false, RetryDelayMinutes: 3 } && legacy.Valid(),
+            "Legacy plans must not send notifications or re-run");
+        Check(!(plan with { RetryCount = 3 }).Valid() && !(plan with { RetryDelayMinutes = 0 }).Valid()
+            && planData.RootElement.GetProperty("notify_result").GetBoolean()
+            && planData.RootElement.GetProperty("retry_count").GetInt32() == 2
+            && planData.RootElement.GetProperty("retry_delay_minutes").GetInt32() == 4,
+            "Invalid scheduled result or retry settings");
         var queue = planData.RootElement.GetProperty("queue");
         Check(queue.GetProperty("tasks")[0].GetString() == "park_key" &&
             queue.GetProperty("refresh_strategy").GetString() == "random_then_win" &&
-            queue.GetProperty("max_matches").GetInt32() == 4, "Scheduled queue lost options");
+            queue.GetProperty("max_matches").GetInt32() == 4 && queue.GetProperty("auto_start").GetBoolean(),
+            "Scheduled queue lost options");
         var target = new ScheduleTarget(Path.Combine(_source, "test root & data"), _python, "", "test-serial");
         XNamespace ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
         var xml = XDocument.Parse(DailyScheduler.TaskXml(plan, target));
         Check(xml.Descendants(ns + "Monday").Count() == 1 && xml.Descendants(ns + "Sunday").Count() == 1
             && xml.Descendants(ns + "StartBoundary").Single().Value.EndsWith("T09:05:00+08:00")
             && xml.Descendants(ns + "MultipleInstancesPolicy").Single().Value == "IgnoreNew"
+            && xml.Descendants(ns + "ExecutionTimeLimit").Single().Value == "PT128M"
             && xml.Descendants(ns + "WorkingDirectory").Single().Value == target.Root
             && xml.Descendants(ns + "Arguments").Single().Value.StartsWith("\"")
             && !xml.ToString().Contains("test-serial"), "Invalid calendar task");
@@ -406,12 +419,22 @@ internal static class Program
             fixture.Root, target: () => target);
         var schedule = view.Schedule!;
         schedule.Selected = schedule.Plans.Single();
+        Check(schedule.NotifyResult && schedule.RetryCount == 2 && schedule.RetryDelayMinutes == 4
+            && schedule.LastResult.Contains("还没有"), "Scheduled options or missing result not restored");
+        var summaries = Directory.CreateDirectory(Path.Combine(fixture.Root, "schedule-results"));
+        File.WriteAllText(Path.Combine(summaries.FullName, id + ".json"),
+            JsonSerializer.Serialize(new { finished = DateTimeOffset.UtcNow, summary = "已确认 2/2 · 补跑 1 次" }));
+        schedule.Refresh.Execute(null);
+        Check(schedule.LastResult.Contains("已确认 2/2 · 补跑 1 次"), "Missing scheduled result");
         Check(view.SelectedStrategy?.Id == "random_only", "Selecting a schedule changed the manual queue");
         schedule.Load.Execute(null);
         Check(view.Snapshot().Tasks.SequenceEqual(plan.Queue!.Tasks) && view.SelectedStrategy?.Id == "random_then_win"
-            && view.MaxMatches == 4 && view.RunMinutes == 25, "Scheduled order or options not restored");
+            && view.MaxMatches == 4 && view.RunMinutes == 25 && view.AutoStart, "Scheduled order or options not restored");
         view.Items[0].Enabled = false;
         Check(schedule.Selected.Queue!.Tasks.Length == 2, "Manual changes altered the saved schedule");
+        schedule.New.Execute(null);
+        Check(!schedule.NotifyResult && schedule.RetryCount == 0 && schedule.RetryDelayMinutes == 3
+            && schedule.LastResult.Length == 0, "New schedule inherited notifications, retries or stale results");
         Check(await fixture.Service.RunAsync(fixture.Root, _python, "", "test", "puzzle", "",
             true, false, false, fixture.Output.Enqueue, batch: ["a", "b"]) == 0, "Batch failed");
         using var args = fixture.Arguments();

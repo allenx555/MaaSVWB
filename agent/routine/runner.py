@@ -6,7 +6,7 @@ import logging
 from typing import Callable
 
 from routine.config import Plan
-from routine.journal import Blocked, Cancelled, Journal
+from routine.journal import Blocked, Cancelled, Journal, Transient
 from runtime.events import emit_event
 
 CODES = {"succeeded": 0, "failed": 1, "partial": 2, "blocked": 3, "cancelled": 130}
@@ -37,6 +37,8 @@ class RoutineRunner:
         self.missions: dict = {}
         self.matches: list[dict] = []
         self.finished = False
+        self.retryable = False
+        self.retries: list[str] = []
         self._executing = False
         self.event("run_started", "开始离线回放" if replay else "开始执行计划", plan=asdict(plan))
 
@@ -78,6 +80,7 @@ class RoutineRunner:
             check()
             self.state = "partial" if any(r.state == "partial" for r in self.results.values()) else "succeeded"
         except (Blocked, Cancelled) as error:
+            self.retryable = isinstance(error, Transient)
             self.state = "cancelled" if isinstance(error, Cancelled) else "blocked"
             self.reason = str(error) or LABELS[self.state]
         except Exception:
@@ -86,6 +89,17 @@ class RoutineRunner:
         if active and self.state:
             self.record(active, Outcome(self.state, self.reason, self.state))
         return self.state == "succeeded"
+
+    def begin_retry(self) -> None:
+        """Reuse the slot and account, retaining evidence for completed items."""
+        if self.finished or not self.retryable or any(r.state == "partial" for r in self.results.values()):
+            raise Blocked("执行结果需要人工核对，未补跑")
+        self.journal.check_retry()
+        self.retries.append(self.reason)
+        self.results = {name: item for name, item in self.results.items() if item.state == "succeeded"}
+        self.retryable = self._executing = False
+        self.state, self.reason, self.task_id = None, "", None
+        self.event("schedule_retry", f"开始第 {len(self.retries)} 次补跑", attempt=len(self.retries))
 
     def finish(self, framework_ok: bool, *, cancelled: bool = False, error: str = "") -> int:
         if self.finished:
@@ -102,8 +116,10 @@ class RoutineRunner:
         message = LABELS[state]
         if self.reason and message != self.reason:
             message += " · " + self.reason
-        result = dict(state=state, reason=self.reason, mission_summary=self.missions, matches=self.matches,
-                      items={name: asdict(value) for name, value in self.results.items()})
+        result: dict = dict(state=state, reason=self.reason, mission_summary=self.missions, matches=self.matches,
+                            items={name: asdict(value) for name, value in self.results.items()})
+        if self.journal.trigger:
+            result.update(retry_count=len(self.retries), retry_reasons=self.retries)
         self.journal.finish(state, result, export=not self.replay)
         self.finished = True
         self.event("run_finished", message, **result)
