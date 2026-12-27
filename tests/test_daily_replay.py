@@ -102,3 +102,25 @@ class ReplayTests(DailyReplayCase):
             with self.subTest(complete=complete):
                 self.assertEqual(run_android.replay_daily(plan, path), 0 if complete else 3)
                 self.assertEqual(self.events[-1]["matches"][0]["outcome"], "defeat" if complete else "unknown")
+
+    def test_stopping_during_last_match_guard_does_not_leave_a_phantom_match(self):
+        plan = self.catalog.queue({"tasks": ["dungeon_once"]})
+        io = Replay(self.reader, dungeon_route())
+        with closing(Journal(self.folder, plan, "test")) as journal:
+            stopped = False
+            reserve = journal.begin_match
+
+            def interrupt(*args):
+                nonlocal stopped
+                attempt = reserve(*args)
+                stopped = True
+                return attempt
+
+            run = RoutineRunner(plan, journal, lambda: stopped, replay=True)
+            nav = Navigator(io, self.reader, journal, plan, run.stopped)
+            with patch.object(journal, "begin_match", side_effect=interrupt):
+                self.assertEqual(run.finish(execute_daily(run, nav)), 130)
+            self.assertNotIn("play_dungeon", io.actions)
+            self.assertFalse(run.matches)
+            self.assertFalse(journal.pending_match())
+            self.assertFalse(journal.action_started)

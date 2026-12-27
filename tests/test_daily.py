@@ -238,7 +238,7 @@ class DailyTests(DailyReplayCase):
         self.play("daily_free_pack", [
             step("packs", "home", [word(1130, 547, "今日已免费开启")]), step("home")
         ])
-        with closing(sqlite3.connect(self.folder / "daily.sqlite3")) as db:
+        with closing(sqlite3.connect(self.folder / "accounts.sqlite3")) as db:
             self.assertEqual(db.execute("SELECT name,state FROM operations").fetchall(), [("free_pack", "confirmed")])
 
     def test_combined_missions_read_targets_without_claim_or_extra_review(self):
@@ -623,7 +623,7 @@ class DailyTests(DailyReplayCase):
         ], code=2)
         self.assertEqual(io.actions, ["change_random", "play_dungeon", "home"])
         self.assertEqual(run.results["advance_solo_missions"].reason, "refresh_unconfirmed")
-        with closing(sqlite3.connect(self.folder / "daily.sqlite3")) as db:
+        with closing(sqlite3.connect(self.folder / "accounts.sqlite3")) as db:
             self.assertEqual(db.execute("SELECT state FROM operations").fetchall(), [("attempted",)])
         _, again = self.play("advance_solo_missions", [step("missions", "home", done), step("home")], code=2)
         self.assertEqual(again.actions, ["home"])
@@ -641,7 +641,7 @@ class DailyTests(DailyReplayCase):
         resolved = card(471, "进行阶位对战", "0/1") + [word(779, 325, "完成")] + card(1088, "进行2次随机对战", "0/2")
         _, io = self.play("advance_solo_missions", [step("missions", "home", resolved), step("home")])
         self.assertEqual(io.actions, ["home"])
-        with closing(sqlite3.connect(self.folder / "daily.sqlite3")) as db:
+        with closing(sqlite3.connect(self.folder / "accounts.sqlite3")) as db:
             self.assertEqual(db.execute("SELECT state FROM operations").fetchall(), [("confirmed",)])
 
     def test_remaining_budget_stops_before_next_match(self):
@@ -770,7 +770,7 @@ class DailyTests(DailyReplayCase):
         ]
         with closing(Journal(self.folder, plan, "test")) as journal:
             io = Replay(self.reader, steps)
-            callback = MagicMock()
+            callback = MagicMock(side_effect=lambda: journal.begin_match("dungeon", {}))
             enter_dungeon(Navigator(io, self.reader, journal, plan, lambda: False), callback)
             callback.assert_called_once()
             self.assertEqual(io.actions, [s["expect"] for s in steps])

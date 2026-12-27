@@ -121,4 +121,4 @@ Windows 可能要求确认 UAC。取消后停止请求，原窗口不受影响�
 
 ## 配置隔离
 
-独立桌面配置 `MaaSVWB.exe --windows` 使用 `%APPDATA%\MaaSVWB\settings.windows.json`，启动时不刷新安卓设备。Windows 日常列表、运行记录与设备锁保存在 `%APPDATA%\MaaSVWB\windows`，与安卓端分开。两端共用任务定义。此功能不会创建计划任务，安卓日程不会自动迁移。
+独立桌面配置 `MaaSVWB.exe --windows` 使用 `%APPDATA%\MaaSVWB\settings.windows.json`，启动时不刷新安卓设备。Windows 日常列表、运行记录与设备锁保存在 `%APPDATA%\MaaSVWB\windows`，与安卓端分开。两端共用任务定义和同一账号的领取、限次操作及对局记录。升级前请阅读[账号记录迁移与恢复](daily.md#账号记录迁移与恢复)。此功能不会创建计划任务，安卓日程不会自动迁移。

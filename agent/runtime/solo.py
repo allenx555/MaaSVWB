@@ -52,7 +52,7 @@ DUNGEON_SUPPLEMENTS = frozenset({
 })
 
 
-def enter_dungeon(nav: Navigator, before_start: Callable[[], None]) -> None:
+def enter_dungeon(nav: Navigator, before_start: Callable[[], str]) -> None:
     menu = nav.goto("solo")
     if menu.status != "computer":
         raise Blocked("没有确认电脑对战入口")
@@ -71,8 +71,7 @@ def enter_dungeon(nav: Navigator, before_start: Callable[[], None]) -> None:
         deck = nav.observe({"deck_confirm"})
     if not deck.button:
         raise Blocked("没有确认地城开局按钮")
-    before_start()
-    nav.input(deck, "play_dungeon", deck.button)
+    nav.input(deck, "play_dungeon", deck.button, before_start=before_start)
 
 
 def available_modes(nav: Navigator) -> set[str]:
@@ -113,7 +112,8 @@ class _ReplaySettlement:
         return bool(node == DUNGEON_RETURN and point and self.io.consume("return_dungeon", point))
 
 
-def play_one(nav: Navigator, mode: str, before_start: Callable[[], None], *,
+def play_one(nav: Navigator, mode: str, before_start: Callable[[], str], *,
+             on_started: Callable[[], None],
              on_settled: Callable[[BattleOutcome], None],
              goals: BattleGoals = BattleGoals()) -> BattleOutcome:
     nav.check()
@@ -121,6 +121,7 @@ def play_one(nav: Navigator, mode: str, before_start: Callable[[], None], *,
         raise Blocked("单人玩法尚未校准")
     if isinstance(nav.io, Simulation):
         before_start()
+        on_started()
         result = nav.io.play_one(mode)
         outcome = BattleOutcome(result) if result in {"victory", "defeat", "settled"} else BattleOutcome.UNKNOWN
         if outcome != BattleOutcome.UNKNOWN:
@@ -132,6 +133,7 @@ def play_one(nav: Navigator, mode: str, before_start: Callable[[], None], *,
 
     def enter() -> None:
         enter_dungeon(nav, before_start)
+        on_started()
 
     if isinstance(nav.io, LiveScreen):
         layout = _load_layout(root)
@@ -165,8 +167,8 @@ def play_one(nav: Navigator, mode: str, before_start: Callable[[], None], *,
         entry = nav.observe({binding.entry})
         if entry.status != "free":
             raise Blocked("无法确认单人玩法开放且无需消耗")
-        before_start()
-        nav.input(entry, "play_" + mode, entry.button)
+        nav.input(entry, "play_" + mode, entry.button, before_start=before_start)
+        on_started()
         battle.reset_tracker()
         outcome = battle.run()
         if outcome != BattleOutcome.UNKNOWN:

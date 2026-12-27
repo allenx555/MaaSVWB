@@ -68,8 +68,10 @@ class MaaBackend:
         job.wait()
         return bool(job.succeeded)
 
-    def tap(self, x: int, y: int) -> bool:
+    def tap(self, x: int, y: int, *, on_stopped: Callable[[], None] | None = None) -> bool:
         if self.is_stopping():
+            if on_stopped:
+                on_stopped()
             return False
         return self._wait_success(self.controller.post_click(x, y))
 

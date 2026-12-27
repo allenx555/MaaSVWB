@@ -12,7 +12,7 @@ from maa.define import OCRResult
 from daily.observation import Point, Reader, Screen, Word
 from daily.visual import visual_cues
 from routine.config import Plan
-from routine.journal import Blocked, Cancelled, Journal, Transient
+from routine.journal import Blocked, Cancelled, Journal, NotSubmitted, Transient
 from runtime.backend import MaaBackend
 
 
@@ -97,7 +97,11 @@ class LiveScreen(_DailyActions):
 
     def tap(self, action: str, point: Point) -> bool:
         self.validate(action, point)
-        return self.backend.tap(*point)
+
+        def stopped() -> None:
+            raise NotSubmitted()
+
+        return self.backend.tap(*point, on_stopped=stopped)
 
     def stopping(self) -> bool:
         return self.backend.is_stopping()
@@ -215,7 +219,7 @@ class Navigator:
         else:
             raise Blocked("未知登录状态")
         if screen.account:
-            self.journal.bind(screen.account)
+            self.journal.bind_active(screen.account)
         self.check()
         if not screen.button or time.monotonic() - screen.captured > 4 or not self.io.supports(action):
             raise Blocked("登录或重连按钮不明确，未操作")
@@ -260,29 +264,68 @@ class Navigator:
                     continue
             elif (stable and current.account and current.page != "unknown" and current.status != "loading"
                   and (pages is None or current.page in pages)):
-                self.journal.bind(current.account)
+                self.journal.bind_active(current.account)
                 self.last_frame = current.frame
                 self.starting = False
                 return current
             previous = current
         raise Blocked("未能连续确认目标页面，请检查登录、遮罩及分辨率")
 
-    def input(self, screen: Screen, action: str, point: Point | None,
-              operation: str | None = None, *, evidence: dict | None = None) -> None:
+    def _check_screen(self, screen: Screen) -> None:
         self.check()
-        if (not point or screen.frame != self.last_frame or screen.account != self.journal.account
-                or time.monotonic() - screen.captured > 4):
+        if not screen.account or screen.account != self.journal.account or time.monotonic() - screen.captured > 4:
+            raise Blocked("缺少有效的新画面或账号已变化")
+
+    def input(self, screen: Screen, action: str, point: Point | None,
+              operation: str | None = None, *, evidence: dict | None = None,
+              before_start: Callable[[], str] | None = None) -> None:
+        self._check_screen(screen)
+        if not point or screen.frame != self.last_frame:
             raise Blocked("缺少有效的新画面或唯一按钮")
         self.last_frame = 0
-        if not self.io.supports(action):
-            raise Blocked("该操作尚未完成实机校准，未点击")
-        if operation:
-            self.journal.reserve(operation, screen.frame, evidence=evidence)
-        self.check()
-        if not self.io.tap(action, point):
+        self.io.validate(action, point)
+        if operation or before_start:
+            sent = self._dispatch(screen, action, point, operation, evidence, before_start)
+        else:
+            self.check()
+            sent = self.io.tap(action, point)
+        if not sent:
             self.check()
             raise Blocked("输入结果未确认，已停止")
         self.pause(0.65)
+
+    def _dispatch(self, screen: Screen, action: str, point: Point, operation: str | None,
+                  evidence: dict | None, before_start: Callable[[], str] | None) -> bool:
+        previous = self.journal.action_started
+        attempt = None
+        # Wait for other writers, reserve, then re-read without navigation or
+        # reconnect side effects. A crash before commit rolls back the reservation.
+        with self.journal.preparing():
+            if operation:
+                self.journal.reserve(operation, screen.frame, evidence=evidence)
+            elif before_start:
+                attempt = before_start()
+            self._check_screen(screen)
+            current = self.io.read()
+            if current.frame <= screen.frame or not screen.agrees_with(current):
+                raise Blocked("登记后画面、按钮或账号已变化，未发送输入")
+            self._check_screen(screen)
+
+        # Commit may itself have waited. After the final guard only an explicit
+        # pre-post rejection permits undo. A timeout or lost response is unknown.
+        submitting = False
+        try:
+            self._check_screen(screen)
+            submitting = True
+            sent = self.io.tap(action, point)
+        except BaseException as error:
+            if not submitting or isinstance(error, NotSubmitted):
+                self.journal.finish_dispatch(operation, attempt, sent=False)
+                self.journal.action_started = previous
+            raise
+        if sent:
+            self.journal.finish_dispatch(operation, attempt, sent=True)
+        return sent
 
     def exit_park(self, park: Screen) -> Screen:
         if park.page != "park":

@@ -210,9 +210,12 @@ class DailyTasks:
                            before_frame=screen.frame, targets=list(targets), focus=focus)
         attempt = ""
 
-        def before_start() -> None:
+        def before_start() -> str:
             nonlocal attempt
             attempt = self.journal.begin_match(mode, targets)
+            return attempt
+
+        def on_started() -> None:
             entry["attempt_id"] = attempt
             self.run.matches.append(entry)
             title = "、".join(g.label for g in choice.targets) or "完成一局"
@@ -228,7 +231,8 @@ class DailyTasks:
                 self.run.record("dungeon_once", Outcome(
                     "succeeded", "完成每日任务时已打完 1 局地城", "dungeon_credited", self.nav.last_frame))
 
-        outcome = play_one(self.nav, mode, before_start, on_settled=on_settled, goals=goals)
+        outcome = play_one(self.nav, mode, before_start, on_started=on_started,
+                           on_settled=on_settled, goals=goals)
         if outcome == BattleOutcome.UNKNOWN:
             raise Blocked("单局结束未确认，停止后续操作")
         return entry

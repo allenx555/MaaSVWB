@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import asdict
 from datetime import date, datetime, timedelta, timezone
 from hashlib import sha256
@@ -9,6 +9,7 @@ from pathlib import Path
 import sqlite3
 from uuid import uuid4
 
+from routine.accounts import open_accounts
 from routine.config import Plan
 from routine.device import Blocked as Blocked, Transient as Transient, device_key, device_lock as device_lock
 from routine.schedule import Trigger
@@ -16,6 +17,10 @@ from routine.schedule import Trigger
 
 class Cancelled(Exception):
     pass
+
+
+class NotSubmitted(Cancelled):
+    """The controller explicitly stopped before post_click was called."""
 
 
 def game_day() -> str:
@@ -48,22 +53,27 @@ class Journal:
                 state TEXT, started TEXT DEFAULT CURRENT_TIMESTAMP, result TEXT);
             CREATE TABLE IF NOT EXISTS items(
                 run_id TEXT, item_id TEXT, state TEXT, detail TEXT, PRIMARY KEY(run_id,item_id));
-            CREATE TABLE IF NOT EXISTS operations(
-                scope TEXT, name TEXT, run_id TEXT, state TEXT, evidence TEXT,
-                PRIMARY KEY(scope,name));
-            CREATE TABLE IF NOT EXISTS matches(
-                id TEXT PRIMARY KEY, run_id TEXT, scope TEXT, mode TEXT, state TEXT,
-                targets TEXT, evidence TEXT);
-            CREATE UNIQUE INDEX IF NOT EXISTS one_pending_match ON matches(scope) WHERE state='pending';
             CREATE TABLE IF NOT EXISTS triggers(
                 schedule_id TEXT, scheduled_for TEXT, run_id TEXT,
                 PRIMARY KEY(schedule_id, scheduled_for));
         """)
+        self._account_root = folder.parent if folder.name.lower() == "windows" else folder
+        self._accounts: sqlite3.Connection | None = None
+        self._account_lock: sqlite3.Connection | None = None
+        self._other_matches = 0
         with self.db:
             self.db.execute("""INSERT INTO runs(id,device,day,plan,state)
                 VALUES (?,?,?,?,'running')""", (self.run_id, self.device, self.day, json.dumps(asdict(plan))))
             self.db.executemany("INSERT INTO items VALUES (?,?,'waiting','')",
                                 ((self.run_id, name) for name in plan.tasks))
+
+    @property
+    def accounts(self) -> sqlite3.Connection:
+        # Batch solutions, connection failures and schedule diagnostics have no
+        # account actions. They never need to open or migrate the shared ledger.
+        if self._accounts is None:
+            self._accounts = open_accounts(self._account_root)
+        return self._accounts
 
     def reserve_trigger(self) -> None:
         if not self.trigger:
@@ -98,9 +108,36 @@ class Journal:
         if not account or self.account and account != self.account:
             raise Blocked("账号标识缺失或已变化，停止输入")
         if not self.account:
+            scope = f"cn/{account}/{self.day}"
+            first = date.fromisoformat(self.day) - timedelta(days=6)
+            if self.accounts.execute("""SELECT 1 FROM import_conflicts WHERE scope=? OR
+                    (name='park_guild_emote' AND scope BETWEEN ? AND ?) LIMIT 1""",
+                    (scope, f"cn/{account}/{first}", scope)).fetchone():
+                raise Blocked("旧版账号记录冲突，请先核对两端日常记录")
             self.account = account
+            self._other_matches = self._completed_elsewhere()
             with self.db:
                 self.db.execute("UPDATE runs SET account=? WHERE id=?", (account, self.run_id))
+
+    def bind_active(self, account: str) -> None:
+        """Hold the account across observations, controller calls and settlement.
+
+        The ledger transaction only serializes individual writes. A second
+        navigator must not interpret a live session's progress as crash recovery.
+        The host closes this connection after the callback, possibly on another
+        thread. Process termination also releases the OS lock.
+        """
+        self.bind(account)
+        if self._account_lock is not None:
+            return
+        path = self._account_root / f"account-{digest('cn/' + account)}.lock"
+        lock = sqlite3.connect(path, timeout=0, check_same_thread=False)
+        try:
+            lock.execute("BEGIN EXCLUSIVE")
+        except sqlite3.Error as error:
+            lock.close()
+            raise Blocked("该账号正在其他任务中执行或无法加锁，已停止") from error
+        self._account_lock = lock
 
     def check_day(self) -> None:
         if self.day != game_day():
@@ -113,13 +150,13 @@ class Journal:
         return f"cn/{self.account}/{self.day}"
 
     def operations(self) -> dict[str, str]:
-        return dict(self.db.execute("SELECT name,state FROM operations WHERE scope=?", (self.scope,)))
+        return dict(self.accounts.execute("SELECT name,state FROM operations WHERE scope=?", (self.scope,)))
 
     def guild_emote_state(self, days_left: int | None) -> str | None:
         """Include old daily reservations, even after a disconnect or device change."""
         today = date.fromisoformat(self.day)
         first = today - timedelta(days=6)
-        row = self.db.execute("""SELECT scope,state,evidence FROM operations
+        row = self.accounts.execute("""SELECT scope,state,evidence FROM operations
             WHERE scope BETWEEN ? AND ? AND name='park_guild_emote'
             ORDER BY scope DESC LIMIT 1""", (f"cn/{self.account}/{first}", self.scope)).fetchone()
         if not row:
@@ -140,15 +177,15 @@ class Journal:
     def has_pending_receipt(self) -> bool:
         # A restarted Windows client can have a different PID/HWND. This hint
         # only requests a read. Recovery checks the bound account and evidence.
-        pending = self.db.execute("""SELECT o.name FROM operations o JOIN runs r ON r.id=o.run_id
+        pending = self.accounts.execute("""SELECT o.name FROM operations o
             WHERE o.state='pending' AND o.name IN ('free_pack','park_key','gift_box','free_pass')
-            AND r.day=?""", (self.day,))
+            AND o.scope LIKE ?""", (f"cn/%/{self.day}",))
         return any(("daily_free_pack" if name == "free_pack" else name) in self.plan.tasks
                    for name, in pending)
 
     def pending_evidence(self, name: str) -> dict:
-        row = self.db.execute("SELECT evidence FROM operations WHERE scope=? AND name=? AND state='pending'",
-                              (self.scope, name)).fetchone()
+        row = self.accounts.execute("SELECT evidence FROM operations WHERE scope=? AND name=? AND state='pending'",
+                                    (self.scope, name)).fetchone()
         if not row:
             return {}
         try:
@@ -157,17 +194,40 @@ class Journal:
             return {}  # Older reservations only had a frame number.
         return evidence if isinstance(evidence, dict) else {}
 
-    def reserve(self, name: str, frame: int, *, evidence: dict | None = None) -> None:
-        self.check_day()
+    @contextmanager
+    def preparing(self):
+        """An interruption before commit rolls back only this reservation."""
+        previous = self.action_started
         try:
-            with self.db:
-                self.db.execute("BEGIN IMMEDIATE")
+            with self.accounts:
+                self.accounts.execute("BEGIN IMMEDIATE")
+                self.check_day()
+                yield
+        except BaseException:
+            self.action_started = previous
+            raise
+
+    def finish_dispatch(self, operation: str | None, attempt: str | None, *, sent: bool) -> None:
+        """Only undo a reservation if the caller knows the request was never sent."""
+        table, column, key = ("operations", "name", operation) if operation else ("matches", "id", attempt)
+        statement = f"UPDATE {table} SET dispatch='sent'" if sent else f"DELETE FROM {table}"
+        with self.accounts:
+            updated = self.accounts.execute(
+                f"{statement} WHERE scope=? AND run_id=? AND {column}=? AND state='pending' AND dispatch='unknown'",
+                (self.scope, self.run_id, key))
+            if updated.rowcount != 1:
+                raise Blocked("派发记录与本次操作不一致")
+
+    def reserve(self, name: str, frame: int, *, evidence: dict | None = None) -> None:
+        try:
+            with nullcontext() if self.accounts.in_transaction else self.preparing():
                 if name == "park_guild_emote" and self.guild_emote_state((evidence or {}).get("weekly_days_left")):
                     raise Blocked("本周已有公会表情发送记录，未重复操作")
                 if self.pending_match() or "pending" in self.operations().values():
                     raise Blocked("上次操作结果待核对，暂不执行其他领取或变更操作")
-                self.db.execute("INSERT INTO operations VALUES (?,?,?,'pending',?)",
-                                (self.scope, name, self.run_id, json.dumps(dict(evidence or {}, frame=frame))))
+                self.accounts.execute("""INSERT INTO operations(scope,name,run_id,state,evidence)
+                    VALUES (?,?,?,'pending',?)""",
+                    (self.scope, name, self.run_id, json.dumps(dict(evidence or {}, frame=frame))))
                 self.action_started = True
         except sqlite3.IntegrityError as error:
             raise Blocked("已有同一操作记录，禁止重复操作") from error
@@ -175,52 +235,66 @@ class Journal:
     def mark_attempted(self, name: str) -> None:
         """A stable unchanged page permits other work, never a second attempt."""
         self.check_day()
-        with self.db:
-            updated = self.db.execute("""UPDATE operations SET state='attempted'
+        with self.accounts:
+            updated = self.accounts.execute("""UPDATE operations SET state='attempted'
                 WHERE scope=? AND run_id=? AND name=? AND state='pending'""",
-                                      (self.scope, self.run_id, name))
+                (self.scope, self.run_id, name))
             if updated.rowcount != 1:
                 raise Blocked("操作记录与本次运行不一致")
 
     def confirm(self, name: str, evidence: str) -> None:
         self.check_day()
-        with self.db:
-            self.db.execute("""INSERT INTO operations VALUES (?,?,?,'confirmed',?)
+        with self.accounts:
+            self.accounts.execute("""INSERT INTO operations(scope,name,run_id,state,evidence) VALUES (?,?,?,'confirmed',?)
                 ON CONFLICT(scope,name) DO UPDATE SET state='confirmed',evidence=excluded.evidence""",
-                            (self.scope, name, self.run_id, evidence))
+                (self.scope, name, self.run_id, evidence))
 
     def pending_match(self) -> tuple[str, dict] | None:
-        row = self.db.execute("SELECT id,targets FROM matches WHERE scope=? AND state='pending'",
-                              (self.scope,)).fetchone()
+        row = self.accounts.execute("SELECT id,targets FROM matches WHERE scope=? AND state='pending'",
+                                    (self.scope,)).fetchone()
         return (row[0], json.loads(row[1])) if row else None
 
     def dungeon_completed(self) -> bool:
         self.check_day()
-        return self.db.execute("""SELECT 1 FROM matches WHERE scope=? AND mode='dungeon'
-            AND state IN ('victory','defeat','settled') LIMIT 1""", (self.scope,)).fetchone() is not None
+        states = {row[0] for row in self.accounts.execute(
+            "SELECT DISTINCT state FROM matches WHERE scope=? AND mode='dungeon'", (self.scope,))}
+        if states & {"victory", "defeat", "settled"}:
+            return True
+        # Mission progress allows planning the remaining goals, but cannot
+        # establish a settlement or a fresh entitlement to the daily match.
+        if "reconciled" in states:
+            raise Blocked("仅核实了任务进度，未确认地城结算，今日不重复开局")
+        return False
+
+    def _completed_elsewhere(self) -> int:
+        return self.accounts.execute("""SELECT COUNT(*) FROM matches
+            WHERE scope=? AND run_id<>? AND state<>'pending'""", (self.scope, self.run_id)).fetchone()[0]
 
     def begin_match(self, mode: str, targets: dict) -> str:
-        self.check_day()
         attempt = uuid4().hex
-        with self.db:
-            self.db.execute("BEGIN IMMEDIATE")
+        with nullcontext() if self.accounts.in_transaction else self.preparing():
             if self.pending_match() or "pending" in self.operations().values():
                 raise Blocked("上次操作结果待核对，禁止继续开局")
             if mode == "dungeon" and not targets and self.dungeon_completed():
                 raise Blocked("今日地城已由其他任务完成，不重复开局")
-            self.db.execute("INSERT INTO matches VALUES (?,?,?,?,'pending',?,'')",
-                            (attempt, self.run_id, self.scope, mode, json.dumps(targets)))
+            if self._completed_elsewhere() != self._other_matches:
+                raise Blocked("其他任务已更新本账号的对局记录，请重新扫描后再开局")
+            self.accounts.execute("""INSERT INTO matches(id,run_id,scope,mode,state,targets,evidence)
+                VALUES (?,?,?,?,'pending',?,'')""",
+                (attempt, self.run_id, self.scope, mode, json.dumps(targets)))
             self.action_started = True
         return attempt
 
     def end_match(self, attempt: str, outcome: str, evidence: dict) -> None:
         self.check_day()
-        with self.db:
-            written = self.db.execute(
+        with self.accounts:
+            written = self.accounts.execute(
                 "UPDATE matches SET state=?,evidence=? WHERE id=? AND scope=? AND state='pending'",
                 (outcome, json.dumps(evidence), attempt, self.scope))
             if written.rowcount != 1:
                 raise Blocked("单局记录与账号或游戏日不一致")
+            if outcome == "reconciled":
+                self._other_matches = self._completed_elsewhere()
 
     def item(self, name: str, state: str, detail: dict) -> None:
         with self.db:
@@ -243,4 +317,8 @@ class Journal:
             temporary.replace(results / f"{self.run_id}.json")
 
     def close(self) -> None:
+        if self._accounts is not None:
+            self._accounts.close()
         self.db.close()
+        if self._account_lock is not None:
+            self._account_lock.close()
