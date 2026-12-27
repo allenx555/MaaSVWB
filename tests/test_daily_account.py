@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+import json
 import sqlite3
 import subprocess
 import sys
@@ -146,18 +147,21 @@ finally:
             self.assertEqual(subprocess.run(args, timeout=10).returncode, 3)
         self.assertEqual(subprocess.run(args, timeout=10).returncode, 0)
 
-    def legacy(self, folder, state):
+    def legacy(self, folder, state, evidence: str | None = "receipt", *, match=False):
         folder.mkdir(exist_ok=True)
         scope = f"cn/{self.account}/{game_day()}"
         with closing(sqlite3.connect(folder / "daily.sqlite3")) as db, db:
             db.execute("CREATE TABLE operations(scope, name, run_id, state, evidence, PRIMARY KEY(scope, name))")
             db.execute("CREATE TABLE matches(id PRIMARY KEY, run_id, scope, mode, state, targets, evidence)")
-            db.execute("INSERT INTO operations VALUES (?, 'park_key', ?, ?, '{}')", (scope, folder.name, state))
-            db.execute("INSERT INTO matches VALUES (?, ?, ?, 'dungeon', 'pending', '{}', '')",
-                       (folder.name, folder.name, scope))
+            if state:
+                db.execute("INSERT INTO operations VALUES (?, 'park_key', ?, ?, ?)",
+                           (scope, folder.name, state, evidence))
+            if match:
+                db.execute("INSERT INTO matches VALUES (?, ?, ?, 'dungeon', 'pending', '{}', '')",
+                           (folder.name, folder.name, scope))
 
     def test_import_is_idempotent_and_keeps_old_tables(self):
-        self.legacy(self.windows, "pending")
+        self.legacy(self.windows, "pending", match=True)
         android = self.journal(self.folder)
         self.assertEqual(android.operations(), {"park_key": "pending"})
         self.assertEqual(android.pending_match(), ("windows", {}))
@@ -168,13 +172,73 @@ finally:
         self.assertTrue(windows.dungeon_completed())
         self.assertEqual(windows.db.execute("SELECT state FROM operations").fetchall(), [("pending",)])
 
-    def test_conflicting_legacy_rows_do_not_authorize_new_work(self):
+    def test_equivalent_confirmations_keep_both_sources_and_only_block_the_same_claim(self):
         self.legacy(self.folder, "confirmed")
-        self.legacy(self.windows, "pending")
+        self.legacy(self.windows, "confirmed")
         for folder in (self.folder, self.windows):
-            with self.assertRaisesRegex(Blocked, "冲突"):
-                self.journal(folder).reserve("gift_box", 3)
-        self.journal(self.folder, digest("another")).reserve("gift_box", 3)
+            journal = self.journal(folder)
+            self.assertEqual(journal.operations(), {"park_key": "confirmed"})
+            self.assertEqual(journal.accounts.execute(
+                "SELECT scope,name,android_run_id,windows_run_id,evidence FROM merged_operations"
+            ).fetchall(), [(journal.scope, "park_key", self.folder.name, "windows", "receipt")])
+            with self.assertRaisesRegex(Blocked, "同一操作"):
+                journal.reserve("park_key", 1)
+        self.journal(self.windows).reserve("gift_box", 2)
+
+    def test_only_equivalent_confirmations_are_merged(self):
+        for i, (first, second, left, right) in enumerate((
+            ("confirmed", "confirmed", "receipt", "different"),
+            ("confirmed", "confirmed", None, None),
+            ("confirmed", "confirmed", "", ""),
+            ("confirmed", "confirmed", "unknown", "unknown"),
+            ("confirmed", "confirmed", "{}", "{}"),
+            ("confirmed", "pending", "receipt", "receipt"),
+            ("pending", "pending", "receipt", "receipt"),
+            ("unknown", "unknown", "receipt", "receipt"),
+        )):
+            with self.subTest(first=first, second=second, evidence=right):
+                root = self.folder / str(i)
+                self.legacy(root, first, left)
+                self.legacy(root / "windows", second, right)
+                for folder in (root, root / "windows"):
+                    with self.assertRaisesRegex(Blocked, "冲突"):
+                        self.journal(folder)
+                self.journal(root, digest("other")).reserve("gift_box", 1)
+
+    def test_two_pending_matches_block_even_with_equal_confirmed_operations(self):
+        self.legacy(self.folder, "confirmed", match=True)
+        self.legacy(self.windows, "confirmed", match=True)
+        with self.assertRaisesRegex(Blocked, "冲突"):
+            self.journal(self.windows)
+
+    def test_version_one_repair_rolls_back_then_retries_without_legacy_files(self):
+        scope = f"cn/{self.account}/{game_day()}"
+        with closing(sqlite3.connect(self.folder / "accounts.sqlite3")) as db, db:
+            db.executescript("""
+                PRAGMA user_version=1;
+                CREATE TABLE operations(scope,name,run_id,state,evidence,dispatch,PRIMARY KEY(scope,name));
+                CREATE TABLE matches(id,run_id,scope,mode,state,targets,evidence,dispatch);
+                CREATE TABLE import_conflicts(scope,name,platform,record);
+                CREATE TRIGGER fail_repair BEFORE DELETE ON import_conflicts
+                    BEGIN SELECT RAISE(ABORT, 'fixture'); END;
+            """)
+            db.execute("INSERT INTO operations VALUES (?, 'park_key', 'a', 'confirmed', 'receipt', 'unknown')",
+                       (scope,))
+            duplicate = json.dumps([scope, "park_key", "b", "confirmed", "receipt"])
+            db.execute("INSERT INTO import_conflicts VALUES (?, 'park_key', 'windows', ?)", (scope, duplicate))
+            db.execute("INSERT INTO import_conflicts VALUES ('cn/other/day', 'gift_box', 'windows', 'broken')")
+        with self.assertRaisesRegex(Blocked, "迁移"):
+            self.journal(self.folder)
+        with closing(sqlite3.connect(self.folder / "accounts.sqlite3")) as db, db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT count(*) FROM import_conflicts").fetchone()[0], 2)
+            db.execute("DROP TRIGGER fail_repair")
+        for folder in (self.windows, self.folder):
+            journal = self.journal(folder)
+            self.assertEqual(journal.operations(), {"park_key": "confirmed"})
+            self.assertEqual(journal.accounts.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertEqual(journal.accounts.execute("SELECT count(*) FROM merged_operations").fetchone()[0], 1)
+            self.assertEqual(journal.accounts.execute("SELECT record FROM import_conflicts").fetchall(), [("broken",)])
 
     def test_failed_second_import_rolls_back_both_and_can_resume(self):
         self.legacy(self.folder, "pending")
