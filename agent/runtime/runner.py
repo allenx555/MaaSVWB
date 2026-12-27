@@ -47,17 +47,13 @@ def wait_for_puzzle_list(
         if backend.is_stopping():
             return False
         frame = backend.capture_frame()
-        if frame is None:
-            time.sleep(interval_ms / 1000)
-            continue
-        if backend.verify(PUZZLE_LIST, frame):
+        listed = backend.probe(PUZZLE_LIST, frame)
+        if listed:
             return True
-        if backend.verify(PUZZLE_REWARD, frame):
+        if listed is False and backend.verify(PUZZLE_REWARD, frame):
             LOGGER.info("[完成] 检测到首次通关奖励，点击继续")
             if not backend.tap(*reward_continue):
                 return False
-            time.sleep(interval_ms / 1000)
-            continue
         time.sleep(interval_ms / 1000)
     return False
 
@@ -74,12 +70,10 @@ def wait_for_tutorial_list(
         if backend.is_stopping():
             return False
         frame = backend.capture_frame()
-        if frame is None:
-            time.sleep(interval_ms / 1000)
-            continue
-        if backend.verify(TUTORIAL_LIST, frame):
+        listed = backend.probe(TUTORIAL_LIST, frame)
+        if listed:
             return True
-        if backend.verify(TUTORIAL_ADVANCE, frame) and not backend.tap(*advance_point):
+        if listed is False and backend.verify(TUTORIAL_ADVANCE, frame) and not backend.tap(*advance_point):
             return False
         time.sleep(interval_ms / 1000)
     return False
@@ -99,15 +93,23 @@ def reset_puzzle_for_debug(backend: MaaBackend, layout: BoardLayout, identity: P
 
 def dismiss_puzzle_goal(backend: MaaBackend, layout: BoardLayout, identity: PuzzleIdentity) -> None:
     """关闭新入场的中央目标提示，避免首个战斗手势被提示吞掉。"""
-    frame = backend.capture_frame()
-    if frame is None or not backend.verify(PUZZLE_GOAL, frame):
-        return
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and not backend.is_stopping():
+        frame = backend.capture_frame()
+        visible = backend.probe(PUZZLE_GOAL, frame)
+        if visible is False:
+            return
+        if visible:
+            break
+        time.sleep(0.25)
+    else:
+        raise SolutionError("未能确认盘面解谜目标提示状态")
     identity.require_title(backend, frame, goal=True)
     LOGGER.info("[开场] 关闭盘面解谜目标提示")
     if not backend.tap(*layout.fixed_point("puzzle_goal_dismiss")):
         raise SolutionError("关闭盘面解谜目标提示失败")
     if not backend.wait_recognition_gone(PUZZLE_GOAL, 5_000, 250):
-        raise SolutionError("盘面解谜目标提示未消失")
+        raise SolutionError("未能确认盘面解谜目标提示消失")
     # OCR 文字先消失，淡出遮罩仍会吞掉紧接着的拖动。
     time.sleep(1.0)
 

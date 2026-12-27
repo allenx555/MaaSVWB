@@ -87,9 +87,13 @@ class MaaBackend:
             return False
         return self._wait_success(self.controller.post_click_key(keycode))
 
-    def verify(self, pipeline_node: str, frame=_FRAME_UNSET) -> bool:
+    def probe(self, pipeline_node: str, frame=_FRAME_UNSET) -> bool | None:
+        """截图失败或识别未启动时返回 None，只有正常未命中才返回 False。"""
         detail = self.recognize(pipeline_node, frame=frame)
-        return bool(detail and detail.hit)
+        return None if detail is None else detail.hit
+
+    def verify(self, pipeline_node: str, frame=_FRAME_UNSET) -> bool:
+        return self.probe(pipeline_node, frame) is True
 
     def capture_frame(self):
         capture = self.controller.post_screencap()
@@ -614,12 +618,16 @@ class MaaBackend:
         # 才由 recognize 自己获取截图。
         image = self.capture_frame() if frame is _FRAME_UNSET else frame
         if image is None:
+            LOGGER.debug("截图失败，跳过识别 %s", pipeline_node)
             return None
-        return self.context.run_recognition(
+        detail = self.context.run_recognition(
             pipeline_node,
             cast(np.ndarray, image),
             override or {},
         )
+        if detail is None:
+            LOGGER.debug("未能启动识别 %s", pipeline_node)
+        return detail
 
     def wait_recognition(
         self,
@@ -627,19 +635,7 @@ class MaaBackend:
         timeout_ms: int,
         interval_ms: int = 500,
     ) -> bool:
-        deadline = time.monotonic() + timeout_ms / 1000
-        while time.monotonic() < deadline:
-            if self.is_stopping():
-                return False
-            frame = self.capture_frame()
-            if frame is None:
-                time.sleep(interval_ms / 1000)
-                continue
-            detail = self.recognize(pipeline_node, frame=frame)
-            if detail and detail.hit:
-                return True
-            time.sleep(interval_ms / 1000)
-        return False
+        return self._wait_recognition_state(pipeline_node, timeout_ms, interval_ms, expected=True)
 
     def wait_recognition_gone(
         self,
@@ -647,18 +643,21 @@ class MaaBackend:
         timeout_ms: int,
         interval_ms: int = 500,
     ) -> bool:
+        return self._wait_recognition_state(pipeline_node, timeout_ms, interval_ms, expected=False)
+
+    def _wait_recognition_state(
+        self, pipeline_node: str, timeout_ms: int, interval_ms: int, *, expected: bool
+    ) -> bool:
         deadline = time.monotonic() + timeout_ms / 1000
         while time.monotonic() < deadline:
             if self.is_stopping():
                 return False
-            frame = self.capture_frame()
-            if frame is None:
-                time.sleep(interval_ms / 1000)
-                continue
-            detail = self.recognize(pipeline_node, frame=frame)
-            if not detail or not detail.hit:
-                return True
-            time.sleep(interval_ms / 1000)
+            hit = self.probe(pipeline_node)
+            remaining = deadline - time.monotonic()
+            if hit is expected:
+                return remaining >= 0 and not self.is_stopping()
+            if remaining <= 0 or not self._sleep_interruptible(min(interval_ms, int(remaining * 1000))):
+                return False
         return False
 
     def wait_changed(
@@ -738,7 +737,8 @@ class MaaBackend:
             if now >= deadline:
                 LOGGER.error("等待可操作盘面超时")
                 return False
-            if self.verify(pipeline_node, frame):
+            ready = self.probe(pipeline_node, frame)
+            if ready:
                 misses = 0
                 if ready_since is None:
                     ready_since = now
@@ -757,7 +757,7 @@ class MaaBackend:
 
             hits = 0
             ready_since = None
-            if not self.verify(TUTORIAL_ADVANCE, frame):
+            if ready is None or not self.verify(TUTORIAL_ADVANCE, frame):
                 misses += 1
                 if misses >= 15:
                     LOGGER.error("连续未识别到盘面或可推进的教程提示")

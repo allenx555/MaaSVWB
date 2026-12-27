@@ -22,6 +22,40 @@ class RuntimeBackendTests(unittest.TestCase):
             PROJECT_ROOT / "assets/resource/layouts/default.json",
         ))
 
+    def test_wait_gone_requires_a_completed_miss_on_a_fresh_frame(self) -> None:
+        backend = self.backend()
+        frames = [None, object(), object(), object()]
+        with (
+            patch.object(backend, "is_stopping", return_value=False),
+            patch.object(backend, "capture_frame", side_effect=frames),
+            patch.object(backend.context, "run_recognition", side_effect=[
+                None, SimpleNamespace(hit=True), SimpleNamespace(hit=False),
+            ]) as recognition,
+            patch("runtime.backend.time.sleep"),
+        ):
+            self.assertTrue(backend.wait_recognition_gone("overlay", 500, 0))
+        self.assertEqual([item.args[1] for item in recognition.call_args_list], frames[1:])
+
+    def test_wait_gone_cancels_during_recognition_or_retry_delay(self) -> None:
+        backend = self.backend()
+        for detail in (SimpleNamespace(hit=False), None):
+            with (
+                self.subTest(detail=detail),
+                patch.object(backend, "capture_frame", return_value=object()),
+                patch.object(backend.context, "run_recognition", return_value=detail) as recognize,
+                patch("runtime.backend.time.sleep") as sleep,
+                patch.object(backend, "is_stopping", side_effect=lambda: (
+                    sleep.called if detail is None else recognize.called
+                )),
+            ):
+                self.assertFalse(backend.wait_recognition_gone("overlay", 5_000, 3_000))
+                recognize.assert_called_once()
+                if detail is None:
+                    sleep.assert_called_once()
+                    self.assertLessEqual(sleep.call_args.args[0], 0.1)
+                else:
+                    sleep.assert_not_called()
+
     def test_attack_digits_use_same_frame_and_separate_blue_stat_rois(self) -> None:
         backend = self.backend()
         frame = np.zeros((720, 1280, 3), dtype=np.uint8)

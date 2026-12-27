@@ -37,6 +37,7 @@ class PuzzleEntryTests(unittest.TestCase):
         self.backend = self.create_backend.return_value
         self.backend.is_stopping.return_value = False
         self.backend.verify.side_effect = lambda node, *args: node == PUZZLE_OPERABLE
+        self.backend.probe.side_effect = self.backend.verify
         self.backend.recognize.return_value = self.title("同时学习【守护】【突进】【疾驰】吧！")
         self.navigator = start("runtime.runner.PuzzleNavigator")
         self.select = start("runtime.runner._select_puzzle", return_value="selected")

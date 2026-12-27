@@ -166,7 +166,7 @@ class SolutionExecutor:
             if not self.backend.wait_recognition_gone(
                 wait_until_gone, timeout_ms, interval_ms
             ):
-                raise SolutionError(f"第 {index} 步状态一直没有消失: {wait_until_gone}")
+                raise SolutionError(f"第 {index} 步未能确认状态消失: {wait_until_gone}")
 
     def _execute_step(self, solution: Solution, step: dict, index: int) -> None:
         action = step["action"]

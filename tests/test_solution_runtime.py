@@ -23,7 +23,9 @@ from runtime.runner import (  # noqa: E402
     wait_for_puzzle_list,
     wait_for_tutorial_list,
 )
+from solution_engine.executor import SolutionExecutor  # noqa: E402
 from solution_engine.models import SolutionError  # noqa: E402
+from solution_engine.repository import SolutionRepository  # noqa: E402
 from actions.execute_solution import ExecuteSolution  # noqa: E402
 from solution_engine.layout import BoardLayout  # noqa: E402
 
@@ -43,19 +45,69 @@ def _selected_frame(center: int) -> np.ndarray:
 
 
 class SolutionRuntimeTests(unittest.TestCase):
+    @patch("runtime.backend.time.sleep")
+    def test_barbaros_recording_requires_confirmed_prompt_disappearance(self, _sleep):
+        tutorial = SolutionRepository.for_project(PROJECT_ROOT).load("tutorial_spec_latest_barbaros")
+        for hit in (None, True, False):
+            backend, _, _ = self.make_backend([])
+            detail = None if hit is None else SimpleNamespace(hit=hit)
+            backend.context.run_recognition.side_effect = [SimpleNamespace(hit=True)] + [detail] * 20
+            executor = SolutionExecutor(backend, layout=backend.layout)
+            with (
+                self.subTest(hit=hit),
+                patch("runtime.backend.time.monotonic", side_effect=range(100)),
+                patch.object(backend, "replay_mumu_script", return_value=True) as replay,
+            ):
+                if hit is False:
+                    executor.execute(tutorial)
+                    replay.assert_called_once_with("tutorial_spec_latest_barbaros.mmor")
+                else:
+                    with self.assertRaisesRegex(SolutionError, "消失"):
+                        executor.execute(tutorial)
+                    replay.assert_not_called()
+
+    @patch("runtime.runner.time.sleep")
+    def test_unknown_goal_cannot_be_skipped_before_or_after_dismissal(self, _sleep):
+        for visible in (False, True):
+            backend, _, controller = self.make_backend([])
+            details = [SimpleNamespace(hit=True)] if visible else []
+            backend.context.run_recognition.side_effect = details + [None] * 10
+            with (
+                self.subTest(visible=visible),
+                patch("runtime.runner.time.monotonic", side_effect=range(100)),
+                self.assertRaisesRegex(SolutionError, "目标提示"),
+            ):
+                dismiss_puzzle_goal(backend, backend.layout, MagicMock())
+            self.assertEqual(controller.post_click.call_count, int(visible))
+
+    @patch("runtime.runner.time.sleep")
+    def test_failed_ready_check_cannot_authorize_a_fallback_tap(self, _sleep):
+        for wait in (wait_for_puzzle_list, wait_for_tutorial_list):
+            backend, _, controller = self.make_backend([])
+            backend.context.run_recognition.side_effect = [None, SimpleNamespace(hit=True), SimpleNamespace(hit=True)]
+            with self.subTest(wait=wait.__name__):
+                self.assertTrue(wait(backend, (640, 635)))
+                controller.post_click.assert_not_called()
+
+        backend, _, controller = self.make_backend([])
+        backend.context.run_recognition.side_effect = [None] + [SimpleNamespace(hit=True)] * 3
+        self.assertTrue(backend.skip_dialogue("ready", 640, 635, 30, 350, 2))
+        controller.post_click.assert_not_called()
+
     @patch("runtime.runner.time.sleep")
     def test_puzzle_goal_is_closed_only_when_visible(self, sleep: MagicMock) -> None:
         backend = MagicMock()
+        backend.is_stopping.return_value = False
         layout = BoardLayout.load(
             PROJECT_ROOT / "assets/resource/layouts/default.json"
         )
         identity = MagicMock()
-        backend.verify.return_value = False
+        backend.probe.return_value = False
         dismiss_puzzle_goal(backend, layout, identity)
         backend.tap.assert_not_called()
         sleep.assert_not_called()
 
-        backend.verify.return_value = True
+        backend.probe.return_value = True
         backend.tap.return_value = True
         backend.wait_recognition_gone.return_value = True
         dismiss_puzzle_goal(backend, layout, identity)
@@ -68,12 +120,13 @@ class SolutionRuntimeTests(unittest.TestCase):
 
     def test_puzzle_goal_must_disappear_before_solution(self) -> None:
         backend = MagicMock()
+        backend.is_stopping.return_value = False
         layout = MagicMock()
         layout.fixed_point.return_value = (640, 370)
-        backend.verify.return_value = True
+        backend.probe.return_value = True
         backend.tap.return_value = True
         backend.wait_recognition_gone.return_value = False
-        with self.assertRaisesRegex(SolutionError, "目标提示未消失"):
+        with self.assertRaisesRegex(SolutionError, "未能确认盘面解谜目标提示消失"):
             dismiss_puzzle_goal(backend, layout, MagicMock())
 
     @patch("runtime.runner.time.sleep")
@@ -89,6 +142,7 @@ class SolutionRuntimeTests(unittest.TestCase):
             backend.verify.side_effect = lambda node, *args: node in (
                 "识别_盘面解密列表", "识别_盘面解密目标提示"
             )
+            backend.probe.side_effect = backend.verify
             backend.wait_recognition.return_value = False
             backend.recognize.return_value.best_result.text = "学习中速梦魇吧！"
             with self.assertRaisesRegex(SolutionError, "未能确认重置按钮"):
@@ -126,6 +180,7 @@ class SolutionRuntimeTests(unittest.TestCase):
         backend = MagicMock()
         backend.is_stopping.return_value = False
         backend.verify.side_effect = [False, True, False, False, True]
+        backend.probe.side_effect = backend.verify
         backend.tap.return_value = True
 
         result = wait_for_puzzle_list(
@@ -152,6 +207,7 @@ class SolutionRuntimeTests(unittest.TestCase):
         backend = MagicMock()
         backend.is_stopping.return_value = False
         backend.verify.side_effect = [False, True, False, True, True]
+        backend.probe.side_effect = backend.verify
         backend.tap.return_value = True
 
         result = wait_for_puzzle_list(
