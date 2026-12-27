@@ -16,8 +16,8 @@
                 "scope": "tab"
             },
             {
-                "display_name": "指定系列",
-                "pattern": "指定系列",
+                "display_name": "无限制",
+                "pattern": "无限制|無限制",
                 "scope": "tab"
             },
             {

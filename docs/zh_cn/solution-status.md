@@ -1,69 +1,75 @@
 # 关卡解法进度列表
 
-更新日期：2026-10-23。
+更新于 2026-12-28。仓库目录共 **128** 关，已完成 **26** 关，待制作 **102** 关。
 
-盘面解密与对战教程共 **117** 关：已完成 **26** 关，未完成 **91** 关。
-
-| 类型 | 总数 | 已完成 | 未完成 |
+| 入口 | 总数 | 已完成 | 未完成 |
 | --- | ---: | ---: | ---: |
-| 盘面解密 | 67 | 25 | 42 |
+| 盘面解谜 · 指定系列 | 36 | 23 | 13 |
+| 盘面解谜 · 无限制 | 35 | 2 | 33 |
+| 独立的“解谜”页 | 7 | 0 | 7 |
 | 对战教程 | 50 | 1 | 49 |
 
-本列表记录解法制作进度：已完成表示已提供对应类别的正式解法 JSON，未完成表示尚无正式解法。
-本地草稿不计为完成；此状态不代表用户游戏内的通关记录，也不表示本次逐关完成实机验证。
-关卡来源为 `assets/catalog/puzzle_catalog.json` 与 `assets/catalog/tutorial_catalog.json`，
-解法来源为 `assets/resource/solutions/`。新增、移除解法或调整目录时，同步更新本列表。
-地城试炼由 Battle Profile 驱动，不属于本列表的逐关固定解法。
-花醉游戏视频中的旧芙莉莲联动七题当前无入口，仅保留来源及不可验收记录，不纳入正式解法或上述目录统计。
+解谜目录按国服 11.11.0 的两个页签整理，共 **78** 关，已完成 **25** 关，待制作 **53** 关。
+对战教程只统计仓库已收录的关卡。地城试炼由 Battle Profile 驱动，单独维护。
 
-## 盘面解密
+“已完成”表示 `assets/resource/solutions/` 中已有正式解法 JSON。草稿、游戏账号的通关记录和实机验收结果单独记录。
+调整 [解谜目录](../../assets/catalog/puzzle_catalog.json)、[教程目录](../../assets/catalog/tutorial_catalog.json) 或正式解法时，请同步更新本列表。
+
+## 盘面解谜
+
+常规盘面共 71 关。中速梦魇和奥义已移至无限制，保留原有的 `spec_` ID。
+指定系列的中速梦魇②与无限制的中速梦魇共用两道题名，选择时请核对系列和分组。
 
 ### 已完成（25）
 
 | 系列 | 分组 | 关卡 | ID | 解法 |
 | --- | --- | --- | --- | --- |
-| 指定系列 | 基本能力1 | 同时学习【守护】【突进】【疾驰】吧！ | `puzzle_001` | [JSON](../../assets/resource/solutions/puzzle_001.json) |
+| 指定系列 | 基本能力① | 同时学习【守护】【突进】【疾驰】吧！ | `puzzle_001` | [JSON](../../assets/resource/solutions/puzzle_001.json) |
 | 指定系列 | 巴巴洛丝皇家护卫 | 学习巴巴洛丝皇家护卫吧！ | `spec_barbaros_01` | [JSON](../../assets/resource/solutions/spec_barbaros_01.json) |
 | 指定系列 | 巴巴洛丝皇家护卫 | 熟练运用巴巴洛丝皇家护卫吧！ | `spec_barbaros_02` | [JSON](../../assets/resource/solutions/spec_barbaros_02.json) |
-| 指定系列 | 护符主教2 | 学习护符主教吧！ | `spec_amulet_bishop_2_01` | [JSON](../../assets/resource/solutions/spec_amulet_bishop_2_01.json) |
-| 指定系列 | 护符主教2 | 熟练运用护符主教吧！ | `spec_amulet_bishop_2_02` | [JSON](../../assets/resource/solutions/spec_amulet_bishop_2_02.json) |
+| 指定系列 | 护符主教② | 学习护符主教吧！ | `spec_amulet_bishop_2_01` | [JSON](../../assets/resource/solutions/spec_amulet_bishop_2_01.json) |
+| 指定系列 | 护符主教② | 熟练运用护符主教吧！ | `spec_amulet_bishop_2_02` | [JSON](../../assets/resource/solutions/spec_amulet_bishop_2_02.json) |
 | 指定系列 | 卡特斯罗特超越者 | 学习卡特斯罗特超越者吧！ | `spec_castorotte_01` | [JSON](../../assets/resource/solutions/spec_castorotte_01.json) |
 | 指定系列 | 卡特斯罗特超越者 | 熟练运用卡特斯罗特超越者吧！ | `spec_castorotte_02` | [JSON](../../assets/resource/solutions/spec_castorotte_02.json) |
+| 指定系列 | 增益精灵 | 学习增益精灵吧！ | `spec_buff_elf_01` | [JSON](../../assets/resource/solutions/spec_buff_elf_01.json) |
+| 指定系列 | 增益精灵 | 熟练运用增益精灵吧！ | `spec_buff_elf_02` | [JSON](../../assets/resource/solutions/spec_buff_elf_02.json) |
+| 指定系列 | 协作② | 学习【协作】吧！ | `spec_collaboration_2_01` | [JSON](../../assets/resource/solutions/spec_collaboration_2_01.json) |
+| 指定系列 | 协作② | 熟练运用【协作】吧！ | `spec_collaboration_2_02` | [JSON](../../assets/resource/solutions/spec_collaboration_2_02.json) |
+| 指定系列 | 进化主教 | 学习进化主教吧！ | `spec_evolve_bishop_01` | [JSON](../../assets/resource/solutions/spec_evolve_bishop_01.json) |
+| 指定系列 | 进化主教 | 熟练运用进化主教吧！ | `spec_evolve_bishop_02` | [JSON](../../assets/resource/solutions/spec_evolve_bishop_02.json) |
+| 指定系列 | 协作① | 学习【协作】吧！ | `spec_collaboration_1_01` | [JSON](../../assets/resource/solutions/spec_collaboration_1_01.json) |
+| 指定系列 | 协作① | 熟练运用【协作】吧！ | `spec_collaboration_1_02` | [JSON](../../assets/resource/solutions/spec_collaboration_1_02.json) |
+| 指定系列 | 罗德欧主教 | 学习罗德欧主教吧！ | `spec_rodeo_bishop_01` | [JSON](../../assets/resource/solutions/spec_rodeo_bishop_01.json) |
+| 指定系列 | 罗德欧主教 | 熟练运用罗德欧主教吧！ | `spec_rodeo_bishop_02` | [JSON](../../assets/resource/solutions/spec_rodeo_bishop_02.json) |
 | 指定系列 | 爆能强化皇家护卫 | 学习爆能强化皇家护卫吧！ | `spec_enhance_royal_01` | [JSON](../../assets/resource/solutions/spec_enhance_royal_01.json) |
 | 指定系列 | 爆能强化皇家护卫 | 熟练运用爆能强化皇家护卫吧！ | `spec_enhance_royal_02` | [JSON](../../assets/resource/solutions/spec_enhance_royal_02.json) |
 | 指定系列 | 弃牌龙族 | 学习弃牌龙族吧！ | `spec_discard_dragon_01` | [JSON](../../assets/resource/solutions/spec_discard_dragon_01.json) |
 | 指定系列 | 弃牌龙族 | 熟练运用弃牌龙族吧！ | `spec_discard_dragon_02` | [JSON](../../assets/resource/solutions/spec_discard_dragon_02.json) |
-| 指定系列 | 护符主教1 | 学习护符主教吧！ | `spec_amulet_bishop_1_01` | [JSON](../../assets/resource/solutions/spec_amulet_bishop_1_01.json) |
-| 指定系列 | 护符主教1 | 熟练运用护符主教吧！ | `spec_amulet_bishop_1_02` | [JSON](../../assets/resource/solutions/spec_amulet_bishop_1_02.json) |
-| 指定系列 | 增益精灵 | 学习增益精灵吧！ | `spec_buff_elf_01` | [JSON](../../assets/resource/solutions/spec_buff_elf_01.json) |
-| 指定系列 | 增益精灵 | 熟练运用增益精灵吧！ | `spec_buff_elf_02` | [JSON](../../assets/resource/solutions/spec_buff_elf_02.json) |
-| 指定系列 | 协作2 | 学习【协作】吧！ | `spec_collaboration_2_01` | [JSON](../../assets/resource/solutions/spec_collaboration_2_01.json) |
-| 指定系列 | 协作2 | 熟练运用【协作】吧！ | `spec_collaboration_2_02` | [JSON](../../assets/resource/solutions/spec_collaboration_2_02.json) |
-| 指定系列 | 进化主教 | 学习进化主教吧！ | `spec_evolve_bishop_01` | [JSON](../../assets/resource/solutions/spec_evolve_bishop_01.json) |
-| 指定系列 | 进化主教 | 熟练运用进化主教吧！ | `spec_evolve_bishop_02` | [JSON](../../assets/resource/solutions/spec_evolve_bishop_02.json) |
-| 指定系列 | 协作1 | 学习【协作】吧！ | `spec_collaboration_1_01` | [JSON](../../assets/resource/solutions/spec_collaboration_1_01.json) |
-| 指定系列 | 协作1 | 熟练运用【协作】吧！ | `spec_collaboration_1_02` | [JSON](../../assets/resource/solutions/spec_collaboration_1_02.json) |
-| 指定系列 | 罗德欧主教 | 学习罗德欧主教吧！ | `spec_rodeo_bishop_01` | [JSON](../../assets/resource/solutions/spec_rodeo_bishop_01.json) |
-| 指定系列 | 罗德欧主教 | 熟练运用罗德欧主教吧！ | `spec_rodeo_bishop_02` | [JSON](../../assets/resource/solutions/spec_rodeo_bishop_02.json) |
-| 指定系列 | 中速梦魇 | 学习中速梦魇吧！ | `spec_midrange_nightmare_01` | [JSON](../../assets/resource/solutions/spec_midrange_nightmare_01.json) |
-| 指定系列 | 中速梦魇 | 熟练运用中速梦魇吧！ | `spec_midrange_nightmare_02` | [JSON](../../assets/resource/solutions/spec_midrange_nightmare_02.json) |
+| 指定系列 | 护符主教① | 学习护符主教吧！ | `spec_amulet_bishop_1_01` | [JSON](../../assets/resource/solutions/spec_amulet_bishop_1_01.json) |
+| 指定系列 | 护符主教① | 熟练运用护符主教吧！ | `spec_amulet_bishop_1_02` | [JSON](../../assets/resource/solutions/spec_amulet_bishop_1_02.json) |
+| 无限制 | 中速梦魇 | 学习中速梦魇吧！ | `spec_midrange_nightmare_01` | [JSON](../../assets/resource/solutions/spec_midrange_nightmare_01.json) |
+| 无限制 | 中速梦魇 | 熟练运用中速梦魇吧！ | `spec_midrange_nightmare_02` | [JSON](../../assets/resource/solutions/spec_midrange_nightmare_02.json) |
 
-### 未完成（42）
+### 未完成（46）
 
 | 系列 | 分组 | 关卡 | ID | 解法 |
 | --- | --- | --- | --- | --- |
-| 指定系列 | 基本能力1 | 同时学习【入场曲】【进化时】吧！ | `spec_basic_1_01` | 待制作 |
-| 指定系列 | 基本能力1 | 学习【超进化时】吧！ | `spec_basic_1_02` | 待制作 |
-| 指定系列 | 基本能力1 | 学习【谢幕曲】吧！ | `spec_basic_1_03` | 待制作 |
-| 指定系列 | 基本能力1 | 同时学习【爆能强化】【模式】吧！ | `spec_basic_1_04` | 待制作 |
-| 指定系列 | 基本能力2 | 学习【毁灭】吧！ | `spec_basic_2_01` | 待制作 |
-| 指定系列 | 基本能力2 | 学习应对【潜行】的方法吧！ | `spec_basic_2_02` | 待制作 |
-| 指定系列 | 基本能力2 | 学习应对【威慑】的方法吧！ | `spec_basic_2_03` | 待制作 |
-| 指定系列 | 基本能力2 | 学习应对【灵气】的方法吧！ | `spec_basic_2_04` | 待制作 |
-| 指定系列 | 基本能力2 | 学习应对【屏障】的方法吧！ | `spec_basic_2_05` | 待制作 |
-| 指定系列 | 奥义 | 学习【奥义】吧！ | `spec_ougi_01` | 待制作 |
-| 指定系列 | 奥义 | 熟练运用【奥义】吧！ | `spec_ougi_02` | 待制作 |
-| 指定系列 | 奥义 | 享受【奥义】吧！ | `spec_ougi_03` | 待制作 |
+| 指定系列 | 基本能力① | 同时学习【入场曲】【进化时】吧！ | `spec_basic_1_01` | 待制作 |
+| 指定系列 | 基本能力① | 学习【超进化时】吧！ | `spec_basic_1_02` | 待制作 |
+| 指定系列 | 基本能力① | 学习【谢幕曲】吧！ | `spec_basic_1_03` | 待制作 |
+| 指定系列 | 基本能力① | 同时学习【爆能强化】【模式】吧！ | `spec_basic_1_04` | 待制作 |
+| 指定系列 | 基本能力② | 学习【毁灭】吧！ | `spec_basic_2_01` | 待制作 |
+| 指定系列 | 基本能力② | 学习应对【潜行】的方法吧！ | `spec_basic_2_02` | 待制作 |
+| 指定系列 | 基本能力② | 学习应对【威慑】的方法吧！ | `spec_basic_2_03` | 待制作 |
+| 指定系列 | 基本能力② | 学习应对【灵气】的方法吧！ | `spec_basic_2_04` | 待制作 |
+| 指定系列 | 基本能力② | 学习应对【屏障】的方法吧！ | `spec_basic_2_05` | 待制作 |
+| 指定系列 | 中速梦魇② | 学习中速梦魇吧！ | `spec_midrange_nightmare_2_01` | 待制作 |
+| 指定系列 | 中速梦魇② | 熟练运用中速梦魇吧！ | `spec_midrange_nightmare_2_02` | 待制作 |
+| 指定系列 | 证据皇家护卫 | 学习证据皇家护卫吧！ | `spec_evidence_royal_01` | 待制作 |
+| 指定系列 | 证据皇家护卫 | 熟练运用证据皇家护卫吧！ | `spec_evidence_royal_02` | 待制作 |
+| 无限制 | 奥义 | 学习【奥义】吧！ | `spec_ougi_01` | 待制作 |
+| 无限制 | 奥义 | 熟练运用【奥义】吧！ | `spec_ougi_02` | 待制作 |
+| 无限制 | 奥义 | 享受【奥义】吧！ | `spec_ougi_03` | 待制作 |
 | 无限制 | 财宝 | 学习财宝吧！ | `unlimited_loot_01` | 待制作 |
 | 无限制 | 财宝 | 熟练运用财宝吧！ | `unlimited_loot_02` | 待制作 |
 | 无限制 | 嘉尔缪龙族 | 学习嘉尔缪龙族吧！ | `unlimited_galmieux_01` | 待制作 |
@@ -76,10 +82,10 @@
 | 无限制 | 莉洁纳超越者 | 熟练运用莉洁纳超越者吧！ | `unlimited_lishenna_02` | 待制作 |
 | 无限制 | 连击 | 学习【连击】吧！ | `unlimited_combo_01` | 待制作 |
 | 无限制 | 连击 | 熟练运用【连击】吧！ | `unlimited_combo_02` | 待制作 |
-| 无限制 | 士兵 | 学习【士兵】吧！ | `unlimited_officer_01` | 待制作 |
-| 无限制 | 士兵 | 熟练运用【士兵】吧！ | `unlimited_officer_02` | 待制作 |
-| 无限制 | 魔力增幅 | 学习【魔力增幅】吧！ | `unlimited_spellboost_01` | 待制作 |
-| 无限制 | 魔力增幅 | 熟练运用【魔力增幅】吧！ | `unlimited_spellboost_02` | 待制作 |
+| 无限制 | 士兵 | 学习士兵吧！ | `unlimited_officer_01` | 待制作 |
+| 无限制 | 士兵 | 熟练运用士兵吧！ | `unlimited_officer_02` | 待制作 |
+| 无限制 | 魔力增幅 | 学习魔力增幅吧！ | `unlimited_spellboost_01` | 待制作 |
+| 无限制 | 魔力增幅 | 熟练运用魔力增幅吧！ | `unlimited_spellboost_02` | 待制作 |
 | 无限制 | 土之秘术 | 学习【土之秘术】吧！ | `unlimited_earth_rite_01` | 待制作 |
 | 无限制 | 土之秘术 | 熟练运用【土之秘术】吧！ | `unlimited_earth_rite_02` | 待制作 |
 | 无限制 | 觉醒 | 学习【觉醒】吧！ | `unlimited_overflow_01` | 待制作 |
@@ -90,10 +96,26 @@
 | 无限制 | 亡者召还 | 熟练运用【亡者召还】吧！ | `unlimited_reanimate_02` | 待制作 |
 | 无限制 | 启动 | 学习【启动】吧！ | `unlimited_engage_01` | 待制作 |
 | 无限制 | 启动 | 熟练运用【启动】吧！ | `unlimited_engage_02` | 待制作 |
-| 无限制 | 人偶 | 学习【人偶】吧！ | `unlimited_puppetry_01` | 待制作 |
-| 无限制 | 人偶 | 熟练运用【人偶】吧！ | `unlimited_puppetry_02` | 待制作 |
-| 无限制 | 创造物 | 学习【创造物】吧！ | `unlimited_artifact_01` | 待制作 |
-| 无限制 | 创造物 | 熟练运用【创造物】吧！ | `unlimited_artifact_02` | 待制作 |
+| 无限制 | 人偶 | 学习人偶吧！ | `unlimited_puppetry_01` | 待制作 |
+| 无限制 | 人偶 | 熟练运用人偶吧！ | `unlimited_puppetry_02` | 待制作 |
+| 无限制 | 创造物 | 学习创造物吧！ | `unlimited_artifact_01` | 待制作 |
+| 无限制 | 创造物 | 熟练运用创造物吧！ | `unlimited_artifact_02` | 待制作 |
+
+## 独立解谜
+
+以下七题按当前“解谜”页的名称列出。花醉游戏视频中的芙莉莲联动旧题名只保留来源记录，避免重复计数。
+
+### 未完成（7）
+
+| 系列 | 分组 | 关卡 | ID | 解法 |
+| --- | --- | --- | --- | --- |
+| 解谜 | — | 善恶的抉择 | `puzzle_047` | 待制作 |
+| 解谜 | — | 超越圣域 | `puzzle_049` | 待制作 |
+| 解谜 | — | 铁壁与转变 | `puzzle_046` | 待制作 |
+| 解谜 | — | 炸裂的恶意 | `puzzle_048` | 待制作 |
+| 解谜 | — | 无法停下的破坏 | `puzzle_050` | 待制作 |
+| 解谜 | — | 数量还是次数 | `puzzle_044` | 待制作 |
+| 解谜 | — | 有钱能使噩梦醒 | `puzzle_045` | 待制作 |
 
 ## 对战教程
 

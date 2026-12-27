@@ -598,6 +598,25 @@ class SolutionEngineTests(unittest.TestCase):
                 }
             )
 
+    def test_original_nightmare_puzzles_select_the_unlimited_tab(self) -> None:
+        catalog = json.loads(
+            (PROJECT_ROOT / "assets/catalog/puzzle_catalog.json").read_text(encoding="utf-8")
+        )
+        items = {item["id"]: item for item in catalog["items"]}
+        repository = SolutionRepository(self.solution_dir)
+        for number in ("01", "02"):
+            original = items[f"spec_midrange_nightmare_{number}"]
+            newer = items[f"spec_midrange_nightmare_2_{number}"]
+            self.assertEqual(original["name"], newer["name"])
+            self.assertEqual((original["series"], newer["series"]), ("无限制", "指定系列"))
+            navigation = repository.load(original["id"]).navigation
+            assert navigation is not None
+            _, series, group = navigation["categories"]
+            self.assertEqual((series["scope"], group["scope"]), ("tab", "list"))
+            for field, category in (("series", series), ("group", group)):
+                self.assertRegex(original[field], category["pattern"])
+                self.assertNotRegex(newer[field], category["pattern"])
+
     def test_amulet_bishop_2_category_requires_separate_suffix(self) -> None:
         for solution_id in (
             "spec_amulet_bishop_2_01",
