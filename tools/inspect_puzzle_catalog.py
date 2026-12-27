@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 import json
 import sys
 import time
@@ -15,6 +16,8 @@ sys.path.insert(0, str(PROJECT_ROOT / "agent"))
 from maa.context import Context  # noqa: E402
 from maa.custom_action import CustomAction  # noqa: E402
 from maa.toolkit import Toolkit  # noqa: E402
+from routine.config import data_directory  # noqa: E402
+from routine.device import device_lock  # noqa: E402
 from runtime.backend import MaaBackend  # noqa: E402
 from runtime.puzzle_navigator import PuzzleNavigator  # noqa: E402
 from runtime.session import choose_device, connect_controller, create_tasker  # noqa: E402
@@ -173,7 +176,7 @@ class DumpPuzzleText(CustomAction):
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="只读输出盘面解密列表 OCR 结果")
+    parser = argparse.ArgumentParser(description="采集盘面解密列表 OCR 结果，默认只读")
     parser.add_argument("--adb", type=Path, help="模拟器 adb.exe 的完整路径")
     parser.add_argument("--serial", help="设备地址/序列号")
     parser.add_argument("--reset-to-top", action="store_true", help="采集前将左侧列表慢速拖回顶部")
@@ -206,6 +209,12 @@ def main() -> int:
     args = parse_args()
     Toolkit.init_option(str(PROJECT_ROOT))
     device = choose_device(args.adb, args.serial)
+    uses_input = args.click or args.reset_to_top or args.find_click or args.scroll_pages > 0
+    with device_lock(data_directory(), device.address) if uses_input else nullcontext():
+        return inspect_catalog(args, device)
+
+
+def inspect_catalog(args: argparse.Namespace, device) -> int:
     controller = connect_controller(device)
     clicks = []
     for value in args.click:

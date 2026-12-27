@@ -23,6 +23,7 @@ internal static class Program
         {
             ("release upgrades and custom runtime settings", ReleaseUpgrade),
             ("arguments and Python events", ArgumentsAndEvents),
+            ("Android target selection and read-only probes", AndroidSelection),
             ("Windows HD listing and read-only connection without ADB", WindowsHd),
             ("Windows HD admin flags and launch-only command", WindowsAdmin),
             ("Windows HD daily route selection without a running client", WindowsStartupRoutes),
@@ -134,6 +135,28 @@ internal static class Program
         Check(snapshot.SessionId == "integration-session" && snapshot.Sequence == 1 && snapshot.State == "tracking", "Event metadata mismatch");
         Check(fixture.Output.Contains("最后一行输出"), "Last output line was lost");
         await fixture.AssertStopped();
+    }
+
+    private static async Task AndroidSelection()
+    {
+        Check(AdbService.SelectDevice(["B", "A"], "A") == "A" &&
+              AdbService.SelectDevice(["A"], "") == "A" &&
+              AdbService.SelectDevice(["B"], "A") is null &&
+              AdbService.SelectDevice(["B", "A"], "") is null &&
+              AdbService.SelectDevice([], "A") is null, "Unsafe target selection");
+        using var fixture = new Fixture("normal");
+        try
+        {
+            await fixture.Service.RunAsync(fixture.Root, _python, "", "", "puzzle", "puzzle_001",
+                true, false, false, _ => { });
+            throw new Exception("Android execution was allowed without a target");
+        }
+        catch (ArgumentException) { }
+        Check(!File.Exists(Path.Combine(fixture.Root, "arguments.json")), "Unexpected child");
+        Check(await fixture.Service.RunAsync(fixture.Root, _python, "", "", "puzzle", "",
+            false, false, false, _ => { }) == 0, "Read-only probe was blocked");
+        using var probe = fixture.Arguments();
+        Check(!probe.RootElement.GetProperty("execute").GetBoolean(), "Probe was executable");
     }
 
     private static async Task WindowsHd()

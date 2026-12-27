@@ -6,13 +6,14 @@ import logging
 from maa.context import Context
 from maa.custom_action import CustomAction
 
+from actions.device_action import DeviceAction
 from runtime.runner import run_solution
 
 
 LOGGER = logging.getLogger("maasvwb.solution")
 
 
-class ExecuteSolution(CustomAction):
+class ExecuteSolution(DeviceAction):
     """加载并执行一个人工录入的教程或盘面解密方案。"""
 
     def run(self, context: Context, argv: CustomAction.RunArg) -> bool:
@@ -26,14 +27,15 @@ class ExecuteSolution(CustomAction):
                 raise ValueError("单关类别无效")
             solution_id = params["solution"]
             print(f"自定义动作开始: {solution_id}", flush=True)
-            run_solution(
-                context,
-                solution_id,
-                category=params.get("category"),
-                skip_completed=params.get("skip_completed", False),
-                reset_before_execute=params.get("reset_before_execute", False),
-                start_step=params.get("start_step", 1),
-            )
+            with self.device(context):
+                run_solution(
+                    context,
+                    solution_id,
+                    category=params.get("category"),
+                    skip_completed=params.get("skip_completed", False),
+                    reset_before_execute=params.get("reset_before_execute", False),
+                    start_step=params.get("start_step", 1),
+                )
             print(f"自定义动作结束: {solution_id}", flush=True)
             return True
         except Exception:

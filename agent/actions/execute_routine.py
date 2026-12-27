@@ -7,11 +7,12 @@ from pathlib import Path
 from maa.context import Context
 from maa.custom_action import CustomAction
 
+from actions.device_action import DeviceAction
 from daily.observation import Reader
 from daily.tasks import HANDLERS, execute_daily
 from routine.batch import execute_batch
 from routine.config import Catalog, data_directory
-from routine.journal import Journal, device_lock
+from routine.journal import Journal
 from routine.runner import RoutineRunner
 from runtime.backend import MaaBackend
 from runtime.navigation import LiveScreen, Navigator
@@ -29,7 +30,7 @@ def run_callback(root: Path, context: Context, argv: CustomAction.RunArg, run: R
     return execute_daily(run, nav)
 
 
-class ExecuteRoutine(CustomAction):
+class ExecuteRoutine(DeviceAction):
     def __init__(self, run: RoutineRunner | None = None):
         super().__init__()
         self.host = run
@@ -38,14 +39,14 @@ class ExecuteRoutine(CustomAction):
         try:
             root = resolve_project_root()
             if self.host:
-                return run_callback(root, context, argv, self.host)
+                with self.device(context):
+                    return run_callback(root, context, argv, self.host)
             # Generic Maa clients order independent daily items in their own task list.
             catalog = Catalog(root, set(HANDLERS))
             request = json.loads(argv.custom_action_param or "{}")
             plan = catalog.queue(request)
             folder = data_directory()
-            device = context.tasker.controller.uuid
-            with device_lock(folder, device):
+            with self.device(context) as device:
                 journal = Journal(folder, plan, device)
                 try:
                     journal.recover_interrupted()

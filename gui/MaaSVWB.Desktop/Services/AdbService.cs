@@ -4,6 +4,11 @@ namespace MaaSVWB.Desktop.Services;
 
 public static class AdbService
 {
+    public static string? SelectDevice(IReadOnlyList<string> devices, string preferred) =>
+        string.IsNullOrWhiteSpace(preferred)
+            ? devices.Count == 1 ? devices[0] : null
+            : devices.FirstOrDefault(device => device == preferred);
+
     public static async Task<IReadOnlyList<string>> FindDevicesAsync(
         string adbPath,
         CancellationToken cancellationToken = default)
@@ -45,7 +50,7 @@ public static class AdbService
             .Select(line => line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
             .Where(parts => parts.Length >= 2 && parts[1] == "device")
             .Select(parts => parts[0])
-            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Distinct(StringComparer.Ordinal)
             .ToArray();
     }
 }

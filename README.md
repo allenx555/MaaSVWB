@@ -150,7 +150,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\run_gui.ps1
     --execute
 ```
 
-如果自动发现设备失败，可增加 `--adb "模拟器 adb.exe 的完整路径"` 和 `--serial`。
+如果自动发现设备失败，可增加 `--adb "模拟器 adb.exe 的完整路径"`。发现多台设备时必须用 `--serial` 指定目标。设备离线时请重新连接，或手动选择其他设备。
 连接与识别日志默认写入 `debug/`。
 
 ## 项目结构

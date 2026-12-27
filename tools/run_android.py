@@ -32,6 +32,7 @@ from routine.batch import batch_plan  # noqa: E402
 from routine.schedule import Schedule  # noqa: E402
 from routine.scheduled import execute_slot  # noqa: E402
 from routine.config import REFRESH_STRATEGIES, Catalog, Plan, data_directory  # noqa: E402
+from routine.device import current_lease  # noqa: E402
 from routine.journal import Blocked, Cancelled, Journal, Transient, device_lock  # noqa: E402
 from routine.runner import RoutineRunner  # noqa: E402
 from runtime.game_display import connect_daily_controller, ensure_game  # noqa: E402
@@ -74,7 +75,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--windows-restart", action="store_true", help="允许确认游戏更新并重新连接一次")
     parser.add_argument("--windows-close", action="store_true", help="日常全部成功后正常关闭本次启动的游戏")
     parser.add_argument("--adb", type=Path, help="模拟器 adb.exe 的完整路径")
-    parser.add_argument("--serial", help="设备地址/序列号；不填时使用发现到的第一台设备")
+    parser.add_argument("--serial", help="设备地址/序列号；仅发现一台设备时可以省略")
     parser.add_argument(
         "--task",
         choices=("tutorial", "puzzle", "dungeon", "tracker", "daily", "launch"),
@@ -432,7 +433,7 @@ def main() -> int:
             raise
         with closing(Journal(folder, plan, "win32:unavailable" if windows else args.serial or "unavailable")) as journal:
             run = RoutineRunner(plan, journal, stopped)
-            run.state, run.reason = "blocked", "未找到指定设备或游戏窗口"
+            run.state, run.reason = "blocked", str(error)
             return run.finish(False)
     if not args.execute:
         return run_device(args, device, solution_id, stop_event, None)
@@ -578,7 +579,8 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
         raise RuntimeError("无法确认高清版窗口输入权限，请检查 Runner 和游戏进程的权限级别。")
     from actions.registry import instances
 
-    tasker = create_tasker(PROJECT_ROOT, controller, extra_actions=instances(run))
+    tasker = create_tasker(PROJECT_ROOT, controller, extra_actions=instances(
+        run, lease=current_lease(str(device.address))))
     tasker.add_sink(JsonTaskEventSink())
     tasker.add_context_sink(JsonContextEventSink())
     if run:

@@ -1,5 +1,7 @@
 """One action list for AgentServer, local Resource and packaged self-check."""
 from maa.custom_action import CustomAction
+from actions.device_action import DeviceAction
+from routine.device import DeviceLease
 
 from actions.execute_dungeon import ExecuteDungeon
 from actions.execute_routine import ExecuteRoutine
@@ -15,6 +17,10 @@ ACTIONS: dict[str, type[CustomAction]] = {
 }
 
 
-def instances(run: RoutineRunner | None = None) -> dict[str, CustomAction]:
-    return {name: ExecuteRoutine(run) if action is ExecuteRoutine else action()
-            for name, action in ACTIONS.items()}
+def instances(run: RoutineRunner | None = None, *, lease: DeviceLease | None = None) -> dict[str, CustomAction]:
+    actions = {name: ExecuteRoutine(run) if action is ExecuteRoutine else action()
+               for name, action in ACTIONS.items()}
+    for instance in actions.values():
+        if isinstance(instance, DeviceAction):
+            instance.lease = lease
+    return actions

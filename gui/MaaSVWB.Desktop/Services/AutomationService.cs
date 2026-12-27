@@ -107,6 +107,8 @@ public sealed class AutomationService : IDisposable
         WindowsStartup? startup = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (!windowsHd && execute && string.IsNullOrWhiteSpace(deviceSerial))
+            throw new ArgumentException("请先选择安卓设备。");
         if (!windowsHd && (targetWindow is not null || onWindow is not null))
             throw new ArgumentException("只有高清版模式可以选择或查询游戏窗口。");
         if (onWindow is not null && (execute || targetWindow is not null))

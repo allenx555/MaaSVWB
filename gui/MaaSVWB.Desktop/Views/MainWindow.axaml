@@ -23,7 +23,7 @@
         <Grid Grid.Column="3" Width="200" VerticalAlignment="Center" IsEnabled="{Binding !IsBusy}">
           <ComboBox HorizontalAlignment="Stretch" IsVisible="{Binding !WindowsHd}" PlaceholderText="选择安卓设备"
                     ItemsSource="{Binding Devices}"
-                    SelectedItem="{Binding DeviceSerial}" />
+                    SelectedItem="{Binding SelectedDevice, Mode=TwoWay}" />
           <ComboBox HorizontalAlignment="Stretch" IsVisible="{Binding WindowsHd}" PlaceholderText="选择高清版游戏窗口"
                     ItemsSource="{Binding Windows}" SelectedItem="{Binding SelectedWindow, Mode=TwoWay}" />
         </Grid>

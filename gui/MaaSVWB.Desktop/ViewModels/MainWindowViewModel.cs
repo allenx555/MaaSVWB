@@ -195,7 +195,21 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     public string DeviceSerial
     {
         get => _deviceSerial;
-        set => SetProperty(ref _deviceSerial, value ?? string.Empty);
+        set
+        {
+            if (SetProperty(ref _deviceSerial, value ?? string.Empty))
+                OnPropertyChanged(nameof(SelectedDevice));
+        }
+    }
+
+    // Clearing the ComboBox during a refresh must not erase the saved target.
+    public string? SelectedDevice
+    {
+        get => Devices.FirstOrDefault(device => device == DeviceSerial);
+        set
+        {
+            if (!IsBusy && value is not null) DeviceSerial = value;
+        }
     }
 
     public bool SaveDraw
@@ -345,21 +359,17 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             }
             StatusText = "正在查找模拟器…";
             var devices = await AdbService.FindDevicesAsync(AdbPath);
+            var selected = AdbService.SelectDevice(devices, DeviceSerial);
             Devices.Clear();
             foreach (var device in devices)
             {
                 Devices.Add(device);
             }
-            if (devices.Count > 0)
-            {
-                var selectedDevice = devices.FirstOrDefault(device =>
-                    string.Equals(device, DeviceSerial, StringComparison.OrdinalIgnoreCase))
-                    ?? devices[0];
-                // ComboBox 的 SelectedItem 需要集合内的字符串实例；即使内容相同也要通知绑定刷新。
-                _deviceSerial = selectedDevice;
-                OnPropertyChanged(nameof(DeviceSerial));
-            }
-            StatusText = devices.Count == 0 ? "未发现设备" : $"已发现 {devices.Count} 台设备";
+            if (selected is not null) DeviceSerial = selected;
+            OnPropertyChanged(nameof(SelectedDevice));
+            StatusText = selected is not null ? $"已选择 {selected}"
+                : !string.IsNullOrWhiteSpace(DeviceSerial) ? $"原设备 {DeviceSerial} 已离线，请重新连接或选择设备"
+                : devices.Count == 0 ? "未发现设备" : $"发现 {devices.Count} 台设备，请选择";
             AppendLog(devices.Count == 0
                 ? "未发现处于 device 状态的 ADB 设备。"
                 : $"发现设备：{string.Join(", ", devices)}");
@@ -449,6 +459,13 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             return false;
         }
         var startup = WindowsHd && execute && category == "daily" ? Startup.ForDaily() : null;
+        if (!WindowsHd && execute && string.IsNullOrWhiteSpace(DeviceSerial))
+        {
+            if (category == "daily") Daily.End(-1, false);
+            StatusText = "请先选择安卓设备。";
+            AppendLog(StatusText);
+            return false;
+        }
         if (WindowsHd && SelectedWindow is null && ((execute && startup is null) || Windows.Count != 0))
         {
             if (category == "daily") Daily.End(-1, false);

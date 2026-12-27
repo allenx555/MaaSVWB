@@ -10,15 +10,8 @@ import sqlite3
 from uuid import uuid4
 
 from routine.config import Plan
+from routine.device import Blocked as Blocked, Transient as Transient, device_key, device_lock as device_lock
 from routine.schedule import Trigger
-
-
-class Blocked(Exception):
-    """There is no verified safe next action."""
-
-
-class Transient(Blocked):
-    """A temporary availability problem, never an ambiguous game action."""
 
 
 class Cancelled(Exception):
@@ -32,23 +25,6 @@ def game_day() -> str:
 
 def digest(value: str) -> str:
     return sha256(value.encode()).hexdigest()
-
-
-@contextmanager
-def device_lock(folder: Path, device: str):
-    """An OS-backed lock released even on process termination. No stale PID cleanup."""
-    folder.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(folder / f"device-{digest(device)}.lock", timeout=0)
-    try:
-        try:
-            db.execute("BEGIN EXCLUSIVE")
-        except sqlite3.OperationalError as error:
-            if getattr(error, "sqlite_errorcode", None) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
-                raise Transient("设备正由其他任务使用") from error
-            raise Blocked("设备已被其他任务占用或无法加锁") from error
-        yield
-    finally:
-        db.close()
 
 
 class Journal:
@@ -65,7 +41,7 @@ class Journal:
         self.day = game_day()
         self.account = ""
         self.action_started = False
-        self.device = digest(device)
+        self.device = digest(device_key(device))
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS runs(
                 id TEXT PRIMARY KEY, device TEXT, account TEXT, day TEXT, plan TEXT,

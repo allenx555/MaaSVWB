@@ -17,16 +17,19 @@ def choose_device(
     on_multiple: Callable[[str], None] | None = None,
 ):
     devices = Toolkit.find_adb_devices(adb_path) if adb_path else Toolkit.find_adb_devices()
-    if serial:
+    if serial is not None:
         devices = [device for device in devices if device.address == serial]
+        if not serial.strip() or not devices:
+            raise RuntimeError("指定的 ADB 设备已离线或序列号无效，请重新选择设备。")
     if not devices:
         raise RuntimeError(
             "未找到 ADB 设备。请启动模拟器、开启 ADB，并通过 --adb 指定 adb.exe。"
         )
-    if len(devices) > 1 and not serial and on_multiple is not None:
-        on_multiple("发现多台设备，默认使用第一台；可用 --serial 精确指定：")
-        for device in devices:
-            on_multiple(f"  {device.name}: {device.address}")
+    if len(devices) > 1 and serial is None:
+        if on_multiple is not None:
+            for device in devices:
+                on_multiple(f"  {device.name}: {device.address}")
+        raise RuntimeError("发现多台 ADB 设备，请用 --serial 明确指定目标。")
     return devices[0]
 
 
