@@ -10,6 +10,7 @@ import sqlite3
 from uuid import uuid4
 
 from routine.config import Plan
+from routine.schedule import Trigger
 
 
 class Blocked(Exception):
@@ -45,12 +46,16 @@ def device_lock(folder: Path, device: str):
 
 
 class Journal:
-    def __init__(self, folder: Path, plan: Plan, device: str) -> None:
+    def __init__(self, folder: Path, plan: Plan, device: str, trigger: Trigger | None = None) -> None:
         folder.mkdir(parents=True, exist_ok=True)
         # Host prepares the run, the synchronous Maa callback takes over, then
         # the host finalises after wait(). There is only one writer at a time.
         self.db = sqlite3.connect(folder / "daily.sqlite3", check_same_thread=False)
         self.run_id = uuid4().hex
+        self.folder = folder
+        self.trigger = trigger
+        self.started = datetime.now(timezone.utc).isoformat()
+        self.plan = plan
         self.day = game_day()
         self.account = ""
         self.device = digest(device)
@@ -63,12 +68,30 @@ class Journal:
             CREATE TABLE IF NOT EXISTS operations(
                 scope TEXT, name TEXT, run_id TEXT, state TEXT, evidence TEXT,
                 PRIMARY KEY(scope,name));
+            CREATE TABLE IF NOT EXISTS matches(
+                id TEXT PRIMARY KEY, run_id TEXT, scope TEXT, mode TEXT, state TEXT,
+                targets TEXT, evidence TEXT);
+            CREATE UNIQUE INDEX IF NOT EXISTS one_pending_match ON matches(scope) WHERE state='pending';
+            CREATE TABLE IF NOT EXISTS triggers(
+                schedule_id TEXT, scheduled_for TEXT, run_id TEXT,
+                PRIMARY KEY(schedule_id, scheduled_for));
         """)
         with self.db:
             self.db.execute("""INSERT INTO runs(id,device,day,plan,state)
                 VALUES (?,?,?,?,'running')""", (self.run_id, self.device, self.day, json.dumps(asdict(plan))))
             self.db.executemany("INSERT INTO items VALUES (?,?,'waiting','')",
                                 ((self.run_id, name) for name in plan.tasks))
+
+    def reserve_trigger(self) -> None:
+        if not self.trigger:
+            return
+        if self.trigger.reason:
+            raise Blocked(self.trigger.reason)
+        with self.db:
+            entry = self.db.execute("INSERT OR IGNORE INTO triggers VALUES (?,?,?)",
+                                    (self.trigger.schedule_id, self.trigger.scheduled_for, self.run_id))
+            if entry.rowcount != 1:
+                raise Blocked("该计划时段已触发，未重复运行")
 
     def recover_interrupted(self) -> None:
         # Only the owner of the device lock can identify interrupted runs.
@@ -106,7 +129,7 @@ class Journal:
         try:
             with self.db:
                 self.db.execute("BEGIN IMMEDIATE")
-                if "pending" in self.operations().values():
+                if self.pending_match() or "pending" in self.operations().values():
                     raise Blocked("仍有奖励待核对，暂不执行其他领取操作")
                 self.db.execute("INSERT INTO operations VALUES (?,?,?,'pending',?)",
                                 (self.scope, name, self.run_id, f"frame={frame}"))
@@ -120,15 +143,57 @@ class Journal:
                 ON CONFLICT(scope,name) DO UPDATE SET state='confirmed',evidence=excluded.evidence""",
                             (self.scope, name, self.run_id, evidence))
 
+    def pending_match(self) -> tuple[str, dict] | None:
+        row = self.db.execute("SELECT id,targets FROM matches WHERE scope=? AND state='pending'",
+                              (self.scope,)).fetchone()
+        return (row[0], json.loads(row[1])) if row else None
+
+    def dungeon_completed(self) -> bool:
+        self.check_day()
+        return self.db.execute("""SELECT 1 FROM matches WHERE scope=? AND mode='dungeon'
+            AND state IN ('victory','defeat','settled') LIMIT 1""", (self.scope,)).fetchone() is not None
+
+    def begin_match(self, mode: str, targets: dict) -> str:
+        self.check_day()
+        attempt = uuid4().hex
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            if self.pending_match() or "pending" in self.operations().values():
+                raise Blocked("上次操作结果待核对，禁止继续开局")
+            if mode == "dungeon" and not targets and self.dungeon_completed():
+                raise Blocked("今日地城已由其他任务完成，不重复开局")
+            self.db.execute("INSERT INTO matches VALUES (?,?,?,?,'pending',?,'')",
+                            (attempt, self.run_id, self.scope, mode, json.dumps(targets)))
+        return attempt
+
+    def end_match(self, attempt: str, outcome: str, evidence: dict) -> None:
+        self.check_day()
+        with self.db:
+            written = self.db.execute(
+                "UPDATE matches SET state=?,evidence=? WHERE id=? AND scope=? AND state='pending'",
+                (outcome, json.dumps(evidence), attempt, self.scope))
+            if written.rowcount != 1:
+                raise Blocked("单局记录与账号或游戏日不一致")
+
     def item(self, name: str, state: str, detail: dict) -> None:
         with self.db:
             self.db.execute("UPDATE items SET state=?, detail=? WHERE run_id=? AND item_id=?",
                             (state, json.dumps(detail, ensure_ascii=False), self.run_id, name))
 
-    def finish(self, state: str, result: dict) -> None:
+    def finish(self, state: str, result: dict, *, export: bool = True) -> None:
         with self.db:
             self.db.execute("UPDATE runs SET state=?, result=? WHERE id=?",
                             (state, json.dumps(result, ensure_ascii=False), self.run_id))
+        if export:
+            results = self.folder / "results"
+            results.mkdir(parents=True, exist_ok=True)
+            document = dict(schema_version=1, run_id=self.run_id, started=self.started,
+                            finished=datetime.now(timezone.utc).isoformat(), plan=asdict(self.plan),
+                            schedule_id=self.trigger.schedule_id if self.trigger else None,
+                            scheduled_for=self.trigger.scheduled_for if self.trigger else None, **result)
+            temporary = results / f"{self.run_id}.tmp"
+            temporary.write_text(json.dumps(document, ensure_ascii=False, indent=2), encoding="utf-8")
+            temporary.replace(results / f"{self.run_id}.json")
 
     def close(self) -> None:
         self.db.close()

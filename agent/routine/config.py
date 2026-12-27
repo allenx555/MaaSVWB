@@ -6,6 +6,10 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+SOLO_MODES = ("practice", "quest", "dungeon")
+DEFAULT_MODES = ("dungeon",)
+REFRESH_STRATEGIES = ("random_only", "never", "random_then_win", "random_then_low")
+
 
 def data_directory() -> Path:
     return Path(os.environ.get("APPDATA") or Path.home() / ".config") / "MaaSVWB"
@@ -25,6 +29,11 @@ class Plan:
     run_minutes: int = 5
     recovery_attempts: int = 2
     finish: str = "home"
+    allowed_modes: tuple[str, ...] = DEFAULT_MODES
+    max_matches: int = 3
+    category: str = "daily"
+    open_login_pack: bool = False
+    refresh_strategy: str = "random_only"
 
 
 class Catalog:
@@ -32,52 +41,72 @@ class Catalog:
         folder = root / "assets" / "catalog"
         if not folder.is_dir():
             folder = root / "catalog"
-        definitions = read_json(folder / "automation_tasks.json")["tasks"]
+        catalog = read_json(folder / "automation_tasks.json")
+        definitions = catalog["tasks"]
         self.tasks = {task["id"]: task for task in definitions}
-        if set(self.tasks) != handlers or len(self.tasks) != len(definitions):
+        # scan_missions remains a read-only compatibility command for existing
+        # schedules and diagnostics. It is not selectable in the new UI.
+        if set(self.tasks) | {"scan_missions"} != handlers or len(self.tasks) != len(definitions):
             raise ValueError("日常任务目录和处理器不一致")
-        self.presets: dict[str, Plan] = {}
-        for definition in read_json(folder / "routine_presets.json")["presets"]:
-            plan = self.parse(definition)
-            if plan.id in self.presets:
-                raise ValueError("预设 ID 重复")
-            self.presets[plan.id] = plan
+        if tuple(option["id"] for option in catalog["refresh_strategies"]) != REFRESH_STRATEGIES:
+            raise ValueError("刷新策略配置不一致")
+        self.defaults = tuple(t["id"] for t in definitions if t["enabled"])
 
     def parse(self, raw: dict) -> Plan:
-        if set(raw) - {"schema_version", "id", "label", "tasks", "run_minutes", "recovery_attempts", "finish"}:
-            raise ValueError("日常预设包含未知选项")
+        if set(raw) - {"schema_version", "id", "label", "tasks", "run_minutes", "recovery_attempts", "finish",
+                       "allowed_modes", "max_matches", "open_login_pack", "refresh_strategy"}:
+            raise ValueError("日常队列包含未知选项")
         tasks = raw.get("tasks")
         if not isinstance(tasks, list) or not tasks or any(
-            not isinstance(t, str) or t not in self.tasks for t in tasks
+            not isinstance(t, str) or t not in self.tasks and t != "scan_missions" for t in tasks
         ) or len(set(tasks)) != len(tasks):
             raise ValueError("请选择非空、无重复、已注册的日常任务")
-        for index, task in enumerate(tasks):
-            if not set(self.tasks[task]["requires"]).issubset(tasks[:index]):
-                raise ValueError(f"{task} 缺少前置任务或顺序错误")
-        if "login_rewards" in tasks and tasks[0] != "login_rewards":
-            raise ValueError("登录奖励只可放在首项")
-        plan = Plan(raw["id"], tuple(tasks), raw.get("run_minutes", 5),
-                    raw.get("recovery_attempts", 2), raw.get("finish", "home"))
+        if "scan_missions" in tasks and "advance_solo_missions" in tasks:
+            raise ValueError("完成每日任务已包含扫描")
+        solo = any(t in tasks for t in ("advance_solo_missions", "dungeon_once"))
+        modes = raw.get("allowed_modes", list(DEFAULT_MODES))
+        if (not isinstance(modes, list) or not modes or any(m not in SOLO_MODES for m in modes)
+                or len(set(modes)) != len(modes)):
+            raise ValueError("请选择不重复的单人玩法")
+        plan = Plan(raw["id"], tuple(tasks), raw.get("run_minutes", 30 if solo else 5),
+                    raw.get("recovery_attempts", 2), raw.get("finish", "home"),
+                    tuple(modes), raw.get("max_matches", 3),
+                    open_login_pack=raw.get("open_login_pack", "daily_free_pack" in tasks),
+                    refresh_strategy=raw.get("refresh_strategy", "random_only"))
         if (type(plan.run_minutes) is not int or not 1 <= plan.run_minutes <= 30
                 or type(plan.recovery_attempts) is not int or not 0 <= plan.recovery_attempts <= 5
-                or plan.finish not in ("home", "stay")):
-            raise ValueError("日常运行限制无效")
+                or plan.finish not in ("home", "stay")
+                or plan.refresh_strategy not in REFRESH_STRATEGIES
+                or type(plan.max_matches) is not int or not 1 <= plan.max_matches <= 10
+                or type(plan.open_login_pack) is not bool or plan.open_login_pack and "daily_free_pack" not in tasks):
+            raise ValueError("日常运行限制或刷新策略无效")
         return plan
+
+    def queue(self, raw: dict) -> Plan:
+        if not isinstance(raw, dict) or set(raw) - {"tasks", "refresh_strategy", "max_matches", "run_minutes"}:
+            raise ValueError("日常任务参数无效")
+        return self.parse({"id": "queue", **raw})
 
     def resolve(self, preset: str, selected: str | None = None) -> Plan:
         if selected is not None:
-            tasks: list[str] = []
-            for name in selected.split(","):
-                if name not in self.tasks:
-                    raise ValueError(f"未知任务 {name}")
-                tasks.extend(t for t in self.tasks[name]["requires"] if t not in tasks)
-                tasks.append(name)
-            return self.parse({"id": "selection", "tasks": tasks})
-        if preset in self.presets:
-            return self.presets[preset]
+            return self.queue({"tasks": selected.split(",")})
+        if preset == "queue":
+            return self.queue({"tasks": list(self.defaults)})
+        # Older commands and stored schedules retain their original privileges.
+        if preset == "scan":
+            return self.parse({"id": preset, "tasks": ["scan_missions"]})
+        if preset in ("quick", "solo"):
+            task = "advance_solo_missions" if preset == "solo" else "scan_missions"
+            return self.parse({"id": preset, "tasks": ["login_rewards", task, "daily_free_pack"],
+                               "open_login_pack": preset == "solo"})
         if not re.fullmatch(r"user_[0-9a-f]{32}", preset):
-            raise ValueError("未知日常预设")
+            raise ValueError("未知旧版日常配置")
         raw = read_json(data_directory() / "routines" / f"{preset}.json")
-        if raw.get("id") != preset:
-            raise ValueError("用户预设 ID 与文件不符")
+        if raw.get("id") != preset or not isinstance(raw.get("tasks"), list):
+            raise ValueError("用户配置 ID 或任务列表无效")
+        obsolete = ["claim_missions"]
+        if "advance_solo_missions" in raw["tasks"]:
+            obsolete.append("scan_missions")
+        raw["tasks"] = [name for name in raw["tasks"] if name not in obsolete]
+        raw.setdefault("open_login_pack", False)
         return self.parse(raw)

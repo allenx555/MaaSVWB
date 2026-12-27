@@ -1,7 +1,0 @@
-{
-    "schema_version": 1,
-    "presets": [
-        { "id": "scan", "label": "只查任务", "tasks": ["scan_missions"] },
-        { "id": "quick", "label": "快速日常", "tasks": ["login_rewards", "scan_missions", "daily_free_pack", "claim_missions"] }
-    ]
-}

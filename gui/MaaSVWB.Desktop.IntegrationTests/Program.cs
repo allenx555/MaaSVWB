@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.Json;
+using System.Xml.Linq;
 using MaaSVWB.Desktop.Models;
 using MaaSVWB.Desktop.Services;
 using MaaSVWB.Desktop.ViewModels;
@@ -21,7 +22,8 @@ internal static class Program
         var tests = new (string Name, Func<Task> Run)[]
         {
             ("arguments and Python events", ArgumentsAndEvents),
-            ("daily CLI, presets, deduplication and partial outcome", Daily),
+            ("daily queue, strategy, deduplication and partial outcome", Daily),
+            ("calendar trigger and one batch process", ScheduleAndBatch),
             ("puzzle and tracker CLI routing", CategoryRouting),
             ("stderr and nonzero exit", ErrorExit),
             ("malformed events do not break the output reader", MalformedEvents),
@@ -88,19 +90,32 @@ internal static class Program
     private static async Task Daily()
     {
         using var fixture = new Fixture("daily");
-        var view = new DailyViewModel(_source, (_, _) => Task.CompletedTask, new RelayCommand(() => { }), fixture.Root);
-        Check(view.Selected?.Id == "quick" && view.Items.Count == 4, "Default daily catalog");
-        view.Items.Single(i => i.Task.Id == "scan_missions").Enabled = false;
-        Check(view.Items.Single(i => i.Task.Id == "scan_missions").Enabled, "Required scan lost");
+        DailyQueue? started = null;
+        var view = new DailyViewModel(_source, queue => { started = queue; return Task.CompletedTask; },
+            new RelayCommand(() => { }), fixture.Root);
+        var defaults = view.Snapshot();
+        Check(defaults.Tasks.SequenceEqual(["login_rewards", "daily_free_pack", "park_key", "advance_solo_missions"])
+            && defaults.RefreshStrategy == "random_only" && view.Items.Count == 5, "Default daily catalog");
+        var missions = view.Items.Single(i => i.IsMissions);
+        var dungeon = view.Items.Single(i => i.Task.Id == "dungeon_once");
+        dungeon.Enabled = true;
+        for (var i = 0; i < 3; i++) missions.MoveUp.Execute(null);
+        Check(!missions.MoveUp.CanExecute(null), "First row cannot move up");
         view.Items.Single(i => i.Task.Id == "daily_free_pack").Enabled = false;
-        view.Name = "测试预设";
-        view.Save.Execute(null);
-        Check(view.Selected?.Id.StartsWith("user_") == true, "User preset not saved");
+        view.SelectedStrategy = view.RefreshStrategies.Single(s => s.Id == "never");
+        view.MaxMatches = 2;
+        view.RunMinutes = 18;
+        view.Start.Execute(null);
+        Check(started is { RefreshStrategy: "never", MaxMatches: 2, RunMinutes: 18 } &&
+            started.Tasks.SequenceEqual(["advance_solo_missions", "login_rewards", "park_key", "dungeon_once"]),
+            "Reordered queue or strategy lost");
+        dungeon.Run.Execute(null);
+        Check(started?.Tasks.SequenceEqual(["dungeon_once"]) == true, "Single run included unrelated tasks");
         var fresh = new DailyProgress();
         Check(fresh.Status(0, false).Contains("未确认"), "Missing run_finished treated as success");
         var accepted = new List<long>();
         var code = await fixture.Service.RunAsync(fixture.Root, _python, "", "test", "daily",
-            "quick", true, true, false, fixture.Output.Enqueue, deckCode: "never-send",
+            "queue", true, true, false, fixture.Output.Enqueue, deckCode: "never-send", dailyQueue: view.Snapshot(),
             onDaily: update =>
             {
                 if (fresh.Accept(update)) accepted.Add(update.Seq);
@@ -112,22 +127,78 @@ internal static class Program
               view.Results.Single().Message == "一个任务未知", "Mission summary lost");
         using var args = fixture.Arguments();
         var root = args.RootElement;
-        Check(root.GetProperty("preset").GetString() == "quick" &&
+        Check(root.GetProperty("preset").ValueKind == JsonValueKind.Null &&
+              root.GetProperty("daily_tasks").GetString() == "advance_solo_missions,login_rewards,park_key,dungeon_once" &&
+              root.GetProperty("refresh_strategy").GetString() == "never" &&
+              root.GetProperty("max_matches").GetInt32() == 2 && root.GetProperty("run_minutes").GetInt32() == 18 &&
               root.GetProperty("solution").ValueKind == JsonValueKind.Null &&
               root.GetProperty("deck_code").ValueKind == JsonValueKind.Null &&
               !root.GetProperty("skip_completed").GetBoolean(), "Daily arguments leaked unrelated options");
-        var restored = new DailyViewModel(_source, (_, _) => Task.CompletedTask, new RelayCommand(() => { }), fixture.Root);
-        Check(restored.Presets.Any(p => p.Label == "测试预设" && p.Tasks.Length == 3)
-            && restored.Goals.Count == 3, "Saved preset or previous results missing");
+        var restored = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }), fixture.Root);
+        Check(restored.Snapshot().Tasks.SequenceEqual(view.Snapshot().Tasks) && restored.MaxMatches == 2 &&
+            restored.RunMinutes == 18 && restored.SelectedStrategy?.Id == "never" && restored.Goals.Count == 3,
+            "Saved daily list, limits or previous results missing");
+        foreach (var item in restored.Items) item.Enabled = false;
+        Check(!restored.HasSelection, "Empty queue was still enabled");
+        var empty = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }), fixture.Root);
+        Check(!empty.HasSelection, "Empty queue unexpectedly restored defaults");
         await fixture.AssertStopped();
         using var single = new Fixture("daily");
         await single.Service.RunAsync(single.Root, _python, "", "test", "daily", "selection",
-            true, false, false, single.Output.Enqueue, dailyTasks: "scan_missions,claim_missions");
+            true, false, false, single.Output.Enqueue, dailyQueue: started);
         using var singleArgs = single.Arguments();
-        Check(singleArgs.RootElement.GetProperty("daily_tasks").GetString() == "scan_missions,claim_missions"
+        Check(singleArgs.RootElement.GetProperty("daily_tasks").GetString() == "dungeon_once"
             && singleArgs.RootElement.GetProperty("preset").ValueKind == JsonValueKind.Null,
             "Single daily task did not use the ordered selection");
         await single.AssertStopped();
+    }
+
+    private static async Task ScheduleAndBatch()
+    {
+        var id = "schedule_" + Guid.NewGuid().ToString("N");
+        var plan = new DailySchedule(id, "queue", "test-serial", "", 9, 5, [1, 7], 480, 60,
+            Queue: new DailyQueue(["park_key", "advance_solo_missions"], "random_then_win", 4, 25));
+        Check(!(plan with { Queue = null }).Valid() && (plan with { Preset = "solo", Queue = null }).Valid(),
+            "Malformed or legacy schedule validation failed");
+        var stored = JsonSerializer.Serialize(plan, DailyEvent.Json);
+        using var planData = JsonDocument.Parse(stored);
+        var queue = planData.RootElement.GetProperty("queue");
+        Check(queue.GetProperty("tasks")[0].GetString() == "park_key" &&
+            queue.GetProperty("refresh_strategy").GetString() == "random_then_win" &&
+            queue.GetProperty("max_matches").GetInt32() == 4, "Scheduled queue lost options");
+        var target = new ScheduleTarget(Path.Combine(_source, "test root & data"), _python, "", "test-serial");
+        XNamespace ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
+        var xml = XDocument.Parse(DailyScheduler.TaskXml(plan, target));
+        Check(xml.Descendants(ns + "Monday").Count() == 1 && xml.Descendants(ns + "Sunday").Count() == 1
+            && xml.Descendants(ns + "StartBoundary").Single().Value.EndsWith("T09:05:00+08:00")
+            && xml.Descendants(ns + "MultipleInstancesPolicy").Single().Value == "IgnoreNew"
+            && xml.Descendants(ns + "WorkingDirectory").Single().Value == target.Root
+            && xml.Descendants(ns + "Arguments").Single().Value.StartsWith("\"")
+            && !xml.ToString().Contains("test-serial"), "Invalid calendar task");
+        var bundled = target with { Runner = Path.Combine(_source, "runner", "MaaSVWB.Runner.exe") };
+        var packaged = XDocument.Parse(DailyScheduler.TaskXml(plan, bundled));
+        Check(packaged.Descendants(ns + "Arguments").Single().Value == $"--task daily --schedule {id} --execute",
+            "Packaged command should not require a script");
+        using var fixture = new Fixture("normal");
+        var folder = Directory.CreateDirectory(Path.Combine(fixture.Root, "schedules"));
+        File.WriteAllText(Path.Combine(folder.FullName, id + ".json"), stored);
+        var view = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }),
+            fixture.Root, target: () => target);
+        var schedule = view.Schedule!;
+        schedule.Selected = schedule.Plans.Single();
+        Check(view.SelectedStrategy?.Id == "random_only", "Selecting a schedule changed the manual queue");
+        schedule.Load.Execute(null);
+        Check(view.Snapshot().Tasks.SequenceEqual(plan.Queue!.Tasks) && view.SelectedStrategy?.Id == "random_then_win"
+            && view.MaxMatches == 4 && view.RunMinutes == 25, "Scheduled order or options not restored");
+        view.Items[0].Enabled = false;
+        Check(schedule.Selected.Queue!.Tasks.Length == 2, "Manual changes altered the saved schedule");
+        Check(await fixture.Service.RunAsync(fixture.Root, _python, "", "test", "puzzle", "",
+            true, false, false, fixture.Output.Enqueue, batch: ["a", "b"]) == 0, "Batch failed");
+        using var args = fixture.Arguments();
+        Check(args.RootElement.GetProperty("batch").GetString() == "a,b"
+            && args.RootElement.GetProperty("solution").ValueKind == JsonValueKind.Null,
+            "Batch did not use one invocation");
+        await fixture.AssertStopped();
     }
 
     private static async Task ErrorExit()

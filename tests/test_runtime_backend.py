@@ -90,6 +90,9 @@ class RuntimeBackendTests(unittest.TestCase):
     def test_energy_text_with_visible_separator(self) -> None:
         self.assertEqual(MaaBackend._parse_energy_text("2/3"), (2, 3))
         self.assertEqual(MaaBackend._parse_energy_text("10|10"), (10, 10))
+        self.assertEqual(MaaBackend._parse_energy_text("能量点6+1 /6"), (7, 6))
+        self.assertIsNone(MaaBackend._parse_energy_text("+1 /6"))
+        self.assertIsNone(MaaBackend._parse_energy_text("6+1/5"))
 
     def test_health_requires_two_complete_matching_samples_and_uses_hand_geometry(self) -> None:
         backend = self.backend()

@@ -1,9 +1,16 @@
 {
     "schema_version": 1,
     "tasks": [
-        { "id": "login_rewards", "label": "登录奖励", "requires": [], "description": "核对今日登录奖励的到账提示" },
-        { "id": "scan_missions", "label": "扫描常规任务", "requires": [], "description": "读取三个任务格，标记手动目标" },
-        { "id": "daily_free_pack", "label": "每日免费包", "requires": [], "description": "核对当日免费资格，跳过付费及卡包券入口" },
-        { "id": "claim_missions", "label": "复查任务奖励", "requires": ["scan_missions"], "description": "复查同一目标，区分完成与已领取" }
+        { "id": "login_rewards", "label": "登录奖励", "enabled": true, "description": "核对登录奖励提示，识别今日免费卡包入口" },
+        { "id": "daily_free_pack", "label": "每日免费包", "enabled": true, "description": "只开登录奖励免费包，跳过付费和用券入口" },
+        { "id": "park_key", "label": "乐园广场每日钥匙", "enabled": true, "description": "进入广场，领取「进入乐园」的 1 把宝箱钥匙" },
+        { "id": "advance_solo_missions", "label": "完成每日任务", "enabled": true, "description": "扫描常规任务，按策略变更目标，逐局通过地城推进" },
+        { "id": "dungeon_once", "label": "地城试炼", "enabled": false, "description": "每天 1 局，胜负均可。每日任务打过即算" }
+    ],
+    "refresh_strategies": [
+        { "id": "random_only", "label": "只变更强制随机对战任务" },
+        { "id": "never", "label": "不变更任务" },
+        { "id": "random_then_win", "label": "优先随机对战，其次未开始的胜场任务" },
+        { "id": "random_then_low", "label": "优先随机对战，其次未开始的 70 金币任务" }
     ]
 }

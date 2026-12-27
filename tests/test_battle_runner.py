@@ -20,7 +20,7 @@ from battle_engine.repository import (  # noqa: E402
     CardCatalogRepository,
 )
 from runtime.backend import MaaBackend, ObservedBoardState  # noqa: E402
-from runtime.battle_runner import BattleRunner  # noqa: E402
+from runtime.battle_runner import BattleOutcome, BattleRunner, PRACTICE_SETTLEMENT  # noqa: E402
 from runtime.hand_observer import HandObservation  # noqa: E402
 from battle_engine.observer import HandText, parse_hand_texts  # noqa: E402
 from solution_engine.layout import BoardLayout  # noqa: E402
@@ -150,6 +150,22 @@ class _EvolutionBackend:
 
 
 class BattleRunnerTests(unittest.TestCase):
+    def test_result_both_dungeon_buttons_without_positive_silver_is_not_a_win(self):
+        backend = MagicMock(spec=MaaBackend)
+        backend.verify.side_effect = lambda node, frame: node in {"识别_地城再战按钮", "识别_地城返回按钮"}
+        runner = self._runner_with_backend(backend)
+        self.assertEqual(runner._recognize_outcome(object()), BattleOutcome.SETTLED)
+        runner.settlement = PRACTICE_SETTLEMENT
+        self.assertIsNone(runner._recognize_outcome(object()))
+
+    def test_already_enabled_bonus_is_not_toggled_off(self):
+        backend = MagicMock(spec=MaaBackend)
+        backend.is_stopping.return_value = False
+        backend.verify.return_value = True
+        backend.read_energy_points.return_value = (7, 6)
+        self.assertTrue(self._runner_with_backend(backend)._try_use_extra_energy())
+        backend.tap.assert_not_called()
+
     def test_extra_energy_is_used_once_before_planning_with_updated_energy(self):
         backend = MagicMock(spec=MaaBackend)
         backend.is_stopping.return_value = False

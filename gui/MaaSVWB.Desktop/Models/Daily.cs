@@ -2,20 +2,28 @@ using System.Text.Json;
 
 namespace MaaSVWB.Desktop.Models;
 
-public sealed record DailyDefinition(string Id, string Label, string Description, string[] Requires);
-public sealed record DailyPreset(string Id, string Label, string[] Tasks, int SchemaVersion = 1,
-    int RunMinutes = 5, int RecoveryAttempts = 2, string Finish = "home")
+public sealed record DailyDefinition(string Id, string Label, string Description, bool Enabled);
+public sealed record DailyRefresh(string Id, string Label)
 {
     public override string ToString() => Label;
 }
+
+public sealed record DailyQueue(string[] Tasks, string RefreshStrategy, int MaxMatches, int RunMinutes)
+{
+    public bool Valid() => Tasks is not null && Tasks.All(id => !string.IsNullOrWhiteSpace(id)) &&
+        Tasks.Distinct().Count() == Tasks.Length && !string.IsNullOrWhiteSpace(RefreshStrategy) &&
+        MaxMatches is >= 1 and <= 10 && RunMinutes is >= 1 and <= 30;
+}
+
+public sealed record DailyListState(string[] Order, DailyQueue Queue);
 
 public sealed record DailyGoal(string Label, string State, int? Current, int? Total, string Mode)
 {
     public string Title => Current.HasValue ? $"{Label}   {Current}/{Total}" : Label;
     public string Status => State switch
     {
-        "manual" => Mode == "pvp" ? "真人对战 · 手动" : "需手动",
-        "complete" => "领奖未确认", "claimable" => "待领取", "claimed" => "已领取", _ => "未知"
+        "manual" => Mode == "pvp" ? "真人对战 · 跳过" : Mode == "battle" ? "未完成" : "需手动",
+        "complete" => "已完成", "claimable" => "待领取", "claimed" => "已领取", _ => "未知"
     };
 }
 

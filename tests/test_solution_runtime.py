@@ -590,6 +590,14 @@ class SolutionRuntimeTests(unittest.TestCase):
         controller.cached_image = np.zeros_like(frame)
         self.assertEqual(backend.read_follower_count("enemy"), 0)
 
+        # Blue stage background, one opposing follower, empty allied board.
+        frame[:] = [190, 80, 45]
+        frame[256:300, 678:695] = [25, 45, 180]
+        controller.cached_image = frame
+        self.assertEqual(backend.read_follower_count("ally"), 0)
+        self.assertEqual(backend.read_follower_count("enemy"), 1)
+        self.assertAlmostEqual(backend._follower_stat_peaks("enemy")[0], 594, delta=2)
+
     def test_explicit_failed_frame_does_not_trigger_second_capture(self) -> None:
         backend, _navigator, controller = self.make_backend([])
         controller.post_screencap.reset_mock()

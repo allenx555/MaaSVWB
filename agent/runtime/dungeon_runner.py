@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable
 
 from maa.context import Context
 
@@ -42,11 +43,22 @@ class DungeonRunner:
         self.battle_runner = battle_runner
         self.session = session
 
+    def play_one(self, *, enter: Callable[[], None] | None = None) -> BattleOutcome:
+        """The daily adapter supplies a checked entry and never clicks replay."""
+        self.battle_runner.reset_tracker()
+        if enter is None:
+            self._enter_or_resume_battle()
+        else:
+            enter()
+        outcome = self.battle_runner.run()
+        if enter is not None and outcome is not BattleOutcome.UNKNOWN:
+            if not self.backend.tap_recognition(DUNGEON_RETURN, 15_000):
+                raise SolutionError("未能从地城结算返回")
+        return outcome
+
     def run(self) -> None:
         while True:
-            self.battle_runner.reset_tracker()
-            self._enter_or_resume_battle()
-            outcome = self.battle_runner.run()
+            outcome = self.play_one()
             if outcome is BattleOutcome.VICTORY:
                 action = self.session.record_victory()
                 emit_event(
@@ -70,7 +82,7 @@ class DungeonRunner:
                 LOGGER.info("地城目标已完成：%d 场胜利", self.session.victories)
                 return
             if action is DungeonSettlementAction.STOP:
-                if outcome is BattleOutcome.UNKNOWN:
+                if outcome in (BattleOutcome.UNKNOWN, BattleOutcome.SETTLED):
                     raise SolutionError("无法确认战斗结算状态，已安全停止")
                 raise SolutionError("连续失败超过两次，已停止地城试炼")
             # The entry loop owns replay clicks and verifies the next battle.

@@ -65,23 +65,27 @@ def build_interface() -> dict[str, Any]:
             "cases": cases,
         }
 
-    presets = load_json(PROJECT_ROOT / "assets" / "catalog" / "routine_presets.json")["presets"]
-    tasks.append({
-        "name": "run_daily",
-        "label": "日常检查",
-        "entry": "执行计划",
-        "controller": ["安卓模拟器"],
-        "resource": ["默认资源"],
-        "option": ["daily_preset"],
-    })
-    options["daily_preset"] = {
-        "type": "select",
-        "label": "日常预设",
-        "default_case": "scan",
+    daily = load_json(PROJECT_ROOT / "assets" / "catalog" / "automation_tasks.json")
+    for item in daily["tasks"]:
+        key = item["id"]
+        mission = key == "advance_solo_missions"
+        task = {
+            "name": "run_daily" if mission else f"daily_{key}",
+            "label": item["label"], "entry": "执行计划", "controller": ["安卓模拟器"],
+            "resource": ["默认资源"],
+            "pipeline_override": {"执行计划": {"custom_action_param": {"tasks": [key]}}},
+        }
+        if mission:
+            task["option"] = ["daily_refresh"]
+        tasks.append(task)
+    options["daily_refresh"] = {
+        "type": "select", "label": "刷新策略", "default_case": "random_only",
         "cases": [{
-            "name": preset["id"], "label": preset["label"],
-            "pipeline_override": {"执行计划": {"custom_action_param": {"preset": preset["id"]}}},
-        } for preset in presets],
+            "name": choice["id"], "label": choice["label"],
+            "pipeline_override": {"执行计划": {"custom_action_param": {
+                "tasks": ["advance_solo_missions"], "refresh_strategy": choice["id"],
+            }}},
+        } for choice in daily["refresh_strategies"]],
     }
     interface["task"] = tasks
     interface["option"] = options

@@ -24,9 +24,15 @@ class ScreenIO(Protocol):
 
 
 class LiveScreen:
-    # Only verified navigation is enabled on a real controller. Do not let
-    # presets or OCR labels enable a new type of irreversible input.
-    VERIFIED_ACTIONS = frozenset({"home", "missions", "shop", "packs"})
+    # Only allow named actions. Configuration and OCR labels cannot create inputs.
+    VERIFIED_ACTIONS = frozenset({
+        "home", "missions", "shop", "packs", "solo", "computer", "dungeon",
+        "dungeon_first", "challenge_stage", "select_deck", "play_dungeon",
+        "change_random", "confirm_free_change",
+        "park_menu", "exit_park", "confirm_home",
+        "park_lobby", "enter_plaza", "park_tasks", "leave_park_tasks", "park_key", "close_key_receipt",
+        "visit_pack", "login_pack_offer", "open_login_pack", "skip_pack_animation", "close_login_pack",
+    })
 
     def __init__(self, backend: MaaBackend, reader: Reader):
         self.backend = backend
@@ -48,7 +54,22 @@ class LiveScreen:
             x, y, w, h = self.reader.regions[key]
             pixels = image[y:y+h, x:x+w, :3]
             return bool(np.percentile(pixels.min(axis=2), 99) >= 222)
-        return self.reader.read(words, self.frame, captured, lit("nav_home") or lit("nav_shop"))
+        x, y, w, h = self.reader.regions["park_daily_entry"]
+        active = bool(np.median(image[y:y+h, x:x+w, :3].min(axis=2)) >= 220)
+        nav_lit = any(lit(k) for k in ("nav_home", "nav_shop", "nav_solo", "nav_park"))
+        screen = self.reader.read(words, self.frame, captured, nav_lit, active)
+        if not screen.account and screen.page in {"park", "park_menu", "park_exit", "park_tasks", "park_receipt"}:
+            # Light plaza backgrounds can truncate the ID detected by full-frame OCR.
+            # Re-read the badge from this exact frame, never reuse a cached account.
+            node = "识别_日常页面"
+            badge = self.backend.recognize(node, {
+                node: {"roi": list(self.reader.regions["account_badge"]), "only_rec": True}
+            }, frame=image)
+            if badge:
+                words.extend(Word.from_ocr(r.box, r.score, r.text)
+                             for r in badge.all_results if isinstance(r, OCRResult))
+                screen = self.reader.read(words, self.frame, captured, nav_lit, active)
+        return screen
 
     def supports(self, action: str) -> bool:
         return action in self.VERIFIED_ACTIONS
@@ -81,10 +102,18 @@ class Replay:
         self.frame += 1
         step = self.steps[0]
         words = [Word.from_ocr(*entry) for entry in step["ocr"]]
-        return self.reader.read(words, self.frame, time.monotonic(), step["nav_lit"])
+        return self.reader.read(words, self.frame, time.monotonic(), step["nav_lit"], step.get("park_card_active", False))
 
     def supports(self, action: str) -> bool:
         return True
+
+    def play_one(self, mode: str) -> str:
+        step = self.steps[0]
+        if step.get("expect") != f"play_{mode}" or step.get("mode") != mode:
+            raise AssertionError(f"回放没有预期的单局入口 {mode}")
+        self.actions.append(f"play_{mode}")
+        self.steps.pop(0)
+        return step.get("outcome", "unknown")
 
     def tap(self, action: str, point: Point) -> bool:
         step = self.steps[0]
@@ -102,8 +131,10 @@ class Replay:
 
 
 class Navigator:
-    ROUTES = {("home", "missions"), ("home", "shop"), ("shop", "packs"),
-              ("missions", "home"), ("packs", "home"), ("shop", "home")}
+    ROUTES = {("home", "missions"), ("home", "shop"), ("shop", "packs"), ("home", "solo"),
+              ("missions", "home"), ("packs", "home"), ("shop", "home"), ("solo", "home"),
+              ("practice", "home"), ("quest", "home"), ("dungeon", "home"), ("computer", "home"),
+              ("home", "park_lobby"), ("park_lobby", "home")}
 
     def __init__(self, io: ScreenIO, reader: Reader, journal: Journal, plan: Plan,
                  stopped: Callable[[], bool]):
@@ -111,6 +142,7 @@ class Navigator:
         self.reader = reader
         self.journal = journal
         self.stopped = stopped
+        self.visit_login = "daily_free_pack" in plan.tasks
         self.deadline = time.monotonic() + plan.run_minutes * 60
         self.retries = plan.recovery_attempts
         self.last_frame = 0
@@ -128,9 +160,9 @@ class Navigator:
             self.io.wait(min(seconds, 0.1))
             seconds -= 0.1
 
-    def observe(self, pages: set[str] | None = None) -> Screen:
+    def observe(self, pages: set[str] | None = None, *, extra_reads: int = 0) -> Screen:
         previous = None
-        for attempt in range(2 + self.retries * 2):
+        for attempt in range(2 + self.retries * 2 + extra_reads):
             if attempt:
                 self.pause(0.3)
             self.check()
@@ -166,11 +198,34 @@ class Navigator:
             raise Blocked("输入结果未确认，已停止")
         self.pause(0.65)
 
+    def exit_park(self, park: Screen) -> Screen:
+        if park.page != "park":
+            raise Blocked("未确认乐园广场")
+        self.input(park, "park_menu", self.reader.points["park_menu"])
+        menu = self.observe({"park_menu"})
+        self.input(menu, "exit_park", menu.button)
+        confirm = self.observe({"park_exit", "home"})
+        if confirm.page == "park_exit":
+            self.input(confirm, "confirm_home", confirm.button)
+            return self.observe({"home"})
+        return confirm
+
     def goto(self, target: str) -> Screen:
         current = self.observe()
-        for _ in range(4):
+        for _ in range(7):
             if current.page == target:
                 return current
+            if current.page == "park_tasks":
+                self.input(current, "leave_park_tasks", self.reader.points["leave_park_tasks"])
+                current = self.observe({"park", "park_lobby"})
+                continue
+            if current.page == "park":
+                current = self.exit_park(current)
+                continue
+            if current.page == "login" and current.status == "pack_link" and self.visit_login:
+                self.input(current, "visit_pack", current.button)
+                current = self.observe({"packs"})
+                continue
             if current.page == "notice":
                 self.input(current, "close_notice", current.button)
                 current = self.observe({"home"})

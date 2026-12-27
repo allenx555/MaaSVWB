@@ -29,7 +29,9 @@ from maa.toolkit import Toolkit  # noqa: E402
 from actions.registry import instances  # noqa: E402
 from daily.observation import Reader  # noqa: E402
 from daily.tasks import HANDLERS, execute_daily  # noqa: E402
-from routine.config import Catalog, Plan, data_directory  # noqa: E402
+from routine.batch import batch_plan  # noqa: E402
+from routine.schedule import Schedule  # noqa: E402
+from routine.config import REFRESH_STRATEGIES, Catalog, Plan, data_directory  # noqa: E402
 from routine.journal import Blocked, Journal, device_lock  # noqa: E402
 from routine.runner import RoutineRunner  # noqa: E402
 from runtime.game_display import connect_daily_controller  # noqa: E402
@@ -64,8 +66,13 @@ def parse_args() -> argparse.Namespace:
         help="执行的任务类型",
     )
     selection = parser.add_mutually_exclusive_group()
-    selection.add_argument("--preset", help="日常预设 ID，默认为 scan")
-    selection.add_argument("--daily-tasks", help="按顺序选择日常任务 ID，逗号分隔，自动补前置扫描")
+    selection.add_argument("--preset", help=argparse.SUPPRESS)
+    selection.add_argument("--schedule", help="按已保存的定时计划触发一次日常")
+    parser.add_argument("--batch", help="同类解法 ID 列表，逗号分隔，共用一个连接")
+    selection.add_argument("--daily-tasks", help="按顺序选择日常任务 ID，逗号分隔")
+    parser.add_argument("--refresh-strategy", choices=REFRESH_STRATEGIES, help="每日任务的变更策略")
+    parser.add_argument("--max-matches", type=int, choices=range(1, 11), help="本轮地城对局上限")
+    parser.add_argument("--run-minutes", type=int, choices=range(1, 31), help="日常时限（分钟）")
     parser.add_argument("--plan-only", type=Path, help="使用现有 OCR 回放文件推演日常，不连接设备")
     parser.add_argument("--solution", help="解法 ID；盘面解密默认使用 puzzle_001")
     parser.add_argument("--profile", default="aggro_nightmare", help="地城对战策略 ID")
@@ -99,8 +106,17 @@ def parse_args() -> argparse.Namespace:
         help="保存 Maa 识别绘制图到 debug/vision",
     )
     args = parser.parse_args()
-    if args.task != "daily" and any(v is not None for v in (args.plan_only, args.preset, args.daily_tasks)):
+    if args.batch is not None and (args.task not in {"puzzle", "tutorial"} or not args.execute
+                                   or args.solution or args.start_step != 1 or args.reset_before_execute):
+        parser.error("--batch 仅用于从列表执行同类解法，不能与单关参数混用")
+    if args.schedule is not None and (not args.execute or args.adb is not None
+                                      or args.serial is not None or args.self_check):
+        parser.error("定时运行需 --execute，设备由计划指定")
+    if args.task != "daily" and any(v is not None for v in (args.plan_only, args.preset, args.daily_tasks, args.schedule)):
         parser.error("日常参数只能用于 --task daily")
+    if any(v is not None for v in (args.refresh_strategy, args.max_matches, args.run_minutes)) and (
+            args.task != "daily" or args.schedule is not None or args.preset is not None):
+        parser.error("高级选项仅可用于手动日常队列")
     if args.plan_only and args.execute:
         parser.error("--plan-only 不允许同时传入 --execute")
     return args
@@ -216,7 +232,7 @@ def main() -> int:
     solution_id = args.solution or ("puzzle_001" if args.task == "puzzle" else None)
     if args.battle_count < 1 or args.battle_count > 99:
         raise RuntimeError("战斗次数必须在 1 到 99 之间。")
-    if args.execute and args.task not in {"dungeon", "tracker", "daily"} and not solution_id:
+    if args.execute and args.task not in {"dungeon", "tracker", "daily"} and not solution_id and args.batch is None:
         raise RuntimeError("执行教程时必须通过 --solution 指定已录入的教程脚本。")
     if args.execute and args.task == "tracker":
         catalog = CardCatalogRepository.for_project(PROJECT_ROOT).load()
@@ -224,9 +240,21 @@ def main() -> int:
         if tracker.total_remaining != 40 or set(tracker.initial_counts) - set(catalog.cards):
             raise RuntimeError("独立记牌需要完整的 40 张牌组码，且所有卡牌须在目录中。")
 
-    plan = None
+    plan = batch_plan(PROJECT_ROOT, args.task, args.batch) if args.batch is not None else None
     if args.task == "daily":
-        plan = Catalog(PROJECT_ROOT, set(HANDLERS)).resolve(args.preset or "scan", args.daily_tasks)
+        catalog = Catalog(PROJECT_ROOT, set(HANDLERS))
+        if args.schedule is not None:
+            schedule = Schedule.load(data_directory(), args.schedule)
+            plan = catalog.queue(schedule.queue) if schedule.queue is not None else catalog.resolve(schedule.preset)
+            return run_scheduled(args, schedule, plan)
+        if args.preset is not None:
+            plan = catalog.resolve(args.preset)
+        else:
+            tasks = args.daily_tasks.split(",") if args.daily_tasks is not None else (
+                list(catalog.defaults) if args.execute else ["scan_missions"])
+            options = {k: v for k, v in vars(args).items()
+                       if k in {"refresh_strategy", "max_matches", "run_minutes"} and v is not None}
+            plan = catalog.queue({"tasks": tasks, **options})
         if args.plan_only:
             return replay_daily(plan, args.plan_only)
 
@@ -265,8 +293,8 @@ def main() -> int:
                     return run.finish(False)
                 except KeyboardInterrupt:
                     return run.finish(False, cancelled=True)
-                except Exception as error:
-                    return run.finish(False, error=str(error))
+                except Exception:
+                    return run.finish(False, error="设备或执行器异常，请检查本地日志")
     except Blocked as error:
         if plan is None:
             raise
@@ -274,6 +302,37 @@ def main() -> int:
             run = RoutineRunner(plan, journal, stopped)
             run.state, run.reason = "blocked", str(error)
             return run.finish(False)
+
+
+def run_scheduled(args: argparse.Namespace, schedule: Schedule, plan: Plan) -> int:
+    folder = data_directory()
+    stop_event = threading.Event()
+
+    def stopped() -> bool:
+        return stop_event.is_set() or (args.stop_file is not None and args.stop_file.is_file())
+
+    with closing(Journal(folder, plan, schedule.serial, schedule.trigger())) as journal:
+        run = RoutineRunner(plan, journal, stopped)
+        try:
+            journal.reserve_trigger()
+            with device_lock(folder, schedule.serial):
+                journal.recover_interrupted()
+                if stopped():
+                    return run.finish(False, cancelled=True)
+                Toolkit.init_option(str(PROJECT_ROOT))
+                try:
+                    device = choose_device(Path(schedule.adb) if schedule.adb else None, schedule.serial)
+                except RuntimeError as error:
+                    raise Blocked("找不到定时计划指定的设备") from error
+                code = run_device(args, device, None, stop_event, run)
+                return run.finish(code == 0, cancelled=code == 130)
+        except Blocked as error:
+            run.state, run.reason = "blocked", str(error)
+            return run.finish(False)
+        except KeyboardInterrupt:
+            return run.finish(False, cancelled=True)
+        except Exception:
+            return run.finish(False, error="定时运行异常，请检查本地日志")
 
 
 def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_event: threading.Event,
@@ -301,7 +360,7 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
     if run:
         entry = "执行计划"
         display_target = run.plan.id
-        override = {entry: {"custom_action_param": {"preset": run.plan.id}}}
+        override = {entry: {"custom_action_param": {"tasks": list(run.plan.tasks)}}}
     elif args.task == "tracker":
         entry = "运行记牌器"
         display_target = "独立只读记牌"

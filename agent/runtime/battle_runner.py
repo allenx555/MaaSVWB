@@ -23,6 +23,8 @@ from pipeline_nodes import (
     BATTLE_MULLIGAN_NAMES,
     BATTLE_PLAYER_TURN,
     BATTLE_VICTORY,
+    DUNGEON_REPLAY,
+    DUNGEON_RETURN,
     EVOLVE_BUTTON,
     SUPER_EVOLVE_BUTTON,
 )
@@ -40,7 +42,21 @@ LOGGER = logging.getLogger("maasvwb.battle")
 class BattleOutcome(str, Enum):
     VICTORY = "victory"
     DEFEAT = "defeat"
+    SETTLED = "settled"
     UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True)
+class Settlement:
+    """Mode-specific evidence. Dungeon silver is never a practice or Quest result."""
+    mode: str
+    victory: str
+    defeat: str
+
+
+DUNGEON_SETTLEMENT = Settlement("dungeon", BATTLE_VICTORY, BATTLE_DEFEAT)
+PRACTICE_SETTLEMENT = Settlement("practice", "识别_练习胜利", "识别_练习失败")
+QUEST_SETTLEMENT = Settlement("quest", "识别_单人任务胜利", "识别_单人任务失败")
 
 
 @dataclass(frozen=True)
@@ -68,6 +84,8 @@ class BattleRunner:
         catalog: CardCatalog,
         policy: BattlePolicy,
         deck_code: str | None = None,
+        *,
+        settlement: Settlement = DUNGEON_SETTLEMENT,
     ) -> None:
         self.backend = backend
         self.layout = layout
@@ -76,7 +94,8 @@ class BattleRunner:
         self._validate_play_targets()
         self._deck_code = deck_code
         self._deck_tracker = self._make_tracker()
-        self._tracker_session = DeckTrackingSession(self._deck_tracker, catalog, "dungeon")
+        self.settlement = settlement
+        self._tracker_session = DeckTrackingSession(self._deck_tracker, catalog, settlement.mode)
         self._tracker_observer = HandObserver(backend, self._tracker_session.candidate_catalog())
         self._hand_expanded = False
         self._turn_followers: list[tuple[str | None, bool]] | None = None
@@ -117,7 +136,7 @@ class BattleRunner:
         """Reinitialise the deck tracker at the start of a new battle."""
         self._deck_tracker = self._make_tracker()
         self._tracker_signature = None
-        self._tracker_session = DeckTrackingSession(self._deck_tracker, self.catalog, "dungeon")
+        self._tracker_session = DeckTrackingSession(self._deck_tracker, self.catalog, self.settlement.mode)
         self._tracker_observer = HandObserver(self.backend, self._tracker_session.candidate_catalog())
         self._tracker_session.publish("waiting", "新对局：等待确认起手")
 
@@ -295,10 +314,17 @@ class BattleRunner:
         return BattleOutcome.UNKNOWN
 
     def _recognize_outcome(self, frame) -> BattleOutcome | None:
-        if self.backend.verify(BATTLE_VICTORY, frame):
-            return BattleOutcome.VICTORY
-        if self.backend.verify(BATTLE_DEFEAT, frame):
-            return BattleOutcome.DEFEAT
+        won = self.backend.verify(self.settlement.victory, frame)
+        lost = self.backend.verify(self.settlement.defeat, frame)
+        if won and lost:
+            return BattleOutcome.UNKNOWN
+        if won or lost:
+            return BattleOutcome.VICTORY if won else BattleOutcome.DEFEAT
+        if (self.settlement.mode == "dungeon" and self.backend.verify(DUNGEON_RETURN, frame)
+                and self.backend.verify(DUNGEON_REPLAY, frame)):
+            # The generic result page (including +0 silver) proves only that
+            # the match ended. Daily objectives can still have advanced.
+            return BattleOutcome.SETTLED
         return None
 
     @staticmethod
@@ -309,7 +335,7 @@ class BattleRunner:
     ) -> bool:
         if previous_maximum is None:
             # 允许从用户已操作过一部分的己方回合中途接管。
-            return 0 <= current <= maximum
+            return 0 <= current <= maximum + 1
         if previous_maximum < 10:
             return maximum > previous_maximum and current == maximum
         return current == maximum == 10
@@ -317,28 +343,47 @@ class BattleRunner:
     def _execute_turn(self) -> BattleOutcome | None:
         self._hand_expanded = False
         self._turn_followers = None
-        self._try_use_extra_energy()
-        if self.policy.profile.attack.resume_play:
-            return self._execute_interleaved_turn()
-        if self.policy.profile.evolution.enabled and self.policy.profile.evolution.after_play:
-            board = self.backend.observe_board_state()
-            if board is not None:
-                self._turn_followers = [(None, True) for _ in range(board.ally_count)]
-            self._play_cards()
-            self._try_evolve_after_play()
+        session = _TurnSession(self.policy.profile.safety.max_actions_per_turn)
+        self._turn_session = session
+        try:
+            if self._try_use_extra_energy():
+                session.remaining_actions -= 1
+            if self.policy.profile.attack.resume_play:
+                return self._execute_interleaved_turn(session)
+            evolution = self.policy.profile.evolution
+            if evolution.enabled and evolution.after_play:
+                board = self.backend.observe_board_state()
+                if board is not None:
+                    self._turn_followers = [(None, True) for _ in range(board.ally_count)]
+            elif evolution.enabled and session.remaining_actions > 0:
+                session.evolved = self._try_evolve_existing_follower()
+                if session.evolved:
+                    session.remaining_actions -= 1
+                    if self._current_outcome() is not None:
+                        return session.outcome
+
+            played = self._play_cards() if session.remaining_actions > 0 else ()
+            if session.outcome is not None:
+                return session.outcome
+            if evolution.enabled and not session.evolved and session.remaining_actions > 0:
+                session.evolved = (self._try_evolve_after_play() if evolution.after_play
+                                   else self._try_evolve_played_followers(played))
+                if session.evolved:
+                    session.remaining_actions -= 1
+            if self._current_outcome() is None and session.remaining_actions > 0:
+                self._attack_phase()
+            return self._finish_turn(session)
+        finally:
+            self._turn_session = None
+            self._turn_attack_flags = None
             self._turn_followers = None
-            self._attack_phase()
-            return
-        evolved = False
-        if self.policy.profile.evolution.enabled:
-            evolved = self._try_evolve_existing_follower()
 
-        played_followers = self._play_cards()
-        if self.policy.profile.evolution.enabled and not evolved:
-            self._try_evolve_played_followers(played_followers)
-
-        self._attack_phase()
-        return None
+    def _finish_turn(self, session: _TurnSession) -> BattleOutcome | None:
+        outcome = self._current_outcome()
+        if outcome is None and session.deferred_hand and not self.backend.is_stopping():
+            self._sync_tracker(self._observe_hand(0))
+            return self._current_outcome()
+        return outcome
 
     def _try_use_extra_energy(self) -> bool:
         """快梦在回合开始时使用亮起的额外能量；后续出牌重新读能量。"""
@@ -352,6 +397,9 @@ class BattleRunner:
         before = self.backend.read_energy_points()
         if before is None:
             return False
+        if before[0] > before[1]:
+            # Already toggled on, e.g. resuming a partially played turn.
+            return True
         if not self.backend.tap(*self.layout.fixed_point("extra_energy")):
             raise SolutionError("点击额外能量点失败")
         # 点击只发出一次；等待实际能量增加，避免动画期间使用旧费用规划。
@@ -374,47 +422,36 @@ class BattleRunner:
             self._turn_session.outcome = outcome
         return outcome
 
-    def _execute_interleaved_turn(self) -> BattleOutcome | None:
-        session = _TurnSession(self.policy.profile.safety.max_actions_per_turn)
-        self._turn_session = session
+    def _execute_interleaved_turn(self, session: _TurnSession) -> BattleOutcome | None:
         board = self.backend.observe_board_state()
         self._turn_followers = [(None, True) for _ in range(board.ally_count)] if board is not None else []
         self._turn_attack_flags = [True for _ in self._turn_followers]
+        evolution = self.policy.profile.evolution
         evolution_checked = False
-        try:
-            if self.policy.profile.evolution.enabled and not self.policy.profile.evolution.after_play:
-                session.evolved = self._try_evolve_existing_follower()
+        if evolution.enabled and not evolution.after_play and session.remaining_actions > 0:
+            session.evolved = self._try_evolve_existing_follower()
+            if session.evolved:
+                session.remaining_actions -= 1
+        while session.remaining_actions > 0:
+            if self.backend.is_stopping():
+                raise SolutionError("战斗已停止")
+            if self._current_outcome() is not None:
+                return session.outcome
+            played = self._play_cards()
+            if self._current_outcome() is not None:
+                return session.outcome
+            if session.remaining_actions <= 0:
+                break
+            if evolution.enabled and not session.evolved and (played or not evolution_checked):
+                session.evolved = self._try_evolve_after_play()
+                evolution_checked = True
                 if session.evolved:
                     session.remaining_actions -= 1
-            while session.remaining_actions > 0:
-                if self.backend.is_stopping():
-                    raise SolutionError("战斗已停止")
-                outcome = self._current_outcome()
-                if outcome is not None:
-                    return outcome
-                played = self._play_cards()
-                outcome = self._current_outcome()
-                if outcome is not None:
-                    return outcome
-                if session.remaining_actions <= 0:
-                    break
-                if self.policy.profile.evolution.enabled and not session.evolved and (played or not evolution_checked):
-                    session.evolved = self._try_evolve_after_play()
-                    evolution_checked = True
-                    if session.evolved:
-                        session.remaining_actions -= 1
-                if session.remaining_actions <= 0 or not self._attack_phase(one_action=True):
-                    break
-            outcome = self._current_outcome()
-            if outcome is None and session.deferred_hand and not self.backend.is_stopping():
-                # At zero energy and without registered zero-cost candidates,
-                # defer tracking-only expansion until attacks have finished.
-                self._sync_tracker(self._observe_hand(0))
-            return outcome
-        finally:
-            self._turn_session = None
-            self._turn_attack_flags = None
-            self._turn_followers = None
+                    if self._current_outcome() is not None:
+                        return session.outcome
+            if session.remaining_actions <= 0 or not self._attack_phase(one_action=True):
+                break
+        return self._finish_turn(session)
 
     def _play_cards(self) -> tuple[str, ...]:
         session = self._turn_session
@@ -767,6 +804,9 @@ class BattleRunner:
         observation_failures = 0
         policy = self.policy.profile.attack
         while pending:
+            if self._turn_session is not None:
+                if self._turn_session.remaining_actions <= 0 or self._current_outcome() is not None:
+                    return performed
             board = self.backend.observe_board_state(
                 include_attacks=policy.attacker_order != "left_to_right",
                 attack_indexes=tuple(sorted(pending)),

@@ -53,7 +53,8 @@ public sealed class AutomationService : IDisposable
         int battleCount = 1,
         string? deckCode = null,
         CancellationToken cancellationToken = default,
-        string? dailyTasks = null,
+        DailyQueue? dailyQueue = null,
+        string[]? batch = null,
         Action<DailyEvent>? onDaily = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -102,8 +103,21 @@ public sealed class AutomationService : IDisposable
         var daily = category == "daily";
         if (daily)
         {
-            startInfo.ArgumentList.Add(dailyTasks is null ? "--preset" : "--daily-tasks");
-            startInfo.ArgumentList.Add(dailyTasks ?? solutionId);
+            if (dailyQueue is null || !dailyQueue.Valid() || dailyQueue.Tasks.Length == 0)
+                throw new ArgumentException("请选择有效的日常任务。");
+            startInfo.ArgumentList.Add("--daily-tasks");
+            startInfo.ArgumentList.Add(string.Join(",", dailyQueue.Tasks));
+            startInfo.ArgumentList.Add("--refresh-strategy");
+            startInfo.ArgumentList.Add(dailyQueue.RefreshStrategy);
+            startInfo.ArgumentList.Add("--max-matches");
+            startInfo.ArgumentList.Add(dailyQueue.MaxMatches.ToString());
+            startInfo.ArgumentList.Add("--run-minutes");
+            startInfo.ArgumentList.Add(dailyQueue.RunMinutes.ToString());
+        }
+        else if (batch is not null)
+        {
+            startInfo.ArgumentList.Add("--batch");
+            startInfo.ArgumentList.Add(string.Join(",", batch));
         }
         else if (string.Equals(category, "dungeon", StringComparison.OrdinalIgnoreCase))
         {
@@ -129,7 +143,7 @@ public sealed class AutomationService : IDisposable
         {
             startInfo.ArgumentList.Add("--save-draw");
         }
-        if (!daily && !string.IsNullOrWhiteSpace(deckCode))
+        if (!daily && batch is null && !string.IsNullOrWhiteSpace(deckCode))
         {
             startInfo.ArgumentList.Add("--deck-code");
             startInfo.ArgumentList.Add(deckCode);

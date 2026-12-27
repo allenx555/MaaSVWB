@@ -1,1 +1,1 @@
-"""Non-combat daily tasks."""
+"""Daily observations, planning and bounded execution."""

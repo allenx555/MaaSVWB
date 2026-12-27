@@ -35,6 +35,8 @@ class Mission:
     mode: str = "unknown"
     confidence: float = 0
     button: Point | None = None
+    change: Point | None = None
+    coins: int | None = None
 
 
 @dataclass(frozen=True)
@@ -46,17 +48,18 @@ class Screen:
     missions: tuple[Mission, ...] = ()
     status: str = ""
     button: Point | None = None
+    options: tuple[tuple[str, Point], ...] = ()
 
     def signature(self):
         # Scores and coordinates jitter. Compare intent, not exact OCR rectangles.
-        return (self.page, self.account, self.status, self.button is not None,
-                tuple((m.label, m.state, m.current, m.total) for m in self.missions))
+        return (self.page, self.account, self.status, self.button is not None, self.options,
+                tuple((m.label, m.state, m.current, m.total, m.coins, m.confidence >= 0.95) for m in self.missions))
 
     def agrees_with(self, other: Screen) -> bool:
         if self.signature() != other.signature():
             return False
-        first = [self.button, *(m.button for m in self.missions)]
-        second = [other.button, *(m.button for m in other.missions)]
+        first = [self.button, *(m.button for m in self.missions), *(m.change for m in self.missions)]
+        second = [other.button, *(m.button for m in other.missions), *(m.change for m in other.missions)]
         return all(a == b or (a is not None and b is not None and dist(a, b) <= 8)
                    for a, b in zip(first, second))
 
@@ -67,24 +70,38 @@ def unique_button(words: list[Word], labels: set[str]) -> Point | None:
 
 
 def read_mission(words: list[Word]) -> Mission:
+    words = sorted((w for w in words if not w.text.startswith("离下一个任务更新还有")),
+                   key=lambda w: (w.center[1], w.center[0]))
+    # The live card puts progress above the title, then a reward preview
+    # and two independent controls. Never use the challenge link for routing.
+    controls = {"领取", "领取奖励", "已领取", "已领取奖励", "完成", "已完成", "变更", "更换"}
+    amounts = [int(m[1]) for w in words if w.score >= 0.95 and 340 <= w.center[1] <= 410
+               and (m := re.fullmatch(r"(\d{1,3})金币", w.text))]
+    coins = amounts[0] if len(amounts) == 1 else None
+    if any(w.text.startswith("进度") and w.center[1] < 190 for w in words):
+        words = [w for w in words if w.center[1] < 248 or w.text in controls
+                 or re.search("消耗|消费|确认|购买|钻石|重置|付费|变更券", w.text)]
     confidence = min((w.score for w in words), default=0)
     text = [w.text for w in words]
     if text == ["完成"]:
         return Mission("完成", "complete", confidence=confidence)
     if text in (["已领取"], ["已领取奖励"]):
         return Mission("已领取", "claimed", confidence=confidence)
-    controls = {"领取", "领取奖励", "已领取", "已领取奖励", "完成", "已完成", "变更", "更换"}
-    progress = [m for t in text if (m := re.fullmatch(r"(\d{1,3})/(\d{1,3})", t))]
-    title = "".join(t for t in text if t not in controls and not re.fullmatch(r"[\d/]+", t))
+    pattern = r"(?:进度[:：]?)?(\d{1,3})/(\d{1,3})"
+    progress = [m for t in text if (m := re.fullmatch(pattern, t))]
+    title = "".join(t for t in text if t not in controls | {"进度", "挑战"} and not re.fullmatch(pattern, t))
     title = re.sub(r"\d{7,}", "…", title)[:80]
     unknown = Mission(title or "内容未识别", "unknown", confidence=confidence)
-    if not title or len(progress) != 1 or not re.search(r"对战|胜利|使用|完成|进行|获胜|卡包|造成|破坏", title):
+    if not title or len(progress) != 1 or not re.search(r"对战|胜利|使用|完成|进行|获胜|卡包|造成|破坏|通关|练习|地城|Quest|进化|抽|胜场", title):
         return unknown
     current, total = map(int, progress[0].groups())
     if not 0 <= current <= total or not total:
         return unknown
-    mode = ("pvp" if re.search("阶位|自由对战|房间对战|匹配", title)
-            else "solo" if re.search("单人|练习", title) else "unknown")
+    mode = ("pvp" if re.search("随机对战|阶位|自由对战|房间|匹配|好友|竞技场|玩家|排位|对人|公会", title)
+            else "practice" if "练习" in title else "dungeon" if "地城" in title
+            else "quest" if re.search("Quest|单人任务", title)
+            else "solo" if "单人" in title else "battle" if re.search("使用|进化|对战|胜利|获胜|造成|破坏|抽|胜场", title)
+            else "unknown")
     button = unique_button(words, {"领取", "领取奖励"})
     state = "manual"
     if current == total:
@@ -98,7 +115,31 @@ def read_mission(words: list[Word]) -> Mission:
             return unknown
     elif set(text) & (controls - {"变更", "更换"}):
         return unknown
-    return Mission(title, state, digest(f"{title}/{total}"), current, total, mode, confidence, button)
+    change = unique_button([w for w in words if 505 <= w.center[1] <= 550], {"变更"})
+    return Mission(title, state, digest(f"{title}/{total}"), current, total, mode, confidence, button, change, coins)
+
+
+def park_key_status(words: list[Word], card: Point, active: bool) -> tuple[str, Point | None]:
+    """Only the upper daily card. The second key requires a multiplayer match."""
+    labels = [w.text for w in words if w.score >= 0.95]
+    if (labels.count("进入乐园") != 1 or labels.count("宝箱钥匙1把") != 1
+            or any(re.search("对战|宝箱开启|开启宝箱|购买|消耗|支付|兑换|钻石", w.text) for w in words)):
+        return "unknown", None
+    progress = [s for s in labels if s.startswith("进度")]
+    if progress == ["进度0/1"]:
+        return "visit", None
+    if progress != ["进度1/1"] or any("前往" in w.text for w in words):
+        return "unknown", None
+    if any(re.fullmatch(r"[✓✔√]?(?:已?完成|已领取)", w.text) and w.score >= 0.8 for w in words):
+        return "done", None
+    claim = unique_button(words, {"领取", "领取奖励"})
+    if claim:
+        return "claimable", claim
+    # The card itself can be tapped. Require a bright active card and a
+    # complete, unambiguous read so a missing checkmark cannot cause a click.
+    if active and len(words) == len(labels) == 3:
+        return "claimable", card
+    return "unknown", None
 
 
 class Reader:
@@ -107,7 +148,8 @@ class Reader:
         self.regions = self.layout.regions
         self.points = self.layout.fixed
 
-    def read(self, words: Iterable[Word], frame: int, captured: float, nav_lit: bool) -> Screen:
+    def read(self, words: Iterable[Word], frame: int, captured: float, nav_lit: bool,
+             park_card_active: bool = False) -> Screen:
         all_words = [w for w in words if w.text]
 
         def region(key: str, minimum: float = 0.84) -> list[Word]:
@@ -126,10 +168,89 @@ class Reader:
             return Screen(page, frame, captured, account, missions, status, button)
 
         middle = "".join(w.text for w in region("dialog_text", 0.5) + region("dialog_action", 0.5))
+        danger = re.search("购买|消费|支付|钥匙|卡包券|钻石|消耗|匹配|阶位|房间|未开放|已结束|付费|金币|水晶|变更券", middle)
         if re.search("账号验证|安全验证|重新登录|验证码|确认购买|是否|确定要|网络异常|连接失败|发生错误", middle):
             return screen("blocked")
         actions = region("dialog_action", 0.45)
+        if (has("title", "任务") and has("park_tasks_tab", "乐园任务")
+                and has("park_daily_header", "每日任务") and not re.search("取消|确认|关闭|消耗|购买", middle)):
+            status, point = park_key_status(region("park_daily_entry", 0.4), self.points["park_entry_card"],
+                                            park_card_active)
+            return screen("park_tasks", status, point)
+        if (nav_lit and has("title", "影之诗乐园") and has("nav_park", "乐园")
+                and has("nav_home", "主界面") and has("park_lobby_header", "广场一览")
+                and not re.search("取消|确认|关闭|购买|消耗|退出", middle)):
+            point = unique_button(region("park_lobby_header"), {"乐园任务"})
+            ready = has("park_plaza_label", "广场") or (
+                has("solo_options", "公会休闲区") and has("solo_options", "私人"))
+            return screen("park_lobby", "ready" if ready else "loading", point)
+        if (has("dialog_title", "获得奖励|获得道具|领取奖励") and has("dialog_text", "宝箱钥匙(?:[×xX]?1把?)?")
+                and not re.search("消耗|购买|支付|兑换|钻石|取消|开启宝箱", middle)):
+            return screen("park_receipt", "received", unique_button(actions, {"好的", "关闭"}))
+        if not nav_lit and has("dialog_title", "变更任务|任务变更") and not danger:
+            change = unique_button(actions, {"免费变更"})
+            if change:
+                return screen("change_dialog", "free", change)
+        if (not nav_lit and has("dialog_title", "(每日)?登录奖励")
+                and has("dialog_text", "获取今天的免费卡包吧[！!]") and not danger):
+            return screen("login", "pack_link", unique_button(actions, {"立刻前往"}))
+        if has("title", "购买卡包") and has("details", "详情"):
+            offers = region("pack_actions", 0.3)
+            if (nav_lit and len(offers) == 2 and unique_button(offers, {"登录奖励"})
+                    and unique_button(offers, {"免费购买"}) and not re.search("取消|确认|消耗|钻石|卡包券", middle)):
+                return screen("packs", "login_pack", unique_button(offers, {"免费购买"}))
+            if (not nav_lit and has("dialog_title", "购买卡包")
+                    and any(w.score >= 0.97 and re.fullmatch("可以免费购买1包[一-龥·]{2,16}卡包。", w.text)
+                            for w in region("dialog_text"))
+                    and not re.search("支付|消费|消耗|钻石|水晶|金币|卡包券|收费|付费|扣除|兑换", middle)
+                    and len(offers) == 1):
+                return screen("login_pack_confirm", "free_one", unique_button(offers, {"免费购买"}))
+        if (has("pack_animation", "心?点击心?") and not has("nav_home", "主界面")
+                and not has("nav_shop", "商店") and not danger):
+            return screen("pack_animation", "skip", self.points["skip_pack_animation"])
+        if not nav_lit and has("deck_title", "获得卡牌") and not danger:
+            return screen("login_pack_result", "received", unique_button(region("pack_animation"), {"好的"}))
+        if (has("dialog_title", "返回主界面") and has("dialog_text", "要退出影之诗乐园并返回主界面吗[?？]")
+                and has("dialog_action", "取消") and not danger):
+            return screen("park_exit", "confirm_home", unique_button(actions, {"返回主界面"}))
+        if has("park_footer", "主界面菜单") and has("park_footer", "其他菜单"):
+            return screen("park_menu", "exit", unique_button(region("park_footer"), {"返回主界面"}))
+        if (has("park_header", "消息") and has("park_header", "乐园任务")
+                and has("park_header", "对战入口") and not re.search("取消|确认|关闭|退出", middle)):
+            return screen("park", "menu", unique_button(region("park_header"), {"乐园任务"}))
         close = unique_button(actions, {"关闭", "返回主页"})
+        if not nav_lit and not danger:
+            if has("deck_title", "选择牌组[·・]?地城试炼"):
+                row = region("deck_row", 0.5)
+                decks = [w for w in row if w.score >= 0.85 and re.fullmatch(r"梦[魇魔](?:\(\d+\))?", w.text)
+                         and not any(abs(w.center[0] - other.center[0]) < 170 and
+                                     re.search("未持有|不足|不可|无法", other.text) for other in row)]
+                if len(decks) == 1:
+                    return screen("deck_choice", "usable", decks[0].center)
+            if (has("deck_title", "确认牌组") and has("dialog_text", "使用以下牌组进行对战。?")
+                    and has("deck_row", r"梦[魇魔](?:\(\d+\))?") and has("deck_buttons", "取消")):
+                return screen("deck_confirm", "ready", unique_button(region("deck_buttons"), {"决定"}))
+        if has("title", "地城试炼") and has("nav_solo", "单人模式"):
+            if danger or re.search("确认|取消|关闭|注意事项|公告|维护中|重新连接", middle):
+                return screen("blocked")
+            if not has("floor", "第1层"):
+                return screen("unknown")
+            if has("selected_stage", "关卡1") and has("solo_options", "通关奖励"):
+                return screen("stage", "ready", unique_button(region("dungeon_challenge"), {"挑战"}))
+            if nav_lit and has("first_stage", "关卡1") and not has("first_stage", ".*解锁.*"):
+                return screen("dungeon", "ready", self.points["dungeon_first"])
+            return screen("unknown")
+        for mode, names in (("practice", {"练习", "练习对战"}), ("quest", {"单人任务", "Quest"}),
+                            ("dungeon", {"地城试炼"})):
+            if not nav_lit and mode != "dungeon":
+                for status, suffix in (("victory", "胜利"), ("defeat", "失败")):
+                    if has("dialog_title", f"({'|'.join(sorted(names))}){suffix}"):
+                        return screen(mode + "_result", status, unique_button(actions, {"返回单人模式"}))
+            if nav_lit and any(w.text in names for w in region("title")):
+                if re.search("购买|消费|支付|钥匙|卡包券|钻石|消耗|匹配|阶位|房间|未开放|已结束", middle):
+                    return screen(mode, "unavailable")
+                button = unique_button(actions, {"免费挑战", "免费开始"})
+                return screen(mode, "free" if button else "unknown", button)
         if not nav_lit:
             if re.search("消耗|消费|购买|钻石|支付|兑换|卡包券|取消|确认|充值", middle):
                 return screen("blocked")
@@ -151,6 +272,20 @@ class Reader:
         if has("title", "任务") and has("regular", "常规") and has("refresh", "离下一个任务更新还有.*"):
             missions = tuple(read_mission(region(f"mission_{i}")) for i in range(1, 4))
             return screen("missions", missions=missions)
+        if has("title", "单人模式"):
+            computer = unique_button(region("computer"), {"电脑对战", "电脑對战"})
+            if computer and has("nav_solo", "单人模式"):
+                return screen("solo", "computer", computer)
+            options = []
+            for key, labels in (("practice", {"练习", "练习对战"}), ("quest", {"单人任务", "Quest"}),
+                                ("dungeon", {"地城试炼"})):
+                point = unique_button(region("solo_options"), labels)
+                if point:
+                    options.append((key, point))
+            if options:
+                return Screen("solo", frame, captured, account, options=tuple(options))
+        if has("title", "电脑[对對]战") and has("nav_solo", "单人模式") and not danger:
+            return screen("computer", "dungeon", unique_button(region("dungeon_option"), {"地城试炼"}))
         if has("title", "商店") and has("shop_packs", "购买卡包") and has("cosmetics", "装饰商店"):
             return screen("shop")
         if has("title", "购买卡包") and has("details", "详情"):

@@ -6,7 +6,7 @@ import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from typing import Callable, cast
 
 import numpy as np
 from maa.context import Context
@@ -47,10 +47,12 @@ class RecordedGesture:
 class MaaBackend:
     """把通用解法动作适配到 MaaFramework Controller。"""
 
-    def __init__(self, context: Context, layout: BoardLayout) -> None:
+    def __init__(self, context: Context, layout: BoardLayout, *,
+                 checkpoint: Callable[[], None] | None = None) -> None:
         self.context = context
         self.controller = context.tasker.controller
         self.layout = layout
+        self.checkpoint = checkpoint
 
     @staticmethod
     def _wait_success(job) -> bool:
@@ -118,6 +120,15 @@ class MaaBackend:
             results = getattr(detail, "all_results", ())
             result = results[0] if results else None
         text = getattr(result, "text", "")
+        if "+" in text or "＋" in text:
+            # The compact crop drops the first digit of e.g. 6+1 /6.
+            wide = self.recognize(CURRENT_ENERGY, {
+                CURRENT_ENERGY: {"roi": [1070, 408, 194, 45], "only_rec": False,
+                                 "expected": [r"\d+\s*[+＋]\s*1\s*/\s*\d+"]}
+            })
+            if not wide or not wide.hit:
+                return None
+            text = getattr(wide.best_result, "text", "")
         parsed = self._parse_energy_text(text)
         if parsed is None:
             LOGGER.warning("未能读取当前能量点: %r", text)
@@ -157,6 +168,12 @@ class MaaBackend:
     @staticmethod
     def _parse_energy_text(text: str) -> tuple[int, int] | None:
         normalized = text.translate(str.maketrans({"I": "1", "l": "1", "|": "/"}))
+        if "+" in normalized or "＋" in normalized:
+            bonus = re.fullmatch(r"(?:能量点)?(\d+)\s*[+＋]\s*1\s*/\s*(\d+)", normalized.strip())
+            if bonus and 1 <= int(bonus[1]) == int(bonus[2]) <= 10:
+                # Effective spendable energy for this turn only.
+                return int(bonus[1]) + 1, int(bonus[2])
+            return None
         match = re.search(r"(\d+)\s*/\s*(\d+)", normalized)
         candidates: list[tuple[int, int]] = []
         if match is not None:
@@ -209,6 +226,11 @@ class MaaBackend:
             & (blue > red * 1.15)
             & (blue > green * 1.05)
         )
+        # On the blue dungeon board the background alone can saturate the
+        # attack colour mask. Use the paired red defence badge in that case.
+        blue_board = stat_pixels.mean() > 0.25
+        if blue_board:
+            stat_pixels = (red > 100) & (red > green * 1.38) & (red > blue * 1.3)
         histogram = np.count_nonzero(stat_pixels, axis=0).astype(np.float32)
         score = np.convolve(histogram, np.ones(17, dtype=np.float32), mode="same")
 
@@ -217,7 +239,8 @@ class MaaBackend:
             x = int(np.argmax(score))
             if score[x] < 420:
                 break
-            peaks.append(x + region_x)
+            # The two badges straddle the follower centre by about 46 px.
+            peaks.append(x + region_x - (92 if blue_board else 0))
             score[max(0, x - 75) : min(len(score), x + 76)] = 0
         peaks.sort()
         if not peaks:
@@ -653,6 +676,8 @@ class MaaBackend:
         return False
 
     def is_stopping(self) -> bool:
+        if self.checkpoint:
+            self.checkpoint()
         try:
             return bool(self.context.tasker.stopping)
         except (AttributeError, RuntimeError):

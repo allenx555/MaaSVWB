@@ -4,6 +4,7 @@ import logging
 import os
 import sys
 import time
+from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
 
@@ -169,11 +170,15 @@ def run_solution(
     skip_completed: bool = False,
     reset_before_execute: bool = False,
     start_step: int = 1,
+    require_list: bool = False,
+    checkpoint: Callable[[], None] | None = None,
 ) -> bool:
     project_root = resolve_project_root()
     solution = _load_solution(project_root, solution_id)
     layout = _load_layout(project_root)
-    backend = MaaBackend(context, layout)
+    backend = MaaBackend(context, layout, checkpoint=checkpoint)
+    if require_list and solution.navigation is None:
+        raise SolutionError("批量解法缺少列表导航")
     list_node = PUZZLE_LIST
     list_label = "盘面解密"
     navigator = PuzzleNavigator(backend)
@@ -249,6 +254,8 @@ def run_solution(
                 raise SolutionError(f"未能在列表中识别{list_label}: {display_name}")
             time.sleep(solution.navigation.get("entry_wait_ms", 3500) / 1000)
         else:
+            if require_list:
+                raise SolutionError(f"批量执行前未确认{list_label}列表")
             LOGGER.info("当前不在%s列表，按已进入关卡继续", list_label)
 
         should_sync_opening = (

@@ -1,47 +1,70 @@
-# 日常检查
+# 每日任务
 
-打开已登录的中文客户端，设置横屏 1280 × 720，停在游戏主页。
-在 MaaSVWB 桌面端选择对应的 ADB 设备，打开「日常」，选择预设，点击「开始检查」。
+打开已登录的中文客户端，使用 1280 × 720 横屏，停在游戏主页。选择对应的设备，在「日常」页勾选要执行的项目，点击「开始日常」。
+用 ↑ 和 ↓ 调整顺序。勾选、顺序和高级选项自动保存在本机。点击行末「单项」可以只运行这一项，保留原来的勾选。
 
-- **只查任务**进入常规任务页，读取三个任务格，最后回到主页。
-- **快速日常**检查登录奖励提示、扫描任务、查看商店的卡包区，再复查奖励状态并回主页。
-- 点击行末「单项」可单独检查该项。检查任务奖励时会自动先扫描任务。
-- 勾选和调整顺序后，输入名称并「另存预设」。登录奖励只能放在首项，任务领奖必须排在扫描之后。
-- 点击「停止运行」后取消后续操作，保留当前页面。遇到未知页面、遮罩、账号变化或验证提示时，先人工检查再重新启动。
+| 项目 | 安卓首次勾选 | 执行方式 |
+| --- | --- | --- |
+| 登录奖励 | 是 | 识别登录奖励提示，核对今日免费包入口。没有提示和领取证据时显示未确认 |
+| 每日免费包 | 是 | 核对登录奖励、免费 1 包和免费购买，开包后检查获得卡牌及免费入口消失。跳过付费和用券入口 |
+| 乐园广场每日钥匙 | 是 | 只处理「乐园任务 → 每日任务」上方的「进入乐园」。显示完成时跳过，进度 0/1 时进入广场，再看同一格 |
+| 完成每日任务 | 是 | 读取三个常规任务，按策略刷新，逐局通过地城推进。不再单独检查常规任务奖励 |
+| 地城试炼 | 否 | 每个游戏日完成一局，胜负均可。若每日任务已打过地城并确认结算，此项直接记为完成 |
 
-目前实机只执行上述页面导航。不会代领、开包、消耗卡包券或货币、重置目标或进入对战。
-登录弹窗、免费开包和领奖结果仍缺少当前客户端的完整实机样本，自动动作只做离线验证。
-MuMu 多屏环境下，桌面端的日常 Runner 根据影之诗所在显示屏截图和输入。
-检测到多屏但无法唯一定位时停止。通用 Maa UI 由宿主选择控制器。
+建议把「地城试炼」放在「完成每日任务」之后，确保当天即使没有可推进的任务也打一局。如果放在前面，后面的每日任务仍可能为未达成的目标继续打地城。
 
-## 如何看结果
+## 完成每日任务的高级选项
 
-「运行结果」列出本轮各项是否有充分证据。「游戏内常规任务」单独显示目标完成数和需手动处理的项目。
-例如三格都显示「完成」时，只查任务可以成功，快速日常仍可能显示「部分项目未确认」。
-没有登录弹窗无法证明已领。「1 天 1 次」可能需要钻石，不能据此判断免费资格。
+| 刷新策略 | 命令行参数值 | 无强制随机对战任务时 |
+| --- | --- | --- |
+| 只变更强制随机对战任务（默认） | `random_only` | 保留变更次数 |
+| 不变更任务 | `never` | 任何时候都不刷新 |
+| 优先随机对战，其次未开始的胜场任务 | `random_then_win` | 选择进度为零的普通胜场目标 |
+| 优先随机对战，其次未开始的 70 金币任务 | `random_then_low` | 选择进度为零、奖励明确为 70 金币的可推进目标 |
 
-桌面端显示最近一次有结束记录的结果和时间。切换预设不会改变上次结果。
-本地数据位于 `%APPDATA%\MaaSVWB\`，包括自定义预设 `routines\user_*.json`、
-运行记录 `daily.sqlite3` 和桌面摘要 `daily-last.json`。
-不要在运行中删除数据库。日常日志按客户端 ID 的摘要和游戏日区分账号，当前以北京时间 04:00 为日界。
-调试截图和框架日志可能包含游戏 ID，请先脱敏再分享。
+每天至多尝试一次变更。刷新后仍要求随机对战的目标会跳过。没有多人对战路径。
+地城局数上限默认为 3 局，可选 1～10 局。整轮时限默认 30 分钟，可选 1～30 分钟。选中的两个地城相关项目共享本轮局数。
+每局结束后按任务内容核对进度，失败也计算实际增长。再次读取仍无进展就停止自动刷局。见[常规任务对照](daily-missions.md)。
+
+## 乐园广场每日钥匙
+
+从「影之诗乐园」打开「乐园任务」，只认右侧第一格「进入乐园」和「宝箱钥匙 1 把」。进度达到 1/1 时，优先使用明确的领取按钮，或点已确认亮起的同一格。
+不点下方对战任务和每周任务，不开宝箱。点击后需再次看到该格显示「完成」。证据不足时保留未确认，不重复点击。
+已在 MuMu 核对广场内外的任务入口、手动领过的完成状态和返回主页路径。领取前状态及领奖弹窗目前仅做过离线回放。
+
+## 结果与停止
+
+「运行结果」显示各项结论，「游戏内常规任务」显示目标进度、跳过项和未知项。
+点击「停止运行」会取消后续操作并保留当前页面。遇到未知弹窗、账号变化、验证提示或新手引导时请手动处理。
+MuMu 有多个显示屏时，安卓日常只对唯一定位到的游戏显示屏操作。通用 Maa 界面由宿主选择控制器。
+
+安卓端本地数据位于 `%APPDATA%\MaaSVWB\`。列表和选项保存在 `daily-queue.json`，最近结果在 `daily-last.json`，每轮结果在 `results\<run_id>.json`。
+`daily.sqlite3` 按账号摘要和游戏日记录领取、刷新及地城结算。当前以北京时间 04:00 为界。请勿在运行中删除数据库。
+调试截图和框架日志可能含有账号信息，分享前请脱敏。
+
+## 定时运行
+
+安卓「日常」页展开「Windows 定时计划」，点击「新建」，填写 24 小时时间、星期、固定 UTC 时差和补跑窗口，再点击「保存并启用」。
+星期 `12345` 表示周一至周五，时差 `480` 表示北京时间，补跑窗口 `0` 只允许计划所在分钟触发。
+保存时会记录当前勾选顺序、高级选项和设备，使用执行器的完整路径。此后修改手动列表不会改动已有计划。
+编辑计划时可点「载入列表」恢复其设置，重新保存时使用当前列表和设备。停用不打断已开始的任务。
+
+计划保存在 `schedules\schedule_*.json`。旧计划仍按原配置读取，兼容原只读扫描，移除已撤下的奖励复查。重新保存后按新列表执行。
+执行时需已登录 Windows，模拟器和游戏已准备好。同一时段只触发一次，设备忙也会消耗这次触发。可按 `schedule_id`、`scheduled_for` 和 `run_id` 检查结果。
 
 ## 命令行
 
 在源码根目录用 PowerShell 执行。多台设备时追加 `--serial` 指定目标，必要时用 `--adb` 指定程序路径。
-省略 `--execute` 时只连接并保存截图。
+省略 `--execute` 时只连接并保存截图。执行时不传 `--daily-tasks` 使用[任务目录](../../assets/catalog/automation_tasks.json)中的默认项。桌面端会显式传递勾选的项目和顺序。
 
 ```powershell
-.\.venv\Scripts\python.exe tools/run_android.py --task daily --preset scan --execute
-.\.venv\Scripts\python.exe tools/run_android.py --task daily --preset quick --execute
-.\.venv\Scripts\python.exe tools/run_android.py --task daily --daily-tasks daily_free_pack --execute
-.\.venv\Scripts\python.exe tools/run_android.py --task daily --daily-tasks scan_missions,claim_missions --execute
+.\.venv\Scripts\python.exe tools/run_android.py --task daily --execute
+.\.venv\Scripts\python.exe tools/run_android.py --task daily --daily-tasks advance_solo_missions,dungeon_once --refresh-strategy random_only --max-matches 3 --run-minutes 30 --execute
+.\.venv\Scripts\python.exe tools/run_android.py --task daily --daily-tasks park_key --execute
 ```
 
-`--preset` 也接受用户预设文件名去掉 `.json` 后的 ID。任务清单见
-[automation_tasks.json](../../assets/catalog/automation_tasks.json)。
-预设默认运行上限 5 分钟、页面补读 2 次、结束时回主页。自定义预设可设置
-`run_minutes`（1～30）、`recovery_attempts`（0～5）和 `finish`（`home` 或 `stay`）。
+`--task daily --schedule <计划 ID> --execute` 使用已保存计划，不能另传设备、任务或高级选项。
+盘面解密及教程批量入口使用 `--task puzzle` 或 `--task tutorial` 加 `--batch ID1,ID2 --execute`。请停在相应列表，单轮只连接一次。
 
 退出码 0 代表所选项目已核实，2 代表部分未确认，3 代表需要人工检查，1 代表执行故障，130 代表用户停止。
 外部调用方应同时检查本轮 `run_finished` 及其 `items`。缺失终态时保留为未确认。
@@ -51,11 +74,11 @@ MuMu 多屏环境下，桌面端的日常 Runner 根据影之诗所在显示屏�
 下面的命令只读取脱敏 OCR 样例，不发现设备、不连接 ADB，也不写入正式运行记录。
 
 ```powershell
-.\.venv\Scripts\python.exe tools/run_android.py --task daily --preset scan --plan-only tests/fixtures/daily_scan.json
+.\.venv\Scripts\python.exe tools/run_android.py --task daily --plan-only tests/fixtures/daily_scan.json
 .\.venv\Scripts\python.exe -m unittest tests.test_daily
 ```
 
 回放文件的 `steps` 按页面排列。每项包含 `ocr`（矩形、置信度、文字）、`nav_lit`（底栏高亮）、
 `expect`（下一次预期动作）以及可选的 `point`。最后一页不配置动作。
-自动领奖、断线和免费包样例是模拟输入。回放通过只能证明流程逻辑，实机验收范围见
+单局回放还可指定 `expect` 为 `play_dungeon`、`mode` 为 `dungeon`、`outcome` 为 `victory`、`defeat` 或 `settled`。回放通过只能证明流程逻辑，实机验收范围见
 [架构与验收记录](develop/daily-architecture.md)。

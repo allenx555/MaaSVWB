@@ -13,12 +13,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "agent"), str(ROOT / "tools")]
 
 from daily.observation import Reader
-from daily.tasks import HANDLERS, execute_daily
+from daily.planner import candidates, choose_refresh, forced_random
+from daily.tasks import DailyTasks, HANDLERS, execute_daily
 from routine.config import Catalog
 from routine.journal import Blocked, Journal, device_lock, digest
 from routine.runner import RoutineRunner
 from runtime.game_display import locate_display
 from runtime.navigation import LiveScreen, Navigator, Replay
+from runtime.solo import enter_dungeon
 import run_android
 
 SAMPLE = ROOT / "tests" / "fixtures" / "daily_scan.json"
@@ -47,6 +49,36 @@ def goal(x, title, status="领取", progress="2/2"):
     return [word(x, 180, title), word(x, 300, progress), word(x, 440, status)]
 
 
+def card(x, title, progress, score=1.0):
+    return [word(x-82, 159, "进度 " + progress, score), word(x, 214, title),
+            word(x, 259, "奖励"), word(x, 378, "70金币"), word(x, 403, "乙太50个"),
+            word(x, 462, "挑战"), word(x, 531, "变更")]
+
+
+def battle(cards, outcome="defeat"):
+    return dict(step("missions", "play_dungeon", cards), mode="dungeon", outcome=outcome)
+
+
+def lobby(expect):
+    return step("home", expect, [word(99, 53, "影之诗乐园"), word(1009, 681, "乐园"),
+                                 word(750, 91, "广场一览"), word(968, 92, "乐园任务"), word(639, 505, "广场")])
+
+
+def plaza(expect):
+    return step("home", expect, [word(1000, 93, "消息"), word(1129, 91, "乐园任务"),
+                                 word(1200, 142, "对战入口")], lit=False)
+
+
+def park_card(expect=None, state="完成", progress="1/1", active=False, extra=()):
+    upper = [word(120, 52, "任务"), word(100, 135, "乐园任务"), word(1000, 201, "每日任务"),
+             word(998, 243, "进度" + progress), word(987, 268, "进入乐园"), word(1149, 331, "宝箱钥匙1把")]
+    if state:
+        upper.append(word(1060, 362, state))
+    # The lower card must never be eligible, even when it offers a key too.
+    decoy = [word(1090, 429, "在乐园进行对战"), word(1123, 485, "宝箱钥匙1把"), word(1090, 521, "领取")]
+    return dict(step("home", expect, upper + decoy + list(extra), lit=False), park_card_active=active)
+
+
 class DailyTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -63,8 +95,8 @@ class DailyTests(unittest.TestCase):
     def capture(self, name, message, **data):
         self.events.append(dict(event=name, message=message, **data))
 
-    def play(self, selection, steps, *, stop=None, code=0):
-        plan = self.catalog.resolve("scan", selection)
+    def play(self, selection, steps, *, stop=None, code=0, **options):
+        plan = self.catalog.queue({"tasks": selection.split(","), **options})
         io = Replay(self.reader, steps)
         with closing(Journal(self.folder, plan, "test")) as journal:
             run = RoutineRunner(plan, journal, stop or (lambda: self.stop), replay=True)
@@ -77,13 +109,21 @@ class DailyTests(unittest.TestCase):
             self.assertEqual(list(run.results), list(plan.tasks))
             return run, io
 
-    def test_catalog_whitelist_version_dependencies_and_user_ids(self):
-        self.assertEqual(self.catalog.resolve("scan", "claim_missions").tasks,
-                         ("scan_missions", "claim_missions"))
-        for invalid in ("", "tracker", "scan_missions,scan_missions", "claim_missions,scan_missions",
-                        "daily_free_pack,login_rewards"):
+    def test_catalog_order_options_and_legacy_user_ids(self):
+        self.assertEqual(self.catalog.defaults,
+                         ("login_rewards", "daily_free_pack", "park_key", "advance_solo_missions"))
+        self.assertEqual(self.catalog.resolve("queue").refresh_strategy, "random_only")
+        self.assertEqual(self.catalog.resolve("queue", "daily_free_pack,login_rewards").tasks,
+                         ("daily_free_pack", "login_rewards"))
+        self.assertFalse(self.catalog.resolve("quick").open_login_pack)
+        for invalid in ("", "tracker", "scan_missions,scan_missions", "claim_missions",
+                        "advance_solo_missions,scan_missions", "park_key,park_key"):
             with self.assertRaises(ValueError):
-                self.catalog.resolve("quick", invalid)
+                self.catalog.resolve("queue", invalid)
+        for options in ({"refresh_strategy": "random"}, {"max_matches": True}, {"max_matches": 11},
+                        {"run_minutes": 31}, {"open_login_pack": True}, {"allowed_modes": ["practice"]}):
+            with self.assertRaises(ValueError):
+                self.catalog.queue({"tasks": ["advance_solo_missions"], **options})
         for invalid_config in ({"run_minutes": 0}, {"recovery_attempts": True}, {"finish": "battle"},
                                {"paid": True}, {"tasks": ["claim_missions"]}):
             with self.assertRaises(ValueError):
@@ -146,10 +186,8 @@ class DailyTests(unittest.TestCase):
             step("pack_result", "close_pack_result", lit=False), step("packs", "home", used), step("home")
         ])
         self.assertEqual(io.actions.count("free_pack"), 1)
-        _, again = self.play("login_rewards,daily_free_pack", [
-            step("home", "shop"), step("shop", "packs"), step("packs", "home", free), step("home")
-        ])
-        self.assertEqual(again.actions, ["shop", "packs", "home"])
+        _, again = self.play("login_rewards,daily_free_pack", [step("home")])
+        self.assertEqual(again.actions, [])
 
     def test_notice_login_receipt_and_pack_share_daily_eligibility(self):
         receipt = [word(600, 210, "今日登录奖励已领取"), word(635, 300, "今日免费卡包已开启"),
@@ -157,11 +195,10 @@ class DailyTests(unittest.TestCase):
         run, io = self.play("login_rewards,daily_free_pack", [
             step("notice", "close_notice", lit=False),
             step("login", "close_login", receipt, lit=False),
-            step("home", "shop"), step("shop", "packs"),
-            step("packs", "home", [word(1140, 547, "今日免费1包")]), step("home")
+            step("home")
         ])
         self.assertEqual(run.results["daily_free_pack"].reason, "already_opened")
-        self.assertEqual(io.actions, ["close_notice", "close_login", "shop", "packs", "home"])
+        self.assertEqual(io.actions, ["close_notice", "close_login"])
 
     def test_no_reward_click_with_moving_button_or_expired_frame(self):
         plan = self.catalog.resolve("quick")
@@ -197,28 +234,169 @@ class DailyTests(unittest.TestCase):
         with closing(sqlite3.connect(self.folder / "daily.sqlite3")) as db:
             self.assertEqual(db.execute("SELECT name,state FROM operations").fetchall(), [("free_pack", "confirmed")])
 
-    def test_mission_verification_uses_condition_not_slot_and_ignores_pvp(self):
+    def test_combined_missions_read_targets_without_claim_or_extra_review(self):
         other = goal(780, "进行阶位对战", "", "1/2")
         done = [word(1088, 325, "已领取")]
-        run, io = self.play("claim_missions", [
-            step("missions", "mission", goal(470, "使用卡牌") + other + done),
-            step("missions", "home", goal(470, "进行阶位对战", "", "1/2")
-                 + goal(780, "使用卡牌", "已领取") + done), step("home")
+        run, io = self.play("advance_solo_missions", [
+            step("home", "missions"), step("missions", "home", goal(470, "使用卡牌") + other + done), step("home")
         ])
-        self.assertEqual(io.actions, ["mission", "home"])
+        self.assertEqual(io.actions, ["missions", "home"])
         self.assertEqual(run.missions["manual"], 1)
-        self.assertEqual(run.missions["goals"][0]["mode"], "pvp")
-        _, again = self.play("claim_missions", [
-            step("missions", extra=goal(470, "使用卡牌") + other + done)
-        ], code=3)
-        self.assertEqual(again.actions, [])
+        self.assertEqual(run.missions["goals"][1]["mode"], "pvp")
+        self.assertEqual(run.missions["goals"][0]["state"], "claimable")
+        self.assertEqual(sum(e["event"] == "missions_observed" for e in self.events), 1)
 
     def test_duplicate_and_missing_goals_do_not_trigger_rewards(self):
-        run, io = self.play("claim_missions", [
+        run, io = self.play("advance_solo_missions", [
             step("missions", "home", goal(470, "使用卡牌") + goal(780, "使用卡牌")), step("home")
         ], code=2)
         self.assertEqual(io.actions, ["home"])
         self.assertEqual(run.missions["unknown"], 1)
+
+    def test_refresh_options_prioritize_random_and_only_fallback_on_unstarted_goals(self):
+        def pick(cards, strategy):
+            page = Replay(self.reader, [step("missions", extra=cards)]).read()
+            return choose_refresh(page.missions, strategy)
+
+        done = [word(1088, 325, "完成")]
+        win = card(779, "在对战中胜利2次", "0/2")
+        cast = card(471, "使用10次法术", "0/10")
+        random = card(1087, "进行1次随机对战", "0/1")
+        self.assertIsNone(pick(cast + win + done, "random_only"))
+        self.assertIsNone(pick(cast + win + random, "never"))
+        for strategy in ("random_only", "random_then_win", "random_then_low"):
+            choice = pick(cast + win + random, strategy)
+            self.assertEqual(choice and choice.change, (1087, 531))
+        for strategy, x in (("random_then_win", 779), ("random_then_low", 471)):
+            choice = pick(cast + win + done, strategy)
+            self.assertEqual(choice and choice.change, (x, 531))
+        started = cast + card(779, "在对战中胜利2次", "1/2") + done
+        self.assertIsNone(pick(started, "random_then_win"))
+        self.assertIsNone(pick(card(471, "使用10次法术", "1/10") + started[len(cast):], "random_then_low"))
+        _, io = self.play("advance_solo_missions", [
+            dict(step("missions", "change_random", win + [word(471, 325, "完成")] + done), point=[779, 531]),
+            step("missions", "home", [word(471, 325, "完成"), word(779, 325, "完成")] + random), step("home")
+        ], refresh_strategy="random_then_win")
+        self.assertEqual(io.actions, ["change_random", "home"])
+
+    def test_standalone_dungeon_counts_completed_mission_match_even_on_defeat(self):
+        done = [word(779, 325, "完成"), word(1088, 325, "完成")]
+        run, io = self.play("advance_solo_missions,dungeon_once", [
+            battle(card(471, "使用10次法术", "9/10") + done, "defeat"),
+            step("missions", "home", [word(471, 325, "完成")] + done), step("home")
+        ])
+        self.assertEqual(io.actions, ["play_dungeon", "home"])
+        self.assertEqual(run.results["dungeon_once"].reason, "dungeon_credited")
+        _, again = self.play("dungeon_once", [step("home")])
+        self.assertEqual(again.actions, [])
+        other = "000000000002"
+        _, later = self.play("dungeon_once", [
+            dict(step("home", "play_dungeon", account=other), mode="dungeon", outcome="settled"),
+            step("home", account=other)
+        ])
+        self.assertEqual(later.actions, ["play_dungeon"])
+
+    def test_optional_dungeon_plays_once_when_no_goal_requires_a_battle(self):
+        done = [word(x, 325, "完成") for x in (471, 779, 1088)]
+        run, io = self.play("advance_solo_missions,dungeon_once", [
+            battle(done, "victory"), step("home")
+        ])
+        self.assertEqual(io.actions, ["play_dungeon"])
+        self.assertEqual(run.results["dungeon_once"].reason, "dungeon_played")
+        with patch("routine.journal.game_day", return_value="2099-01-01"):
+            _, again = self.play("dungeon_once", [battle(done, "unknown"), step("home")], code=3)
+            self.assertEqual(again.actions, ["play_dungeon"])
+            _, blocked = self.play("dungeon_once", [step("home")], code=3)
+            self.assertEqual(blocked.actions, [])
+
+    def test_manual_key_already_claimed_never_clicks_and_can_repeat(self):
+        run, io = self.play("park_key", [
+            step("home", "park_lobby"), lobby("park_tasks"), park_card("leave_park_tasks", "✓完成"),
+            lobby("home"), step("home")
+        ])
+        self.assertEqual(io.actions, ["park_lobby", "park_tasks", "leave_park_tasks", "home"])
+        self.assertEqual(run.results["park_key"].reason, "park_already_done")
+        run, io = self.play("park_key", [step("home")])
+        self.assertEqual(io.actions, [])
+        self.assertEqual(run.results["park_key"].reason, "park_recorded")
+
+    def test_entire_new_queue_then_rerun_same_day_keeps_rewards_and_dungeon_once(self):
+        done = [word(779, 325, "完成"), word(1088, 325, "完成")]
+        finished = [word(471, 325, "完成")] + done
+        selected = ",".join([*self.catalog.defaults, "dungeon_once"])
+        run, io = self.play(selected, [
+            step("login", "visit_pack", [word(631, 220, "获取今天的免费卡包吧！"), word(640, 548, "立刻前往")], lit=False),
+            step("packs", "login_pack_offer", [word(655, 543, "登录奖励"), word(655, 572, "免费购买")]),
+            step("packs", "open_login_pack", [word(638, 148, "购买卡包"), word(633, 255, "可以免费购买1包星光冰雪节卡包。"),
+                                               word(640, 557, "免费购买")], lit=False),
+            step("home", "close_login_pack", [word(640, 70, "获得卡牌"), word(637, 635, "好的")], lit=False),
+            step("packs", "home", [word(721, 546, "用卡包券购买"), word(938, 546, "购买")]),
+            step("home", "park_lobby"), lobby("park_tasks"), park_card("park_key", "领取"),
+            park_card("leave_park_tasks"), lobby("home"), step("home", "missions"),
+            battle(card(471, "使用10次法术", "9/10") + done, "settled"),
+            step("missions", "home", finished), step("home")
+        ])
+        self.assertEqual(run.results["dungeon_once"].reason, "dungeon_credited")
+        for action in ("open_login_pack", "park_key", "play_dungeon"):
+            self.assertEqual(io.actions.count(action), 1)
+        _, again = self.play(selected, [step("home", "missions"), step("missions", "home", finished), step("home")])
+        self.assertEqual(again.actions, ["missions", "home"])
+
+    def test_park_visit_claim_only_top_card_receipt_and_safe_exit(self):
+        menu = [word(908, 663, "主界面菜单"), word(1050, 672, "其他菜单"), word(1207, 672, "返回主界面")]
+        confirm = [word(640, 140, "返回主界面"), word(640, 281, "要退出影之诗乐园并返回主界面吗？"),
+                   word(530, 595, "取消"), word(762, 595, "返回主界面")]
+        receipt = [word(640, 120, "获得奖励"), word(640, 307, "宝箱钥匙1把"), word(640, 556, "好的")]
+        run, io = self.play("park_key", [
+            step("home", "park_lobby"), lobby("park_tasks"), park_card("leave_park_tasks", "前往", "0/1"),
+            dict(lobby("enter_plaza"), point=[639, 503]), dict(plaza("park_tasks"), point=[1129, 91]),
+            dict(park_card("park_key", "领取"), point=[1060, 362]),
+            step("home", "close_key_receipt", receipt, lit=False), park_card("leave_park_tasks"),
+            plaza("park_menu"), step("home", "exit_park", menu, lit=False),
+            step("home", "confirm_home", confirm, lit=False), step("home")
+        ])
+        self.assertEqual(io.actions.count("park_key"), 1)
+        self.assertEqual(run.results["park_key"].reason, "park_claimed")
+
+    def test_active_park_card_can_be_clicked_once_but_pending_is_not_retried(self):
+        active = park_card("park_key", "", active=True)
+        _, io = self.play("park_key", [dict(active, point=[1081, 290]), active], code=3)
+        self.assertEqual(io.actions, ["park_key"])
+        _, again = self.play("park_key", [park_card(state="领取")], code=3)
+        self.assertEqual(again.actions, [])
+        run, _ = self.play("park_key", [park_card("leave_park_tasks"), lobby("home"), step("home")])
+        self.assertEqual(run.results["park_key"].reason, "park_already_done")
+
+    def test_key_and_missions_reorder_and_finish_without_duplicate_dungeon(self):
+        done = [word(779, 325, "完成"), word(1088, 325, "完成")]
+        steps = [dict(step("home", "play_dungeon"), mode="dungeon", outcome="defeat"),
+                 step("home", "park_lobby"), lobby("park_tasks"), park_card("leave_park_tasks"),
+                 lobby("home"), step("home", "missions"),
+                 step("missions", "home", card(471, "使用10次法术", "1/10") + done), step("home")]
+        run, io = self.play("dungeon_once,park_key,advance_solo_missions", steps, max_matches=1, code=2)
+        self.assertEqual(run.results["advance_solo_missions"].reason, "match_limit")
+        self.assertEqual(io.actions.count("play_dungeon"), 1)
+        self.assertEqual(io.actions.count("park_key"), 0)
+
+    def test_mission_settlement_counts_even_when_post_match_scan_is_interrupted(self):
+        before = card(471, "使用10次法术", "1/10") + [word(779, 325, "完成"), word(1088, 325, "完成")]
+        interrupted, _ = self.play("advance_solo_missions,dungeon_once",
+                                   [battle(before), step("home", lit=False)], code=3)
+        self.assertEqual(interrupted.results["dungeon_once"].reason, "dungeon_credited")
+        self.assertEqual(interrupted.results["advance_solo_missions"].state, "blocked")
+        run, io = self.play("dungeon_once", [step("home")])
+        self.assertEqual(run.results["dungeon_once"].reason, "dungeon_credited")
+        self.assertEqual(io.actions, [])
+
+    def test_park_key_never_guesses_from_dim_missing_or_unsafe_cards(self):
+        for state, extra in [("", []), ("领取", [word(1040, 300, "消耗")]),
+                             ("领取", [word(1043, 294, "进行对战")]),
+                             ("领取", [word(1084, 341, "领取")]), ("前往", [])]:
+            run, io = self.play("park_key", [
+                park_card("leave_park_tasks", state, extra=extra), lobby("home"), step("home")
+            ], code=2)
+            self.assertNotIn("park_key", io.actions)
+            self.assertEqual(run.results["park_key"].reason, "park_unconfirmed")
 
     def test_stop_before_next_item_prevents_all_followup_inputs(self):
         def stopped():
@@ -290,6 +468,154 @@ class DailyTests(unittest.TestCase):
                 connect.assert_called_once()
                 self.assertEqual(create.call_count, int(execute))
                 self.assertEqual(create.return_value.post_task.call_count, int(execute))
+
+    def test_mission_families_and_change_exclusions(self):
+        for title in ("使用20次随从", "使用30次随从", "使用10次法术", "使用15次法术", "抽取30张卡牌",
+                      "进化或超进化6次", "进化或超进化10次", "在对战中胜利2次", "对战累计胜利4次"):
+            with self.subTest(title=title):
+                io = Replay(self.reader, [step("missions", extra=card(471, title, "0/10"))])
+                mission = io.read().missions[0]
+                self.assertEqual(candidates(mission), ("dungeon",))
+                self.assertFalse(forced_random(mission))
+        for title in ("进行1次阶位对战", "随机对战或练习中胜利1次", "除随机对战以外进行对战",
+                      "进行随机对战（消耗钻石）", "购买1个卡包", "随机对战或地城试炼胜利1次"):
+            with self.subTest(title=title):
+                io = Replay(self.reader, [step("missions", extra=card(471, title, "0/1"))])
+                mission = io.read().missions[0]
+                self.assertFalse(candidates(mission))
+                self.assertFalse(forced_random(mission))
+
+    def test_real_card_layout_no_random_rechecks_even_without_a_win_and_stops_on_zero(self):
+        def observed(a, b):
+            return (card(471, "使用20次随从", f"{a}/20", 0.95)
+                    + card(779, "使用10次法术", "0/10", 0.95)
+                    + card(1087, "进化或超进化10次", f"{b}/10", 0.89))
+        before, after = observed(0, 0), observed(2, 1)
+        run, io = self.play("advance_solo_missions", [
+            battle(before, "settled"), battle(after, "victory"), step("missions", "home", after), step("home")
+        ], code=2)
+        self.assertEqual(io.actions, ["play_dungeon", "play_dungeon", "home"])
+        self.assertEqual([len(m["progressed"]) for m in run.matches], [2, 0])
+        self.assertEqual(run.results["advance_solo_missions"].reason, "no_progress")
+
+    def test_only_random_is_changed_once_per_day_then_skipped_even_if_reordered(self):
+        done = [word(1088, 325, "完成")]
+        first = card(471, "在随机对战中胜利2次", "0/2") + card(779, "使用10次法术", "9/10") + done
+        new = card(779, "进行1次随机对战", "0/1")
+        second = card(471, "使用10次法术", "9/10") + new + done
+        final = card(471, "使用10次法术", "10/10") + new + done
+        run, io = self.play("advance_solo_missions", [
+            dict(step("missions", "change_random", first), point=[471, 531]), battle(second),
+            step("missions", "home", final), step("home")
+        ])
+        self.assertEqual(io.actions, ["change_random", "play_dungeon", "home"])
+        self.assertEqual(run.matches[0]["outcome"], "defeat")
+        self.assertEqual(len(run.matches[0]["progressed"]), 1)
+        _, again = self.play("advance_solo_missions", [step("missions", "home", final), step("home")])
+        self.assertEqual(again.actions, ["home"])
+
+    def test_completion_erasing_the_title_still_allows_remaining_tasks(self):
+        done = [word(1088, 325, "完成")]
+        first = card(471, "使用20次随从", "19/20") + card(779, "使用10次法术", "9/10") + done
+        second = card(471, "使用10次法术", "9/10") + [word(779, 325, "完成")] + done
+        final = [word(471, 325, "完成"), word(779, 325, "完成")] + done
+        run, io = self.play("advance_solo_missions", [
+            battle(first), battle(second), step("missions", "home", final), step("home")
+        ])
+        self.assertEqual(io.actions, ["play_dungeon", "play_dungeon", "home"])
+        self.assertEqual(run.missions["complete"], 3)
+
+    def test_free_change_to_nonrandom_routes_to_dungeon(self):
+        done = [word(471, 325, "完成"), word(1087, 325, "完成")]
+        screen = done + card(779, "在随机对战中胜利1次", "0/1")
+        _, io = self.play("advance_solo_missions", [
+            step("missions", "change_random", screen),
+            step("home", "confirm_free_change", [word(650, 130, "变更任务"), word(760, 545, "免费变更")], lit=False),
+            battle(done + card(779, "抽取30张卡牌", "0/30")),
+            step("missions", "home", done + card(779, "抽取30张卡牌", "30/30")), step("home")
+        ])
+        self.assertEqual(io.actions, ["change_random", "confirm_free_change", "play_dungeon", "home"])
+
+    def test_paid_change_or_unresolved_match_is_never_retried(self):
+        screen = [word(471, 325, "完成"), word(779, 325, "完成")] + card(1087, "进行随机对战", "0/1")
+        _, io = self.play("advance_solo_missions", [
+            step("missions", "change_random", screen),
+            step("home", extra=[word(650, 130, "变更任务"), word(620, 330, "消耗钻石"),
+                                word(760, 545, "免费变更")], lit=False)
+        ], code=3)
+        self.assertEqual(io.actions, ["change_random"])
+        _, io = self.play("advance_solo_missions", [step("missions", extra=screen)], code=3)
+        self.assertEqual(io.actions, [])
+
+    def test_limit_counts_all_matches_and_interrupted_match_requires_progress(self):
+        def observed(i):
+            return card(471, "使用10次法术", f"{i}/10") + [word(779, 325, "完成"), word(1087, 325, "完成")]
+        run, io = self.play("advance_solo_missions", [
+            *(battle(observed(i)) for i in range(3)), step("missions", "home", observed(3)), step("home")
+        ], code=2)
+        self.assertEqual(run.results["advance_solo_missions"].reason, "match_limit")
+        self.assertEqual(io.actions.count("play_dungeon"), 3)
+        self.play("advance_solo_missions", [
+            battle(observed(3), "unknown"), step("missions", extra=observed(3))
+        ], code=3)
+        _, io = self.play("advance_solo_missions", [step("missions", extra=observed(3))], code=3)
+        self.assertEqual(io.actions, [])
+
+    def test_login_pack_requires_both_free_labels_and_result_then_never_repeats(self):
+        plan = self.catalog.resolve("solo")
+        offer = [word(655, 543, "登录奖励"), word(655, 572, "免费购买")]
+        confirm = [word(638, 148, "购买卡包"), word(633, 255, "可以免费购买1包星光冰雪节卡包。"),
+                   word(640, 557, "免费购买")]
+        steps = [
+            step("login", "visit_pack", [word(631, 220, "获取今天的免费卡包吧！"), word(640, 548, "立刻前往")], lit=False),
+            step("packs", "login_pack_offer", offer),
+            step("packs", "open_login_pack", confirm, lit=False),
+            dict(nav_lit=False, ocr=[word(70, 707, "ID000000000001"), word(639, 652, "点击")], expect="skip_pack_animation"),
+            step("home", "close_login_pack", [word(640, 70, "获得卡牌"), word(637, 635, "好的")], lit=False),
+            step("packs", extra=[word(721, 546, "用卡包券购买"), word(938, 546, "购买")])
+        ]
+        io = Replay(self.reader, steps)
+        with closing(Journal(self.folder, plan, "test")) as journal:
+            run = RoutineRunner(plan, journal, lambda: False, replay=True)
+            tasks = DailyTasks(run, Navigator(io, self.reader, journal, plan, run.stopped))
+            self.assertEqual(tasks.login_rewards().reason, "login_pack_link")
+            self.assertEqual(tasks.daily_free_pack().reason, "login_pack_verified")
+            self.assertEqual(tasks.daily_free_pack().reason, "already_opened")
+            self.assertEqual(io.actions.count("open_login_pack"), 1)
+        for added in ("消耗钻石", "用卡包券购买", "支付金币"):
+            bad = step("packs", extra=confirm + [word(640, 300, added)], lit=False)
+            self.assertNotEqual(Replay(self.reader, [bad]).read().page, "login_pack_confirm")
+
+    def test_dungeon_route_only_uses_computer_then_one_confirmed_stage(self):
+        plan = self.catalog.resolve("solo")
+        solo = [word(270, 680, "单人模式")]
+        stage = solo + [word(149, 50, "地城试炼"), word(526, 210, "第1层")]
+        steps = [
+            step("home", "solo"),
+            step("home", "computer", solo + [word(96, 52, "单人模式"), word(250, 493, "电脑对战")]),
+            step("home", "dungeon", solo + [word(149, 50, "电脑對战"), word(968, 469, "地城试炼")]),
+            step("home", "dungeon_first", stage + [word(480, 434, "关卡1")]),
+            step("home", "challenge_stage", stage + [word(153, 434, "关卡1"), word(1032, 438, "通关奖励"),
+                                                      word(931, 532, "挑战")], lit=False),
+            step("home", "select_deck", [word(639, 70, "选择牌组地城试炼"), word(286, 337, "包含未持有的卡牌"),
+                                          word(639, 356, "梦魔(2)", 0.90)], lit=False),
+            step("home", "play_dungeon", [word(640, 66, "确认牌组"), word(632, 163, "使用以下牌组进行对战。"),
+                                           word(531, 336, "梦魇(2)"), word(510, 629, "取消"), word(766, 629, "决定")], lit=False),
+        ]
+        with closing(Journal(self.folder, plan, "test")) as journal:
+            io = Replay(self.reader, steps)
+            callback = MagicMock()
+            enter_dungeon(Navigator(io, self.reader, journal, plan, lambda: False), callback)
+            callback.assert_called_once()
+            self.assertEqual(io.actions, [s["expect"] for s in steps])
+            observations = steps[4]["ocr"]
+            assert isinstance(observations, list)
+            observations.append(word(635, 380, "消耗钥匙"))
+            io = Replay(self.reader, steps)
+            with self.assertRaises(Blocked):
+                enter_dungeon(Navigator(io, self.reader, journal, plan, lambda: False), callback)
+            callback.assert_called_once()
+            self.assertNotIn("challenge_stage", io.actions)
 
     def test_host_keeps_partial_when_framework_signals_failure(self):
         with closing(Journal(self.folder, self.catalog.resolve("scan"), "test")) as journal:

@@ -62,8 +62,8 @@
             ]
         },
         {
-            "name": "run_daily",
-            "label": "日常检查",
+            "name": "daily_login_rewards",
+            "label": "登录奖励",
             "entry": "执行计划",
             "controller": [
                 "安卓模拟器"
@@ -71,9 +71,98 @@
             "resource": [
                 "默认资源"
             ],
+            "pipeline_override": {
+                "执行计划": {
+                    "custom_action_param": {
+                        "tasks": [
+                            "login_rewards"
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "name": "daily_daily_free_pack",
+            "label": "每日免费包",
+            "entry": "执行计划",
+            "controller": [
+                "安卓模拟器"
+            ],
+            "resource": [
+                "默认资源"
+            ],
+            "pipeline_override": {
+                "执行计划": {
+                    "custom_action_param": {
+                        "tasks": [
+                            "daily_free_pack"
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "name": "daily_park_key",
+            "label": "乐园广场每日钥匙",
+            "entry": "执行计划",
+            "controller": [
+                "安卓模拟器"
+            ],
+            "resource": [
+                "默认资源"
+            ],
+            "pipeline_override": {
+                "执行计划": {
+                    "custom_action_param": {
+                        "tasks": [
+                            "park_key"
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "name": "run_daily",
+            "label": "完成每日任务",
+            "entry": "执行计划",
+            "controller": [
+                "安卓模拟器"
+            ],
+            "resource": [
+                "默认资源"
+            ],
+            "pipeline_override": {
+                "执行计划": {
+                    "custom_action_param": {
+                        "tasks": [
+                            "advance_solo_missions"
+                        ]
+                    }
+                }
+            },
             "option": [
-                "daily_preset"
+                "daily_refresh"
             ]
+        },
+        {
+            "name": "daily_dungeon_once",
+            "label": "地城试炼",
+            "entry": "执行计划",
+            "controller": [
+                "安卓模拟器"
+            ],
+            "resource": [
+                "默认资源"
+            ],
+            "pipeline_override": {
+                "执行计划": {
+                    "custom_action_param": {
+                        "tasks": [
+                            "dungeon_once"
+                        ]
+                    }
+                }
+            }
         }
     ],
     "option": {
@@ -377,29 +466,63 @@
                 }
             ]
         },
-        "daily_preset": {
+        "daily_refresh": {
             "type": "select",
-            "label": "日常预设",
-            "default_case": "scan",
+            "label": "刷新策略",
+            "default_case": "random_only",
             "cases": [
                 {
-                    "name": "scan",
-                    "label": "只查任务",
+                    "name": "random_only",
+                    "label": "只变更强制随机对战任务",
                     "pipeline_override": {
                         "执行计划": {
                             "custom_action_param": {
-                                "preset": "scan"
+                                "tasks": [
+                                    "advance_solo_missions"
+                                ],
+                                "refresh_strategy": "random_only"
                             }
                         }
                     }
                 },
                 {
-                    "name": "quick",
-                    "label": "快速日常",
+                    "name": "never",
+                    "label": "不变更任务",
                     "pipeline_override": {
                         "执行计划": {
                             "custom_action_param": {
-                                "preset": "quick"
+                                "tasks": [
+                                    "advance_solo_missions"
+                                ],
+                                "refresh_strategy": "never"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "random_then_win",
+                    "label": "优先随机对战，其次未开始的胜场任务",
+                    "pipeline_override": {
+                        "执行计划": {
+                            "custom_action_param": {
+                                "tasks": [
+                                    "advance_solo_missions"
+                                ],
+                                "refresh_strategy": "random_then_win"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "random_then_low",
+                    "label": "优先随机对战，其次未开始的 70 金币任务",
+                    "pipeline_override": {
+                        "执行计划": {
+                            "custom_action_param": {
+                                "tasks": [
+                                    "advance_solo_missions"
+                                ],
+                                "refresh_strategy": "random_then_low"
                             }
                         }
                     }

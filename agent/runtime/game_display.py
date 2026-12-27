@@ -64,9 +64,15 @@ class DisplayController(CustomController):
             return np.ascontiguousarray(np.asarray(image.convert("RGB"))[:, :, ::-1])
 
     def click(self, x: int, y: int) -> bool:
+        return self._input("tap", x, y)
+
+    def swipe(self, x1: int, y1: int, x2: int, y2: int, duration: int) -> bool:
+        return self._input("swipe", x1, y1, x2, y2, duration)
+
+    def _input(self, command: str, *values: int) -> bool:
         if self.display is None or self.locate() != self.display or (self.stopped and self.stopped()):
             return False
-        self.command("shell", "input", "-d", str(self.display[0]), "tap", str(x), str(y))
+        self.command("shell", "input", "-d", str(self.display[0]), command, *map(str, values))
         return True
 
 

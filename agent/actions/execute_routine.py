@@ -9,6 +9,7 @@ from maa.custom_action import CustomAction
 
 from daily.observation import Reader
 from daily.tasks import HANDLERS, execute_daily
+from routine.batch import execute_batch
 from routine.config import Catalog, data_directory
 from routine.journal import Journal, device_lock
 from routine.runner import RoutineRunner
@@ -19,6 +20,8 @@ from runtime.runner import find_resource_root, resolve_project_root
 
 def run_callback(root: Path, context: Context, argv: CustomAction.RunArg, run: RoutineRunner) -> bool:
     run.task_id = argv.task_detail.task_id
+    if run.plan.category != "daily":
+        return execute_batch(context, run)
     layouts = find_resource_root(root) / "layouts"
     reader = Reader(layouts / "daily.json")
     backend = MaaBackend(context, reader.layout)
@@ -36,10 +39,10 @@ class ExecuteRoutine(CustomAction):
             root = resolve_project_root()
             if self.host:
                 return run_callback(root, context, argv, self.host)
-            # Agent mode has no CLI host. Only expose packaged presets.
+            # Generic Maa clients order independent daily items in their own task list.
             catalog = Catalog(root, set(HANDLERS))
-            preset = json.loads(argv.custom_action_param or "{}").get("preset", "scan")
-            plan = catalog.presets[preset]
+            request = json.loads(argv.custom_action_param or "{}")
+            plan = catalog.queue(request)
             folder = data_directory()
             device = context.tasker.controller.uuid
             with device_lock(folder, device):

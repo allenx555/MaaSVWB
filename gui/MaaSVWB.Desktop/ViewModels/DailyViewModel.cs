@@ -8,7 +8,8 @@ namespace MaaSVWB.Desktop.ViewModels;
 public sealed class DailyItem : ViewModelBase
 {
     private bool _enabled;
-    private readonly DailyViewModel _owner;
+    public DailyViewModel Owner { get; }
+    public bool IsMissions => Task.Id == "advance_solo_missions";
     public DailyDefinition Task { get; }
     public AsyncCommand Run { get; }
     public RelayCommand MoveUp { get; }
@@ -18,17 +19,17 @@ public sealed class DailyItem : ViewModelBase
         get => _enabled;
         set
         {
-            if (SetProperty(ref _enabled, value)) _owner.SelectionChanged(this);
+            if (SetProperty(ref _enabled, value)) Owner.SelectionChanged();
         }
     }
 
     public DailyItem(DailyViewModel owner, DailyDefinition task)
     {
-        _owner = owner;
+        Owner = owner;
         Task = task;
         Run = new AsyncCommand(() => owner.RunSingle(task));
-        MoveUp = new RelayCommand(() => owner.Move(this, -1));
-        MoveDown = new RelayCommand(() => owner.Move(this, 1));
+        MoveUp = new RelayCommand(() => owner.Move(this, -1), () => owner.Items.IndexOf(this) > 0);
+        MoveDown = new RelayCommand(() => owner.Move(this, 1), () => owner.Items.IndexOf(this) < owner.Items.Count - 1);
     }
 }
 
@@ -43,78 +44,93 @@ public sealed record DailyRow(string Label, string Status, string Message)
 
 public sealed class DailyViewModel : ViewModelBase
 {
-    private readonly Func<string, string?, Task> _start;
+    private readonly Func<DailyQueue, Task> _start;
     private readonly string _folder;
-    private bool _changing;
+    private bool _changing = true;
     private bool _idle = true;
-    private string _name = "";
     private string _hint = "";
     private string _heading = "等待运行";
     private string _summary = "尚未扫描";
-    private DailyPreset? _selected;
+    private DailyRefresh? _strategy;
+    private int _maxMatches = 3;
+    private int _runMinutes = 30;
     private DailyProgress _progress = new();
     public ObservableCollection<DailyItem> Items { get; } = [];
-    public ObservableCollection<DailyPreset> Presets { get; } = [];
+    public DailyRefresh[] RefreshStrategies { get; } = [];
+    public int[] MatchLimits { get; } = Enumerable.Range(1, 10).ToArray();
+    public int[] TimeLimits { get; } = Enumerable.Range(1, 30).ToArray();
     public ObservableCollection<DailyRow> Results { get; } = [];
     public ObservableCollection<DailyGoal> Goals { get; } = [];
     public AsyncCommand Start { get; }
-    public RelayCommand Save { get; }
     public RelayCommand Stop { get; }
+    public ScheduleViewModel? Schedule { get; }
+    public bool CanSchedule => Schedule is not null;
 
-    public string Name { get => _name; set => SetProperty(ref _name, value); }
-    public string Hint { get => _hint; private set => SetProperty(ref _hint, value); }
+    public string Hint
+    {
+        get => _hint;
+        private set { if (SetProperty(ref _hint, value)) OnPropertyChanged(nameof(HasHint)); }
+    }
+    public bool HasHint => !string.IsNullOrEmpty(Hint);
     public string Heading { get => _heading; private set => SetProperty(ref _heading, value); }
     public string Summary { get => _summary; private set => SetProperty(ref _summary, value); }
     public bool Idle { get => _idle; set => SetProperty(ref _idle, value); }
     public bool Succeeded => _progress.MatchesExit(0);
-    public DailyPreset? Selected
+    public bool HasSelection => Items.Any(i => i.Enabled);
+    public string CountText => $"已勾选 {Items.Count(i => i.Enabled)} / {Items.Count}";
+    public string MissionOptions => $"{SelectedStrategy?.Label} · 最多 {MaxMatches} 局 · {RunMinutes} 分钟";
+    public DailyRefresh? SelectedStrategy
     {
-        get => _selected;
-        set
-        {
-            if (!SetProperty(ref _selected, value) || value is null) return;
-            _changing = true;
-            foreach (var item in Items) item.Enabled = value.Tasks.Contains(item.Task.Id);
-            for (var index = 0; index < value.Tasks.Length; index++)
-            {
-                var item = Items.First(i => i.Task.Id == value.Tasks[index]);
-                Items.Move(Items.IndexOf(item), index);
-            }
-            _changing = false;
-            Hint = value.Tasks.Contains("claim_missions") ? "任务领奖会先扫描常规任务。" : "";
-        }
+        get => _strategy;
+        set { if (value is not null && RefreshStrategies.Contains(value) && SetProperty(ref _strategy, value)) SelectionChanged(); }
+    }
+    public int MaxMatches
+    {
+        get => _maxMatches;
+        set { if (MatchLimits.Contains(value) && SetProperty(ref _maxMatches, value)) SelectionChanged(); }
+    }
+    public int RunMinutes
+    {
+        get => _runMinutes;
+        set { if (TimeLimits.Contains(value) && SetProperty(ref _runMinutes, value)) SelectionChanged(); }
     }
 
-    public DailyViewModel(string root, Func<string, string?, Task> start, RelayCommand stop, string? folder = null)
+    public DailyViewModel(string root, Func<DailyQueue, Task> start, RelayCommand stop,
+        string? folder = null, Func<ScheduleTarget>? target = null)
     {
         _start = start;
-        _folder = folder ?? Path.GetDirectoryName(SettingsStore.SettingsPath)!;
+        var baseFolder = folder ?? Path.GetDirectoryName(SettingsStore.SettingsPath)!;
+        _folder = baseFolder;
         Stop = stop;
-        Start = new AsyncCommand(StartSelection);
-        Save = new RelayCommand(SavePreset);
+        Start = new AsyncCommand(() => Begin(Snapshot()));
         try
         {
             var catalog = Path.Combine(root, "assets", "catalog");
             if (!Directory.Exists(catalog)) catalog = Path.Combine(root, "catalog");
-            foreach (var task in Load<DailyDefinition>(catalog, "automation_tasks.json", "tasks"))
-                Items.Add(new DailyItem(this, task));
-            foreach (var preset in Load<DailyPreset>(catalog, "routine_presets.json", "presets"))
-                if (Valid(preset.Tasks)) Presets.Add(preset);
-            if (Directory.Exists(PresetDirectory))
-                foreach (var file in Directory.EnumerateFiles(PresetDirectory, "user_*.json").Order())
+            using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(catalog, "automation_tasks.json")));
+            var data = document.RootElement;
+            if (data.GetProperty("schema_version").GetInt32() != 1) throw new JsonException();
+            RefreshStrategies = data.GetProperty("refresh_strategies").Deserialize<DailyRefresh[]>(DailyEvent.Json) ?? [];
+            _strategy = RefreshStrategies.First();
+            foreach (var task in data.GetProperty("tasks").Deserialize<DailyDefinition[]>(DailyEvent.Json) ?? [])
+                Items.Add(new DailyItem(this, task) { Enabled = task.Enabled });
+            if (File.Exists(ListPath))
+            {
+                try
                 {
-                    try
-                    {
-                        var preset = JsonSerializer.Deserialize<DailyPreset>(File.ReadAllText(file), DailyEvent.Json);
-                        if (preset is { SchemaVersion: 1, Tasks.Length: > 0 } && Valid(preset.Tasks) &&
-                            preset.Id == Path.GetFileNameWithoutExtension(file)) Presets.Add(preset);
-                    }
-                    catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException)
-                    {
-                        Hint = "有自定义预设无法读取。";
-                    }
+                    var state = JsonSerializer.Deserialize<DailyListState>(File.ReadAllText(ListPath), DailyEvent.Json);
+                    if (state is not { Order: not null, Queue: not null } || !LoadQueue(state.Queue, state.Order))
+                        throw new JsonException();
                 }
-            Selected = Presets.FirstOrDefault(p => p.Id == "quick") ?? Presets.FirstOrDefault();
+                catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException)
+                {
+                    foreach (var item in Items) item.Enabled = false;
+                    Hint = "上次日常列表读取失败，请重新勾选。";
+                }
+            }
+            _changing = false;
+            if (target is not null)
+                Schedule = new ScheduleViewModel(baseFolder, target, this);
             if (File.Exists(LastResult) &&
                 JsonSerializer.Deserialize<DailyEvent>(File.ReadAllText(LastResult), DailyEvent.Json) is { } last)
                 Show(last);
@@ -126,49 +142,59 @@ public sealed class DailyViewModel : ViewModelBase
         }
     }
 
-    private string PresetDirectory => Path.Combine(_folder, "routines");
+    private string ListPath => Path.Combine(_folder, "daily-queue.json");
     private string LastResult => Path.Combine(_folder, "daily-last.json");
-    private string[] Selection => Items.Where(i => i.Enabled).Select(i => i.Task.Id).ToArray();
 
-    private static T[] Load<T>(string directory, string file, string key)
-    {
-        using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory, file)));
-        if (document.RootElement.GetProperty("schema_version").GetInt32() != 1) throw new JsonException();
-        return document.RootElement.GetProperty(key).Deserialize<T[]>(DailyEvent.Json) ?? [];
-    }
+    public DailyQueue Snapshot() => new(Items.Where(i => i.Enabled).Select(i => i.Task.Id).ToArray(),
+        SelectedStrategy?.Id ?? "", MaxMatches, RunMinutes);
 
-    private bool Valid(string[] ids)
+    internal bool LoadQueue(DailyQueue queue, string[]? order = null)
     {
-        var seen = new HashSet<string>();
-        foreach (var id in ids)
+        var strategy = RefreshStrategies.FirstOrDefault(s => s.Id == queue.RefreshStrategy);
+        order ??= queue.Tasks;
+        if (!queue.Valid() || strategy is null || order.Distinct().Count() != order.Length
+            || order.Any(id => Items.All(item => item.Task.Id != id))
+            || !order.Where(queue.Tasks.Contains).SequenceEqual(queue.Tasks)) return false;
+        var wasChanging = _changing;
+        _changing = true;
+        foreach (var item in Items) item.Enabled = queue.Tasks.Contains(item.Task.Id);
+        for (var i = 0; i < order.Length; i++)
         {
-            var task = Items.FirstOrDefault(i => i.Task.Id == id);
-            if (task is null || (id == "login_rewards" && seen.Count > 0)
-                || !task.Task.Requires.All(seen.Contains) || !seen.Add(id)) return false;
+            var item = Items.First(item => item.Task.Id == order[i]);
+            if (Items.IndexOf(item) != i) Items.Move(Items.IndexOf(item), i);
         }
-        return ids.Length > 0;
+        SelectedStrategy = strategy;
+        MaxMatches = queue.MaxMatches;
+        RunMinutes = queue.RunMinutes;
+        _changing = wasChanging;
+        SelectionChanged();
+        return true;
     }
 
-    internal void SelectionChanged(DailyItem changed)
+    internal void SelectionChanged()
     {
         if (_changing) return;
-        _changing = true;
-        Hint = "";
-        if (changed.Enabled && changed.Task.Id == "login_rewards")
-            Items.Move(Items.IndexOf(changed), 0);
-        foreach (var item in Items.Where(i => i.Enabled).ToList())
+        OnPropertyChanged(nameof(HasSelection));
+        OnPropertyChanged(nameof(CountText));
+        OnPropertyChanged(nameof(MissionOptions));
+        foreach (var item in Items)
         {
-            foreach (var id in item.Task.Requires)
-            {
-                var required = Items.First(i => i.Task.Id == id);
-                required.Enabled = true;
-                if (Items.IndexOf(required) > Items.IndexOf(item))
-                    Items.Move(Items.IndexOf(required), Items.IndexOf(item));
-                Hint = "任务领奖会先扫描常规任务。";
-            }
+            item.MoveUp.RaiseCanExecuteChanged();
+            item.MoveDown.RaiseCanExecuteChanged();
         }
-        Selected = null;
-        _changing = false;
+        Hint = "";
+        var state = new DailyListState(Items.Select(i => i.Task.Id).ToArray(), Snapshot());
+        try
+        {
+            Directory.CreateDirectory(_folder);
+            var temp = ListPath + ".tmp";
+            File.WriteAllText(temp, JsonSerializer.Serialize(state, DailyEvent.Json));
+            File.Move(temp, ListPath, true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Hint = "日常列表未能保存，下次启动可能恢复为原设置。";
+        }
     }
 
     internal void Move(DailyItem item, int offset)
@@ -177,27 +203,17 @@ public sealed class DailyViewModel : ViewModelBase
         var to = from + offset;
         if (to < 0 || to >= Items.Count) return;
         Items.Move(from, to);
-        if (!Valid(Selection))
-        {
-            Items.Move(to, from);
-            Hint = "登录奖励须排在最前，扫描须排在任务领奖前。";
-            return;
-        }
-        Selected = null;
-        Hint = "";
+        SelectionChanged();
     }
 
-    internal Task RunSingle(DailyDefinition task) =>
-        Begin(task.Requires.Append(task.Id).ToArray(), null);
+    internal Task RunSingle(DailyDefinition task) => Begin(Snapshot() with { Tasks = [task.Id] });
 
-    private Task StartSelection() => Begin(Selection, Selected?.Id);
-
-    private Task Begin(string[] tasks, string? preset)
+    private Task Begin(DailyQueue queue)
     {
         if (!Idle) return Task.CompletedTask;
-        if (!Valid(tasks))
+        if (!queue.Valid() || queue.Tasks.Length == 0)
         {
-            Hint = "请至少选择一个任务并检查顺序。";
+            Hint = "请至少勾选一个日常任务。";
             return Task.CompletedTask;
         }
         _progress = new();
@@ -205,32 +221,8 @@ public sealed class DailyViewModel : ViewModelBase
         Goals.Clear();
         Heading = "正在连接设备…";
         Summary = "尚未扫描";
-        foreach (var id in tasks) Results.Add(new DailyRow(Label(id), "等待", ""));
-        return _start(preset ?? "selection", preset is null ? string.Join(",", tasks) : null);
-    }
-
-    private void SavePreset()
-    {
-        if (!Valid(Selection) || string.IsNullOrWhiteSpace(Name))
-        {
-            Hint = "请选择任务并输入新预设名称。";
-            return;
-        }
-        var preset = new DailyPreset($"user_{Guid.NewGuid():N}", Name.Trim(), Selection);
-        try
-        {
-            Directory.CreateDirectory(PresetDirectory);
-            File.WriteAllText(Path.Combine(PresetDirectory, $"{preset.Id}.json"),
-                JsonSerializer.Serialize(preset, DailyEvent.Json));
-            Presets.Add(preset);
-            Selected = preset;
-            Name = "";
-            Hint = "已保存，可在日常预设中选择。";
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            Hint = "无法写入用户预设目录。";
-        }
+        foreach (var id in queue.Tasks) Results.Add(new DailyRow(Label(id), "等待", ""));
+        return _start(queue);
     }
 
     public void Apply(DailyEvent update)
@@ -251,6 +243,8 @@ public sealed class DailyViewModel : ViewModelBase
     private void Show(DailyEvent update)
     {
         if (update.Event == "run_started") Heading = "正在执行";
+        if (update.Event is "window_state" or "match_started" or "match_finished" or "missions_rechecked")
+            Heading = update.Message;
         if (update.ItemId is { } itemId)
         {
             var label = Label(itemId);
@@ -260,7 +254,7 @@ public sealed class DailyViewModel : ViewModelBase
         }
         if (update.MissionSummary is { Total: > 0, Goals: not null } missions)
         {
-            Summary = $"完成 {missions.Complete}/{missions.Total}    手动 {missions.Manual}    未知 {missions.Unknown}";
+            Summary = $"完成 {missions.Complete}/{missions.Total}    未完成 {missions.Manual}    未知 {missions.Unknown}";
             Goals.Clear();
             foreach (var goal in missions.Goals)
                 Goals.Add(goal with { Label = $"任务 {Goals.Count + 1}   {goal.Label}" });

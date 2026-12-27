@@ -11,7 +11,7 @@ from runtime.events import emit_event
 
 CODES = {"succeeded": 0, "failed": 1, "partial": 2, "blocked": 3, "cancelled": 130}
 LABELS = {"succeeded": "所选项目已完成", "partial": "部分项目未确认", "blocked": "需要人工检查",
-          "failed": "日常执行失败", "cancelled": "已停止"}
+          "failed": "执行失败", "cancelled": "已停止"}
 
 
 @dataclass(frozen=True)
@@ -35,9 +35,10 @@ class RoutineRunner:
         self.state: str | None = None
         self.reason = ""
         self.missions: dict = {}
+        self.matches: list[dict] = []
         self.finished = False
         self._executing = False
-        self.event("run_started", "开始离线回放" if replay else "开始日常", plan=asdict(plan))
+        self.event("run_started", "开始离线回放" if replay else "开始执行计划", plan=asdict(plan))
 
     def event(self, name: str, message: str, **details) -> None:
         self.seq += 1
@@ -60,9 +61,12 @@ class RoutineRunner:
         try:
             for name in self.plan.tasks:
                 check()
+                # A completed action can also satisfy a later item in this queue.
+                if name in self.results and self.results[name].state == "succeeded":
+                    continue
                 active = name
                 self.journal.item(name, "running", {})
-                self.event("item_started", "正在执行日常项目", item_id=name, state="running")
+                self.event("item_started", f"正在执行 {name}", item_id=name, state="running")
                 result = handlers[name]()
                 self.record(name, result)
                 active = ""
@@ -94,12 +98,13 @@ class RoutineRunner:
         for name in self.plan.tasks:
             if name not in self.results:
                 self.record(name, Outcome("skipped", "未执行", state))
+        self.results = {name: self.results[name] for name in self.plan.tasks}
         message = LABELS[state]
         if self.reason and message != self.reason:
             message += " · " + self.reason
-        result = dict(state=state, reason=self.reason, mission_summary=self.missions,
+        result = dict(state=state, reason=self.reason, mission_summary=self.missions, matches=self.matches,
                       items={name: asdict(value) for name, value in self.results.items()})
-        self.journal.finish(state, result)
+        self.journal.finish(state, result, export=not self.replay)
         self.finished = True
         self.event("run_finished", message, **result)
         return CODES[state]

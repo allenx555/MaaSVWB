@@ -45,7 +45,8 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         DungeonRunCommand = new AsyncCommand(RunDungeonAsync, () => !IsBusy);
         TrackerRunCommand = new AsyncCommand(RunTrackerAsync, () => !IsBusy);
         StopCommand = new RelayCommand(Stop, () => IsBusy);
-        Daily = new DailyViewModel(ProjectRoot, RunDailyAsync, StopCommand);
+        Daily = new DailyViewModel(ProjectRoot, RunDailyAsync, StopCommand,
+            target: () => new ScheduleTarget(ProjectRoot, PythonPath, AdbPath, DeviceSerial));
         SaveSettingsCommand = new RelayCommand(SaveSettings);
         ClearLogCommand = new RelayCommand(() => LogText = string.Empty);
         ParseDeckCodeCommand = new RelayCommand(RebuildInitialTracker, () => !IsBusy);
@@ -252,23 +253,15 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        AppendLog($"准备依次检查 {configured.Length} 个{batchNoun}；游戏内已完成的项目会自动跳过。");
-        for (var index = 0; index < configured.Length; index++)
+        if (configured.Any(item => item.Category != configured[0].Category))
         {
-            var solution = configured[index];
-            AppendLog($"[批量 {index + 1}/{configured.Length}] {solution.Name}");
-            if (!await RunTaskAsync(
-                    solution.Category,
-                    solution.Id,
-                    solution.Name,
-                    skipCompleted: true))
-            {
-                AppendLog($"批量任务已因当前{batchNoun}失败或被停止而结束。");
-                return;
-            }
+            StatusText = "请选择同一类别的解法";
+            return;
         }
-        StatusText = $"所有未完成{batchNoun}均已执行";
-        AppendLog("批量任务执行完成。");
+        SaveSettings();
+        AppendLog($"从列表依次运行 {configured.Length} 个{batchNoun}，共用一次连接。");
+        await RunAutomationAsync(configured[0].Category, "", $"批量{batchNoun}", execute: true,
+            skipCompleted: false, batch: configured.Select(item => item.Id).ToArray());
     }
 
     private async Task RefreshDevicesAsync()
@@ -327,7 +320,8 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         bool execute,
         bool skipCompleted,
         int battleCount = 1,
-        string? dailyTasks = null)
+        DailyQueue? dailyQueue = null,
+        string[]? batch = null)
     {
         if (IsBusy)
         {
@@ -360,7 +354,8 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
                 AppendLog,
                 battleCount,
                 deckCode: category == "daily" || string.IsNullOrWhiteSpace(TrackerDeckCode) ? null : TrackerDeckCode,
-                dailyTasks: dailyTasks,
+                dailyQueue: dailyQueue,
+                batch: batch,
                 onDaily: update => Dispatcher.UIThread.Invoke(() => Daily.Apply(update)));
             if (category == "daily")
             {
@@ -392,11 +387,11 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private async Task RunDailyAsync(string preset, string? tasks)
+    private async Task RunDailyAsync(DailyQueue queue)
     {
         SaveSettings();
-        await RunAutomationAsync("daily", preset, "日常检查", execute: true,
-            skipCompleted: false, dailyTasks: tasks);
+        await RunAutomationAsync("daily", "queue", "日常任务", execute: true,
+            skipCompleted: false, dailyQueue: queue);
     }
 
     private async Task RunDungeonAsync()

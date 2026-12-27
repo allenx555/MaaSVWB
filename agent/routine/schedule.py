@@ -1,0 +1,67 @@
+"""Resolve a Windows Task Scheduler trigger before discovering any device."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+import re
+
+from routine.config import read_json
+
+
+@dataclass(frozen=True)
+class Trigger:
+    schedule_id: str
+    scheduled_for: str
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class Schedule:
+    id: str
+    preset: str
+    serial: str
+    hour: int
+    minute: int
+    weekdays: list[int]
+    utc_offset_minutes: int = 480
+    catch_up_minutes: int = 60
+    enabled: bool = True
+    adb: str = ""
+    queue: dict | None = None
+
+    @classmethod
+    def load(cls, folder: Path, key: str) -> Schedule:
+        if not re.fullmatch(r"schedule_[0-9a-f]{32}", key):
+            raise ValueError("定时计划 ID 无效")
+        raw = read_json(folder / "schedules" / f"{key}.json")
+        raw.pop("schema_version")
+        try:
+            schedule = cls(**raw)
+        except TypeError as error:
+            raise ValueError("定时计划字段无效") from error
+        if (schedule.id != key or type(schedule.enabled) is not bool
+                or not isinstance(schedule.serial, str) or not schedule.serial.strip()
+                or not isinstance(schedule.preset, str) or not isinstance(schedule.adb, str)
+                or (schedule.preset == "queue") != (schedule.queue is not None)
+                or not isinstance(schedule.weekdays, list) or not schedule.weekdays
+                or any(type(d) is not int or not 1 <= d <= 7 for d in schedule.weekdays)
+                or len(set(schedule.weekdays)) != len(schedule.weekdays)
+                or any(type(value) is not int or not lo <= value <= hi for value, lo, hi in (
+                    (schedule.hour, 0, 23), (schedule.minute, 0, 59),
+                    (schedule.utc_offset_minutes, -720, 840), (schedule.catch_up_minutes, 0, 1439)))):
+            raise ValueError("定时计划的时间、星期或设备无效")
+        return schedule
+
+    def trigger(self, now: datetime | None = None) -> Trigger:
+        zone = timezone(timedelta(minutes=self.utc_offset_minutes))
+        local = (now or datetime.now(timezone.utc)).astimezone(zone)
+        at = local.replace(hour=self.hour, minute=self.minute, second=0, microsecond=0)
+        while at > local or at.isoweekday() not in self.weekdays:
+            at -= timedelta(days=1)
+        reason = ""
+        if not self.enabled:
+            reason = "计划已停用"
+        elif local - at >= timedelta(minutes=self.catch_up_minutes + 1):
+            reason = "不在计划补跑窗口内"
+        return Trigger(self.id, at.astimezone(timezone.utc).isoformat(), reason)
