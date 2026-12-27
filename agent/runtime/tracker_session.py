@@ -74,7 +74,11 @@ class DeckTrackingSession:
         self.publish("tracking", "已记录自动出牌，等待下一次手牌确认")
 
     def record_returned(self, card_id: str, *, source: str = "other", count: int = 1) -> None:
-        # Effect adapters must emit once, before observing the resulting hand.
+        """Apply a caller-confirmed return once, before observing the resulting hand.
+
+        The built-in observers can only reconcile the deck total. They have no
+        source for confirmed return events identifying a particular card.
+        """
         self.tracker.record_returned(card_id, source=source, count=count)
         self._candidate = None
         self._candidate_total = None

@@ -19,7 +19,7 @@ from battle_engine.repository import BattleProfileRepository, CardCatalogReposit
 from daily.observation import Mission
 from daily.planner import MatchChoice, choose_match
 from runtime.backend import MaaBackend, ObservedBoardState
-from runtime.battle_runner import BattleRunner
+from runtime.battle_runner import BattleRunner, _TurnSession
 from runtime.solo import DUNGEON_SUPPLEMENTS
 from solution_engine.layout import BoardLayout
 
@@ -169,17 +169,18 @@ class MissionStrategyTests(unittest.TestCase):
     def test_skip_evolution_needing_manual_enemy_selection(self):
         backend = MagicMock()
         runner = BattleRunner(backend, self.layout, self.cards, self.daily, goals=BattleGoals(evolutions=1))
-        runner._turn_followers = [("10751120", False), ("10001130", False)]
+        session = _TurnSession(1, followers=[("10751120", False), ("10001130", False)])
         backend.observe_board_state.return_value = ObservedBoardState(2, 1, ())
         with patch("runtime.battle_runner.time.sleep"):
-            self.assertTrue(runner._try_evolve_after_play())
+            self.assertTrue(runner._try_evolve_after_play(session))
         backend.tap.assert_called_once_with(*self.layout.indexed_point("ally_followers", 2, 2))
         self.assertEqual(runner._goals.evolutions, 0)
 
     def test_attack_uses_observed_center_when_a_slot_is_missing(self):
         backend = MagicMock()
         runner = BattleRunner(backend, self.layout, self.cards, self.daily)
+        backend.verify.return_value = False
         backend.observe_board_state.return_value = ObservedBoardState(1, 4, (3,), (2,), (340, 490, 790, 940))
         with patch("runtime.battle_runner.time.sleep"):
-            self.assertTrue(runner._attack_phase())
+            self.assertTrue(runner._attack_phase(_TurnSession(1)))
         self.assertEqual(backend.swipe.call_args.args[2], 790)
