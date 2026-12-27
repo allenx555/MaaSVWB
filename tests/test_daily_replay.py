@@ -51,6 +51,25 @@ class ReplayTests(DailyReplayCase):
             replay.assert_called_once()
             choose.assert_called_once()
 
+    def test_windows_manual_scope_matches_replay_without_changing_explicit_choices(self):
+        args = ["runner", "--platform", "windows", "--task", "daily"]
+        for selection, expected in (
+                ([], self.catalog.queue({"tasks": ["login_rewards"]})),
+                (["--daily-tasks", "daily_free_pack,dungeon_once"],
+                 self.catalog.queue({"tasks": ["daily_free_pack", "dungeon_once"]})),
+                (["--preset", "solo"], self.catalog.resolve("solo"))):
+            with (self.subTest(selection=selection), patch("run_android.configure_utf8_stdio"),
+                  patch("run_android.Toolkit.init_option"), patch("run_android.windows_launcher.prepare_dpi"),
+                  patch("run_android.data_directory", return_value=self.folder),
+                  patch("run_android.run_windows_daily", return_value=0) as live,
+                  patch("run_android.replay_daily", return_value=0) as replay):
+                with patch.object(sys, "argv", [*args, *selection, "--execute", "--windows-start", "running"]):
+                    self.assertEqual(run_android.main(), 0)
+                with patch.object(sys, "argv", [*args, *selection, "--plan-only", "fixture.json"]):
+                    self.assertEqual(run_android.main(), 0)
+                self.assertEqual(live.call_args.args[1], expected)
+                self.assertEqual(replay.call_args.args[0], expected)
+
     def test_login_claim_and_modes_agree_with_live_policy(self):
         plan = self.catalog.queue({"tasks": ["login_rewards"]})
         steps = [

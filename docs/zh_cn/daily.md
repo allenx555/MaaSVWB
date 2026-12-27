@@ -124,7 +124,7 @@ MuMu 有多个显示屏时，安卓日常只对唯一定位到的游戏显示屏
 ## 命令行
 
 在源码根目录用 PowerShell 执行。多台设备时追加 `--serial` 指定目标，必要时用 `--adb` 指定程序路径。
-省略 `--execute` 时只连接并保存截图。执行时不传 `--daily-tasks` 使用[任务目录](../../assets/catalog/automation_tasks.json)中的默认项。桌面端会显式传递勾选的项目和顺序。
+省略 `--execute` 时只连接并保存截图，连接测试请省略业务选项。手动执行或离线回放时，未指定队列或预设的安卓请求使用[任务目录](../../assets/catalog/automation_tasks.json)中的默认项，Windows 请求仅检查登录奖励。桌面端会显式传递勾选的项目和顺序。已保存的预设和计划沿用原配置。
 
 ```powershell
 .\.venv\Scripts\python.exe tools/run_android.py --task daily --execute
@@ -135,6 +135,7 @@ MuMu 有多个显示屏时，安卓日常只对唯一定位到的游戏显示屏
 ```
 
 `--task daily --schedule <计划 ID> --execute` 使用已保存计划，不能另传设备、任务或高级选项。
+请使用完整选项名。自检、列出窗口、只读检查启动器、离线回放和执行任务互斥。定时补跑等待期间可手动接管设备，原计划会取消本次补跑。已有操作结果待核对时请先核实游戏进度。
 盘面解密及教程批量入口使用 `--task puzzle` 或 `--task tutorial` 加 `--batch ID1,ID2 --execute`。请停在相应列表，单轮只连接一次。
 
 退出码 0 代表所选项目已核实，2 代表部分未确认，3 代表需要人工检查，1 代表执行故障，130 代表用户停止。

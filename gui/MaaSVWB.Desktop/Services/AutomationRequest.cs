@@ -60,7 +60,8 @@ public abstract record AutomationRequest
             case Execute task: AddTask(args, task, target.WindowsHd); break;
             default: throw new ArgumentException("未知操作。");
         }
-        if (saveDraw) args.Add("--save-draw");
+        if (saveDraw && (this is Execute || this is Probe && (!target.WindowsHd || target.Window is not null)))
+            args.Add("--save-draw");
         if (IsExecution) args.AddRange(["--execute", "--stop-file", stopFile]);
         return args;
     }
@@ -69,6 +70,8 @@ public abstract record AutomationRequest
     {
         if (task.Category != "dungeon" && task.ProfileId is not null)
             throw new ArgumentException("只有地城试炼可以指定策略。");
+        if (task.Category != "dungeon" && task.BattleCount != 1)
+            throw new ArgumentException("只有地城试炼可以指定场次。");
         if (task.Category is not ("puzzle" or "tutorial") && (task.SolutionId is not null || task.Batch is not null))
             throw new ArgumentException("只有解密和教程可以指定解法。");
         if (task.Category != "daily" && task.DailyQueue is not null)
@@ -100,6 +103,8 @@ public abstract record AutomationRequest
             case "tracker": break;
             default: throw new ArgumentException("未知任务类型。");
         }
-        if (!string.IsNullOrWhiteSpace(task.DeckCode)) args.AddRange(["--deck-code", task.DeckCode]);
+        if (task.DeckCode is null && task.Category == "dungeon") return;
+        if (string.IsNullOrWhiteSpace(task.DeckCode)) throw new ArgumentException("牌组码不能为空。");
+        args.AddRange(["--deck-code", task.DeckCode]);
     }
 }

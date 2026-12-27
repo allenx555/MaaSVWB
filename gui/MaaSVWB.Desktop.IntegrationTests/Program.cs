@@ -32,7 +32,7 @@ internal static class Program
             ("daily queue, strategy, deduplication and partial outcome", Daily),
             ("calendar trigger and one batch process", ScheduleAndBatch),
             ("disable by schedule ID with missing paths and retry after access denial", DisableSchedule),
-            ("puzzle and tracker CLI routing", CategoryRouting),
+            ("solution, dungeon and tracker CLI routing", CategoryRouting),
             ("stderr and nonzero exit", ErrorExit),
             ("malformed events do not break the output reader", MalformedEvents),
             ("graceful stop and marker cleanup", GracefulStop),
@@ -165,10 +165,10 @@ internal static class Program
         }
         catch (ArgumentException e) when (e.Message == "请先选择安卓设备。") { }
         Check(!File.Exists(Path.Combine(fixture.Root, "arguments.json")), "Unexpected child");
-        Check(await fixture.Service.RunAsync((fixture.Root, _python), new(), new Probe(), _ => { }) == 0,
+        Check(await fixture.Service.RunAsync((fixture.Root, _python), new(), new Probe(), _ => { }, saveDraw: true) == 0,
             "Read-only probe was blocked");
         using var probe = fixture.Arguments();
-        Check(!probe.RootElement.GetProperty("execute").GetBoolean() &&
+        Check(!probe.RootElement.GetProperty("execute").GetBoolean() && probe.RootElement.GetProperty("save_draw").GetBoolean() &&
             probe.RootElement.GetProperty("stop_file").ValueKind == JsonValueKind.Null, "Probe was executable");
     }
 
@@ -180,27 +180,31 @@ internal static class Program
         var service = fixture.Service;
         var runtime = (fixture.Root, _python);
         var windows = new RunnerTarget("ignored.exe", "android", WindowsHd: true);
-        var result = await service.RunAsync(runtime, windows, new ListWindows(), _ => { }, onWindow: found.Add);
+        var result = await service.RunAsync(runtime, windows, new ListWindows(), _ => { }, saveDraw: true, onWindow: found.Add);
         Check(result == 0 && found.Single() == new GameWindow(0x12345, 234), "Window event lost");
         using var search = fixture.Arguments();
         var query = search.RootElement;
-        Check(query.GetProperty("list_windows").GetBoolean() && query.GetProperty("adb").ValueKind == JsonValueKind.Null
-            && query.GetProperty("serial").ValueKind == JsonValueKind.Null, "Discovery leaked ADB arguments");
+        Check(query.GetProperty("list_windows").GetBoolean() && !query.GetProperty("save_draw").GetBoolean()
+            && query.GetProperty("adb").ValueKind == JsonValueKind.Null
+            && query.GetProperty("serial").ValueKind == JsonValueKind.Null, "Discovery leaked drawing or ADB arguments");
 
         result = await service.RunAsync(runtime, windows with { Window = found.Single() }, new Probe(),
-            _ => { }, onProbe: value => summary = value);
+            _ => { }, saveDraw: true, onProbe: value => summary = value);
         using var probe = fixture.Arguments();
         var target = probe.RootElement;
         Check(result == 0 && summary == "1280×720 · OCR 2 处文字", "Connection summary lost");
         Check(target.GetProperty("platform").GetString() == "windows" &&
             target.GetProperty("hwnd").GetInt64() == 0x12345 && target.GetProperty("window_pid").GetInt32() == 234 &&
-            !target.GetProperty("execute").GetBoolean() && target.GetProperty("serial").ValueKind == JsonValueKind.Null &&
+            !target.GetProperty("execute").GetBoolean() && target.GetProperty("save_draw").GetBoolean() &&
+            target.GetProperty("serial").ValueKind == JsonValueKind.Null &&
             target.GetProperty("adb").ValueKind == JsonValueKind.Null, "Wrong Windows target or unsafe probe");
-        result = await service.RunAsync(runtime, windows, new Probe(), _ => { },
+        result = await service.RunAsync(runtime, windows, new Probe(), _ => { }, saveDraw: true,
             onWindow: found.Add, onProbe: value => summary = value);
         Check(found.Count == 1 && !new Probe().BuildArguments(windows, "").Contains("--list-windows"),
             "An event subscription changed the probe into discovery");
-        Check(result == 0 && summary == "仅检查启动器", "Launcher-only probe did not use its read-only route");
+        using var launcher = fixture.Arguments();
+        Check(result == 0 && summary == "仅检查启动器" && !launcher.RootElement.GetProperty("save_draw").GetBoolean(),
+            "Launcher-only probe did not use its read-only route");
     }
 
     private static async Task WindowsAdmin()
@@ -222,13 +226,13 @@ internal static class Program
         catch (InvalidOperationException) { }
         var result = await fixture.Service.RunAsync((fixture.Root, _python),
             new("ignored.exe", "other-session", WindowsHd: true, Startup: new("launcher", Foreground: true)),
-            new Launch(), _ => { });
+            new Launch(), _ => { }, saveDraw: true);
         using var received = fixture.Arguments();
         var args = received.RootElement;
         Check(result == 0 && args.GetProperty("task").GetString() == "launch" &&
             args.GetProperty("launcher_foreground").GetBoolean() && args.GetProperty("execute").GetBoolean() &&
             args.GetProperty("adb").ValueKind == JsonValueKind.Null && args.GetProperty("serial").ValueKind == JsonValueKind.Null &&
-            args.GetProperty("windows_start").GetString() == "launcher" &&
+            args.GetProperty("windows_start").GetString() == "launcher" && !args.GetProperty("save_draw").GetBoolean() &&
             args.GetProperty("daily_tasks").ValueKind == JsonValueKind.Null, "Launch-only route leaked another action");
     }
 
@@ -392,6 +396,10 @@ internal static class Program
         Check(!empty.HasSelection, "Empty queue unexpectedly restored defaults");
         var windows = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }), fixture.Root, true);
         Check(windows.Snapshot().Tasks.SequenceEqual(["login_rewards"]), "Android choices leaked into Windows");
+        windows.Items.Single(i => i.Task.Id == "daily_free_pack").Enabled = true;
+        var saved = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }), fixture.Root, true);
+        Check(saved.Snapshot().Tasks.SequenceEqual(["login_rewards", "daily_free_pack"]),
+            "Windows defaults replaced the saved selection");
         await fixture.AssertStopped();
         using var single = new Fixture("daily");
         await single.Service.RunAsync((single.Root, _python), new(Serial: "test"),
@@ -528,12 +536,20 @@ internal static class Program
             Check(args.SequenceEqual(["--serial", "test", "--task", category, "--solution", "测试 单关",
                 "--execute", "--stop-file", "end"]), "Wrong solution routing");
         }
-        Check(new Execute("tracker", DeckCode: "deck").BuildArguments(target, "end").SequenceEqual(
-            ["--serial", "test", "--task", "tracker", "--deck-code", "deck", "--execute", "--stop-file", "end"]),
+        var dungeon = new Execute("dungeon", ProfileId: "aggro_nightmare", BattleCount: 3);
+        Check(dungeon.BuildArguments(target, "end").SequenceEqual(
+            ["--serial", "test", "--task", "dungeon", "--profile", "aggro_nightmare", "--battle-count", "3",
+             "--execute", "--stop-file", "end"]), "Dungeon without a deck must keep the strategy defaults");
+        const string share = "分享文本\n2.5.test.test";
+        Check(new Execute("tracker", DeckCode: share).BuildArguments(target, "end").SequenceEqual(
+            ["--serial", "test", "--task", "tracker", "--deck-code", share, "--execute", "--stop-file", "end"]),
             "Wrong tracker routing");
         foreach (var (request, reason) in new (Execute, string)[]
         {
             (new("dungeon"), "请选择地城策略。"),
+            (dungeon with { DeckCode = "  " }, "牌组码不能为空。"),
+            (new("tracker"), "牌组码不能为空。"),
+            (new("tracker", BattleCount: 2, DeckCode: share), "只有地城试炼可以指定场次。"),
             (new("dungeon", SolutionId: "wrong", ProfileId: "aggro"), "只有解密和教程可以指定解法。"),
             (new("tutorial", SolutionId: "a", ProfileId: "wrong"), "只有地城试炼可以指定策略。"),
             (new("puzzle", SolutionId: "a", Batch: ["b"]), "批量执行需要解法列表，且不能同时指定单关。")

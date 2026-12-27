@@ -39,7 +39,7 @@ from runtime.game_display import connect_daily_controller, ensure_game  # noqa: 
 from runtime.navigation import Navigator, Replay  # noqa: E402
 from runtime.paths import find_resource_root  # noqa: E402
 from battle_engine.deck_tracker import DeckTracker  # noqa: E402
-from battle_engine.repository import CardCatalogRepository  # noqa: E402
+from battle_engine.repository import BattleProfileRepository, CardCatalogRepository  # noqa: E402
 from runtime.events import JsonContextEventSink, JsonTaskEventSink, emit_event  # noqa: E402
 from runtime.session import choose_device, connect_controller, create_tasker  # noqa: E402
 from runtime import windows_launcher, windows_ready  # noqa: E402
@@ -60,11 +60,18 @@ def configure_utf8_stdio() -> None:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="连接安卓模拟器或 Windows 高清版并运行 MaaSVWB 任务")
-    parser.add_argument("--self-check", action="store_true", help="检查运行依赖和资源，不发现或连接设备")
-    parser.add_argument("--platform", choices=("android", "windows"), default="android")
-    parser.add_argument("--list-windows", action="store_true", help="只列出正在运行的高清版游戏窗口")
-    parser.add_argument("--probe-launcher", action="store_true", help="只读检查已经打开的官方启动器")
+    def file_path(value: str) -> Path:
+        if not value.strip() or Path(value).is_dir():
+            raise argparse.ArgumentTypeError("请指定文件路径，不能使用空值或目录")
+        return Path(value)
+
+    parser = argparse.ArgumentParser(description="连接安卓模拟器或 Windows 高清版并运行 MaaSVWB 任务",
+                                     allow_abbrev=False)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--self-check", action="store_true", help="检查运行依赖和资源，不发现或连接设备")
+    parser.add_argument("--platform", choices=("android", "windows"))
+    mode.add_argument("--list-windows", action="store_true", help="只列出正在运行的高清版游戏窗口")
+    mode.add_argument("--probe-launcher", action="store_true", help="只读检查已经打开的官方启动器")
     parser.add_argument("--hwnd", type=lambda value: int(value, 0), help="高清版窗口句柄，支持十进制或 0x 前缀")
     parser.add_argument("--window-pid", type=int, help="核对已选择的高清版窗口进程")
     parser.add_argument("--windows-start", choices=windows_launcher.ROUTES,
@@ -74,12 +81,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--launcher-foreground", action="store_true", help="允许官方启动器短暂使用前台鼠标")
     parser.add_argument("--windows-restart", action="store_true", help="允许确认游戏更新并重新连接一次")
     parser.add_argument("--windows-close", action="store_true", help="日常全部成功后正常关闭本次启动的游戏")
-    parser.add_argument("--adb", type=Path, help="模拟器 adb.exe 的完整路径")
+    parser.add_argument("--adb", type=file_path, help="模拟器 adb.exe 的完整路径")
     parser.add_argument("--serial", help="设备地址/序列号；仅发现一台设备时可以省略")
     parser.add_argument(
         "--task",
         choices=("tutorial", "puzzle", "dungeon", "tracker", "daily", "launch"),
-        default="puzzle",
         help="执行的任务类型",
     )
     selection = parser.add_mutually_exclusive_group()
@@ -91,12 +97,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max-matches", type=int, choices=range(1, 11), help="本轮地城对局上限")
     parser.add_argument("--run-minutes", type=int, choices=range(1, 31), help="日常时限（分钟）")
     parser.add_argument("--auto-start", action="store_true", help="在已连接的安卓设备上启动影之诗并沿用当前登录")
-    parser.add_argument("--plan-only", type=Path, help="使用现有 OCR 回放文件推演日常，不连接设备")
+    mode.add_argument("--plan-only", type=Path, help="使用现有 OCR 回放文件推演日常，不连接设备")
     parser.add_argument("--solution", help="解法 ID；盘面解密默认使用 puzzle_001")
     parser.add_argument("--profile", help="地城对战策略 ID")
     parser.add_argument("--battle-count", type=int, help="地城目标胜利场数")
-    parser.add_argument("--deck-code", type=str, default=None, help="记牌器初始牌组长码")
-    parser.add_argument(
+    parser.add_argument("--deck-code", help="独立记牌必填，地城可选，需完整的 40 张牌组长码")
+    mode.add_argument(
         "--execute",
         action="store_true",
         help="启动任务（tracker 仅截图识别）；不加此参数时只连接并截图",
@@ -116,79 +122,94 @@ def parse_args() -> argparse.Namespace:
         type=int,
         help="调试用：从解法的指定步骤开始执行（从 1 开始）",
     )
-    parser.add_argument("--stop-file", type=Path, help="前端用于请求优雅停止的控制文件")
+    parser.add_argument("--stop-file", type=file_path, help="前端用于请求优雅停止的控制文件")
     parser.add_argument(
         "--save-draw",
         action="store_true",
         help="保存 Maa 识别绘制图到 debug/vision",
     )
     args = parser.parse_args()
-    if args.execute or args.plan_only:
-        single_options = (args.solution is not None or args.start_step is not None
-                          or args.skip_completed or args.reset_before_execute)
-        if single_options and (args.task not in ("puzzle", "tutorial") or args.batch is not None):
-            parser.error("单关参数不能用于批量执行或其他任务")
-        if args.task != "dungeon" and (args.profile is not None or args.battle_count is not None):
-            parser.error("地城参数仅用于 --task dungeon")
-        if args.task not in ("dungeon", "tracker") and args.deck_code is not None:
-            parser.error("--deck-code 仅用于地城或记牌器")
+    # No option is repeatable. Never let the last target or queue silently win.
+    flags = [arg.partition("=")[0] for arg in sys.argv[1:] if arg.startswith("--")]
+    if len(flags) != len(set(flags)):
+        parser.error("同一选项不能重复指定")
+    # Check explicit choices before filling in defaults. Zero and empty strings
+    # are supplied values, even when they are invalid for the requested task.
+    supplied = {key for key, value in vars(args).items() if value is not None and value is not False}
+    args.platform = args.platform or "android"
+    args.task = args.task or "puzzle"
+    windows = args.platform == "windows"
+    allowed = {"platform", "task"}
+    if args.self_check:
+        allowed = {"self_check"}
+    elif args.list_windows or args.probe_launcher:
+        if not windows or args.task != "puzzle":
+            parser.error("窗口列表和启动器检查仅用于 Windows 只读查询")
+        allowed.update(("list_windows", "probe_launcher"))
+    elif args.plan_only:
+        if args.task != "daily":
+            parser.error("--plan-only 仅用于离线日常回放")
+        allowed.add("plan_only")
+    else:
+        if args.execute:
+            allowed.update(("execute", "stop_file"))
+        if args.task == "launch":
+            if not windows or not args.execute:
+                parser.error("只启动游戏需要 --platform windows --task launch --execute")
+        elif args.schedule is None:
+            allowed.update(("hwnd", "window_pid") if windows else ("adb", "serial"))
+            allowed.add("save_draw")
+        if not args.execute and not windows and args.task == "daily":
+            allowed.add("preset")  # Legacy Android screenshot-only invocation.
+
+    if args.execute and args.task in ("puzzle", "tutorial"):
+        if args.batch is not None:
+            allowed.add("batch")
+        else:
+            allowed.update(("solution", "start_step", "skip_completed", "reset_before_execute"))
+    if args.execute and args.task in ("tracker", "dungeon"):
+        allowed.add("deck_code")
+        if args.task == "dungeon":
+            allowed.update(("profile", "battle_count"))
+    if args.task == "daily" and (args.execute or args.plan_only):
+        allowed.update(("preset", "daily_tasks"))
+        if args.execute and not windows:
+            allowed.add("schedule")
+        if args.schedule is None and args.preset is None:
+            allowed.update(("refresh_strategy", "max_matches", "run_minutes"))
+            if not windows:
+                allowed.add("auto_start")
+    if windows and args.execute and args.task in ("launch", "daily"):
+        allowed.add("windows_start")
+        if args.windows_start or args.task == "launch":
+            allowed.add("launcher_foreground")
+        if args.windows_start:
+            allowed.update(("windows_entry", "mumu_index"))
+            if args.task == "daily" and args.windows_start != "running":
+                allowed.update(("windows_restart", "windows_close"))
+
+    if invalid := supplied - allowed:
+        parser.error("当前模式不接受 " + " ".join("--" + key.replace("_", "-") for key in sorted(invalid)))
+    if args.windows_start:
+        if args.task == "launch" and args.windows_start not in windows_launcher.TITLE_ROUTES:
+            parser.error("只启动到标题页仅支持 launcher、mumu 或 sevo")
+        try:
+            windows_launcher.Startup(args.windows_start, args.windows_entry, args.mumu_index,
+                                     args.launcher_foreground).validate()
+        except ValueError as error:
+            parser.error(str(error))
+    if args.serial is not None and not args.serial.strip():
+        parser.error("--serial 不能为空")
+    if args.hwnd is not None and args.hwnd <= 0:
+        parser.error("--hwnd 必须是正整数")
+    if args.window_pid is not None and (args.hwnd is None or args.window_pid <= 0):
+        parser.error("--window-pid 需要正整数和对应的 --hwnd")
     if args.start_step is None:
         args.start_step = 1
     if args.profile is None:
         args.profile = "aggro_nightmare"
     if args.battle_count is None:
         args.battle_count = 1
-    if args.task == "launch" and (
-            args.platform != "windows" or not args.execute or args.hwnd is not None or args.self_check
-            or args.solution or args.deck_code or args.skip_completed or args.reset_before_execute):
-        parser.error("只启动游戏需要 --platform windows --task launch --execute，不能指定任务或游戏窗口")
-    if args.probe_launcher and (args.platform != "windows" or args.execute or args.list_windows
-                                or args.hwnd is not None or args.self_check or args.plan_only or args.task != "puzzle"):
-        parser.error("--probe-launcher 仅用于 --platform windows 的只读检查")
-    if args.windows_start:
-        title_launch = args.task == "launch" and args.windows_start in windows_launcher.TITLE_ROUTES
-        if (args.platform != "windows" or (args.task != "daily" and not title_launch) or not args.execute
-                or args.plan_only or args.self_check or args.list_windows or args.schedule is not None):
-            parser.error("--windows-start 仅用于 Windows 日常执行或通过 launcher、mumu、sevo 启动到标题页")
-        try:
-            windows_launcher.Startup(args.windows_start, args.windows_entry, args.mumu_index,
-                                     args.launcher_foreground).validate()
-        except ValueError as error:
-            parser.error(str(error))
-        if args.windows_start == "running" and (args.windows_restart or args.windows_close):
-            parser.error("仅接管运行中游戏时不支持重启或退出")
-        if title_launch and (args.windows_restart or args.windows_close):
-            parser.error("只启动到标题页时不支持重启或退出")
-    elif (args.windows_entry is not None or args.mumu_index is not None
-          or (args.launcher_foreground and args.task != "launch")
-          or args.windows_restart or args.windows_close):
-        parser.error("启动参数需要 --windows-start")
-    if args.platform == "windows" and (args.adb is not None or args.serial is not None):
-        parser.error("Windows 高清版不能使用 --adb 或 --serial")
-    if args.platform != "windows" and (args.hwnd is not None or args.list_windows):
-        parser.error("--hwnd 和 --list-windows 仅用于 --platform windows")
-    if args.hwnd is not None and args.hwnd <= 0:
-        parser.error("--hwnd 必须是正整数")
-    if args.window_pid is not None and (args.hwnd is None or args.window_pid <= 0):
-        parser.error("--window-pid 需要正整数和对应的 --hwnd")
-    if args.list_windows and (args.execute or args.hwnd is not None or args.plan_only or args.self_check):
-        parser.error("--list-windows 只能单独查询窗口")
-    if args.batch is not None and (args.task not in {"puzzle", "tutorial"} or not args.execute
-                                   or args.solution or args.start_step != 1 or args.reset_before_execute):
-        parser.error("--batch 仅用于从列表执行同类解法，不能与单关参数混用")
-    if args.schedule is not None and (not args.execute or args.platform != "android" or args.adb is not None
-                                      or args.serial is not None or args.self_check):
-        parser.error("定时运行需 --execute，设备由计划指定")
-    if args.task != "daily" and any(v is not None for v in (args.plan_only, args.preset, args.daily_tasks, args.schedule)):
-        parser.error("日常参数只能用于 --task daily")
-    if any(v is not None for v in (args.refresh_strategy, args.max_matches, args.run_minutes)) and (
-            args.task != "daily" or args.schedule is not None or args.preset is not None):
-        parser.error("高级选项仅可用于手动日常队列")
-    if args.plan_only and args.execute:
-        parser.error("--plan-only 不允许同时传入 --execute")
-    if args.auto_start and (args.task != "daily" or args.platform != "android" or args.schedule or args.preset
-                            or not (args.execute or args.plan_only) or args.self_check):
-        parser.error("--auto-start 仅适用于安卓日常执行或回放，定时运行使用保存的配置")
     return args
 
 
@@ -394,11 +415,12 @@ def main() -> int:
             raise RuntimeError("执行单关需要有效的 --solution 解法 ID。")
         validate_solution(PROJECT_ROOT, solution_id, category=args.task, start_step=args.start_step,
                           skip_completed=args.skip_completed, reset_before_execute=args.reset_before_execute)
-    if args.execute and args.task == "tracker":
-        catalog = CardCatalogRepository.for_project(PROJECT_ROOT).load()
-        tracker = DeckTracker.from_deck_code(args.deck_code or "", catalog)
-        if tracker.total_remaining != 40 or set(tracker.initial_counts) - set(catalog.cards):
-            raise RuntimeError("独立记牌需要完整的 40 张牌组码，且所有卡牌须在目录中。")
+    if args.execute and args.task in ("dungeon", "tracker"):
+        cards = CardCatalogRepository.for_project(PROJECT_ROOT).load()
+        if args.task == "dungeon":
+            BattleProfileRepository.for_project(PROJECT_ROOT, cards).load(args.profile)
+        if args.task == "tracker" or args.deck_code is not None:
+            DeckTracker.from_validated_code(args.deck_code, cards)
 
     plan = batch_plan(PROJECT_ROOT, args.task, args.batch) if args.batch is not None else None
     if args.task == "daily" and (args.platform != "windows" or args.execute or args.plan_only):
@@ -412,7 +434,7 @@ def main() -> int:
         if args.preset is not None:
             plan = catalog.resolve(args.preset)
         else:
-            tasks = args.daily_tasks.split(",") if args.daily_tasks is not None else list(catalog.defaults)
+            tasks = args.daily_tasks.split(",") if args.daily_tasks is not None else catalog.manual_defaults(args.platform)
             options = {k: v for k, v in vars(args).items()
                        if k in {"refresh_strategy", "max_matches", "run_minutes", "auto_start"} and v is not None}
             plan = catalog.queue({"tasks": tasks, **options})

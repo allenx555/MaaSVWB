@@ -521,7 +521,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     {
         SaveSettings();
         await RunAutomationAsync(new AutomationRequest.Execute("dungeon", ProfileId: "aggro_nightmare",
-            BattleCount: DungeonBattleCount, DeckCode: TrackerDeckCode), $"地城试炼（目标 {DungeonBattleCount} 场胜利）");
+            BattleCount: DungeonBattleCount), $"地城试炼（目标 {DungeonBattleCount} 场胜利）");
     }
 
     private async Task RunTrackerAsync()

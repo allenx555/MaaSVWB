@@ -30,6 +30,37 @@ class _PollingJob:
 
 
 class RunAndroidTests(unittest.TestCase):
+    def test_reject_conflicts_before_discovery_or_business_side_effects(self):
+        windows = ["--platform", "windows"]
+        daily = ["--task", "daily"]
+        for options in (["--ex"], ["--execute", "--self-check"], ["--self-check", "--serial", "x"],
+                        [*windows, "--list-windows", *daily], [*windows, "--probe-launcher", "--save-draw"],
+                        ["--stop-file", "ignored"], ["--serial", "  ", "--execute"],
+                        ["--execute", "--stop-file", ""], ["--adb", ""],
+                        ["--execute", "--stop-file", str(PROJECT_ROOT)],
+                        ["--task", "daily", "--task", "puzzle", "--execute"],
+                        [*windows, *daily, "--execute", "--windows-start", "entry", "--windows-entry", "relative.cmd"],
+                        ["--solution", "puzzle_001"], ["--task", "tracker", "--deck-code", "x"],
+                        [*daily, "--max-matches", "1"], [*daily, "--daily-tasks", "park_key"],
+                        [*daily, "--plan-only", "fixture.json", "--adb", "ignored"],
+                        [*windows, *daily, "--plan-only", "fixture.json", "--hwnd", "100"],
+                        [*daily, "--execute", "--schedule", "a", "--max-matches", "1"],
+                        [*windows, "--task", "launch", "--execute", "--save-draw"],
+                        ["--task", "dungeon", "--execute", "--profile", "unknown"],
+                        ["--task", "dungeon", "--execute", "--deck-code", ""],
+                        ["--task", "dungeon", "--execute", "--deck-code", "2.5.e3ls"],
+                        ["--task", "tracker", "--execute", "--deck-code", "invalid"]):
+            with self.subTest(options=options), ExitStack() as stack:
+                stack.enter_context(patch("sys.argv", ["runner", *options]))
+                stack.enter_context(patch("sys.stderr"))
+                stack.enter_context(patch("run_android.configure_utf8_stdio"))
+                for name in ("Toolkit.init_option", "choose_device", "choose_window", "Journal", "run_device",
+                             "replay_daily", "launch_windows_game", "Schedule.load", "runtime.self_check.check_runtime"):
+                    target = name if name.startswith("runtime.") else "run_android." + name
+                    stack.enter_context(patch(target, side_effect=AssertionError(name)))
+                with self.assertRaises((SystemExit, ValueError, RuntimeError)):
+                    main()
+
     def test_existing_marker_stops_before_discovery_and_is_not_deleted(self):
         with tempfile.TemporaryDirectory() as folder:
             marker = Path(folder) / "existing"

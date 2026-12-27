@@ -50,10 +50,14 @@ class Startup:
             raise ValueError("仅 Invoke 模式只支持已打开的官方启动器，不能使用前台鼠标。")
         if (self.route in ("entry", "mumu", "sevo")) != (self.entry is not None):
             raise ValueError("只有本机入口、MuMu 或 SEVO 方式需指定 --windows-entry")
+        if self.entry and (not self.entry.is_absolute() or str(self.entry).startswith("\\\\")):
+            raise ValueError("请指定本机启动入口的完整路径。")
+        if self.route == "entry" and self.entry and (
+                self.entry.suffix.lower() not in (".lnk", ".exe") or self.entry == LAUNCHER):
+            raise ValueError("请选择本机快捷方式或程序。该网易启动器不支持直接运行。")
         if self.route in ("mumu", "sevo"):
             executable = "mumu-cli.exe" if self.route == "mumu" else "sevo.exe"
-            if (not self.entry or not self.entry.is_absolute() or str(self.entry).startswith("\\\\")
-                    or self.entry.name.casefold() != executable):
+            if not self.entry or self.entry.name.casefold() != executable:
                 raise ValueError(f"请指定本机安装目录下的 {executable} 完整路径。")
         if self.route == "sevo" and self.foreground:
             raise ValueError("SEVO 独立启动不使用官方启动器的前台鼠标。")
@@ -101,12 +105,10 @@ def find_launcher() -> hd.GameWindow | None:
 def open_entry(config: Startup) -> None:
     config.validate()
     path = config.entry
-    if not path or not path.is_absolute() or str(path).startswith("\\\\") or not path.is_file():
+    if not path or not path.is_file():
         raise Blocked("未找到配置的本机启动入口，请检查完整路径。")
     try:
         if config.route == "entry":
-            if path.suffix.lower() not in (".lnk", ".exe") or path == LAUNCHER:
-                raise Blocked("请选择可正常启动游戏的本机快捷方式或程序。该网易启动器不支持直接运行。")
             os.startfile(str(path))
         elif config.route == "sevo":
             # SEVO may exit before Unity appears. Only the game window confirms startup.

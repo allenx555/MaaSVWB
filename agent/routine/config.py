@@ -84,6 +84,10 @@ class Catalog:
             raise ValueError("日常运行限制或刷新策略无效")
         return plan
 
+    def manual_defaults(self, platform: str) -> list[str]:
+        """Only used when a manual run or replay omits its task list."""
+        return list(self.defaults) if platform == "android" else ["login_rewards"]
+
     def queue(self, raw: dict) -> Plan:
         if not isinstance(raw, dict) or set(raw) - {"tasks", "refresh_strategy", "max_matches", "run_minutes", "auto_start"}:
             raise ValueError("日常任务参数无效")
