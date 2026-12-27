@@ -60,9 +60,19 @@ def init_case(case: Path) -> None:
     if not notes.exists():
         notes.write_text("""# 解法证据
 
-- 目录 ID / 游戏版本 / 题名：待填写
-- 通关目标 / 初始盘面：待填写
-- 状态：素材已准备，尚未完成视频分析或实机验证
+## 交接摘要
+
+- 题名 / 目录 ID / 游戏版本：待核对
+- 来源 / 分 P / 本地视频：待填写
+- 当前阶段：已建目录，素材待核对
+- 解法路径 / 步骤数：暂无
+- 关键证据（源时间和相对路径）：待填写
+- 验证结果（静态 / 实机完成 / 返回列表）：未执行 / 未执行 / 未执行
+- 待解决问题及下一步：核对素材、关卡和初始盘面
+
+## 状态表
+
+通关目标 / 初始盘面：待填写
 
 | 源时间 | 动作前手牌/场上占位 | 主动动作与目标 | 结算后状态 | 证据帧 | 待确认 |
 | --- | --- | --- | --- | --- | --- |
@@ -78,13 +88,15 @@ def init_case(case: Path) -> None:
 ## 验证
 
 - 视频完成证据：待填写
-- Schema / 加载器：未执行
-- 安卓重置执行 / 完成 / 返回列表：未执行
+- 静态检查（命令、退出码、失败摘要）：未执行
+- 实机（设备、版本、起点、完成和返回列表证据）：未执行
+- 首个偏差（步骤、预期、实际、日志或截图）：暂无
 """, encoding="utf-8")
     usage = case / "usage-template.json"
     if not usage.exists():
-        write_json(usage, {"requested_model": "gpt-6.1-sol", "actual_model": None,
-                           "reasoning_effort": None, "speed_mode": None,
+        write_json(usage, {"requested_model": None, "actual_model": None,
+                           "reasoning_effort": None, "reasoning_mode": None, "speed_mode": None,
+                           "stage": None, "video_ranges_seconds": None,
                            "started_at": None, "finished_at": None, "images_sent": None,
                            "input_tokens": None, "cached_input_tokens": None,
                            "output_tokens": None, "reasoning_tokens": None,
@@ -232,6 +244,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest="command", required=True)
     subs.add_parser("doctor")
+    init = subs.add_parser("init", help="Create case templates without downloading or sampling video")
+    init.add_argument("--output", type=Path, required=True, help="Case directory")
     fetch = subs.add_parser("download", help="Download one explicitly selected Bilibili part")
     fetch.add_argument("url")
     fetch.add_argument("--part", type=int, required=True)
@@ -251,7 +265,11 @@ def main() -> int:
     check.add_argument("files", type=Path, nargs="+")
     args = parser.parse_args()
     try:
-        if args.command == "doctor":
+        if args.command == "init":
+            case = args.output.resolve()
+            init_case(case)
+            print(f"Case directory ready: {case}\nExisting evidence and usage templates preserved.")
+        elif args.command == "doctor":
             doctor()
         else:
             {"download": download, "prepare": prepare, "validate": validate}[args.command](args)

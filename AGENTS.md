@@ -7,6 +7,16 @@ emulator. The product uses MaaFramework pipelines for recognition and a Python A
 semantic card and follower actions. The Avalonia application under `gui/` is the official
 desktop frontend.
 
+## Find the relevant code
+
+- For puzzle or tutorial content, match the ID in `assets/catalog/` to
+  `assets/resource/solutions/<id>.json`. Check `docs/zh_cn/solution-format.md`,
+  `assets/schemas/solution.schema.json` and `agent/solution_engine/` for action semantics.
+- For dungeon decisions, start in `agent/battle_engine/`. For execution, stop requests
+  or desktop events, trace `tools/run_android.py`, `agent/runtime/` and the GUI service.
+- `assets/interface.json` is generated. Change the relevant catalog, solution or
+  `assets/interface.base.json`, then run `.venv/Scripts/python.exe tools/generate_interface.py`.
+
 ## MaaFramework skill
 
 When changing `assets/interface.json`, `assets/resource/pipeline/`, MaaFramework
@@ -34,14 +44,18 @@ than exposing them to solution authors.
 
 ## Required verification
 
-Run `tools/test.ps1` after changing Python, catalogs, solutions, pipelines, AI tool pins, or
-project instructions. Run the Avalonia build after changing `gui/`. Do not claim an
-emulator workflow is verified unless it was actually executed against an authorized live
-device.
+Use focused tests while iterating. Run `tools/test.ps1` after changing Python, catalogs,
+solutions, pipelines, AI tool pins, or project instructions. After changing `gui/`, run
+`.dotnet/dotnet.exe build gui/MaaSVWB.Desktop/MaaSVWB.Desktop.csproj`.
+See `docs/zh_cn/develop/testing.md` for integration and release checks.
+Report checks run, failures and untested behavior. Claim emulator success only for
+steps observed on an authorized live device.
 
 ## Video-based puzzle authoring
 
 For a puzzle video task, start with `docs/zh_cn/develop/video-solution-start.md`.
-Read only the target case evidence, draft, relevant schema/actions, and one nearby solution;
-expand to the full workflow or older case records only when needed. Keep a short handoff
-in the case evidence file so a new chat can resume without importing previous chat history.
+Start with the target case evidence, draft, relevant schema/actions and one nearby
+solution. Expand as needed to resolve uncertainties. Keep the current stage, evidence
+paths and next unresolved step at the top of the case's `evidence.md`.
+For draft-only requests, keep outputs under `artifacts/puzzle-video/` and do not connect
+to the emulator. A video clear or a valid JSON file cannot establish a live clear.

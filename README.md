@@ -167,8 +167,8 @@ tools/                         环境、检查、调试和发布脚本
 根据关键帧整理每步前后的手牌、场上占位和目标，再生成语义解法；需要核对当前游戏版本、
 手动与自动进化，以及随从离场后的序号。视频不能直接作为 `.mmor` 录制回放。
 具体步骤见[视频转解法流程与工具](./docs/zh_cn/develop/video-to-solution.md)；
-使用 AI 制作新关时，可从[新聊天最小入口与提示词](./docs/zh_cn/develop/video-solution-start.md)开始，
-只读取目标关材料，并通过本地证据文件交接进度。
+使用 AI 时，从[单关提示词](./docs/zh_cn/develop/video-solution-start.md)选择只做候选稿、
+授权实机验收并接入或恢复已有工作。每关用本地 `evidence.md` 保存进度。
 
 对战教程包含多回合等待和大量固定教学对话，推荐使用录制回放；可先用 `wait_for` 和
 `wait_until_gone` 将回放起点同步到稳定提示消失后的画面。录制依赖固定分辨率和一致的
@@ -218,8 +218,9 @@ $version = git describe --tags --always --dirty
 推送 `v*` 标签后，GitHub Actions 会为 Windows x64/ARM64 架构生成 ZIP。
 
 贡献流程见[开发指南](./docs/zh_cn/develop/how_to_develop.md)和
-[PR 规范](./docs/zh_cn/develop/pull_request_guidelines.md)。可选 AI 开发工具见
-[AI 辅助开发说明](./docs/zh_cn/develop/ai-development.md)。
+[PR 规范](./docs/zh_cn/develop/pull_request_guidelines.md)。
+[AI 辅助开发说明](./docs/zh_cn/develop/ai-development.md)包含 Codex 任务示例、
+MaaFramework Skill 和可选的 MaaMCP 配置。
 
 ## 许可
 
