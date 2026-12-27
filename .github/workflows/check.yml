@@ -46,6 +46,10 @@ on:
   workflow_dispatch:
   workflow_call:
 
+env:
+  # Match tools/test.ps1 when Windows redirects Chinese test and validation output.
+  PYTHONIOENCODING: utf-8
+
 jobs:
   resource:
     runs-on: windows-latest
