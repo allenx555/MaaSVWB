@@ -121,9 +121,9 @@ class MaaBackend:
             return None
         return int(text)
 
-    def read_energy_points(self) -> tuple[int, int] | None:
+    def read_energy_points(self, *, frame=_FRAME_UNSET) -> tuple[int, int] | None:
         """读取玩家侧能量点，返回（当前值，上限）。"""
-        detail = self.recognize(CURRENT_ENERGY)
+        detail = self.recognize(CURRENT_ENERGY, frame=frame)
         result = detail.best_result if detail and detail.hit else None
         if result is None and detail:
             results = getattr(detail, "all_results", ())
@@ -134,7 +134,7 @@ class MaaBackend:
             wide = self.recognize(CURRENT_ENERGY, {
                 CURRENT_ENERGY: {"roi": [1070, 408, 194, 45], "only_rec": False,
                                  "expected": [r"\d+\s*[+＋]\s*1\s*/\s*\d+"]}
-            })
+            }, frame=frame)
             if not wide or not wide.hit:
                 return None
             text = getattr(wide.best_result, "text", "")

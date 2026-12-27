@@ -253,36 +253,80 @@ class BattleRunner:
             outcome = self._execute_turn()
             if outcome is not None:
                 return outcome
-            if not self._end_turn():
+            ended = self._end_turn(state.maximum_energy)
+            if isinstance(ended, BattleOutcome):
+                return ended
+            if not ended:
                 raise SolutionError("结束回合后未确认回合切换，已停止")
             previous_maximum = state.maximum_energy
             time.sleep(1.0)
         raise SolutionError("战斗超过 50 个己方回合，已安全停止")
 
-    def _end_turn(self) -> bool:
-        for attempt in range(1, 4):
+    def _end_turn(self, maximum: int | None = None) -> bool | BattleOutcome:
+        if self.backend.is_stopping():
+            return False
+        first = self.backend.capture_frame()
+        if first is None:
+            return False
+        outcome = self._recognize_outcome(first)
+        if outcome is not None:
+            return outcome
+        if not self.backend.verify(BATTLE_PLAYER_TURN, first):
+            return False
+        original = self.backend.read_energy_points(frame=first)
+        if original is None or (maximum is not None and original[1] != maximum):
+            return False
+        if not self.backend.tap(*self.layout.fixed_point("end_turn")):
+            return False
+
+        # At the energy cap, a full bar can belong to either turn. Never
+        # resend after a positive confirmation or contradictory energy reading.
+        retry_allowed = original != (10, 10)
+        confirmed = False
+        missing = same = advanced = 0
+        time.sleep(0.7)
+        for sample in range(1, 31):
             if self.backend.is_stopping():
                 return False
-            if not self.backend.tap(*self.layout.fixed_point("end_turn")):
-                return False
-            time.sleep(0.7)
-            # Input can be swallowed by the preceding card/attack animation.
-            # Only hand over to the next-turn waiter after the turn button leaves.
-            for _ in range(10):
-                if self.backend.is_stopping():
-                    return False
-                frame = self.backend.capture_frame()
-                if frame is not None:
-                    if self.backend.verify(BATTLE_END_CONFIRM, frame):
-                        LOGGER.info("[回合] 仍有可用卡牌，确认结束回合")
-                        if not self.backend.tap_recognition(BATTLE_END_CONFIRM, 3_000):
-                            return False
-                        if not self.backend.wait_recognition_gone(BATTLE_END_CONFIRM, 5_000, 250):
-                            return False
-                    elif not self.backend.verify(BATTLE_PLAYER_TURN, frame):
-                        return True
+            frame = self.backend.capture_frame()
+            if frame is None:
+                missing = same = advanced = 0
                 time.sleep(0.5)
-            LOGGER.warning("[回合] 点击后仍未结束己方回合（第 %d/3 次）", attempt)
+                continue
+            outcome = self._recognize_outcome(frame)
+            if outcome is not None:
+                return outcome
+            if self.backend.verify(BATTLE_END_CONFIRM, frame):
+                missing = same = advanced = 0
+                if not confirmed:
+                    LOGGER.info("[回合] 仍有可用卡牌，确认结束回合")
+                    if not self.backend.tap_recognition(BATTLE_END_CONFIRM, 3_000):
+                        return False
+                    confirmed = True
+                    retry_allowed = False
+            elif not self.backend.verify(BATTLE_PLAYER_TURN, frame):
+                same = advanced = 0
+                missing += 1
+                if missing >= 2:
+                    return True  # The caller still waits for positive turn/result evidence.
+            else:
+                missing = 0
+                energy = self.backend.read_energy_points(frame=frame)
+                same = same + 1 if energy == original else 0
+                if energy is not None and energy != original:
+                    retry_allowed = False
+                advanced = advanced + 1 if (
+                    energy and energy != original and self._is_new_turn_energy(*energy, original[1])
+                ) else 0
+                if advanced >= 2:
+                    return True
+                if retry_allowed and same >= 2 and sample in (10, 20):
+                    if self.backend.is_stopping() or not self.backend.tap(*self.layout.fixed_point("end_turn")):
+                        return False
+                    same = 0
+                    time.sleep(0.7)
+                    continue
+            time.sleep(0.5)
         return False
 
     def _wait_for_turn_or_settlement(
@@ -303,7 +347,7 @@ class BattleRunner:
             if outcome is not None:
                 return outcome
             if self.backend.verify(BATTLE_PLAYER_TURN, frame):
-                energy = self.backend.read_energy_points()
+                energy = self.backend.read_energy_points(frame=frame)
                 if energy is None:
                     time.sleep(0.3)
                     continue
