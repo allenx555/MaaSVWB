@@ -21,6 +21,7 @@ internal static class Program
         _python = Path.GetFullPath(args[1]);
         var tests = new (string Name, Func<Task> Run)[]
         {
+            ("release upgrades and custom runtime settings", ReleaseUpgrade),
             ("arguments and Python events", ArgumentsAndEvents),
             ("Windows HD listing and read-only connection without ADB", WindowsHd),
             ("Windows HD admin flags and launch-only command", WindowsAdmin),
@@ -65,6 +66,49 @@ internal static class Program
     private static void Check(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);
+    }
+
+    private static Task ReleaseUpgrade()
+    {
+        using var fixture = new Fixture("normal");
+        (string Root, string Runner) Package(string name)
+        {
+            var root = Path.Combine(fixture.Root, name);
+            Directory.CreateDirectory(Path.Combine(root, "runtime"));
+            Directory.CreateDirectory(Path.Combine(root, "catalog"));
+            var runner = Path.Combine(root, "runtime", "MaaSVWB.Runner.exe");
+            File.WriteAllText(runner, "fixture");
+            File.Copy(Path.Combine(_source, "assets", "catalog", "puzzle_catalog.json"),
+                Path.Combine(root, "catalog", "puzzle_catalog.json"));
+            return (root, runner);
+        }
+
+        var previous = Environment.GetEnvironmentVariable("MAASVWB_ROOT");
+        try
+        {
+            var first = Package("old");
+            var second = Package("新版 2");
+            Environment.SetEnvironmentVariable("MAASVWB_ROOT", first.Root);
+            var saved = ProjectLocator.RuntimeForSettings(first.Root, first.Runner);
+            Environment.SetEnvironmentVariable("MAASVWB_ROOT", second.Root);
+            Check(ProjectLocator.ResolveRuntime(saved.Root, saved.Runner) == second,
+                "A default installation stayed pinned to the old ZIP");
+            var moved = ProjectLocator.ResolveRuntime(Path.Combine(fixture.Root, "gone"), _python);
+            Check(moved == second && SolutionCatalog.Load(moved.Root, "puzzle").Count > 0,
+                "A missing project root lost the packaged catalog or kept an unrelated Python");
+            Check(ProjectLocator.ResolveRuntime(second.Root, "python") == second,
+                "A packaged app tried to run a missing Python script");
+            Check(ProjectLocator.RuntimeForSettings(first.Root, first.Runner) == first
+                && ProjectLocator.ResolveRuntime(first.Root, first.Runner) == first,
+                "A custom project was replaced");
+            Check(ProjectLocator.ResolveRuntime(_source, _python) == (_source, _python),
+                "A valid development interpreter was replaced");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("MAASVWB_ROOT", previous);
+        }
+        return Task.CompletedTask;
     }
 
     private static async Task ArgumentsAndEvents()

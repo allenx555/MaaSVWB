@@ -34,16 +34,8 @@ public static class SettingsStore
             settings = new FrontendSettings();
         }
 
-        if (string.IsNullOrWhiteSpace(settings.ProjectRoot))
-        {
-            settings.ProjectRoot = ProjectLocator.FindProjectRoot();
-        }
-        if (string.IsNullOrWhiteSpace(settings.PythonPath)
-            || (!string.Equals(settings.PythonPath, "python", StringComparison.OrdinalIgnoreCase)
-                && !File.Exists(settings.PythonPath)))
-        {
-            settings.PythonPath = ProjectLocator.FindPython(settings.ProjectRoot);
-        }
+        (settings.ProjectRoot, settings.PythonPath) =
+            ProjectLocator.ResolveRuntime(settings.ProjectRoot, settings.PythonPath);
         if (!windowsProfile && string.IsNullOrWhiteSpace(settings.AdbPath))
         {
             settings.AdbPath = ProjectLocator.FindAdb();

@@ -32,6 +32,35 @@ public static class ProjectLocator
         return candidates.FirstOrDefault(File.Exists) ?? "python";
     }
 
+    public static (string Root, string Runner) ResolveRuntime(string projectRoot, string pythonPath)
+    {
+        // A moved installation must not mix the new catalog with an old executable.
+        if (!IsProjectRoot(projectRoot))
+        {
+            var current = FindProjectRoot();
+            return (current, FindPython(current));
+        }
+
+        if (!File.Exists(Path.Combine(projectRoot, "tools", "run_android.py")))
+        {
+            // A release has no Python entry script, even if the old interpreter still exists.
+            return (projectRoot, FindPython(projectRoot));
+        }
+        var validPython = string.Equals(pythonPath, "python", StringComparison.OrdinalIgnoreCase)
+            || File.Exists(pythonPath);
+        return (projectRoot, validPython ? pythonPath : FindPython(projectRoot));
+    }
+
+    public static (string Root, string Runner) RuntimeForSettings(string projectRoot, string pythonPath)
+    {
+        // Empty paths follow the app when a new ZIP is extracted alongside the old one.
+        var bundled = Path.Combine(projectRoot, "runtime", "MaaSVWB.Runner.exe");
+        if (string.Equals(pythonPath, bundled, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(projectRoot, FindProjectRoot(), StringComparison.OrdinalIgnoreCase))
+            return ("", "");
+        return (projectRoot, pythonPath);
+    }
+
     public static string FindAdb()
     {
         var candidates = new[]

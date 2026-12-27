@@ -568,10 +568,11 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
 
     private void SaveSettings()
     {
+        var (root, runner) = ProjectLocator.RuntimeForSettings(ProjectRoot, PythonPath);
         var settings = new FrontendSettings
         {
-            ProjectRoot = ProjectRoot,
-            PythonPath = PythonPath,
+            ProjectRoot = root,
+            PythonPath = runner,
             AdbPath = AdbPath,
             DeviceSerial = DeviceSerial,
             WindowsHd = WindowsHd,
