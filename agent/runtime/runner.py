@@ -11,7 +11,10 @@ from maa.context import Context
 from pipeline_nodes import (
     PUZZLE_GOAL,
     PUZZLE_LIST,
+    PUZZLE_OPENING,
+    PUZZLE_OPERABLE,
     PUZZLE_REWARD,
+    TUTORIAL_ADVANCE,
     TUTORIAL_CONFIRM,
     TUTORIAL_CONFIRM_ENABLED,
     TUTORIAL_LEADER_OPERABLE,
@@ -77,7 +80,7 @@ def wait_for_tutorial_list(
             continue
         if backend.verify(TUTORIAL_LIST, frame):
             return True
-        if not backend.tap(*advance_point):
+        if backend.verify(TUTORIAL_ADVANCE, frame) and not backend.tap(*advance_point):
             return False
         time.sleep(interval_ms / 1000)
     return False
@@ -85,6 +88,8 @@ def wait_for_tutorial_list(
 
 def reset_puzzle_for_debug(backend: MaaBackend, layout: BoardLayout) -> None:
     """从关卡内点击左侧重置按钮；只供显式调试流程调用。"""
+    if not backend.verify(PUZZLE_OPERABLE):
+        raise SolutionError("未确认盘面可操作，停止调试重置")
     LOGGER.info("[调试] 点击左侧重置按钮")
     if not backend.tap(*layout.fixed_point("puzzle_reset")):
         raise SolutionError("调试重置盘面失败")
@@ -177,18 +182,28 @@ def run_solution(
             ),
         )
 
-    if (
-        reset_before_execute
-        and solution.category == "puzzle"
-        and not backend.verify(PUZZLE_LIST)
-    ):
-        reset_puzzle_for_debug(backend, layout)
+    frame = backend.capture_frame()
+    entered_from_list = solution.navigation is not None and backend.verify(list_node, frame)
+    if not entered_from_list:
+        if require_list:
+            raise SolutionError(f"批量执行前未确认{list_label}列表")
+        # Only a tutorial starting with its own positive wait can defer the
+        # entry check to the executor. Debug resumes skip that wait.
+        first = solution.steps[0]
+        waits_for_tutorial = (solution.category == "tutorial" and start_step == 1
+                              and first.get("action") == "wait" and first.get("wait_for"))
+        if not waits_for_tutorial:
+            ready_node = PUZZLE_OPERABLE if solution.category == "puzzle" else TUTORIAL_LEADER_OPERABLE
+            if not backend.verify(ready_node, frame):
+                if solution.category != "puzzle" or start_step > 1 or not backend.verify(PUZZLE_GOAL, frame):
+                    raise SolutionError(f"未确认{list_label}列表或关卡内盘面，停止操作")
+                dismiss_puzzle_goal(backend, layout)
+            if reset_before_execute and solution.category == "puzzle":
+                reset_puzzle_for_debug(backend, layout)
 
-    entered_from_list = False
     if solution.navigation is not None:
         display_name = solution.navigation["display_name"]
-        if backend.verify(list_node):
-            entered_from_list = True
+        if entered_from_list:
             categories = solution.navigation.get("categories", [])
             tab_categories = [item for item in categories if item["scope"] == "tab"]
             list_categories = [item for item in categories if item["scope"] == "list"]
@@ -234,10 +249,6 @@ def run_solution(
             if not selected:
                 raise SolutionError(f"未能在列表中识别{list_label}: {display_name}")
             time.sleep(solution.navigation.get("entry_wait_ms", 3500) / 1000)
-        else:
-            if require_list:
-                raise SolutionError(f"批量执行前未确认{list_label}列表")
-            LOGGER.info("当前不在%s列表，按已进入关卡继续", list_label)
 
         should_sync_opening = (
             solution.category != "tutorial"
@@ -246,7 +257,7 @@ def run_solution(
         if should_sync_opening:
             LOGGER.info("[开场] 正在跳过教程提示并等待可操作盘面")
         if should_sync_opening and not backend.skip_dialogue(
-            TUTORIAL_LEADER_OPERABLE,
+            PUZZLE_OPENING,
             *layout.fixed_point("dialog_advance"),
             60,
             350,
@@ -255,8 +266,9 @@ def run_solution(
         ):
             raise SolutionError("进入关卡后未能识别到可操作盘面")
         if should_sync_opening:
-            if solution.category == "puzzle":
-                dismiss_puzzle_goal(backend, layout)
+            dismiss_puzzle_goal(backend, layout)
+            if not backend.wait_recognition(PUZZLE_OPERABLE, 5_000, 250):
+                raise SolutionError("进入关卡后未能确认重置按钮和左上角题名")
             LOGGER.info("[开场] 已进入可操作状态")
         elif solution.category != "tutorial":
             LOGGER.info("[调试] 从第 %d 步继续，跳过开场状态同步", start_step)

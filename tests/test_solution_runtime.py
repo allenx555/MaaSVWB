@@ -19,7 +19,9 @@ from runtime.puzzle_navigator import PuzzleNavigator  # noqa: E402
 from runtime.runner import (  # noqa: E402
     dismiss_puzzle_goal,
     reset_puzzle_for_debug,
+    run_solution,
     wait_for_puzzle_list,
+    wait_for_tutorial_list,
 )
 from solution_engine.models import SolutionError  # noqa: E402
 from actions.execute_solution import ExecuteSolution  # noqa: E402
@@ -64,6 +66,26 @@ class SolutionRuntimeTests(unittest.TestCase):
         backend.wait_recognition_gone.return_value = False
         with self.assertRaisesRegex(SolutionError, "目标提示未消失"):
             dismiss_puzzle_goal(backend, layout)
+
+    @patch("runtime.runner.time.sleep")
+    def test_puzzle_waits_for_playable_board_after_dismissing_goal(self, _sleep):
+        with (
+            patch("runtime.runner.MaaBackend") as make_backend,
+            patch("runtime.runner.PuzzleNavigator"),
+            patch("runtime.runner._select_puzzle", return_value="selected"),
+            patch("runtime.runner.SolutionExecutor") as executor,
+        ):
+            backend = make_backend.return_value
+            backend.verify.side_effect = lambda node, *args: node in (
+                "识别_盘面解密列表", "识别_盘面解密目标提示"
+            )
+            backend.wait_recognition.return_value = False
+            with self.assertRaisesRegex(SolutionError, "未能确认重置按钮"):
+                run_solution(MagicMock(), "spec_midrange_nightmare_01", require_list=True)
+            self.assertEqual(backend.skip_dialogue.call_args.args[0], "识别_盘面解密开场")
+            backend.tap.assert_called_once_with(640, 370)
+            backend.wait_recognition.assert_called_once_with("识别_盘面解密可操作", 5_000, 250)
+            executor.assert_not_called()
 
     def make_backend(self, hits: list[bool]) -> tuple[Any, PuzzleNavigator, Any]:
         controller = SimpleNamespace(
@@ -168,6 +190,12 @@ class SolutionRuntimeTests(unittest.TestCase):
         backend.tap.assert_called_once_with(105, 220)
         sleep.assert_called_once_with(1.2)
 
+    def test_reset_stops_if_operable_board_is_lost(self):
+        backend, _, controller = self.make_backend([False])
+        with self.assertRaisesRegex(SolutionError, "停止调试重置"):
+            reset_puzzle_for_debug(backend, backend.layout)
+        controller.post_click.assert_not_called()
+
     @patch("runtime.backend.time.sleep")
     def test_already_operable_does_not_click(self, _sleep: MagicMock) -> None:
         backend, _navigator, controller = self.make_backend([True, True])
@@ -181,13 +209,41 @@ class SolutionRuntimeTests(unittest.TestCase):
 
     @patch("runtime.backend.time.sleep")
     def test_stops_clicking_as_soon_as_operable(self, _sleep: MagicMock) -> None:
-        backend, _navigator, controller = self.make_backend([False, True, True])
+        backend, _navigator, controller = self.make_backend([False, True, True, True])
 
         result = backend.skip_dialogue(
             "识别_教程主战者框可操作", 640, 635, 30, 350, 2
         )
 
         self.assertTrue(result)
+        controller.post_click.assert_called_once_with(640, 635)
+
+    def test_unknown_entry_never_resets_or_executes_a_solution(self) -> None:
+        cases: list[dict[str, Any]] = [
+            {}, {"reset_before_execute": True}, {"start_step": 2},
+            {"require_list": True, "reset_before_execute": True},
+        ]
+        for options in cases:
+            with self.subTest(options=options):
+                backend, _, controller = self.make_backend([False] * 3)
+                with self.assertRaisesRegex(SolutionError, "未确认"):
+                    run_solution(backend.context, "puzzle_001", **options)
+                controller.post_click.assert_not_called()
+                controller.post_swipe.assert_not_called()
+
+    @patch("runtime.backend.time.sleep")
+    def test_dialogue_wait_skips_unknown_frames_and_bounds_capture_failures(self, _sleep):
+        backend, _, controller = self.make_backend([False, False, True, True])
+        self.assertTrue(backend.skip_dialogue("ready", 640, 635, 30, 350, 2))
+        with patch.object(backend, "capture_frame", return_value=None) as capture:
+            self.assertFalse(backend.skip_dialogue("ready", 640, 635, 30, 350, 2))
+            self.assertLessEqual(capture.call_count, 15)
+        controller.post_click.assert_not_called()
+
+    @patch("runtime.runner.time.sleep")
+    def test_tutorial_return_only_advances_visible_prompt(self, _sleep):
+        backend, _, controller = self.make_backend([False, False, False, True, True])
+        self.assertTrue(wait_for_tutorial_list(backend, (640, 635)))
         controller.post_click.assert_called_once_with(640, 635)
 
     @patch("runtime.puzzle_navigator.time.sleep")
@@ -753,7 +809,7 @@ class SolutionRuntimeTests(unittest.TestCase):
 
         with patch(
             "runtime.backend.time.monotonic",
-            side_effect=[0.0, 0.0, 0.5, 1.0, 1.0, 4.1, 4.2],
+            side_effect=[0.0, 0.0, 0.5, 1.0, 4.1, 4.2],
         ):
             result = backend.skip_dialogue(
                 "识别_教程主战者框可操作",

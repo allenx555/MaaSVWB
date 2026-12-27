@@ -12,7 +12,13 @@ import numpy as np
 from maa.context import Context
 from maa.pipeline import JWaitFreezes
 
-from pipeline_nodes import BATTLE_FOLLOWER_ATTACK, BATTLE_LEADER_HEALTH, CURRENT_ENERGY, CURRENT_HAND_COUNT
+from pipeline_nodes import (
+    BATTLE_FOLLOWER_ATTACK,
+    BATTLE_LEADER_HEALTH,
+    CURRENT_ENERGY,
+    CURRENT_HAND_COUNT,
+    TUTORIAL_ADVANCE,
+)
 from solution_engine.layout import BoardLayout
 
 from .paths import find_resource_root
@@ -715,19 +721,22 @@ class MaaBackend:
         """在安全点推进遮罩，直到连续识别到可操作状态。"""
         hits = 0
         clicks = 0
+        misses = 0
+        deadline = time.monotonic() + 60
         ready_since: float | None = None
         while True:
             if self.is_stopping():
                 return False
             frame = self.capture_frame()
-            if frame is None:
-                time.sleep(interval_ms / 1000)
-                continue
-            detail = self.recognize(pipeline_node, frame=frame)
-            if detail and detail.hit:
+            now = time.monotonic()
+            if now >= deadline:
+                LOGGER.error("等待可操作盘面超时")
+                return False
+            if self.verify(pipeline_node, frame):
+                misses = 0
                 if ready_since is None:
-                    ready_since = time.monotonic()
-                ready_elapsed_ms = (time.monotonic() - ready_since) * 1000
+                    ready_since = now
+                ready_elapsed_ms = (now - ready_since) * 1000
                 if ready_elapsed_ms < ready_grace_ms:
                     hits = 0
                     time.sleep(min(interval_ms, 200) / 1000)
@@ -742,6 +751,14 @@ class MaaBackend:
 
             hits = 0
             ready_since = None
+            if not self.verify(TUTORIAL_ADVANCE, frame):
+                misses += 1
+                if misses >= 15:
+                    LOGGER.error("连续未识别到盘面或可推进的教程提示")
+                    return False
+                time.sleep(interval_ms / 1000)
+                continue
+            misses = 0
             if clicks >= max_clicks:
                 LOGGER.error("达到最大点击次数仍未检测到主战者框: %d", max_clicks)
                 return False
