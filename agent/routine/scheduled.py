@@ -5,7 +5,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 import time
 
-from routine.journal import Blocked, Cancelled, Transient, device_lock
+from routine.device import Blocked, Cancelled, DeviceLease, Transient, device_lock
 from routine.notifications import report
 from routine.runner import RoutineRunner
 from routine.schedule import Schedule
@@ -36,7 +36,7 @@ def _wait(schedule: Schedule, run: RoutineRunner) -> None:
         _check_schedule(schedule, run)
 
 
-def _run_slot(schedule: Schedule, run: RoutineRunner, attempt: Callable[[], int]) -> int:
+def _run_slot(schedule: Schedule, run: RoutineRunner, attempt: Callable[[DeviceLease], int]) -> int:
     for number in range(schedule.retry_count + 1):
         if number:
             _wait(schedule, run)  # No device lock or stale controller held while waiting.
@@ -45,12 +45,12 @@ def _run_slot(schedule: Schedule, run: RoutineRunner, attempt: Callable[[], int]
         if run.stopped():
             raise Cancelled()
         try:
-            with device_lock(run.journal.folder, schedule.serial):
+            with device_lock(run.journal.folder, schedule.serial) as lease:
                 # Initial registration can race with a disable while the
                 # journal or device lock is being acquired, just like a retry.
                 _check_schedule(schedule, run)
                 run.journal.recover_interrupted()
-                code = attempt()
+                code = attempt(lease)
                 if code == 130 or run.stopped():
                     raise Cancelled()
                 if not run.retryable:
@@ -62,7 +62,7 @@ def _run_slot(schedule: Schedule, run: RoutineRunner, attempt: Callable[[], int]
     return run.finish(False)
 
 
-def execute_slot(schedule: Schedule, run: RoutineRunner, attempt: Callable[[], int]) -> int:
+def execute_slot(schedule: Schedule, run: RoutineRunner, attempt: Callable[[DeviceLease], int]) -> int:
     try:
         run.journal.reserve_trigger()
     except Blocked as error:

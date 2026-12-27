@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from argparse import Namespace
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
@@ -18,7 +19,7 @@ import run_android  # noqa: E402
 import inspect_puzzle_catalog  # noqa: E402
 from actions.registry import instances  # noqa: E402
 from runtime.session import choose_device  # noqa: E402
-from routine.journal import Blocked, device_lock  # noqa: E402
+from routine.device import Blocked, device_lock  # noqa: E402
 
 
 class DeviceSafetyTests(unittest.TestCase):
@@ -48,7 +49,7 @@ class DeviceSafetyTests(unittest.TestCase):
                 choose_device(serial=serial)
 
     def test_agent_lock_across_processes_and_different_device(self):
-        script = """from routine.journal import device_lock
+        script = """from routine.device import device_lock
 from routine.config import data_directory
 with device_lock(data_directory(), 'localhost:5555'):
     print('locked', flush=True)
@@ -99,6 +100,19 @@ with device_lock(data_directory(), 'localhost:5555'):
             with self.assertLogs(level="ERROR"):
                 self.assertFalse(action.run(self.context, self.argv))
             solve.assert_called_once()
+
+    def test_runner_rejects_missing_mismatched_or_expired_lease_before_connection(self):
+        args = Namespace(execute=True, platform="android", task="puzzle")
+        device = SimpleNamespace(name="fixture", address="B")
+        with patch("run_android.connect_controller") as connect:
+            with device_lock(self.folder, "A") as lease:
+                for owner in (None, lease):
+                    with self.subTest(owner=owner), self.assertRaises(Blocked):
+                        run_android.run_device(args, device, "puzzle_001", MagicMock(), None, lease=owner)
+            device.address = "A"
+            with self.assertRaises(Blocked):
+                run_android.run_device(args, device, "puzzle_001", MagicMock(), None, lease=lease)
+            connect.assert_not_called()
 
     def test_runner_keeps_one_lock_during_worker_callback(self):
         device = SimpleNamespace(name="fixture", address="127.0.0.1:5555")

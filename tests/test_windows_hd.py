@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import run_android as runner  # noqa: E402
 from maa.define import OCRResult, Rect  # noqa: E402
 from daily.observation import Word  # noqa: E402
-from routine.journal import Blocked, Cancelled  # noqa: E402
+from routine.device import Blocked, Cancelled  # noqa: E402
 from runtime import windows_hd as hd, windows_launcher as launcher, windows_ready as ready  # noqa: E402
 
 

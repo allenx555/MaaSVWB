@@ -13,7 +13,7 @@ from battle_engine.repository import BattleProfileRepository, CardCatalogReposit
 from daily.screen import Point, Word
 from pipeline_nodes import DUNGEON_RETURN
 from routine.config import SOLO_MODES
-from routine.journal import Blocked
+from routine.device import Blocked
 from runtime.backend import MaaBackend
 from runtime.battle_runner import (
     BattleOutcome, BattleRunner, DUNGEON_SETTLEMENT, PRACTICE_SETTLEMENT, QUEST_SETTLEMENT, Settlement,

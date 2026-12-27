@@ -7,7 +7,7 @@ from pathlib import Path
 from maa.context import Context
 
 from routine.config import Plan
-from routine.journal import Cancelled
+from routine.device import Cancelled
 from routine.runner import Outcome, RoutineRunner
 from runtime.runner import run_solution
 from solution_engine.repository import validate_solution

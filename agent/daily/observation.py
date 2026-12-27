@@ -10,7 +10,7 @@ from daily.park_pages import read_activity
 from daily.reward_pages import event_notice, read_rewards
 from daily.screen import Mission, Point, Screen, Word, unique_button
 from daily.session import DOWNLOAD, OPTIMIZE, RECONNECT, TITLE, boot_scene
-from routine.journal import digest
+from routine import digest
 from solution_engine.layout import BoardLayout
 
 

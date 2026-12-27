@@ -13,7 +13,7 @@ import numpy as np
 
 from daily.observation import Point, Reader, Word
 from daily.session import BLOCKED, DOWNLOAD, LOGIN, OPTIMIZE, READY, RECONNECT, RESTART, TITLE, UNKNOWN, Scene, boot_scene
-from routine.journal import Blocked
+from routine.device import Blocked
 from runtime import windows_hd as hd
 from runtime.runner import find_resource_root
 from runtime.session import create_tasker

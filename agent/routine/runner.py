@@ -6,7 +6,8 @@ import logging
 from typing import Callable
 
 from routine.config import Plan
-from routine.journal import Blocked, Cancelled, Journal, Transient
+from routine.device import Blocked, Cancelled, Transient
+from routine.journal import Journal
 from runtime.events import emit_event
 
 CODES = {"succeeded": 0, "failed": 1, "partial": 2, "blocked": 3, "cancelled": 130}

@@ -12,7 +12,7 @@ if __name__ == "__main__":
     os.environ["MAASVWB_ROOT"] = str(ROOT)
 
 import run_android as runner  # noqa: E402
-from routine.journal import Blocked  # noqa: E402
+from routine.device import Blocked  # noqa: E402
 from runtime import windows_hd as hd, windows_launcher as launcher, windows_ready  # noqa: E402
 
 

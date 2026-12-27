@@ -7,7 +7,8 @@ from unittest.mock import Mock, patch
 from test_daily import DailyReplayCase, step, word
 from daily.screen import Word
 from daily.session import BLOCKED, RECONNECT, boot_scene
-from routine.journal import Blocked, Cancelled, Journal, Transient
+from routine.device import Blocked, Cancelled, Transient
+from routine.journal import Journal
 from runtime import windows_ready
 from runtime.game_display import ensure_game
 from runtime.navigation import LiveScreen, Navigator, Replay

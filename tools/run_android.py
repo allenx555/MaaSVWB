@@ -32,8 +32,8 @@ from routine.batch import batch_plan  # noqa: E402
 from routine.schedule import Schedule  # noqa: E402
 from routine.scheduled import execute_slot  # noqa: E402
 from routine.config import REFRESH_STRATEGIES, Catalog, Plan, data_directory  # noqa: E402
-from routine.device import current_lease  # noqa: E402
-from routine.journal import Blocked, Cancelled, Journal, Transient, device_lock  # noqa: E402
+from routine.device import Blocked, Cancelled, DeviceLease, Transient, device_lock  # noqa: E402
+from routine.journal import Journal  # noqa: E402
 from routine.runner import RoutineRunner  # noqa: E402
 from runtime.game_display import connect_daily_controller, ensure_game  # noqa: E402
 from runtime.navigation import Navigator, Replay  # noqa: E402
@@ -437,14 +437,14 @@ def main() -> int:
     if not args.execute:
         return run_device(args, device, solution_id, stop_event, None)
     try:
-        with device_lock(folder, str(device.address)):
+        with device_lock(folder, str(device.address)) as lease:
             if plan is None:
-                return run_device(args, device, solution_id, stop_event, None)
+                return run_device(args, device, solution_id, stop_event, None, lease=lease)
             with closing(Journal(folder, plan, str(device.address))) as journal:
                 journal.recover_interrupted()
                 run = RoutineRunner(plan, journal, stopped)
                 try:
-                    code = run_device(args, device, solution_id, stop_event, run)
+                    code = run_device(args, device, solution_id, stop_event, run, lease=lease)
                     return run.finish(code == 0, cancelled=code == 130)
                 except Blocked as error:
                     run.state, run.reason = "blocked", str(error)
@@ -479,7 +479,7 @@ def run_windows_daily(args: argparse.Namespace, plan: Plan, folder: Path, stop_e
                 status("正在查找高清版游戏窗口")
                 window, started = windows_launcher.acquire(PROJECT_ROOT, config, args.hwnd, args.window_pid, stopped)
                 for attempt in range(2):
-                    with device_lock(folder, window.address):
+                    with device_lock(folder, window.address) as lease:
                         windows_launcher.check_stop(stopped)
                         if not input_allowed(window):
                             raise Blocked("高清版输入权限不足或未知，未操作游戏。请使用测试连接进行只读检查。")
@@ -488,7 +488,7 @@ def run_windows_daily(args: argparse.Namespace, plan: Plan, folder: Path, stop_e
                             PROJECT_ROOT, window, controller, stopped, status, args.windows_restart and attempt == 0)
                         if not restarting:
                             windows_launcher.check_stop(stopped)
-                            code = run_device(args, window, None, stop_event, run, prepared=controller)
+                            code = run_device(args, window, None, stop_event, run, lease=lease, prepared=controller)
                             if code == 0 and run.state == "succeeded" and args.windows_close and started and not stopped():
                                 closed = windows_ready.close_started_game(window, stopped)
                                 status("已关闭本次启动的游戏" if closed else "未确认游戏已退出，未强制关闭")
@@ -517,19 +517,21 @@ def run_scheduled(args: argparse.Namespace, schedule: Schedule, plan: Plan) -> i
     with closing(Journal(folder, plan, schedule.serial, schedule.trigger())) as journal:
         run = RoutineRunner(plan, journal, stopped)
 
-        def attempt() -> int:
+        def attempt(lease: DeviceLease) -> int:
             Toolkit.init_option(str(PROJECT_ROOT))
             try:
                 device = choose_device(Path(schedule.adb) if schedule.adb else None, schedule.serial)
             except RuntimeError as error:
                 raise Transient("找不到定时计划指定的设备") from error
-            return run_device(args, device, None, stop_event, run)
+            return run_device(args, device, None, stop_event, run, lease=lease)
 
         return execute_slot(schedule, run, attempt)
 
 
 def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_event: threading.Event,
-               run: RoutineRunner | None, *, prepared=None) -> int:
+               run: RoutineRunner | None, *, lease: DeviceLease | None = None, prepared=None) -> int:
+    if args.execute and (lease is None or not lease.matches(str(device.address))):
+        raise Blocked("当前任务未持有目标设备锁")
     print(f"连接设备: {device.name} ({device.address})")
     window = device if args.platform == "windows" else None
     if args.platform == "windows" and not isinstance(window, GameWindow):
@@ -578,8 +580,7 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
         raise RuntimeError("无法确认高清版窗口输入权限，请检查 Runner 和游戏进程的权限级别。")
     from actions.registry import instances
 
-    tasker = create_tasker(PROJECT_ROOT, controller, extra_actions=instances(
-        run, lease=current_lease(str(device.address))))
+    tasker = create_tasker(PROJECT_ROOT, controller, extra_actions=instances(run, lease=lease))
     tasker.add_sink(JsonTaskEventSink())
     tasker.add_context_sink(JsonContextEventSink())
     if run:

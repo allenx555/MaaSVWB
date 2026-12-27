@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from contextvars import ContextVar
-from hashlib import sha256
 from pathlib import Path
 import sqlite3
 from threading import Lock
+
+from routine import digest
 
 
 class Blocked(Exception):
@@ -15,6 +15,14 @@ class Blocked(Exception):
 
 class Transient(Blocked):
     """A temporary availability problem, never an ambiguous game action."""
+
+
+class Cancelled(Exception):
+    """The user requested a stop."""
+
+
+class NotSubmitted(Cancelled):
+    """The controller explicitly stopped before post_click was called."""
 
 
 def device_key(device: str) -> str:
@@ -35,6 +43,9 @@ class DeviceLease:
         self._active = True
         self._using = Lock()
 
+    def matches(self, device: str) -> bool:
+        return self._active and self.device == device_key(device)
+
     @contextmanager
     def borrow(self):
         if not self._using.acquire(blocking=False):
@@ -51,23 +62,11 @@ class DeviceLease:
             self._active = False
 
 
-# Registration happens on the host thread. The actual callback may run on a
-# different thread, so pass it the object explicitly, never a pipeline flag.
-_owner: ContextVar[DeviceLease | None] = ContextVar("device_owner", default=None)
-
-
-def current_lease(device: str) -> DeviceLease:
-    owner = _owner.get()
-    if owner is None or owner.device != device_key(device):
-        raise Blocked("当前任务未持有目标设备锁")
-    return owner
-
-
 @contextmanager
 def device_lock(folder: Path, device: str):
     device = device_key(device)
     folder.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(folder / f"device-{sha256(device.encode()).hexdigest()}.lock", timeout=0)
+    db = sqlite3.connect(folder / f"device-{digest(device)}.lock", timeout=0)
     try:
         try:
             db.execute("BEGIN EXCLUSIVE")
@@ -76,11 +75,9 @@ def device_lock(folder: Path, device: str):
                 raise Transient("设备正由其他任务使用") from error
             raise Blocked("设备已被其他任务占用或无法加锁") from error
         owner = DeviceLease(device)
-        token = _owner.set(owner)
         try:
             yield owner
         finally:
-            _owner.reset(token)
             owner.close()
     finally:
         db.close()

@@ -18,7 +18,7 @@ from typing import Any
 from maa.define import OCRResult
 from maa.pipeline import JOCR, JRecognitionType
 
-from routine.journal import Blocked, Cancelled
+from routine.device import Blocked, Cancelled
 from runtime import windows_hd as hd
 from runtime.session import create_tasker
 

@@ -11,7 +11,7 @@ from maa.controller import Controller, CustomController
 import numpy as np
 from PIL import Image
 
-from routine.journal import Blocked, Cancelled, Transient
+from routine.device import Blocked, Cancelled, Transient
 from runtime.session import connect_controller
 
 

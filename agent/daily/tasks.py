@@ -14,7 +14,7 @@ from daily.park_activities import run_activity
 from daily.rewards import bingo_reminder, collect_reward, event_reminder, verify_reward
 from runtime.battle_runner import BattleOutcome
 from runtime.solo import available_modes, play_one
-from routine.journal import Blocked
+from routine.device import Blocked
 from routine.runner import Outcome, RoutineRunner
 from runtime.navigation import Navigator
 

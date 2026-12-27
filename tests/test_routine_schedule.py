@@ -17,7 +17,8 @@ from daily.observation import Reader
 from daily.tasks import HANDLERS, execute_daily
 from routine.batch import batch_plan, execute_batch
 from routine.config import Catalog
-from routine.journal import Blocked, Cancelled, Journal, Transient, device_lock
+from routine.device import Blocked, Cancelled, Transient, device_lock
+from routine.journal import Journal
 from routine.scheduled import _wait
 from routine.runner import Outcome, RoutineRunner
 from routine.schedule import Schedule, Trigger
@@ -105,7 +106,8 @@ class ScheduleTests(unittest.TestCase):
             step("missions", "home", [word(471, 325, "完成")] + done), step("home"),
         ])
 
-        def simulate(_args, _device, _solution, _stop, run):
+        def simulate(_args, _device, _solution, _stop, run, *, lease):
+            self.assertTrue(lease.matches(schedule.serial))
             nav = Navigator(io, reader, run.journal, run.plan, run.stopped)
             return 0 if execute_daily(run, nav) else 1
 
@@ -182,7 +184,8 @@ class ScheduleTests(unittest.TestCase):
         self._prepare_retry()
         self.choose.side_effect = [RuntimeError("private-error"), Mock()]
 
-        def simulate(_args, _device, _solution, _stop, run):
+        def simulate(_args, _device, _solution, _stop, run, *, lease):
+            self.assertTrue(lease.matches(self.schedule.serial))
             outcomes = {name: lambda: Outcome("succeeded", "完成", "ok") for name in run.plan.tasks}
             self.assertTrue(run.execute(outcomes, lambda: None, lambda: None))
             return 0
@@ -254,7 +257,7 @@ class ScheduleTests(unittest.TestCase):
         done = Mock(return_value=success)
         resume = Mock(side_effect=[Transient("日常截图中断"), success])
 
-        def simulate(_args, _device, _solution, _stop, run):
+        def simulate(_args, _device, _solution, _stop, run, *, lease):
             if run.retries:
                 self.assertEqual(run.journal.account, "digest")
             run.journal.bind("digest")
@@ -269,7 +272,7 @@ class ScheduleTests(unittest.TestCase):
     def test_no_retry_after_a_claim_even_if_transport_fails(self):
         self._prepare_retry()
 
-        def simulate(_args, _device, _solution, _stop, run):
+        def simulate(_args, _device, _solution, _stop, run, *, lease):
             run.journal.bind("digest")
             run.journal.reserve("free_pack", 1)
             raise Transient("截图中断")
@@ -319,7 +322,7 @@ class ScheduleTests(unittest.TestCase):
         self.wait.assert_not_called()
         self.slot.return_value = replace(self.trigger, scheduled_for="new")
 
-        def simulate(_args, _device, _solution, _stop, run):
+        def simulate(_args, _device, _solution, _stop, run, *, lease):
             run.record(run.plan.tasks[0], Outcome("partial", "未确认", "unknown"))
             raise Transient("截图中断")
 

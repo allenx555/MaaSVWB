@@ -10,7 +10,9 @@ from unittest.mock import Mock, patch
 
 from test_daily import DailyReplayCase, ROOT, card, park_card, step, word
 from daily.tasks import DailyTasks
-from routine.journal import Blocked, Cancelled, Journal, digest
+from routine import digest, game_day
+from routine.device import Blocked, Cancelled
+from routine.journal import Journal
 from routine.runner import RoutineRunner
 from runtime.backend import MaaBackend
 from runtime.navigation import LiveScreen, Navigator, Replay
@@ -126,7 +128,8 @@ class AccountTests(DailyReplayCase):
 import sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
-from routine.journal import Blocked, Journal
+from routine.device import Blocked
+from routine.journal import Journal
 from routine.config import Plan
 j = Journal(Path(sys.argv[2]), Plan('queue', ('park_key',)), 'win32:startup')
 try:
@@ -145,7 +148,6 @@ finally:
 
     def legacy(self, folder, state):
         folder.mkdir(exist_ok=True)
-        from routine.journal import game_day
         scope = f"cn/{self.account}/{game_day()}"
         with closing(sqlite3.connect(folder / "daily.sqlite3")) as db, db:
             db.execute("CREATE TABLE operations(scope, name, run_id, state, evidence, PRIMARY KEY(scope, name))")

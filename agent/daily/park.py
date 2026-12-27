@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from daily.observation import Screen
-from routine.journal import Blocked
+from routine.device import Blocked
 from routine.runner import Outcome
 from runtime.navigation import Navigator
 

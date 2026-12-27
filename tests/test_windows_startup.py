@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import run_android as runner  # noqa: E402
 import start_windows_hd as hd_tool  # noqa: E402
 from daily.observation import Word  # noqa: E402
-from routine.journal import Blocked, Cancelled  # noqa: E402
+from routine.device import Blocked, Cancelled  # noqa: E402
 from routine.runner import Outcome  # noqa: E402
 from runtime import windows_hd as hd, windows_launcher as launcher, windows_ready as ready  # noqa: E402
 
@@ -489,6 +489,7 @@ class WindowsStartupTests(unittest.TestCase):
                 adb = stub(runner, "choose_device", side_effect=AssertionError("ADB was called"))
                 def task(args, window, solution_id, event, run, **kwargs):
                     self.assertEqual(window, RELAUNCHED if restarts else GAME)
+                    self.assertTrue(kwargs["lease"].matches(window.address))
                     run.state = "succeeded" if success else "partial"
                     run.record("scan_missions", Outcome(run.state, "offline", "fixture"))
                     return 0

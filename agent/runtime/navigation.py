@@ -12,7 +12,8 @@ from maa.define import OCRResult
 from daily.observation import Point, Reader, Screen, Word
 from daily.visual import visual_cues
 from routine.config import Plan
-from routine.journal import Blocked, Cancelled, Journal, NotSubmitted, Transient
+from routine.device import Blocked, Cancelled, NotSubmitted, Transient
+from routine.journal import Journal
 from runtime.backend import MaaBackend
 
 

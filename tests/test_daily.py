@@ -17,7 +17,9 @@ from daily.observation import Reader
 from daily.planner import candidates, choose_refresh, forced_random
 from daily.tasks import DailyTasks, HANDLERS, execute_daily
 from routine.config import Catalog
-from routine.journal import Blocked, Journal, device_lock, digest
+from routine import digest
+from routine.device import Blocked, device_lock
+from routine.journal import Journal
 from routine.runner import RoutineRunner
 from runtime.battle_runner import BattleOutcome
 from runtime.game_display import locate_display
