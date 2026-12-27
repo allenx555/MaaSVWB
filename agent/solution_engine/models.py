@@ -72,6 +72,16 @@ class Solution:
         if navigation is not None:
             if not isinstance(navigation, dict):
                 raise SolutionError("navigation 必须是对象")
+            if "opening" in navigation:
+                opening = navigation["opening"]
+                limits = {"hand_count": 9, "energy": 10, "enemy_followers": 5}
+                if (not isinstance(opening, dict) or not opening or category != "puzzle"
+                        or any(k not in limits or type(v) is not int or not 0 <= v <= limits[k]
+                               for k, v in opening.items())):
+                    raise SolutionError("navigation.opening 必须提供有效的盘面解密开场特征")
+                if ("hand_count" in opening and "hand_count" in raw_steps[0]
+                        and opening["hand_count"] != raw_steps[0]["hand_count"]):
+                    raise SolutionError("开场手牌数与解法第一步不符")
             for field in ("display_name", "name_pattern"):
                 if not isinstance(navigation.get(field), str) or not navigation[field]:
                     raise SolutionError(f"navigation.{field} 必须是非空字符串")

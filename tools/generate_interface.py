@@ -42,6 +42,7 @@ def build_interface() -> dict[str, Any]:
                     "执行解法": {
                         "custom_action_param": {
                             "solution": item["id"],
+                            "category": category,
                         }
                     }
                 },

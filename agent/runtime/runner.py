@@ -25,11 +25,12 @@ from pipeline_nodes import (
 from solution_engine.executor import SolutionExecutor
 from solution_engine.layout import BoardLayout
 from solution_engine.models import SolutionError
-from solution_engine.repository import SolutionRepository
+from solution_engine.repository import validate_solution
 
 from .backend import MaaBackend
 from .events import emit_event
 from .paths import find_resource_root, resolve_project_root
+from .puzzle_identity import PuzzleIdentity
 from .puzzle_navigator import ListNavigationNodes, PuzzleNavigator
 
 
@@ -86,20 +87,24 @@ def wait_for_tutorial_list(
     return False
 
 
-def reset_puzzle_for_debug(backend: MaaBackend, layout: BoardLayout) -> None:
+def reset_puzzle_for_debug(backend: MaaBackend, layout: BoardLayout, identity: PuzzleIdentity) -> None:
     """从关卡内点击左侧重置按钮；只供显式调试流程调用。"""
-    if not backend.verify(PUZZLE_OPERABLE):
+    frame = backend.capture_frame()
+    if identity.repeated or frame is None or not backend.verify(PUZZLE_OPERABLE, frame):
         raise SolutionError("未确认盘面可操作，停止调试重置")
+    identity.require_title(backend, frame)
     LOGGER.info("[调试] 点击左侧重置按钮")
     if not backend.tap(*layout.fixed_point("puzzle_reset")):
         raise SolutionError("调试重置盘面失败")
     time.sleep(1_200 / 1000)
 
 
-def dismiss_puzzle_goal(backend: MaaBackend, layout: BoardLayout) -> None:
+def dismiss_puzzle_goal(backend: MaaBackend, layout: BoardLayout, identity: PuzzleIdentity) -> None:
     """关闭新入场的中央目标提示，避免首个战斗手势被提示吞掉。"""
-    if not backend.verify(PUZZLE_GOAL):
+    frame = backend.capture_frame()
+    if frame is None or not backend.verify(PUZZLE_GOAL, frame):
         return
+    identity.require_title(backend, frame, goal=True)
     LOGGER.info("[开场] 关闭盘面解谜目标提示")
     if not backend.tap(*layout.fixed_point("puzzle_goal_dismiss")):
         raise SolutionError("关闭盘面解谜目标提示失败")
@@ -112,11 +117,6 @@ def dismiss_puzzle_goal(backend: MaaBackend, layout: BoardLayout) -> None:
 @lru_cache(maxsize=4)
 def _load_layout(project_root: Path) -> BoardLayout:
     return BoardLayout.load(find_resource_root(project_root) / "layouts" / "default.json")
-
-
-@lru_cache(maxsize=128)
-def _load_solution(project_root: Path, solution_id: str):
-    return SolutionRepository.for_project(project_root).load(solution_id)
 
 
 def _select_puzzle(
@@ -153,6 +153,7 @@ def run_solution(
     context: Context,
     solution_id: str,
     *,
+    category: str | None = None,
     skip_completed: bool = False,
     reset_before_execute: bool = False,
     start_step: int = 1,
@@ -160,14 +161,17 @@ def run_solution(
     checkpoint: Callable[[], None] | None = None,
 ) -> bool:
     project_root = resolve_project_root()
-    solution = _load_solution(project_root, solution_id)
+    solution = validate_solution(
+        project_root, solution_id, category=category,
+        skip_completed=skip_completed, reset_before_execute=reset_before_execute,
+        start_step=start_step, require_list=require_list,
+    )
     layout = _load_layout(project_root)
     backend = MaaBackend(context, layout, checkpoint=checkpoint)
-    if require_list and solution.navigation is None:
-        raise SolutionError("批量解法缺少列表导航")
     list_node = PUZZLE_LIST
     list_label = "盘面解密"
-    navigator = PuzzleNavigator(backend)
+    identity = PuzzleIdentity.for_solution(solution) if solution.category == "puzzle" else None
+    navigator = PuzzleNavigator(backend, identity=identity)
     if solution.category == "tutorial":
         list_node = TUTORIAL_LIST
         list_label = "对战教程"
@@ -184,22 +188,28 @@ def run_solution(
 
     frame = backend.capture_frame()
     entered_from_list = solution.navigation is not None and backend.verify(list_node, frame)
+    if entered_from_list and start_step != 1:
+        raise SolutionError("中途续跑必须从对应关卡内开始")
     if not entered_from_list:
         if require_list:
             raise SolutionError(f"批量执行前未确认{list_label}列表")
+        if identity and identity.repeated:
+            raise SolutionError("同名关卡无法仅凭盘面确认系列和分类，请从盘面解密列表启动")
         # Only a tutorial starting with its own positive wait can defer the
         # entry check to the executor. Debug resumes skip that wait.
         first = solution.steps[0]
         waits_for_tutorial = (solution.category == "tutorial" and start_step == 1
                               and first.get("action") == "wait" and first.get("wait_for"))
         if not waits_for_tutorial:
-            ready_node = PUZZLE_OPERABLE if solution.category == "puzzle" else TUTORIAL_LEADER_OPERABLE
+            ready_node = PUZZLE_OPERABLE if identity else TUTORIAL_LEADER_OPERABLE
             if not backend.verify(ready_node, frame):
-                if solution.category != "puzzle" or start_step > 1 or not backend.verify(PUZZLE_GOAL, frame):
+                if not identity or start_step > 1 or not backend.verify(PUZZLE_GOAL, frame):
                     raise SolutionError(f"未确认{list_label}列表或关卡内盘面，停止操作")
-                dismiss_puzzle_goal(backend, layout)
-            if reset_before_execute and solution.category == "puzzle":
-                reset_puzzle_for_debug(backend, layout)
+                dismiss_puzzle_goal(backend, layout, identity)
+            elif identity:
+                identity.require_title(backend, frame)
+            if reset_before_execute and identity:
+                reset_puzzle_for_debug(backend, layout, identity)
 
     if solution.navigation is not None:
         display_name = solution.navigation["display_name"]
@@ -265,8 +275,8 @@ def run_solution(
             ready_grace_ms=3000 if entered_from_list else 0,
         ):
             raise SolutionError("进入关卡后未能识别到可操作盘面")
-        if should_sync_opening:
-            dismiss_puzzle_goal(backend, layout)
+        if should_sync_opening and identity:
+            dismiss_puzzle_goal(backend, layout, identity)
             if not backend.wait_recognition(PUZZLE_OPERABLE, 5_000, 250):
                 raise SolutionError("进入关卡后未能确认重置按钮和左上角题名")
             LOGGER.info("[开场] 已进入可操作状态")
@@ -275,12 +285,19 @@ def run_solution(
         else:
             LOGGER.info("[教程] 由解法按固定次数推进教学提示")
 
+    if identity:
+        board = backend.capture_frame()
+        if board is None or not backend.verify(PUZZLE_OPERABLE, board):
+            raise SolutionError("未确认可操作的盘面解密关卡，停止执行")
+        identity.require_title(backend, board)
+        if start_step == 1:
+            identity.require_opening(backend, board)
+
     LOGGER.info("开始执行解法: %s (%s)", solution.id, solution.name)
     emit_event("solution", f"开始执行：{solution.name}", state="starting", name=solution.id)
     LOGGER.info("[解法] 开始执行：%s", solution.name)
     SolutionExecutor(backend, LOGGER, layout).execute(solution, start_step=start_step)
     LOGGER.info("解法执行完成: %s", solution.id)
-    emit_event("solution", f"解法动作完成：{solution.name}", state="succeeded", name=solution.id)
 
     if solution.navigation is not None and solution.category == "puzzle":
         LOGGER.info("[完成] 解法动作已执行，等待返回盘面解密列表")
@@ -294,4 +311,5 @@ def run_solution(
             backend, layout.fixed_point("dialog_advance")
         ):
             raise SolutionError("教程完成后 60 秒内未返回对战教程列表")
+    emit_event("solution", f"解法动作完成：{solution.name}", state="succeeded", name=solution.id)
     return True

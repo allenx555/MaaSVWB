@@ -92,8 +92,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--auto-start", action="store_true", help="在已连接的安卓设备上启动影之诗并沿用当前登录")
     parser.add_argument("--plan-only", type=Path, help="使用现有 OCR 回放文件推演日常，不连接设备")
     parser.add_argument("--solution", help="解法 ID；盘面解密默认使用 puzzle_001")
-    parser.add_argument("--profile", default="aggro_nightmare", help="地城对战策略 ID")
-    parser.add_argument("--battle-count", type=int, default=1, help="地城目标胜利场数")
+    parser.add_argument("--profile", help="地城对战策略 ID")
+    parser.add_argument("--battle-count", type=int, help="地城目标胜利场数")
     parser.add_argument("--deck-code", type=str, default=None, help="记牌器初始牌组长码")
     parser.add_argument(
         "--execute",
@@ -113,7 +113,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--start-step",
         type=int,
-        default=1,
         help="调试用：从解法的指定步骤开始执行（从 1 开始）",
     )
     parser.add_argument("--stop-file", type=Path, help="前端用于请求优雅停止的控制文件")
@@ -123,6 +122,21 @@ def parse_args() -> argparse.Namespace:
         help="保存 Maa 识别绘制图到 debug/vision",
     )
     args = parser.parse_args()
+    if args.execute or args.plan_only:
+        single_options = (args.solution is not None or args.start_step is not None
+                          or args.skip_completed or args.reset_before_execute)
+        if single_options and (args.task not in ("puzzle", "tutorial") or args.batch is not None):
+            parser.error("单关参数不能用于批量执行或其他任务")
+        if args.task != "dungeon" and (args.profile is not None or args.battle_count is not None):
+            parser.error("地城参数仅用于 --task dungeon")
+        if args.task not in ("dungeon", "tracker") and args.deck_code is not None:
+            parser.error("--deck-code 仅用于地城或记牌器")
+    if args.start_step is None:
+        args.start_step = 1
+    if args.profile is None:
+        args.profile = "aggro_nightmare"
+    if args.battle_count is None:
+        args.battle_count = 1
     if args.task == "launch" and (
             args.platform != "windows" or not args.execute or args.hwnd is not None or args.self_check
             or args.solution or args.deck_code or args.skip_completed or args.reset_before_execute):
@@ -346,11 +360,16 @@ def main() -> int:
         from runtime.self_check import check_runtime
         check_runtime(PROJECT_ROOT, "runner")
         return 0
-    solution_id = args.solution or ("puzzle_001" if args.task == "puzzle" else None)
+    solution_id = "puzzle_001" if args.solution is None and args.task == "puzzle" else args.solution
     if args.battle_count < 1 or args.battle_count > 99:
         raise RuntimeError("战斗次数必须在 1 到 99 之间。")
-    if args.execute and args.task not in {"dungeon", "tracker", "daily"} and not solution_id and args.batch is None:
-        raise RuntimeError("执行教程时必须通过 --solution 指定已录入的教程脚本。")
+    if args.execute and args.task in ("puzzle", "tutorial") and args.batch is None:
+        from solution_engine.repository import validate_solution
+
+        if not solution_id:
+            raise RuntimeError("执行单关需要有效的 --solution 解法 ID。")
+        validate_solution(PROJECT_ROOT, solution_id, category=args.task, start_step=args.start_step,
+                          skip_completed=args.skip_completed, reset_before_execute=args.reset_before_execute)
     if args.execute and args.task == "tracker":
         catalog = CardCatalogRepository.for_project(PROJECT_ROOT).load()
         tracker = DeckTracker.from_deck_code(args.deck_code or "", catalog)
@@ -589,6 +608,7 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
             entry: {
                 "custom_action_param": {
                     "solution": solution_id,
+                    "category": args.task,
                     "skip_completed": args.skip_completed,
                     "reset_before_execute": args.reset_before_execute,
                     "start_step": args.start_step,
@@ -638,6 +658,6 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
-    except (RuntimeError, Blocked) as error:
+    except (RuntimeError, Blocked, ValueError) as error:
         print(error, file=sys.stderr)
         raise SystemExit(1) from None

@@ -123,7 +123,8 @@ internal static class Program
         Check(root.GetProperty("serial").GetString() == "serial with spaces", "Serial argument was split");
         Check(root.GetProperty("adb").GetString() == Path.Combine(fixture.Root, "模拟器 adb.exe"), "ADB path was split");
         Check(root.GetProperty("deck_code").GetString() == "牌组分享 2.5.test.test", "Deck code was split");
-        foreach (var flag in new[] { "execute", "skip_completed", "save_draw" })
+        Check(!root.GetProperty("skip_completed").GetBoolean(), "Puzzle flags leaked into dungeon execution");
+        foreach (var flag in new[] { "execute", "save_draw" })
             Check(root.GetProperty(flag).GetBoolean(), $"Missing {flag}");
         Check(root.GetProperty("cwd_matches_project_root").GetBoolean(),
             $"Wrong working directory: actual={root.GetProperty("cwd").GetString()}, expected={fixture.Root}");

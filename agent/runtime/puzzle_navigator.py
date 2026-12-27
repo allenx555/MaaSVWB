@@ -1,12 +1,9 @@
 from __future__ import annotations
 
-import json
 import logging
 import re
 import time
 from dataclasses import dataclass
-from functools import lru_cache
-from pathlib import Path
 
 from maa.define import Rect
 import numpy as np
@@ -16,13 +13,15 @@ from pipeline_nodes import (
     PUZZLE_COMPLETED,
     PUZZLE_CONFIRM,
     PUZZLE_CONFIRM_ENABLED,
+    PUZZLE_LIST,
     PUZZLE_NAME,
     PUZZLE_REWARD_CLAIMED,
     PUZZLE_TAB,
 )
+from solution_engine.models import SolutionError
 
 from .backend import MaaBackend
-from .paths import find_resource_root
+from .puzzle_identity import PuzzleIdentity, puzzle_catalog
 
 
 LOGGER = logging.getLogger("maasvwb.solution")
@@ -40,13 +39,6 @@ LIST_BOTTOM = 600
 def _group_name(text: str) -> str:
     # Numbered groups may lose the trailing circle during OCR.
     return re.sub(r"[①②12]$", "", re.sub(r"\s+", "", text))
-
-
-@lru_cache(maxsize=4)
-def _catalog(path: Path) -> tuple[tuple[str, ...], frozenset[str]]:
-    items = json.loads(path.read_text(encoding="utf-8"))["items"]
-    return (tuple(item["name"] for item in items),
-            frozenset(_group_name(item["group"]) for item in items if item.get("group")))
 
 
 @dataclass(frozen=True)
@@ -75,9 +67,12 @@ class PuzzleNavigator:
         self,
         backend: MaaBackend,
         nodes: ListNavigationNodes | None = None,
+        *,
+        identity: PuzzleIdentity | None = None,
     ) -> None:
         self.backend = backend
         self.nodes = nodes or ListNavigationNodes()
+        self.identity = identity
         self._category: dict | None = None
 
     def _category_bounds(self, category: dict, frame) -> tuple[int, int] | None:
@@ -89,7 +84,7 @@ class PuzzleNavigator:
         if suffix and not self._category_suffix_matches(header.box, suffix, frame):
             return None
         top = header.box.y + header.box.h
-        _, groups = _catalog(find_resource_root().parent / "catalog" / "puzzle_catalog.json")
+        groups = {_group_name(item["group"]) for item in puzzle_catalog() if item.get("group")}
         # Maa 的 OCR 候选框可能是 [x, y, w, h]，顶层命中框才一定是 Rect。
         bottom = min(
             (item.box[1] for item in getattr(header, "all_results", ())
@@ -97,6 +92,60 @@ class PuzzleNavigator:
             default=LIST_BOTTOM,
         )
         return (top, bottom) if top < bottom else None
+
+    def _series_selected(self, frame: np.ndarray) -> bool:
+        if self.identity is None or frame.ndim != 3 or frame.shape[2] < 3:
+            return False
+        # Both tab names are always visible. Only the active series has a gold underline.
+        active = []
+        for name, region in (("指定系列", "puzzle_rotation_underline"),
+                             ("无限制", "puzzle_unlimited_underline")):
+            x, y, w, h = self.backend.layout.region(region)
+            crop = frame[y:y+h, x:x+w, :3]
+            if np.count_nonzero(np.all(crop >= [155, 190, 195], axis=2)) >= w * h * 0.6:
+                active.append(name)
+        return active == [self.identity.series]
+
+    def _row_selected(self, detail: _ListMatch) -> bool:
+        frame = detail.frame
+        if frame.ndim != 3 or frame.shape[2] < 3:
+            return False
+        # A collapsed group can also glow. Look for both cyan vertical edges at
+        # the inset of a puzzle row, anchored to its freshly recognized title.
+        center = detail.box.y + detail.box.h // 2
+        for region in ("puzzle_row_left", "puzzle_row_right"):
+            x, _, w, h = self.backend.layout.region(region)
+            y = center - h // 2
+            crop = frame[y:y+h, x:x+w, :3].astype(np.int16)
+            blue, green, red = (crop[:, :, i] for i in range(3))
+            cyan = (blue >= 210) & (green >= 190) & (blue - red >= 45)
+            if np.count_nonzero(cyan.any(axis=1)) < h * 0.65:
+                return False
+        return True
+
+    def _find_visible(self, pipeline_node: str, expected: str, category: dict | None) -> _ListMatch | None:
+        frame = self.backend.capture_frame()
+        if self.identity and (frame is None or not self.backend.verify(PUZZLE_LIST, frame)
+                              or not self._series_selected(frame)):
+            raise SolutionError(f"未确认盘面解密列表当前选中系列 {self.identity.series}")
+        if frame is None:
+            return None
+        params: dict = {"expected": expected}
+        top, bottom = 190, LIST_BOTTOM
+        if category:
+            bounds = self._category_bounds(category, frame)
+            if not bounds:
+                return None
+            top, bottom = bounds
+            params["roi"] = [55, top, 490, bottom - top]
+        detail = self.backend.recognize(pipeline_node, {pipeline_node: params}, frame=frame)
+        if not detail or not detail.hit or detail.box is None:
+            return None
+        if category and (detail.box.y < top or detail.box.y + detail.box.h > bottom):
+            return None
+        if pipeline_node == PUZZLE_NAME and len(getattr(detail, "filtered_results", ())) > 1:
+            return None
+        return _ListMatch(detail.box, frame, top, bottom)
 
     def find_in_scroll_list(
         self,
@@ -110,24 +159,7 @@ class PuzzleNavigator:
     ) -> _ListMatch | None:
         """先让列表向下移动，再反向搜索，并等待 OCR 坐标稳定。"""
         def find_visible():
-            frame = self.backend.capture_frame()
-            if frame is None:
-                return None
-            params: dict = {"expected": expected}
-            top, bottom = 190, LIST_BOTTOM
-            if category:
-                bounds = self._category_bounds(category, frame)
-                if not bounds:
-                    return None
-                top, bottom = bounds
-                params["roi"] = [55, top, 490, bottom - top]
-            detail = self.backend.recognize(pipeline_node, {pipeline_node: params}, frame=frame)
-            if not detail or not detail.hit or detail.box is None:
-                return None
-            if category and (detail.box.y < top or detail.box.y + detail.box.h > bottom
-                             or len(getattr(detail, "filtered_results", ())) > 1):
-                return None
-            return _ListMatch(detail.box, frame, top, bottom)
+            return self._find_visible(pipeline_node, expected, category)
 
         def wait_until_stable(detail):
             previous = detail
@@ -176,6 +208,8 @@ class PuzzleNavigator:
         max_swipes: int,
         skip_completed: bool = False,
     ) -> str | None:
+        if self.identity and self.identity.repeated and not self._category:
+            raise SolutionError("未确认同名关卡所在分类")
         detail = self.find_in_scroll_list(
             self.nodes.name, name_pattern, list_top, list_bottom,
             0 if self._category else max_swipes, category=self._category,
@@ -191,10 +225,18 @@ class PuzzleNavigator:
         if not self.backend.tap(box.x + box.w // 2, box.y + box.h // 2):
             return None
         time.sleep(LIST_CLICK_SETTLE_MS / 1000)
-        if not self.backend.verify(self.nodes.confirm_enabled):
-            LOGGER.error("点击题名后，决定按钮没有进入亮蓝可用状态")
-            return None
-        return "selected" if self.backend.tap(confirm_x, confirm_y) else None
+        if self.nodes.name == PUZZLE_NAME:
+            selected = self._find_visible(self.nodes.name, name_pattern, self._category)
+            if not selected or not self._row_selected(selected):
+                raise SolutionError("未确认目标解密题目已选中，停止点击决定")
+            enabled = self.backend.verify(self.nodes.confirm_enabled, selected.frame)
+        else:
+            enabled = self.backend.verify(self.nodes.confirm_enabled)
+        if not enabled:
+            raise SolutionError("点击题名后，决定按钮没有进入亮蓝可用状态")
+        if not self.backend.tap(confirm_x, confirm_y):
+            raise SolutionError("未确认决定按钮点击成功，停止重复导航")
+        return "selected"
 
     def is_puzzle_completed(self, name_detail: _ListMatch) -> bool:
         """确认题名同一行同时出现“完成”和“已领取”。"""
@@ -234,8 +276,7 @@ class PuzzleNavigator:
         self._category = category
         unique = False
         if puzzle_pattern:
-            names, _ = _catalog(find_resource_root().parent / "catalog" / "puzzle_catalog.json")
-            unique = sum(bool(re.search(puzzle_pattern, name)) for name in names) == 1
+            unique = sum(bool(re.search(puzzle_pattern, item["name"])) for item in puzzle_catalog()) == 1
         for attempt in range(1, max_clicks + 1):
             detail = self.find_in_scroll_list(
                 self.nodes.category,

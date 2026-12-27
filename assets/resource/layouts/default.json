@@ -24,6 +24,11 @@
         "end_turn": [1170, 320]
     },
     "regions": {
+        "puzzle_goal_title": [315, 263, 650, 60],
+        "puzzle_rotation_underline": [45, 184, 238, 2],
+        "puzzle_unlimited_underline": [310, 184, 238, 2],
+        "puzzle_row_left": [61, 0, 6, 40],
+        "puzzle_row_right": [513, 0, 6, 40],
         "hand_and_board": [240, 300, 800, 410],
         "mulligan_selection": [150, 100, 800, 540],
         "battle_board": [300, 140, 680, 420],

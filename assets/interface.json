@@ -317,7 +317,8 @@
                     "pipeline_override": {
                         "执行解法": {
                             "custom_action_param": {
-                                "solution": "puzzle_001"
+                                "solution": "puzzle_001",
+                                "category": "puzzle"
                             }
                         }
                     }
@@ -328,7 +329,8 @@
                     "pipeline_override": {
                         "执行解法": {
                             "custom_action_param": {
-                                "solution": "spec_barbaros_01"
+                                "solution": "spec_barbaros_01",
+                                "category": "puzzle"
                             }
                         }
                     }
@@ -339,7 +341,8 @@
                     "pipeline_override": {
                         "执行解法": {
                             "custom_action_param": {
-                                "solution": "spec_barbaros_02"
+                                "solution": "spec_barbaros_02",
+                                "category": "puzzle"
                             }
                         }
                     }
@@ -350,7 +353,8 @@
                     "pipeline_override": {
                         "执行解法": {
                             "custom_action_param": {
-                                "solution": "spec_amulet_bishop_2_01"
+                                "solution": "spec_amulet_bishop_2_01",
+                                "category": "puzzle"
                             }
                         }
                     }
@@ -361,7 +365,8 @@
                     "pipeline_override": {
                         "执行解法": {
                             "custom_action_param": {
-                                "solution": "spec_amulet_bishop_2_02"
+                                "solution": "spec_amulet_bishop_2_02",
+                                "category": "puzzle"
                             }
                         }
                     }
@@ -372,7 +377,8 @@
                     "pipeline_override": {
                         "执行解法": {
                             "custom_action_param": {
-                                "solution": "spec_castorotte_01"
+                                "solution": "spec_castorotte_01",
+                                "category": "puzzle"
                             }
                         }
                     }
@@ -383,7 +389,8 @@
                     "pipeline_override": {
                         "执行解法": {
                             "custom_action_param": {
-                                "solution": "spec_castorotte_02"
+                                "solution": "spec_castorotte_02",
+                                "category": "puzzle"
                             }
                         }
                     }
@@ -394,7 +401,8 @@
                     "pipeline_override": {
                         "执行解法": {
                             "custom_action_param": {
-                                "solution": "spec_buff_elf_01"
+                                "solution": "spec_buff_elf_01",
+                                "category": "puzzle"
                             }
                         }
                     }
@@ -405,7 +413,8 @@
                     "pipeline_override": {
                         "执行解法": {
                             "custom_action_param": {
-                                "solution": "spec_buff_elf_02"
+                                "solution": "spec_buff_elf_02",
+                                "category": "puzzle"
                             }
                         }
                     }
@@ -416,7 +425,8 @@
                     "pipeline_override": {
                         "执行解法": {
                             "custom_action_param": {
-                                "solution": "spec_collaboration_2_01"
+                                "solution": "spec_collaboration_2_01",
+                                "category": "puzzle"
                             }
                         }
                     }
@@ -427,7 +437,8 @@
                     "pipeline_override": {
                         "执行解法": {
                             "custom_action_param": {
-                                "solution": "spec_collaboration_2_02"
+                                "solution": "spec_collaboration_2_02",
+                                "category": "puzzle"
                             }
                         }
                     }
@@ -438,7 +449,8 @@
                     "pipeline_override": {
                         "执行解法": {
                             "custom_action_param": {
-                                "solution": "spec_evolve_bishop_01"
+                                "solution": "spec_evolve_bishop_01",
+                                "category": "puzzle"
                             }
                         }
                     }
@@ -449,7 +461,8 @@
                     "pipeline_override": {
                         "执行解法": {
                             "custom_action_param": {
-                                "solution": "spec_evolve_bishop_02"
+                                "solution": "spec_evolve_bishop_02",
+                                "category": "puzzle"
                             }
                         }
                     }
@@ -460,7 +473,8 @@
                     "pipeline_override": {
                         "执行解法": {
                             "custom_action_param": {
-                                "solution": "spec_collaboration_1_01"
+                                "solution": "spec_collaboration_1_01",
+                                "category": "puzzle"
                             }
                         }
                     }
@@ -471,7 +485,8 @@
                     "pipeline_override": {
                         "执行解法": {
                             "custom_action_param": {
-                                "solution": "spec_collaboration_1_02"
+                                "solution": "spec_collaboration_1_02",
+                                "category": "puzzle"
                             }
                         }
                     }
@@ -482,7 +497,8 @@
                     "pipeline_override": {
                         "执行解法": {
                             "custom_action_param": {
-                                "solution": "spec_rodeo_bishop_01"
+                                "solution": "spec_rodeo_bishop_01",
+                                "category": "puzzle"
                             }
                         }
                     }
@@ -493,7 +509,8 @@
                     "pipeline_override": {
                         "执行解法": {
                             "custom_action_param": {
-                                "solution": "spec_rodeo_bishop_02"
+                                "solution": "spec_rodeo_bishop_02",
+                                "category": "puzzle"
                             }
                         }
                     }
@@ -504,7 +521,8 @@
                     "pipeline_override": {
                         "执行解法": {
                             "custom_action_param": {
-                                "solution": "spec_enhance_royal_01"
+                                "solution": "spec_enhance_royal_01",
+                                "category": "puzzle"
                             }
                         }
                     }
@@ -515,7 +533,8 @@
                     "pipeline_override": {
                         "执行解法": {
                             "custom_action_param": {
-                                "solution": "spec_enhance_royal_02"
+                                "solution": "spec_enhance_royal_02",
+                                "category": "puzzle"
                             }
                         }
                     }
@@ -526,7 +545,8 @@
                     "pipeline_override": {
                         "执行解法": {
                             "custom_action_param": {
-                                "solution": "spec_discard_dragon_01"
+                                "solution": "spec_discard_dragon_01",
+                                "category": "puzzle"
                             }
                         }
                     }
@@ -537,7 +557,8 @@
                     "pipeline_override": {
                         "执行解法": {
                             "custom_action_param": {
-                                "solution": "spec_discard_dragon_02"
+                                "solution": "spec_discard_dragon_02",
+                                "category": "puzzle"
                             }
                         }
                     }
@@ -548,7 +569,8 @@
                     "pipeline_override": {
                         "执行解法": {
                             "custom_action_param": {
-                                "solution": "spec_amulet_bishop_1_01"
+                                "solution": "spec_amulet_bishop_1_01",
+                                "category": "puzzle"
                             }
                         }
                     }
@@ -559,7 +581,8 @@
                     "pipeline_override": {
                         "执行解法": {
                             "custom_action_param": {
-                                "solution": "spec_amulet_bishop_1_02"
+                                "solution": "spec_amulet_bishop_1_02",
+                                "category": "puzzle"
                             }
                         }
                     }
@@ -570,7 +593,8 @@
                     "pipeline_override": {
                         "执行解法": {
                             "custom_action_param": {
-                                "solution": "spec_midrange_nightmare_01"
+                                "solution": "spec_midrange_nightmare_01",
+                                "category": "puzzle"
                             }
                         }
                     }
@@ -581,7 +605,8 @@
                     "pipeline_override": {
                         "执行解法": {
                             "custom_action_param": {
-                                "solution": "spec_midrange_nightmare_02"
+                                "solution": "spec_midrange_nightmare_02",
+                                "category": "puzzle"
                             }
                         }
                     }
@@ -599,7 +624,8 @@
                     "pipeline_override": {
                         "执行解法": {
                             "custom_action_param": {
-                                "solution": "tutorial_spec_latest_barbaros"
+                                "solution": "tutorial_spec_latest_barbaros",
+                                "category": "tutorial"
                             }
                         }
                     }

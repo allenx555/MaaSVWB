@@ -18,16 +18,21 @@ class ExecuteSolution(CustomAction):
     def run(self, context: Context, argv: CustomAction.RunArg) -> bool:
         try:
             params = json.loads(argv.custom_action_param or "{}")
+            if not isinstance(params, dict) or params.keys() - {
+                "solution", "category", "skip_completed", "reset_before_execute", "start_step"
+            }:
+                raise ValueError("单关参数无效")
+            if "category" in params and params["category"] not in ("puzzle", "tutorial"):
+                raise ValueError("单关类别无效")
             solution_id = params["solution"]
             print(f"自定义动作开始: {solution_id}", flush=True)
             run_solution(
                 context,
                 solution_id,
-                skip_completed=bool(params.get("skip_completed", False)),
-                reset_before_execute=bool(
-                    params.get("reset_before_execute", False)
-                ),
-                start_step=int(params.get("start_step", 1)),
+                category=params.get("category"),
+                skip_completed=params.get("skip_completed", False),
+                reset_before_execute=params.get("reset_before_execute", False),
+                start_step=params.get("start_step", 1),
             )
             print(f"自定义动作结束: {solution_id}", flush=True)
             return True

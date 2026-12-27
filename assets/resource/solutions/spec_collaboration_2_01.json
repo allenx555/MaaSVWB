@@ -7,6 +7,7 @@
         720
     ],
     "navigation": {
+        "opening": { "energy": 8 },
         "display_name": "学习【协作】吧！",
         "name_pattern": ".*学习.*协作.*.*",
         "categories": [

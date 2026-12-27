@@ -7,6 +7,7 @@
         720
     ],
     "navigation": {
+        "opening": { "enemy_followers": 3 },
         "display_name": "熟练运用【协作】吧！",
         "name_pattern": ".*熟练运用.*协作.*.*",
         "categories": [

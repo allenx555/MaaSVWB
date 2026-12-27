@@ -35,6 +35,13 @@ class _SuccessfulJob:
         return self
 
 
+def _selected_frame(center: int) -> np.ndarray:
+    frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+    for x in (63, 514):
+        frame[center-20:center+20, x:x+3] = [254, 241, 170]
+    return frame
+
+
 class SolutionRuntimeTests(unittest.TestCase):
     @patch("runtime.runner.time.sleep")
     def test_puzzle_goal_is_closed_only_when_visible(self, sleep: MagicMock) -> None:
@@ -42,15 +49,17 @@ class SolutionRuntimeTests(unittest.TestCase):
         layout = BoardLayout.load(
             PROJECT_ROOT / "assets/resource/layouts/default.json"
         )
+        identity = MagicMock()
         backend.verify.return_value = False
-        dismiss_puzzle_goal(backend, layout)
+        dismiss_puzzle_goal(backend, layout, identity)
         backend.tap.assert_not_called()
         sleep.assert_not_called()
 
         backend.verify.return_value = True
         backend.tap.return_value = True
         backend.wait_recognition_gone.return_value = True
-        dismiss_puzzle_goal(backend, layout)
+        dismiss_puzzle_goal(backend, layout, identity)
+        identity.require_title.assert_called_once_with(backend, backend.capture_frame.return_value, goal=True)
         backend.tap.assert_called_once_with(640, 370)
         backend.wait_recognition_gone.assert_called_once_with(
             "识别_盘面解密目标提示", 5_000, 250
@@ -65,7 +74,7 @@ class SolutionRuntimeTests(unittest.TestCase):
         backend.tap.return_value = True
         backend.wait_recognition_gone.return_value = False
         with self.assertRaisesRegex(SolutionError, "目标提示未消失"):
-            dismiss_puzzle_goal(backend, layout)
+            dismiss_puzzle_goal(backend, layout, MagicMock())
 
     @patch("runtime.runner.time.sleep")
     def test_puzzle_waits_for_playable_board_after_dismissing_goal(self, _sleep):
@@ -80,6 +89,7 @@ class SolutionRuntimeTests(unittest.TestCase):
                 "识别_盘面解密列表", "识别_盘面解密目标提示"
             )
             backend.wait_recognition.return_value = False
+            backend.recognize.return_value.best_result.text = "学习中速梦魇吧！"
             with self.assertRaisesRegex(SolutionError, "未能确认重置按钮"):
                 run_solution(MagicMock(), "spec_midrange_nightmare_01", require_list=True)
             self.assertEqual(backend.skip_dialogue.call_args.args[0], "识别_盘面解密开场")
@@ -160,20 +170,21 @@ class SolutionRuntimeTests(unittest.TestCase):
                 {
                     "solution": "puzzle_001",
                     "skip_completed": True,
-                    "reset_before_execute": True,
+                    "category": "puzzle",
                 }
             ),
             node_name="执行解法",
         )
 
-        self.assertTrue(
-            ExecuteSolution().run(cast(Any, SimpleNamespace()), cast(Any, argv))
-        )
+        action = ExecuteSolution()
+        with patch.object(action, "device"):
+            self.assertTrue(action.run(cast(Any, SimpleNamespace()), cast(Any, argv)))
         run_solution.assert_called_once_with(
             ANY,
             "puzzle_001",
+            category="puzzle",
             skip_completed=True,
-            reset_before_execute=True,
+            reset_before_execute=False,
             start_step=1,
         )
 
@@ -184,7 +195,9 @@ class SolutionRuntimeTests(unittest.TestCase):
         layout = MagicMock()
         layout.fixed_point.return_value = (105, 220)
 
-        reset_puzzle_for_debug(backend, layout)
+        identity = MagicMock(repeated=False)
+        reset_puzzle_for_debug(backend, layout, identity)
+        identity.require_title.assert_called_once_with(backend, backend.capture_frame.return_value)
 
         layout.fixed_point.assert_called_once_with("puzzle_reset")
         backend.tap.assert_called_once_with(105, 220)
@@ -193,7 +206,7 @@ class SolutionRuntimeTests(unittest.TestCase):
     def test_reset_stops_if_operable_board_is_lost(self):
         backend, _, controller = self.make_backend([False])
         with self.assertRaisesRegex(SolutionError, "停止调试重置"):
-            reset_puzzle_for_debug(backend, backend.layout)
+            reset_puzzle_for_debug(backend, backend.layout, MagicMock(repeated=False))
         controller.post_click.assert_not_called()
 
     @patch("runtime.backend.time.sleep")
@@ -221,7 +234,7 @@ class SolutionRuntimeTests(unittest.TestCase):
     def test_unknown_entry_never_resets_or_executes_a_solution(self) -> None:
         cases: list[dict[str, Any]] = [
             {}, {"reset_before_execute": True}, {"start_step": 2},
-            {"require_list": True, "reset_before_execute": True},
+            {"require_list": True},
         ]
         for options in cases:
             with self.subTest(options=options):
@@ -251,6 +264,7 @@ class SolutionRuntimeTests(unittest.TestCase):
         self, _sleep: MagicMock
     ) -> None:
         backend, navigator, controller = self.make_backend([])
+        controller.cached_image = _selected_frame(475)
         backend.context.run_recognition.side_effect = [
             SimpleNamespace(
                 hit=True,
@@ -260,6 +274,7 @@ class SolutionRuntimeTests(unittest.TestCase):
                 hit=True,
                 box=SimpleNamespace(x=98, y=465, w=250, h=21),
             ),
+            SimpleNamespace(hit=True, box=SimpleNamespace(x=98, y=465, w=250, h=21)),
             SimpleNamespace(hit=True, box=SimpleNamespace(x=1060, y=425, w=150, h=150)),
         ]
 
@@ -281,6 +296,7 @@ class SolutionRuntimeTests(unittest.TestCase):
     @patch("runtime.puzzle_navigator.time.sleep")
     def test_select_puzzle_searches_by_swiping(self, _sleep: MagicMock) -> None:
         backend, navigator, controller = self.make_backend([])
+        controller.cached_image = _selected_frame(316)
         backend.context.run_recognition.side_effect = [
             SimpleNamespace(hit=False, box=None),
             SimpleNamespace(
@@ -291,6 +307,7 @@ class SolutionRuntimeTests(unittest.TestCase):
                 hit=True,
                 box=SimpleNamespace(x=101, y=301, w=200, h=30),
             ),
+            SimpleNamespace(hit=True, box=SimpleNamespace(x=101, y=301, w=200, h=30)),
             SimpleNamespace(hit=True, box=SimpleNamespace(x=1060, y=425, w=150, h=150)),
         ]
 
@@ -547,13 +564,14 @@ class SolutionRuntimeTests(unittest.TestCase):
     @patch("runtime.puzzle_navigator.time.sleep")
     def test_unique_title_can_scroll_beyond_a_verified_expanded_group(self, _sleep):
         backend, navigator, controller = self.make_backend([])
+        controller.cached_image = _selected_frame(316)
         backend.category_expanded = MagicMock(return_value=True)
         header = SimpleNamespace(hit=True, box=SimpleNamespace(x=79, y=225, w=105, h=23))
         row = SimpleNamespace(hit=True, box=SimpleNamespace(x=90, y=303, w=260, h=26))
         group = {"display_name": "基本能力①", "pattern": "基本能力(①|1)"}
         pattern = ".*守护.*疾驰.*"
         backend.context.run_recognition.side_effect = [
-            header, header, SimpleNamespace(hit=False), row, row, SimpleNamespace(hit=True)]
+            header, header, SimpleNamespace(hit=False), row, row, row, SimpleNamespace(hit=True)]
         self.assertTrue(navigator.activate_category(group, (430, 260), (430, 570), 6, pattern))
         self.assertEqual(navigator.select_puzzle(
             pattern, 1135, 500, (430, 260), (430, 570), 6), "selected")

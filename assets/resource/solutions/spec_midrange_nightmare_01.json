@@ -7,6 +7,7 @@
         720
     ],
     "navigation": {
+        "opening": { "hand_count": 2 },
         "display_name": "学习中速梦魇吧！",
         "name_pattern": ".*学习中速梦(魇|魔).*",
         "categories": [

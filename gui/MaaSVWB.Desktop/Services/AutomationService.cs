@@ -227,7 +227,7 @@ public sealed class AutomationService : IDisposable
         {
             startInfo.ArgumentList.Add("--execute");
         }
-        if (skipCompleted && !daily)
+        if (skipCompleted && category == "puzzle" && batch is null)
         {
             startInfo.ArgumentList.Add("--skip-completed");
         }
@@ -235,7 +235,7 @@ public sealed class AutomationService : IDisposable
         {
             startInfo.ArgumentList.Add("--save-draw");
         }
-        if (!daily && batch is null && !string.IsNullOrWhiteSpace(deckCode))
+        if (category is "dungeon" or "tracker" && !string.IsNullOrWhiteSpace(deckCode))
         {
             startInfo.ArgumentList.Add("--deck-code");
             startInfo.ArgumentList.Add(deckCode);

@@ -48,3 +48,32 @@ class SolutionRepository:
                 f"文件名对应 ID {solution_id!r}，但文件内 ID 为 {solution.id!r}"
             )
         return solution
+
+
+def validate_solution(
+    project_root: Path,
+    solution_id: str,
+    *,
+    category: str | None = None,
+    skip_completed: bool = False,
+    reset_before_execute: bool = False,
+    start_step: int = 1,
+    require_list: bool = False,
+) -> Solution:
+    """Check the complete request before connecting, navigating or resetting."""
+    solution = SolutionRepository.for_project(project_root).load(solution_id)
+    if category is not None and category != solution.category:
+        raise SolutionError(f"解法 {solution_id} 的类别为 {solution.category}，与请求的 {category} 不符")
+    if type(start_step) is not int or not 1 <= start_step <= len(solution.steps):
+        raise SolutionError(f"起始步骤必须是 1 到 {len(solution.steps)} 之间的整数")
+    if not all(type(value) is bool for value in (skip_completed, reset_before_execute, require_list)):
+        raise SolutionError("跳过、重置和列表选项必须为布尔值")
+    if solution.category != "puzzle" and (reset_before_execute or skip_completed):
+        raise SolutionError("只有盘面解密支持重置或跳过已完成关卡")
+    if (require_list or skip_completed) and solution.navigation is None:
+        raise SolutionError(f"解法 {solution_id} 缺少列表导航")
+    if require_list and (reset_before_execute or start_step != 1):
+        raise SolutionError("批量执行不能重置或从中途开始")
+    if sum((skip_completed, reset_before_execute, start_step != 1)) > 1:
+        raise SolutionError("跳过已完成、调试重置和中途续跑不能组合使用")
+    return solution

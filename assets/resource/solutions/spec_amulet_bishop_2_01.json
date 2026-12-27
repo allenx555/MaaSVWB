@@ -4,6 +4,7 @@
     "category": "puzzle",
     "reference_resolution": [1280, 720],
     "navigation": {
+        "opening": { "hand_count": 1 },
         "display_name": "学习护符主教吧！",
         "name_pattern": ".*学习.*护符主教.*",
         "categories": [
