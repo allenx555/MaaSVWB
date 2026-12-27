@@ -3,7 +3,7 @@ from __future__ import annotations
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "agent"))
@@ -30,6 +30,8 @@ class BattleEndTurnTests(unittest.TestCase):
         self.backend.read_energy_points.side_effect = lambda *, frame: (3, 3) if frame == "new" else (1, 2)
         self.runner = object.__new__(BattleRunner)
         self.runner.backend = self.backend
+        self.tracker = MagicMock()
+        self.runner._tracker_session = self.tracker
         self.runner.settlement = DUNGEON_SETTLEMENT
         self.runner.layout = BoardLayout.load(PROJECT_ROOT / "assets/resource/layouts/default.json")
         sleep_patch = patch("runtime.battle_runner.time.sleep")
@@ -102,6 +104,7 @@ class BattleEndTurnTests(unittest.TestCase):
         with patch.object(self.runner, "_execute_turn", side_effect=[None, BattleOutcome.VICTORY]) as play:
             self.assertIs(self.runner._play_until_settlement(), BattleOutcome.VICTORY)
         self.assertEqual(play.call_count, 2)
+        self.assertEqual(self.tracker.set_turn.call_args_list, [call(1), call(2)])
         self.backend.read_energy_points.assert_called_with(frame="new")
         self.backend.tap.assert_called_once_with(1170, 320)
 

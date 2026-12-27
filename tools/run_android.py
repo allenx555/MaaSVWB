@@ -39,6 +39,7 @@ from runtime.game_display import connect_daily_controller, ensure_game  # noqa: 
 from runtime.navigation import Navigator, Replay  # noqa: E402
 from runtime.paths import find_resource_root  # noqa: E402
 from battle_engine.deck_tracker import DeckTracker  # noqa: E402
+from card_data import load_tracker_catalog  # noqa: E402
 from battle_engine.repository import BattleProfileRepository, CardCatalogRepository  # noqa: E402
 from runtime.events import JsonContextEventSink, JsonTaskEventSink, emit_event  # noqa: E402
 from runtime.session import choose_device, connect_controller, create_tasker  # noqa: E402
@@ -416,7 +417,8 @@ def main() -> int:
         validate_solution(PROJECT_ROOT, solution_id, category=args.task, start_step=args.start_step,
                           skip_completed=args.skip_completed, reset_before_execute=args.reset_before_execute)
     if args.execute and args.task in ("dungeon", "tracker"):
-        cards = CardCatalogRepository.for_project(PROJECT_ROOT).load()
+        cards = (load_tracker_catalog(PROJECT_ROOT) if args.task == "tracker"
+                 else CardCatalogRepository.for_project(PROJECT_ROOT).load())
         if args.task == "dungeon":
             BattleProfileRepository.for_project(PROJECT_ROOT, cards).load(args.profile)
         if args.task == "tracker" or args.deck_code is not None:

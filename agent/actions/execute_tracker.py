@@ -7,7 +7,7 @@ from contextlib import nullcontext
 from maa.context import Context
 from maa.custom_action import CustomAction
 from actions.device_action import DeviceAction
-from battle_engine.repository import CardCatalogRepository
+from card_data import load_tracker_catalog
 from routine.device import Cancelled
 from runtime.backend import MaaBackend
 from runtime.paths import load_layout, resolve_project_root
@@ -25,7 +25,7 @@ class ExecuteDeckTracker(DeviceAction):
             # controller. An independent read-only observer sends no inputs.
             with self.lease.borrow() if self.lease else nullcontext():
                 backend = MaaBackend(context, load_layout(root), checkpoint=self.lease.checkpoint if self.lease else None)
-                TrackerRunner(backend, CardCatalogRepository.for_project(root).load(), params["deck_code"]).run()
+                TrackerRunner(backend, load_tracker_catalog(root), params["deck_code"]).run()
             return True
         except Cancelled:
             return False

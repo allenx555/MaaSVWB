@@ -34,6 +34,9 @@ def install_resource():
         dirs_exist_ok=True,
     )
     (install_path / "battle" / "profiles").mkdir(parents=True, exist_ok=True)
+    # Only the generated metadata ships. User-provided card art stays local.
+    (install_path / "cards").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(working_dir / "assets" / "cards" / "index.json", install_path / "cards" / "index.json")
 
     interface = build_interface()
     interface["version"] = version

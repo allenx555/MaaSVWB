@@ -221,6 +221,14 @@ class CardDefinition:
 class CardCatalog:
     cards: Mapping[str, CardDefinition]
     schema_version: int = 1
+    deck_code_aliases: Mapping[str, str] = field(default_factory=dict)
+
+    @property
+    def by_deck_code(self) -> dict[str, str]:
+        """Different printings can share a base card ID and an OCR title."""
+        codes = {card.deck_code_id: cid for cid, card in self.cards.items() if card.deck_code_id}
+        codes.update(self.deck_code_aliases)
+        return codes
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "CardCatalog":

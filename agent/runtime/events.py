@@ -24,7 +24,8 @@ def emit_deck_update(
         {"card_id": cid, "name": name_map.get(cid, cid), "remaining": count}
         for cid, count in sorted(remaining.items())
     ]
-    total = sum(remaining.values())
+    # Named lower bounds are not additive when one loss has many candidates.
+    total = metadata.pop("deck_total", sum(remaining.values()))
     emit_event("deck_update", f"牌组估计剩余 {total} 张", entries=entries, total=total, **metadata)
 
 

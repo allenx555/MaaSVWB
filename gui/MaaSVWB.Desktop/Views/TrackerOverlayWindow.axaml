@@ -1,0 +1,79 @@
+<Window
+    x:Class="MaaSVWB.Desktop.Views.TrackerOverlayWindow"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:views="clr-namespace:MaaSVWB.Desktop.Views"
+    Title="MaaSVWB 记牌器" Width="306" Height="624" MinWidth="246" MinHeight="190"
+    Topmost="True" ShowActivated="False" ShowInTaskbar="False"
+    CanResize="True" SystemDecorations="None" WindowStartupLocation="Manual"
+    TransparencyLevelHint="Transparent" Background="Transparent">
+  <Window.Styles>
+    <Style Selector="Button">
+      <Setter Property="Padding" Value="7,3" />
+      <Setter Property="MinHeight" Value="24" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="#F4FAFA" />
+      <Setter Property="Background" Value="#284047" />
+      <Setter Property="CornerRadius" Value="5" />
+    </Style>
+    <Style Selector="Button:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#3D666C" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+  </Window.Styles>
+  <Border Background="#142126" CornerRadius="9" BorderBrush="#506B73" BorderThickness="1"
+          Opacity="{Binding OverlayOpacity}" ClipToBounds="True">
+    <Grid RowDefinitions="Auto,*,Auto">
+      <Grid ColumnDefinitions="*,Auto" Margin="10,6,7,7" ColumnSpacing="6">
+        <Border Background="Transparent" PointerPressed="DragHeader" Cursor="SizeAll">
+          <StackPanel Spacing="3" VerticalAlignment="Center">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="7">
+              <TextBlock Foreground="#F1F8F8" Text="我的牌库" FontWeight="SemiBold" />
+              <TextBlock Grid.Column="1" Text="{Binding Total, StringFormat='估计 {0} 张'}"
+                         Foreground="#8EE6D9" FontWeight="SemiBold" />
+            </Grid>
+            <TextBlock Foreground="#ACBEC4" FontSize="11" Text="{Binding Status}" TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+        </Border>
+        <Button Grid.Column="1" Content="×" FontSize="17" Padding="8,1" Click="CloseOverlay" ToolTip.Tip="关闭悬浮窗" />
+      </Grid>
+      <Grid Grid.Row="1">
+        <TextBlock Text="请在记牌器页面载入牌组" Foreground="#ACBEC4" HorizontalAlignment="Center"
+                   IsVisible="{Binding !#OverlayRows.ItemCount}" VerticalAlignment="Center" FontSize="13" />
+        <ScrollViewer>
+          <ItemsControl x:Name="OverlayRows" ItemsSource="{Binding Entries}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Background="#1C3036" Margin="6,0,6,1" Padding="4,1,7,1" CornerRadius="3">
+                  <Grid ColumnDefinitions="23,Auto,*,Auto" ColumnSpacing="5" Height="25" Opacity="{Binding RowOpacity}">
+                    <Border Background="#2D555C" Height="21" CornerRadius="4">
+                      <TextBlock Text="{Binding CostText}" Foreground="#B4F2E8" FontWeight="SemiBold"
+                                 FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <views:TrackerCardArt Grid.Column="1" IsVisible="{Binding ShowArt}" Height="23" Width="42" />
+                    <TextBlock Grid.Column="2" Foreground="#F4F8FB" FontSize="13" VerticalAlignment="Center"
+                               Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+                    <TextBlock Grid.Column="3" Foreground="#F8FCFC" FontWeight="Bold" VerticalAlignment="Center"
+                               FontSize="13" Text="{Binding Quantity}" />
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </Grid>
+      <Grid Grid.Row="2" ColumnDefinitions="*,Auto,22" ColumnSpacing="4" Margin="10,5,0,5">
+        <TextBlock Foreground="#BDD0D4" VerticalAlignment="Center" FontSize="12" IsVisible="{Binding !ClickThrough}"
+                   Text="{Binding LiveTurn, StringFormat='第 {0} 回合'}" />
+        <Button Grid.Column="1" IsVisible="{Binding !ClickThrough}" Content="鼠标穿透" Click="EnableClickThrough"
+                ToolTip.Tip="请在记牌器页面取消鼠标穿透" />
+        <TextBlock Grid.ColumnSpan="2" Foreground="#8EE6D9" FontSize="12" IsVisible="{Binding ClickThrough}"
+                   VerticalAlignment="Center" Text="已穿透 · 在记牌器页面恢复操作" />
+        <Border Grid.Column="2" Cursor="BottomRightCorner" Background="Transparent" PointerPressed="ResizeHandle">
+          <Path Data="M 0,10 L 10,0 M 5,10 L 10,5" Stroke="#96B1B8" StrokeThickness="1.5"
+                HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,2" />
+        </Border>
+      </Grid>
+    </Grid>
+  </Border>
+</Window>

@@ -3,17 +3,18 @@ from __future__ import annotations
 from collections import Counter
 from uuid import uuid4
 
-from battle_engine.deck_tracker import DeckTracker
 from battle_engine.models import CardCatalog
+from tracker import DeckTracker
+from tracker.history import MatchHistory
 from .events import emit_deck_update
 from .hand_observer import HandObservation
 
 
 class DeckTrackingSession:
-    """Shared by automation and the standalone read-only observer.
+    """Share a match ledger across automation and the read-only observer.
 
-    Only two consecutive complete, identical observations are committed.
-    Counts are estimates: screenshots cannot prove the provenance of cards.
+    Commit only matching, complete observations. Manual changes are local
+    ledger edits and never issue device input.
     """
 
     def __init__(self, tracker: DeckTracker, catalog: CardCatalog, mode: str) -> None:
@@ -22,67 +23,103 @@ class DeckTrackingSession:
         self.mode = mode
         self.session_id = uuid4().hex
         self.sequence = 0
-        self._candidate: dict[str, int] | None = None
-        self._last_payload: tuple | None = None
-        self._candidate_total: int | None = None
+        self.opening_hand: dict[str, int] = {}
+        self.opponent_hint = ""
+        self.can_switch = False
+        self.selected_code = ""
+        self._history = MatchHistory(tracker, catalog)
+        self._candidate: tuple[dict[str, int], int | None] | None = None
+        self._committed: tuple[dict[str, int], int | None] | None = None
+        self._last_payload: dict | None = None
+
+    @property
+    def turn(self) -> int:
+        return self._history.turn
+
+    @property
+    def history(self) -> list[dict]:
+        return self._history.events.copy()
+
+    @property
+    def can_undo(self) -> bool:
+        return self._history.can_undo
 
     def publish(self, state: str, reason: str) -> None:
-        counts = self.tracker.remaining
-        names = {cid: c.name for cid, c in self.catalog.cards.items()}
-        if self.tracker.unknown_count:
-            counts["__unknown__"] = self.tracker.unknown_count
-            names["__unknown__"] = "构成未知"
-            reason += f"；{self.tracker.unknown_count} 张构成未知（洗回或未完整观察的效果）"
-        payload = (state, reason, tuple(sorted(counts.items())))
+        deck = self.tracker
+        if deck.pending_loss:
+            reason += f"；{deck.pending_loss} 张减少待确认"
+        if not deck.deck_counts and deck.unknown_count:
+            reason += "；未指定牌组，仅记录总数"
+        elif deck.pending_gain:
+            reason += f"；{deck.pending_gain} 张增加待确认"
+        payload = dict(
+            state=state, reason=reason, confidence="estimated",
+            unknown_count=deck.unknown_count, observed_total=deck.observed_total,
+            deck_total=deck.total_remaining, ranges=deck.ranges,
+            pending_loss=deck.pending_loss, pending_gain=deck.pending_gain if deck.deck_counts else 0,
+            opening_hand=self.opening_hand.copy(), opponent_hint=self.opponent_hint,
+            can_switch=self.can_switch, selected_code=self.selected_code,
+            turn=self.turn, history=self.history, can_undo=self.can_undo,
+        )
         if payload == self._last_payload:
             return
         self._last_payload = payload
         self.sequence += 1
-        emit_deck_update(counts, names,
-                         session_id=self.session_id, sequence=self.sequence,
-                         mode=self.mode, state=state, confidence="estimated", reason=reason,
-                         unknown_count=self.tracker.unknown_count,
-                         observed_total=self.tracker.observed_total)
+        counts = deck.remaining
+        names = {cid: self.catalog.cards[cid].name for cid in deck.deck_counts if cid in self.catalog.cards}
+        if deck.unknown_count:
+            counts["__unknown__"] = deck.unknown_count
+            names["__unknown__"] = "构成未知"
+        emit_deck_update(counts, names, session_id=self.session_id, sequence=self.sequence,
+                         mode=self.mode, **payload)
 
     def invalidate(self, reason: str, state: str = "uncertain") -> None:
         self._candidate = None
-        self._candidate_total = None
         self.publish(state, reason)
 
     def observe(self, observation: HandObservation, *, infer_plays: bool = True) -> bool:
         if not observation.complete:
             self.invalidate(observation.reason)
             return False
-        counts = dict(Counter(c.card.card_id for c in observation.cards))
-        if counts != self._candidate or observation.deck_count != self._candidate_total:
-            self._candidate = counts
-            self._candidate_total = observation.deck_count
+        hand = tuple(c.card for c in observation.cards)
+        counts = dict(Counter(c.card_id for c in hand))
+        sample = counts, observation.deck_count
+        if sample != self._candidate:
+            self._candidate = sample
             self.publish("stabilizing", "正在确认手牌，请保持展开")
             return False
-        self.tracker.update_hand(tuple(c.card for c in observation.cards), infer_plays=infer_plays)
-        if observation.deck_count is not None:
-            self.tracker.reconcile_total(observation.deck_count)
-        else:
-            self.tracker.observed_total = None
-        self.publish("tracking", "手牌已更新；牌库总数已校验" if observation.deck_count is not None
-                     else "手牌已更新（估计）；牌库数字未识别，洗回校验暂不可用")
+        # A repeated screenshot must not undo an edit or re-debit a card the
+        # user just marked as played while the on-screen hand is still stale.
+        if sample != self._committed:
+            if not self.opening_hand and counts:
+                self.opening_hand = counts.copy()
+            self._history.observe(hand, observation.deck_count, infer_plays=infer_plays)
+            self._committed = sample
+        self.publish("tracking", "手牌已更新；牌库总数已校验" if self.tracker.observed_total is not None
+                     else "手牌已更新（估计）；等待牌库总数校验")
         return True
 
     def record_played(self, card_id: str) -> None:
-        self.tracker.record_played(card_id)
-        self._candidate = None
-        self.publish("tracking", "已记录自动出牌，等待下一次手牌确认")
+        self._history.record_played(card_id)
+        self._committed = None
+        self.invalidate("已记录自动出牌，等待下一次手牌确认", "tracking")
 
     def record_returned(self, card_id: str, *, source: str = "other", count: int = 1) -> None:
-        """Apply a caller-confirmed return once, before observing the resulting hand.
+        self._history.record_returned(card_id, source=source, count=count)
+        self._committed = None
+        self.invalidate("已记录确认的洗回事件，等待牌库总数校验", "tracking")
 
-        The built-in observers can only reconcile the deck total. They have no
-        source for confirmed return events identifying a particular card.
-        """
-        self.tracker.record_returned(card_id, source=source, count=count)
-        self._candidate = None
-        self._candidate_total = None
-        self.publish("tracking", "已记录确认的洗回事件，等待牌库总数校验")
+    def apply_command(self, command: dict) -> None:
+        self._history.apply_command(command)
+        self.can_switch = False
+        if command["kind"] == "opponent" and command["card_id"] == self.opponent_hint:
+            self.opponent_hint = ""
+        self.publish("tracking", "已撤销上次手动记录" if command["kind"] == "undo" else "已应用手动记录")
+
+    def set_turn(self, turn: int) -> None:
+        if self._history.set_turn(turn):
+            self.can_switch = False
+            self.publish("tracking", f"已进入第 {turn} 回合")
 
     def candidate_catalog(self) -> CardCatalog:
         # Include known generated cards so they do not get forced onto deck cards.

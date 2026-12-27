@@ -279,6 +279,7 @@ class BattleRunner:
                 state.current_energy,
                 state.maximum_energy,
             )
+            self._tracker_session.set_turn(turn)
             outcome = self._execute_turn()
             if outcome is not None:
                 return outcome

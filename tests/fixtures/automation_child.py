@@ -9,6 +9,36 @@ import sys
 import time
 
 
+def run_tracker(source: Path, deck_code: str, stop_file: Path) -> int:
+    """Real tracker and private stdin pipe, with a fixed hand and no device access."""
+    from unittest.mock import Mock, patch
+
+    from battle_engine.models import ObservedCard
+    from battle_engine.observer import ObservedHandCard
+    from card_data import load_tracker_catalog
+    from pipeline_nodes import BATTLE_PLAYER_TURN
+    from runtime.hand_observer import HandObservation, HandObserver
+    from runtime.tracker_runner import TrackerRunner
+
+    catalog = load_tracker_catalog(source)
+    ids = catalog.by_deck_code
+    hand = tuple(
+        ObservedHandCard(ObservedCard(ids[code], i, False), catalog.cards[ids[code]].name, (0, 0), 1.0)
+        for i, code in enumerate(("cH06", "cH06", "cH1g", "cH3E"), 1)
+    )
+    # Four visible draws and one unresolved loss. All later frames stay the
+    # same so a stale screen must not undo a manual correction.
+    observed = HandObservation(hand, complete=True, deck_count=35)
+    backend = Mock(spec_set=["is_stopping", "capture_frame", "verify"])
+    deadline = time.monotonic() + 25
+    backend.is_stopping.side_effect = lambda: stop_file.is_file() or time.monotonic() >= deadline
+    backend.capture_frame.return_value = object()
+    backend.verify.side_effect = lambda node, frame: node == BATTLE_PLAYER_TURN
+    with patch.object(HandObserver, "observe", return_value=observed):
+        TrackerRunner(backend, catalog, deck_code).run()
+    return 130 if stop_file.is_file() else 99
+
+
 def main() -> int:
     root = Path.cwd()
     source = Path((root / "source-root.txt").read_text(encoding="utf-8"))
@@ -37,6 +67,10 @@ def main() -> int:
                                  stderr=subprocess.DEVNULL)
         (root / "descendant.pid").write_text(str(child.pid), encoding="utf-8")
     emit_event("fixture", "子进程就绪", state="ready")
+    if mode == "tracker":
+        if args.task != "tracker" or not args.execute or not args.stop_file:
+            return 98
+        return run_tracker(source, args.deck_code, args.stop_file)
     if args.list_windows:
         emit_event("game_window", "测试窗口", hwnd=0x12345, pid=234)
         return 0

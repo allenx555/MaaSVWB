@@ -9,6 +9,7 @@ from battle_engine.observer import (
 )
 from pipeline_nodes import BATTLE_HAND_COST, BATTLE_HAND_NAMES
 from .backend import MaaBackend
+from .tracker_sight import TrackerSight
 
 
 def hand_is_expanded(texts: tuple[HandText, ...]) -> bool:
@@ -31,7 +32,8 @@ class HandObservation:
 class HandObserver:
     """Read-only hand recognition; never taps or changes the device state."""
 
-    def __init__(self, backend: MaaBackend, catalog: CardCatalog) -> None:
+    def __init__(self, backend: MaaBackend, catalog: CardCatalog, *, sight: TrackerSight | None = None) -> None:
+        self.sight = sight
         self.backend = backend
         self.catalog = catalog
 
@@ -93,7 +95,13 @@ class HandObserver:
         # A single glyph error in a four-character name scores 0.75 (live OCR:
         # 幽冥中尉 -> 幽其中尉). Candidates are deck-scoped, with an ambiguity
         # margin, full-hand count and consecutive-frame checks applied as well.
-        cards = parse_hand_texts(texts, self.catalog, energy=20, minimum_score=0.72,
+        # An exact visible name outside the selected deck can be a generated
+        # card, or evidence for another saved deck. Never fuzzy-match all cards.
+        candidates = self.catalog
+        if self.sight:
+            extra = self.sight.exact_cards(texts)
+            candidates = CardCatalog({**candidates.cards, **extra.cards})
+        cards = parse_hand_texts(texts, candidates, energy=20, minimum_score=0.72,
                                  minimum_margin=0.08)
         complete = len(cards) == count
         return HandObservation(cards, complete,

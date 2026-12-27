@@ -9,7 +9,7 @@ using static MaaSVWB.Desktop.Services.AutomationRequest;
 
 // No UI or additional test packages: run the production service against a real
 // Python child, using its real CLI parser and event emitter.
-internal static class Program
+internal static partial class Program
 {
     private static string _source = "";
     private static string _python = "";
@@ -17,7 +17,8 @@ internal static class Program
 
     public static async Task<int> Main(string[] args)
     {
-        if (args.Length != 2) throw new ArgumentException("Expected source root and Python executable");
+        if (args.Length != 2 && (args.Length != 3 || args[2] != "--tracker"))
+            throw new ArgumentException("Expected source root and Python executable, optionally --tracker");
         _source = Path.GetFullPath(args[0]);
         _python = Path.GetFullPath(args[1]);
         var tests = new (string Name, Func<Task> Run)[]
@@ -42,6 +43,7 @@ internal static class Program
             ("concurrent run is rejected", ConcurrentRun),
             ("failed start permits a later run", FailedStart),
         };
+        tests = args.Length == 3 ? TrackerTests : [.. tests, .. TrackerTests];
         var failures = 0;
         foreach (var test in tests)
         {

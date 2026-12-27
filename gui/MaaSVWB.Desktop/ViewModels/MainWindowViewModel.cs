@@ -1,8 +1,5 @@
 using System.Collections.ObjectModel;
-using System.IO;
 using System.Linq;
-using System.Text.Json;
-using System.Text.RegularExpressions;
 using Avalonia.Threading;
 using MaaSVWB.Desktop.Models;
 using MaaSVWB.Desktop.Services;
@@ -25,14 +22,6 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     private string _logText = string.Empty;
     private string _statusText = "准备就绪";
     private bool _isBusy;
-    private int _ownDeckTotal;
-    private string _trackerDeckCode;
-    private string _trackerParseStatus = string.Empty;
-    private string _trackerStatus = "牌组预览，尚未开始监听";
-    private bool _trackingActive;
-    private string _trackerSessionId = string.Empty;
-    private long _trackerSequence;
-
     public MainWindowViewModel(bool windowsProfile = false, bool launchOnOpen = false)
     {
         _windowsProfile = windowsProfile;
@@ -48,19 +37,17 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         _deviceSerial = settings.DeviceSerial;
         _saveDraw = settings.SaveDraw;
         _dungeonBattleCount = Math.Clamp(settings.DungeonBattleCount, 1, 99);
-        _trackerDeckCode = settings.TrackerDeckCode;
-
         RefreshDevicesCommand = new AsyncCommand(RefreshDevicesAsync, () => !IsBusy);
         TestConnectionCommand = new AsyncCommand(TestConnectionAsync, () => !IsBusy);
         OpenWindowsAdminCommand = new RelayCommand(OpenWindowsAdmin);
         LaunchWindowsCommand = new AsyncCommand(() => LaunchWindowsAsync(Startup.ForTitle()));
         DungeonRunCommand = new AsyncCommand(RunDungeonAsync, () => !IsBusy);
-        TrackerRunCommand = new AsyncCommand(RunTrackerAsync, () => !IsBusy);
         StopCommand = new RelayCommand(Stop, () => IsBusy);
         Daily = CreateDailyView();
         SaveSettingsCommand = new RelayCommand(SaveSettings);
         ClearLogCommand = new RelayCommand(() => LogText = string.Empty);
-        ParseDeckCodeCommand = new RelayCommand(RebuildInitialTracker, () => !IsBusy);
+        Tracker = new TrackerViewModel(_catalogRoot, settings.TrackerDeckCode,
+            TrackerStore.ForProfile(windowsProfile), RunTrackerAsync, Stop, _automation.SendTrackerEdit);
 
         Puzzle = new TaskTabViewModel(
             this,
@@ -94,8 +81,6 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             SolutionCatalog.Load(_catalogRoot, "tutorial"));
 
         AppendLog($"MaaSVWB 前端已启动，项目目录：{ProjectRoot}");
-        _automation.TrackerUpdated += OnTrackerUpdated;
-        RebuildInitialTracker();
         if (!launchOnOpen) _ = RefreshDevicesAsync();
     }
 
@@ -149,42 +134,12 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         set => SetProperty(ref _selectedWindow, value);
     }
 
-    public ObservableCollection<TrackerEntry> OwnDeckEntries { get; } = [];
-
-    public int OwnDeckTotal
-    {
-        get => _ownDeckTotal;
-        private set => SetProperty(ref _ownDeckTotal, value);
-    }
-
-    public string TrackerParseStatus
-    {
-        get => _trackerParseStatus;
-        private set => SetProperty(ref _trackerParseStatus, value);
-    }
-
-    public string TrackerDeckCode
-    {
-        get => _trackerDeckCode;
-        set
-        {
-            if (!IsBusy && SetProperty(ref _trackerDeckCode, value ?? string.Empty))
-                RebuildInitialTracker();
-        }
-    }
+    public TrackerViewModel Tracker { get; }
 
     public string ProjectRoot
     {
         get => _projectRoot;
         set => SetProperty(ref _projectRoot, value);
-    }
-
-    public bool CanEditTracker => !IsBusy;
-
-    public string TrackerStatus
-    {
-        get => _trackerStatus;
-        private set => SetProperty(ref _trackerStatus, value);
     }
 
     public string PythonPath
@@ -271,9 +226,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
                 RefreshDevicesCommand.RaiseCanExecuteChanged();
                 TestConnectionCommand.RaiseCanExecuteChanged();
                 DungeonRunCommand.RaiseCanExecuteChanged();
-                TrackerRunCommand.RaiseCanExecuteChanged();
-                ParseDeckCodeCommand.RaiseCanExecuteChanged();
-                OnPropertyChanged(nameof(CanEditTracker));
+                Tracker.IsBusy = value;
                 StopCommand.RaiseCanExecuteChanged();
             }
         }
@@ -286,15 +239,12 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     public AsyncCommand LaunchWindowsCommand { get; }
 
     public AsyncCommand DungeonRunCommand { get; }
-    public AsyncCommand TrackerRunCommand { get; }
 
     public RelayCommand StopCommand { get; }
 
     public RelayCommand SaveSettingsCommand { get; }
 
     public RelayCommand ClearLogCommand { get; }
-
-    public RelayCommand ParseDeckCodeCommand { get; }
 
     public Task RunTaskAsync(string category, string solutionId, string displayName)
     {
@@ -458,13 +408,14 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        OwnDeckEntries.Clear();
-        OwnDeckTotal = 0;
-        RebuildInitialTracker();
-        _trackingActive = execute && category is "tracker" or "dungeon";
-        _trackerSessionId = string.Empty;
-        _trackerSequence = 0;
-        TrackerStatus = _trackingActive ? "正在连接，等待对局识别…" : "牌组预览，未监听";
+        var tracking = execute && category is "tracker" or "dungeon";
+        void OnTrackerUpdated(object? sender, TrackerSnapshot snapshot) =>
+            Dispatcher.UIThread.Invoke(() => Tracker.Apply(snapshot));
+        if (tracking)
+        {
+            Tracker.Begin(category == "tracker");
+            _automation.TrackerUpdated += OnTrackerUpdated;
+        }
         IsBusy = true;
         StatusText = execute ? $"正在执行：{displayName}" : "正在测试连接";
         AppendLog(string.Empty);
@@ -505,8 +456,11 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         }
         finally
         {
-            _trackingActive = false;
-            TrackerStatus = $"{StatusText}；当前列表为预览或最后一次估计，已不再更新";
+            if (tracking)
+            {
+                _automation.TrackerUpdated -= OnTrackerUpdated;
+                Tracker.End(StatusText);
+            }
             IsBusy = false;
         }
     }
@@ -524,17 +478,10 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             BattleCount: DungeonBattleCount), $"地城试炼（目标 {DungeonBattleCount} 场胜利）");
     }
 
-    private async Task RunTrackerAsync()
+    private async Task RunTrackerAsync(string code)
     {
-        var code = ExtractDeckCode(TrackerDeckCode);
-        if (code is null || code.Split('.').Length - 2 != 40)
-        {
-            TrackerStatus = "请先输入完整的 40 张牌组码";
-            return;
-        }
         SaveSettings();
-        await RunAutomationAsync(new AutomationRequest.Execute("tracker", DeckCode: TrackerDeckCode),
-            "独立记牌（只读监听）");
+        await RunAutomationAsync(new AutomationRequest.Execute("tracker", DeckCode: code), "独立记牌（只读监听）");
     }
 
     private void Stop()
@@ -556,10 +503,11 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             WindowsHd = WindowsHd,
             SaveDraw = SaveDraw,
             DungeonBattleCount = DungeonBattleCount,
-            TrackerDeckCode = TrackerDeckCode,
+            TrackerDeckCode = Tracker.DeckCode,
         };
         Startup.SaveTo(settings);
         SettingsStore.Save(settings, _windowsProfile);
+        Tracker.SavePreferences();
         StatusText = string.Equals(ProjectRoot, _catalogRoot, StringComparison.OrdinalIgnoreCase)
             ? "设置已保存" : "项目目录已保存，请重启助手以加载新目录。";
     }
@@ -572,137 +520,10 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         });
     }
 
-    private static readonly Regex DeckCodePattern =
-        new(@"\d+\.\d+(?:\.[A-Za-z0-9_-]+)+", RegexOptions.Compiled);
-
-    private static string? ExtractDeckCode(string raw)
-    {
-        var m = DeckCodePattern.Match(raw);
-        return m.Success ? m.Value : null;
-    }
-
-    // The card catalog ships in two layouts: the dev tree keeps it under
-    // assets/battle/, while the packaged install/ places it directly under
-    // battle/ (see tools/install.py). Also fall back to the app directory so
-    // the tracker works even if ProjectRoot is unset or points elsewhere.
-    private string? ResolveCatalogPath(string? root)
-    {
-        var roots = new[] { root, AppContext.BaseDirectory };
-        foreach (var baseDir in roots)
-        {
-            if (string.IsNullOrWhiteSpace(baseDir))
-                continue;
-            var packaged = Path.Combine(baseDir, "battle", "card_catalog.json");
-            if (File.Exists(packaged))
-                return packaged;
-            var dev = Path.Combine(baseDir, "assets", "battle", "card_catalog.json");
-            if (File.Exists(dev))
-                return dev;
-        }
-        return null;
-    }
-
-    private void RebuildInitialTracker()
-    {
-        if (IsBusy) return;
-        TrackerStatus = "牌组预览，尚未开始监听";
-        var code = _trackerDeckCode;
-        var root = _catalogRoot;
-        if (string.IsNullOrWhiteSpace(code))
-        {
-            Dispatcher.UIThread.Post(() => { OwnDeckEntries.Clear(); OwnDeckTotal = 0; TrackerParseStatus = string.Empty; });
-            return;
-        }
-        var canonical = ExtractDeckCode(code);
-        if (canonical is null)
-        {
-            Dispatcher.UIThread.Post(() => { OwnDeckEntries.Clear(); OwnDeckTotal = 0; TrackerParseStatus = "未检测到有效牌组码"; });
-            return;
-        }
-        try
-        {
-            // The catalog only maps short IDs to display names; parsing works without
-            // it (falling back to the raw short ID), so a missing file is non-fatal.
-            var codeToName = new Dictionary<string, string>();
-            var catalogPath = ResolveCatalogPath(root);
-            var catalogFound = catalogPath is not null;
-            if (catalogFound)
-            {
-                using var stream = File.OpenRead(catalogPath!);
-                using var doc = JsonDocument.Parse(stream);
-                if (doc.RootElement.TryGetProperty("cards", out var cardsEl))
-                {
-                    foreach (var card in cardsEl.EnumerateArray())
-                    {
-                        if (card.TryGetProperty("deck_code_id", out var cid) &&
-                            card.TryGetProperty("name", out var nm))
-                        {
-                            var shortId = cid.GetString();
-                            var name = nm.GetString();
-                            if (shortId != null && name != null)
-                                codeToName[shortId] = name;
-                        }
-                    }
-                }
-            }
-            var parts = canonical.Split('.');
-            var start = parts.Length >= 2
-                && int.TryParse(parts[0], out _)
-                && int.TryParse(parts[1], out _) ? 2 : 0;
-            var counts = new Dictionary<string, int>();
-            for (var i = start; i < parts.Length; i++)
-            {
-                var shortId = parts[i];
-                if (string.IsNullOrEmpty(shortId)) continue;
-                var display = codeToName.TryGetValue(shortId, out var n) ? n : shortId;
-                counts[display] = counts.TryGetValue(display, out var c) ? c + 1 : 1;
-            }
-            var entries = counts
-                .OrderBy(kv => kv.Key)
-                .Select(kv => new TrackerEntry(kv.Key, kv.Value))
-                .ToList();
-            var total = entries.Sum(e => e.Count);
-            var kinds = entries.Count;
-            var status = catalogFound
-                ? $"已解析 {total} 张牌 / {kinds} 种"
-                : $"已解析 {total} 张牌 / {kinds} 种（未找到卡牌数据，仅显示牌组码）";
-            Dispatcher.UIThread.Post(() =>
-            {
-                OwnDeckEntries.Clear();
-                foreach (var entry in entries)
-                    OwnDeckEntries.Add(entry);
-                OwnDeckTotal = total;
-                TrackerParseStatus = status;
-            });
-        }
-        catch
-        {
-            Dispatcher.UIThread.Post(() => TrackerParseStatus = "解析出错，请检查牌组码格式");
-        }
-    }
-
-    private void OnTrackerUpdated(object? sender, TrackerSnapshot snapshot)
-    {
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (!_trackingActive) return;
-            if (_trackerSessionId == snapshot.SessionId && snapshot.Sequence <= _trackerSequence)
-                return;
-            _trackerSessionId = snapshot.SessionId;
-            _trackerSequence = snapshot.Sequence;
-            OwnDeckEntries.Clear();
-            foreach (var entry in snapshot.Entries)
-            {
-                OwnDeckEntries.Add(entry);
-            }
-            OwnDeckTotal = snapshot.Total;
-            TrackerStatus = $"{snapshot.Reason} · 更新于 {DateTime.Now:HH:mm:ss}";
-        });
-    }
-
     public void Dispose()
     {
-        _automation.TrackerUpdated -= OnTrackerUpdated;
+        Tracker.End("应用关闭");
+        Tracker.SavePreferences();
         _automation.Dispose();
     }
 }

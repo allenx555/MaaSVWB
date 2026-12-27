@@ -109,50 +109,7 @@
         </Grid>
       </TabItem>
       <TabItem Header="记牌器">
-        <Grid Margin="24">
-          <Border Classes="card">
-            <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,*" RowSpacing="8">
-              <TextBlock Classes="sectionTitle" Text="记牌器" />
-              <TextBlock Grid.Row="1" Classes="caption" TextWrapping="Wrap"
-                         Text="粘贴 40 张牌组码后开始监听，可用于地城、练习及普通对局。独立模式只截图，不点击；请从开局开始，在己方回合展开手牌并保持片刻。地城自动运行时会自动记牌，无需另开监听。&#10;显示的是估计值：漏帧、同名换牌、生成、回手及洗回牌库可能造成偏差；中途接入无法恢复此前抽牌。未识别到换牌或结算的连局，请停止后重新开始。" />
-              <Grid Grid.Row="2" ColumnDefinitions="*,Auto">
-                <TextBox Text="{Binding TrackerDeckCode}"
-                         IsEnabled="{Binding CanEditTracker}"
-                         Watermark="粘贴牌组长码或游戏分享文本（支持多行）"
-                         TextWrapping="Wrap" MinHeight="52" AcceptsReturn="True" />
-                <Button Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Bottom"
-                        Command="{Binding ParseDeckCodeCommand}" Content="解析" />
-              </Grid>
-              <TextBlock Grid.Row="3" Classes="caption"
-                         Text="{Binding TrackerParseStatus}" />
-              <TextBlock Grid.Row="4" Classes="caption"
-                         Text="{Binding OwnDeckTotal, StringFormat='预览 / 估计剩余 {0} 张'}" />
-              <StackPanel Grid.Row="5" Orientation="Horizontal" Spacing="10">
-                <Button Classes="primary" Command="{Binding TrackerRunCommand}" Content="开始监听" />
-                <Button Classes="secondary" Command="{Binding StopCommand}" Content="停止运行" />
-              </StackPanel>
-              <TextBlock Grid.Row="6" Classes="caption" TextWrapping="Wrap" Text="{Binding TrackerStatus}" />
-              <ScrollViewer Grid.Row="7" Margin="0,4,0,0">
-                <ItemsControl ItemsSource="{Binding OwnDeckEntries}">
-                  <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                      <UniformGrid Columns="2" />
-                    </ItemsPanelTemplate>
-                  </ItemsControl.ItemsPanel>
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                      <Grid ColumnDefinitions="*,Auto" Margin="0,4,12,4">
-                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                        <TextBlock Grid.Column="1" Text="{Binding Count}" FontWeight="SemiBold"
-                                   Foreground="#2F6F73" VerticalAlignment="Center" />
-                      </Grid>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-              </ScrollViewer>
-            </Grid>
-          </Border>
-        </Grid>
+        <views:TrackerView DataContext="{Binding Tracker}" />
       </TabItem>
       <TabItem Header="设置">
         <ScrollViewer>

@@ -98,6 +98,7 @@ public sealed class AutomationService : IDisposable
         var (projectRoot, pythonPath) = runtime;
         var stopFile = Path.Combine(Path.GetTempPath(), $"maasvwb-{Guid.NewGuid():N}.stop");
         var arguments = request.BuildArguments(target, stopFile, saveDraw);
+        var tracking = request is AutomationRequest.Execute { Category: "tracker" };
         var daily = request is AutomationRequest.Execute { Category: "daily" };
         var bundledRunner = string.Equals(
             Path.GetFileNameWithoutExtension(pythonPath),
@@ -114,6 +115,7 @@ public sealed class AutomationService : IDisposable
             FileName = pythonPath,
             WorkingDirectory = projectRoot,
             UseShellExecute = false,
+            RedirectStandardInput = tracking,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8,
@@ -123,6 +125,7 @@ public sealed class AutomationService : IDisposable
         startInfo.Environment["PYTHONUTF8"] = "1";
         startInfo.Environment["PYTHONIOENCODING"] = "utf-8";
         startInfo.Environment["MAASVWB_ROOT"] = Path.GetFullPath(projectRoot);
+        if (tracking) startInfo.Environment["MAASVWB_TRACKER_INPUT"] = "1";
         if (!bundledRunner)
         {
             if (target.WindowsHd)
@@ -312,8 +315,9 @@ public sealed class AutomationService : IDisposable
                 }
                 if (eventType == "deck_update")
                 {
-                    snapshot = ParseTrackerSnapshot(root);
-                    return null;
+                    try { snapshot = TrackerSnapshot.Parse(root); }
+                    catch (JsonException) { return $"[事件字段错误] {line}"; }
+                    return snapshot is null ? $"[事件字段错误] {line}" : null;
                 }
             }
             if (root.TryGetProperty("message", out var message))
@@ -332,31 +336,24 @@ public sealed class AutomationService : IDisposable
         return line;
     }
 
-    private static TrackerSnapshot? ParseTrackerSnapshot(JsonElement root)
+    // Use the private child pipe only for the standalone observer. No game
+    // commands or file paths are accepted on this channel.
+    public bool SendTrackerEdit(TrackerEdit edit)
     {
-        if (!root.TryGetProperty("entries", out var entriesEl) ||
-            entriesEl.ValueKind != JsonValueKind.Array)
+        lock (_gate)
         {
-            return null;
-        }
-        var total = root.TryGetProperty("total", out var totalEl) ? totalEl.GetInt32() : 0;
-        var entries = new List<TrackerEntry>();
-        foreach (var item in entriesEl.EnumerateArray())
-        {
-            var name = item.TryGetProperty("name", out var nameEl)
-                ? nameEl.GetString() ?? string.Empty
-                : string.Empty;
-            var count = item.TryGetProperty("remaining", out var countEl) ? countEl.GetInt32() : 0;
-            if (count > 0)
+            if (_stopRequested || _process is not { HasExited: false, StartInfo.RedirectStandardInput: true })
+                return false;
+            try
             {
-                entries.Add(new TrackerEntry(name, count));
+                _process.StandardInput.WriteLine(JsonSerializer.Serialize(edit, TrackerSnapshot.Json));
+                return true;
+            }
+            catch (Exception e) when (e is IOException or InvalidOperationException)
+            {
+                return false;
             }
         }
-        return new TrackerSnapshot(entries, total,
-            root.TryGetProperty("session_id", out var session) ? session.GetString() ?? "" : "",
-            root.TryGetProperty("sequence", out var sequence) ? sequence.GetInt64() : 0,
-            root.TryGetProperty("state", out var state) ? state.GetString() ?? "" : "",
-            root.TryGetProperty("reason", out var reason) ? reason.GetString() ?? "" : "");
     }
 
     private static void KillProcess(Process process)
