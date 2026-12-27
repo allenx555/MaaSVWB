@@ -85,6 +85,7 @@ class SolutionRuntimeTests(unittest.TestCase):
             patch("runtime.runner.SolutionExecutor") as executor,
         ):
             backend = make_backend.return_value
+            backend.is_stopping.return_value = False
             backend.verify.side_effect = lambda node, *args: node in (
                 "识别_盘面解密列表", "识别_盘面解密目标提示"
             )

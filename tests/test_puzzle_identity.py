@@ -13,7 +13,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "agent"))
 
-from pipeline_nodes import PUZZLE_GOAL, PUZZLE_LIST, PUZZLE_OPERABLE  # noqa: E402
+from pipeline_nodes import PUZZLE_GOAL, PUZZLE_LIST, PUZZLE_OPERABLE, PUZZLE_TITLE  # noqa: E402
 from runtime.puzzle_identity import PuzzleIdentity  # noqa: E402
 from runtime.puzzle_navigator import PuzzleNavigator  # noqa: E402
 from runtime.runner import run_solution  # noqa: E402
@@ -35,6 +35,7 @@ class PuzzleEntryTests(unittest.TestCase):
         start("runtime.runner.wait_for_tutorial_list", return_value=True)
         self.create_backend = start("runtime.runner.MaaBackend")
         self.backend = self.create_backend.return_value
+        self.backend.is_stopping.return_value = False
         self.backend.verify.side_effect = lambda node, *args: node == PUZZLE_OPERABLE
         self.backend.recognize.return_value = self.title("同时学习【守护】【突进】【疾驰】吧！")
         self.navigator = start("runtime.runner.PuzzleNavigator")
@@ -76,6 +77,36 @@ class PuzzleEntryTests(unittest.TestCase):
             run_solution(MagicMock(), "puzzle_001", start_step=2)
         self.navigator.return_value.confirm_categories.assert_not_called()
         self.select.assert_not_called()
+        self.executor.assert_not_called()
+
+    def test_list_selection_stops_at_first_result_or_second_miss(self):
+        self.from_list()
+        for selections in (["selected"], [None, "selected"], ["completed"], [None, "completed"], [None, None]):
+            with self.subTest(selections=selections):
+                self.select.reset_mock()
+                self.executor.reset_mock()
+                self.select.side_effect = selections
+                if selections[-1] is None:
+                    with self.assertRaisesRegex(SolutionError, "未能在列表中识别"):
+                        run_solution(MagicMock(), "puzzle_001", skip_completed=True)
+                else:
+                    self.assertIs(run_solution(MagicMock(), "puzzle_001", skip_completed=True),
+                                  selections[-1] == "selected")
+                self.assertEqual(self.select.call_count, len(selections))
+                self.assertTrue(all(item.args[-1] for item in self.select.call_args_list))
+                self.assertEqual(self.executor.return_value.execute.call_count, int(selections[-1] == "selected"))
+
+    def test_stop_after_list_miss_prevents_second_attempt(self):
+        self.from_list()
+
+        def miss(*args):
+            self.backend.is_stopping.return_value = True
+
+        self.select.side_effect = miss
+        with self.assertRaisesRegex(SolutionError, "停止"):
+            run_solution(MagicMock(), "puzzle_001")
+        self.select.assert_called_once()
+        self.backend.tap.assert_not_called()
         self.executor.assert_not_called()
 
     def test_unrelated_title_never_resets_or_executes(self):
@@ -122,18 +153,28 @@ class PuzzleEntryTests(unittest.TestCase):
         self.assertEqual([item.kwargs["state"] for item in self.events.call_args_list],
                          ["starting", "succeeded"])
 
-    def test_recheck_identity_after_reset_or_list_navigation(self):
+    def test_recheck_identity_after_reset(self):
         right = self.backend.recognize.return_value
         wrong = self.title("学习护符主教吧！")
         self.backend.recognize.side_effect = lambda *args, **kwargs: (
             wrong if self.backend.tap.called else right
         )
-        with self.assertRaises(SolutionError):
+        with self.assertRaisesRegex(SolutionError, "未确认目标题名"):
             run_solution(MagicMock(), "puzzle_001", reset_before_execute=True)
+        self.assertEqual(self.backend.recognize.call_args.args[0], PUZZLE_TITLE)
         self.backend.tap.assert_called_once_with(105, 220)
+        self.backend.swipe.assert_not_called()
+        self.executor.assert_not_called()
+
+    def test_recheck_identity_after_list_navigation(self):
         self.from_list()
-        with self.assertRaises(SolutionError):
+        self.backend.recognize.return_value = self.title("学习护符主教吧！")
+        with self.assertRaisesRegex(SolutionError, "未确认目标题名"):
             run_solution(MagicMock(), "puzzle_001")
+        self.select.assert_called_once()
+        self.assertEqual(self.backend.recognize.call_args.args[0], PUZZLE_TITLE)
+        self.backend.tap.assert_not_called()
+        self.backend.swipe.assert_not_called()
         self.executor.assert_not_called()
 
     def test_manual_duplicate_title_requires_list_even_if_only_one_solution_exists(self):

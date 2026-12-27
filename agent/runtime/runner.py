@@ -222,21 +222,11 @@ def run_solution(
 
             LOGGER.info("[导航 2/3] 确认列表类别")
             LOGGER.info("[导航 3/3] 查找题目：%s", display_name)
-            selection = _select_puzzle(
-                navigator,
-                solution.navigation,
-                list_categories,
-                layout,
-                search_swipes,
-                skip_completed and solution.category == "puzzle",
-            )
-            if selection == "completed":
-                LOGGER.info("[跳过] 已完成并领取奖励：%s", display_name)
-                return False
-            selected = selection == "selected"
-
-            if not selected:
-                LOGGER.info("[导航重试] 重新确认类别并查找题目")
+            for attempt in range(2):
+                if backend.is_stopping():
+                    raise SolutionError("已停止选关")
+                if attempt:
+                    LOGGER.info("[导航重试] 重新确认类别并查找题目")
                 selection = _select_puzzle(
                     navigator,
                     solution.navigation,
@@ -248,8 +238,9 @@ def run_solution(
                 if selection == "completed":
                     LOGGER.info("[跳过] 已完成并领取奖励：%s", display_name)
                     return False
-                selected = selection == "selected"
-            if not selected:
+                if selection == "selected":
+                    break
+            else:
                 raise SolutionError(f"未能在列表中识别{list_label}: {display_name}")
             time.sleep(solution.navigation.get("entry_wait_ms", 3500) / 1000)
 
