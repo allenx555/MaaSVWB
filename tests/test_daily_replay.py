@@ -5,7 +5,7 @@ import json
 import sys
 from unittest.mock import Mock, patch
 
-from test_daily import DailyReplayCase, step, word
+from test_daily import DailyReplayCase, card, dungeon_route, step, word
 from daily.tasks import execute_daily
 from routine.journal import Journal
 from routine.runner import RoutineRunner
@@ -14,22 +14,22 @@ from runtime.solo import available_modes
 import run_android
 
 
-def dungeon_route() -> list[dict]:
-    solo = [word(270, 680, "单人模式")]
-    stage = solo + [word(149, 50, "地城试炼"), word(526, 210, "第1层")]
-    return [
-        step("home", "solo"),
-        step("home", "computer", solo + [word(96, 52, "单人模式"), word(250, 493, "电脑对战")]),
-        step("home", "dungeon", solo + [word(149, 50, "电脑對战"), word(968, 469, "地城试炼")]),
-        step("home", "dungeon_first", stage + [word(480, 434, "关卡1")]),
-        step("home", "challenge_stage", stage + [word(153, 434, "关卡1"), word(1032, 438, "通关奖励"),
-                                                  word(931, 532, "挑战")], lit=False),
-        step("home", "play_dungeon", [word(640, 66, "确认牌组"), word(632, 163, "使用以下牌组进行对战。"),
-                                       word(531, 336, "梦魇(2)"), word(510, 629, "取消"), word(766, 629, "决定")], lit=False),
-    ]
-
-
 class ReplayTests(DailyReplayCase):
+    def test_legacy_modes_are_readable_but_never_started(self):
+        for mode, label in (("practice", "练习"), ("quest", "单人任务")):
+            plan = self.catalog.parse({"id": "old", "tasks": ["advance_solo_missions"], "allowed_modes": [mode]})
+            self.assertEqual(plan.allowed_modes, (mode,))
+            missions = card(471, f"进行1次{label}", "0/1") + [word(779, 325, "完成"), word(1088, 325, "完成")]
+            io = Replay(self.reader, [step("missions", "home", missions), step("home")])
+            self.assertEqual(io.read().missions[0].mode, mode)
+            with self.subTest(mode=mode), closing(Journal(self.folder, plan, "offline")) as journal:
+                run = RoutineRunner(plan, journal, lambda: False, replay=True)
+                nav = Navigator(io, self.reader, journal, plan, run.stopped)
+                self.assertEqual(run.finish(execute_daily(run, nav)), 2)
+                self.assertEqual(run.results["advance_solo_missions"].reason, "no_verified_mode")
+                self.assertEqual(io.actions, ["home"])
+                self.assertFalse(journal.pending_match())
+
     def test_cli_default_queue_and_validation_agree_with_execution(self):
         args = ["runner", "--task", "daily"]
         with (patch("run_android.configure_utf8_stdio"), patch("run_android.Toolkit.init_option"),

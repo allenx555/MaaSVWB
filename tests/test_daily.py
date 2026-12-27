@@ -23,7 +23,7 @@ from routine.journal import Journal
 from routine.runner import RoutineRunner
 from runtime.battle_runner import BattleOutcome
 from runtime.game_display import locate_display
-from runtime.navigation import LiveScreen, Navigator, Replay, Simulation
+from runtime.navigation import LiveScreen, Navigator, Replay
 from runtime.solo import enter_dungeon
 import run_android
 
@@ -83,6 +83,49 @@ def park_card(expect=None, state="完成", progress="1/1", active=False, extra=(
     return dict(step("home", expect, upper + decoy + list(extra), lit=False), park_card_active=active)
 
 
+def dungeon_route(*, select_deck: bool = False) -> list[dict]:
+    solo = [word(270, 680, "单人模式")]
+    stage = solo + [word(149, 50, "地城试炼"), word(526, 210, "第1层")]
+    steps = [
+        step("home", "solo"),
+        step("home", "computer", solo + [word(96, 52, "单人模式"), word(250, 493, "电脑对战")]),
+        step("home", "dungeon", solo + [word(149, 50, "电脑對战"), word(968, 469, "地城试炼")]),
+        step("home", "dungeon_first", stage + [word(480, 434, "关卡1")]),
+        step("home", "challenge_stage", stage + [word(153, 434, "关卡1"), word(1032, 438, "通关奖励"),
+                                                  word(931, 532, "挑战")], lit=False),
+    ]
+    if select_deck:
+        steps.append(step("home", "select_deck", [
+            word(639, 70, "选择牌组地城试炼"), word(286, 337, "包含未持有的卡牌"), word(639, 356, "梦魔(2)", 0.90)
+        ], lit=False))
+    steps.append(step("home", "play_dungeon", [
+        word(640, 66, "确认牌组"), word(632, 163, "使用以下牌组进行对战。"),
+        word(531, 336, "梦魇(2)"), word(510, 629, "取消"), word(766, 629, "决定")
+    ], lit=False))
+    return steps
+
+
+class Simulation(Replay):
+    """Synthetic receipts and single matches for queue tests only."""
+    def supports(self, action: str) -> bool:
+        return super().supports(action) or action in {"login", "free_pack", "close_pack_result"}
+
+    def play_one(self, nav, mode, before_start, *, on_started, on_settled, goals):
+        nav.check()
+        step = self.steps[0]
+        if nav.io is not self or mode != "dungeon" or step.get("expect") != "play_dungeon" or step.get("mode") != mode:
+            raise AssertionError("模拟没有预期的地城入口")
+        before_start()
+        on_started()
+        self.actions.append("play_dungeon")
+        self.steps.pop(0)
+        outcome = BattleOutcome(step.get("outcome", "unknown"))
+        if outcome != BattleOutcome.UNKNOWN:
+            on_settled(outcome)
+        nav.check()
+        return outcome
+
+
 class DailyReplayCase(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -100,11 +143,15 @@ class DailyReplayCase(unittest.TestCase):
         self.events.append(dict(event=name, message=message, **data))
 
     def simulate(self, selection, steps, **options):
-        return self.play(selection, steps, adapter=Simulation, **options)
+        io = Simulation(self.reader, steps)
+        with patch("daily.tasks.play_one", io.play_one):
+            return self._run_queue(selection, io, **options)
 
-    def play(self, selection, steps, *, stop=None, code=0, adapter=Replay, **options):
+    def play(self, selection, steps, **options):
+        return self._run_queue(selection, Replay(self.reader, steps), **options)
+
+    def _run_queue(self, selection, io, *, stop=None, code=0, **options):
         plan = self.catalog.queue({"tasks": selection.split(","), **options})
-        io = adapter(self.reader, steps)
         with closing(Journal(self.folder, plan, "test")) as journal:
             run = RoutineRunner(plan, journal, stop or (lambda: self.stop), replay=True)
             nav = Navigator(io, self.reader, journal, plan, run.stopped)
@@ -777,27 +824,14 @@ class DailyTests(DailyReplayCase):
 
     def test_dungeon_route_only_uses_computer_then_one_confirmed_stage(self):
         plan = self.catalog.resolve("solo")
-        solo = [word(270, 680, "单人模式")]
-        stage = solo + [word(149, 50, "地城试炼"), word(526, 210, "第1层")]
-        steps = [
-            step("home", "solo"),
-            step("home", "computer", solo + [word(96, 52, "单人模式"), word(250, 493, "电脑对战")]),
-            step("home", "dungeon", solo + [word(149, 50, "电脑對战"), word(968, 469, "地城试炼")]),
-            step("home", "dungeon_first", stage + [word(480, 434, "关卡1")]),
-            step("home", "challenge_stage", stage + [word(153, 434, "关卡1"), word(1032, 438, "通关奖励"),
-                                                      word(931, 532, "挑战")], lit=False),
-            step("home", "select_deck", [word(639, 70, "选择牌组地城试炼"), word(286, 337, "包含未持有的卡牌"),
-                                          word(639, 356, "梦魔(2)", 0.90)], lit=False),
-            step("home", "play_dungeon", [word(640, 66, "确认牌组"), word(632, 163, "使用以下牌组进行对战。"),
-                                           word(531, 336, "梦魇(2)"), word(510, 629, "取消"), word(766, 629, "决定")], lit=False),
-        ]
+        steps = dungeon_route(select_deck=True)
         with closing(Journal(self.folder, plan, "test")) as journal:
             io = Replay(self.reader, steps)
             callback = MagicMock(side_effect=lambda: journal.begin_match("dungeon", {}))
             enter_dungeon(Navigator(io, self.reader, journal, plan, lambda: False), callback)
             callback.assert_called_once()
             self.assertEqual(io.actions, [s["expect"] for s in steps])
-            observations = steps[4]["ocr"]
+            observations = next(s["ocr"] for s in steps if s["expect"] == "challenge_stage")
             assert isinstance(observations, list)
             observations.append(word(635, 380, "消耗钥匙"))
             io = Replay(self.reader, steps)

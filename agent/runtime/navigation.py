@@ -151,20 +151,6 @@ class Replay(_DailyActions):
         pass
 
 
-class Simulation(Replay):
-    """Explicit Python test fixture. Replay files cannot enable these shortcuts."""
-    def supports(self, action: str) -> bool:
-        return True
-
-    def play_one(self, mode: str) -> str:
-        step = self.steps[0]
-        if step.get("expect") != f"play_{mode}" or step.get("mode") != mode:
-            raise AssertionError(f"模拟没有预期的单局入口 {mode}")
-        self.actions.append(f"play_{mode}")
-        self.steps.pop(0)
-        return step.get("outcome", "unknown")
-
-
 class Navigator:
     ROUTES = {("home", "missions"), ("home", "shop"), ("shop", "packs"), ("home", "solo"),
               ("missions", "home"), ("packs", "home"), ("shop", "home"), ("solo", "home"),

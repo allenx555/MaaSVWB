@@ -6,22 +6,6 @@
         "focus": true,
         "custom_action_param": {}
     },
-    "识别_练习胜利": {
-        "recognition": "OCR", "roi": [300, 20, 680, 260],
-        "expected": ["^练习(对战)?胜利$"], "threshold": 0.9
-    },
-    "识别_练习失败": {
-        "recognition": "OCR", "roi": [300, 20, 680, 260],
-        "expected": ["^练习(对战)?失败$"], "threshold": 0.9
-    },
-    "识别_单人任务胜利": {
-        "recognition": "OCR", "roi": [300, 20, 680, 260],
-        "expected": ["^(单人任务|Quest)胜利$"], "threshold": 0.9
-    },
-    "识别_单人任务失败": {
-        "recognition": "OCR", "roi": [300, 20, 680, 260],
-        "expected": ["^(单人任务|Quest)失败$"], "threshold": 0.9
-    },
     "识别_日常页面": {
         "recognition": "OCR",
         "roi": [0, 0, 1280, 720],

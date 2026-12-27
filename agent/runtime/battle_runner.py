@@ -59,8 +59,6 @@ class Settlement:
 
 
 DUNGEON_SETTLEMENT = Settlement("dungeon", BATTLE_VICTORY, BATTLE_DEFEAT)
-PRACTICE_SETTLEMENT = Settlement("practice", "识别_练习胜利", "识别_练习失败")
-QUEST_SETTLEMENT = Settlement("quest", "识别_单人任务胜利", "识别_单人任务失败")
 
 
 class OutcomeReader(Protocol):

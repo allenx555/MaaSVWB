@@ -22,8 +22,8 @@ from routine.journal import Journal
 from routine.scheduled import _wait
 from routine.runner import Outcome, RoutineRunner
 from routine.schedule import Schedule, Trigger
-from runtime.navigation import Navigator, Simulation
-from test_daily import battle, card, park_card, lobby, step, word
+from runtime.navigation import Navigator
+from test_daily import Simulation, battle, card, park_card, lobby, step, word
 import run_android
 
 
@@ -109,7 +109,8 @@ class ScheduleTests(unittest.TestCase):
         def simulate(_args, _device, _solution, _stop, run, *, lease):
             self.assertTrue(lease.matches(schedule.serial))
             nav = Navigator(io, reader, run.journal, run.plan, run.stopped)
-            return 0 if execute_daily(run, nav) else 1
+            with patch("daily.tasks.play_one", io.play_one):
+                return 0 if execute_daily(run, nav) else 1
 
         args = ["runner", "--task", "daily", "--execute", "--schedule", schedule.id]
         trigger = schedule.trigger(datetime(2026, 1, 5, 15, 50, tzinfo=timezone.utc))

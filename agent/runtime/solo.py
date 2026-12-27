@@ -1,7 +1,6 @@
-"""One match per call. Eligibility, navigation and settlement belong to the mode."""
+"""One daily dungeon match, from verified entry through settlement and return."""
 from __future__ import annotations
 
-from dataclasses import dataclass
 from collections.abc import Callable
 import json
 from pathlib import Path
@@ -12,34 +11,16 @@ from battle_engine.objectives import BattleGoals
 from battle_engine.repository import BattleProfileRepository, CardCatalogRepository
 from daily.screen import Point, Word
 from pipeline_nodes import DUNGEON_RETURN
-from routine.config import SOLO_MODES
 from routine.device import Blocked
 from runtime.backend import MaaBackend
 from runtime.battle_runner import (
-    BattleOutcome, BattleRunner, DUNGEON_SETTLEMENT, PRACTICE_SETTLEMENT, QUEST_SETTLEMENT, Settlement,
-    recognize_outcome,
+    BattleOutcome, BattleRunner, DUNGEON_SETTLEMENT, recognize_outcome,
 )
 from runtime.dungeon_runner import DungeonRunner
 from runtime.dungeon_session import DungeonSession
-from runtime.navigation import LiveScreen, Navigator, Replay, Simulation
+from runtime.navigation import LiveScreen, Navigator, Replay
 from runtime.paths import find_resource_root, load_layout, resolve_project_root
 
-
-@dataclass(frozen=True)
-class Mode:
-    settlement: Settlement
-    profile: str
-    entry: str
-
-
-# Entries and battle profiles are code-owned. Do not let a preset turn a
-# replay-only route into live input. Each binding needs real goal-change evidence.
-MODES = {
-    "practice": Mode(PRACTICE_SETTLEMENT, "aggro_nightmare", "practice"),
-    "quest": Mode(QUEST_SETTLEMENT, "aggro_nightmare", "quest"),
-    "dungeon": Mode(DUNGEON_SETTLEMENT, "aggro_nightmare", "dungeon"),
-}
-VERIFIED_MODES = frozenset({"dungeon"})
 
 # The in-game deck selector only confirms the class. Some accounts use the
 # starter Nightmare cards instead of the configured aggro list. Allow only
@@ -74,9 +55,7 @@ def enter_dungeon(nav: Navigator, before_start: Callable[[], str]) -> None:
 
 
 def available_modes(nav: Navigator) -> set[str]:
-    if isinstance(nav.io, Simulation):
-        return set(SOLO_MODES)
-    return {name for name in VERIFIED_MODES if nav.io.supports("play_" + name)}
+    return {"dungeon"} if nav.io.supports("play_dungeon") else set()
 
 
 class _ReplaySettlement:
@@ -118,16 +97,6 @@ def play_one(nav: Navigator, mode: str, before_start: Callable[[], str], *,
     nav.check()
     if mode not in available_modes(nav):
         raise Blocked("单人玩法尚未校准")
-    if isinstance(nav.io, Simulation):
-        before_start()
-        on_started()
-        result = nav.io.play_one(mode)
-        outcome = BattleOutcome(result) if result in {"victory", "defeat", "settled"} else BattleOutcome.UNKNOWN
-        if outcome != BattleOutcome.UNKNOWN:
-            on_settled(outcome)
-        nav.check()
-        return outcome
-    binding = MODES[mode]
     root = resolve_project_root()
 
     def enter() -> None:
@@ -138,46 +107,26 @@ def play_one(nav: Navigator, mode: str, before_start: Callable[[], str], *,
         layout = load_layout(root)
         backend = MaaBackend(nav.io.backend.context, layout, checkpoint=nav.check)
         cards = CardCatalogRepository.for_project(root).load()
-        profile = BattleProfileRepository.for_project(root, cards).load(binding.profile)
-        supplements = DUNGEON_SUPPLEMENTS if mode == "dungeon" else frozenset()
-        policy = BattlePolicy(profile, cards, supplemental_cards=supplements)
-        battle = BattleRunner(backend, layout, cards, policy, settlement=binding.settlement, goals=goals)
-        if mode == "dungeon":
-            dungeon = DungeonRunner(backend, layout, battle, DungeonSession(1))
-            outcome = dungeon.play_one(enter=enter)
-    elif isinstance(nav.io, Replay) and mode == "dungeon":
+        profile = BattleProfileRepository.for_project(root, cards).load("aggro_nightmare")
+        policy = BattlePolicy(profile, cards, supplemental_cards=DUNGEON_SUPPLEMENTS)
+        battle = BattleRunner(backend, layout, cards, policy, goals=goals)
+        outcome = DungeonRunner(backend, layout, battle, DungeonSession(1)).play_one(enter=enter)
+    elif isinstance(nav.io, Replay):
         enter()
         result = nav.io.read()
         if result.account and result.account != nav.journal.account:
             raise Blocked("结算画面账号已变化")
         backend = _ReplaySettlement(nav.io, root)
-        outcome = recognize_outcome(backend, binding.settlement, result) or BattleOutcome.UNKNOWN
+        outcome = recognize_outcome(backend, DUNGEON_SETTLEMENT, result) or BattleOutcome.UNKNOWN
     else:
         raise Blocked("不支持的单人控制器")
-    if mode == "dungeon":
-        if outcome != BattleOutcome.UNKNOWN:
-            on_settled(outcome)
-            nav.check()
-            if not backend.tap_recognition(DUNGEON_RETURN, 15_000):
-                raise Blocked("地城已结算，未能从结算页返回")
-    else:
-        menu = nav.goto("solo")
-        nav.input(menu, binding.entry, dict(menu.options).get(binding.entry))
-        entry = nav.observe({binding.entry})
-        if entry.status != "free":
-            raise Blocked("无法确认单人玩法开放且无需消耗")
-        nav.input(entry, "play_" + mode, entry.button, before_start=before_start)
-        on_started()
-        battle.reset_tracker()
-        outcome = battle.run()
-        if outcome != BattleOutcome.UNKNOWN:
-            result = nav.observe({mode + "_result"})
-            if result.status != outcome.value:
-                raise Blocked("单人结算证据不一致")
-            on_settled(outcome)
-            nav.input(result, "return_solo", result.button)
-    if outcome != BattleOutcome.UNKNOWN:
-        returned = nav.observe({"home", "solo", "computer", "park", binding.entry}, extra_reads=12)
-        if returned.page == "park":
-            nav.exit_park(returned)
+    if outcome == BattleOutcome.UNKNOWN:
+        return outcome
+    on_settled(outcome)
+    nav.check()
+    if not backend.tap_recognition(DUNGEON_RETURN, 15_000):
+        raise Blocked("地城已结算，未能从结算页返回")
+    returned = nav.observe({"home", "solo", "computer", "park", "dungeon"}, extra_reads=12)
+    if returned.page == "park":
+        nav.exit_park(returned)
     return outcome

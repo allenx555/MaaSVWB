@@ -20,7 +20,7 @@ from battle_engine.repository import (  # noqa: E402
     CardCatalogRepository,
 )
 from runtime.backend import MaaBackend, ObservedBoardState  # noqa: E402
-from runtime.battle_runner import BattleOutcome, BattleRunner, PRACTICE_SETTLEMENT  # noqa: E402
+from runtime.battle_runner import BattleOutcome, BattleRunner, Settlement  # noqa: E402
 from runtime.hand_observer import HandObservation  # noqa: E402
 from battle_engine.observer import HandText, parse_hand_texts  # noqa: E402
 from solution_engine.layout import BoardLayout  # noqa: E402
@@ -155,7 +155,7 @@ class BattleRunnerTests(unittest.TestCase):
         backend.verify.side_effect = lambda node, frame: node in {"识别_地城再战按钮", "识别_地城返回按钮"}
         runner = self._runner_with_backend(backend)
         self.assertEqual(runner._recognize_outcome(object()), BattleOutcome.SETTLED)
-        runner.settlement = PRACTICE_SETTLEMENT
+        runner.settlement = Settlement("practice", "practice_win", "practice_loss")
         self.assertIsNone(runner._recognize_outcome(object()))
 
     def test_already_enabled_bonus_is_not_toggled_off(self):
