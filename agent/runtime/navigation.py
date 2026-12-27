@@ -10,6 +10,7 @@ import numpy as np
 from maa.define import OCRResult
 
 from daily.observation import Point, Reader, Screen, Word
+from daily.visual import visual_cues
 from routine.config import Plan
 from routine.journal import Blocked, Cancelled, Journal
 from runtime.backend import MaaBackend
@@ -31,6 +32,12 @@ class LiveScreen:
         "change_random", "confirm_free_change",
         "park_menu", "exit_park", "confirm_home",
         "park_lobby", "enter_plaza", "park_tasks", "leave_park_tasks", "park_key", "close_key_receipt",
+        "open_park_messages", "guild_channel", "guild_picker", "guild_greeting",
+        "open_spectators", "spectate_list", "watch_public", "exit_spectator",
+        "spectator_menu", "prepare_spectator", "confirm_spectator_end", "spectator_leave",
+        "close_spectator_room", "return_plaza", "open_events",
+        "open_gift_box", "open_free_pass", "claim_gift_box", "claim_free_pass", "close_reward_receipt",
+        "leave_rewards", "open_bingo", "return_park_tasks",
         "visit_pack", "login_pack_offer", "open_login_pack", "skip_pack_animation", "close_login_pack",
     })
 
@@ -57,8 +64,10 @@ class LiveScreen:
         x, y, w, h = self.reader.regions["park_daily_entry"]
         active = bool(np.median(image[y:y+h, x:x+w, :3].min(axis=2)) >= 220)
         nav_lit = any(lit(k) for k in ("nav_home", "nav_shop", "nav_solo", "nav_park"))
-        screen = self.reader.read(words, self.frame, captured, nav_lit, active)
-        if not screen.account and screen.page in {"park", "park_menu", "park_exit", "park_tasks", "park_receipt"}:
+        cues = visual_cues(image, self.reader, words)
+        screen = self.reader.read(words, self.frame, captured, nav_lit, active, cues)
+        if not screen.account and (screen.page.startswith("park") or screen.page in {
+                "gift_box", "free_pass", "reward_receipt"}):
             # Light plaza backgrounds can truncate the ID detected by full-frame OCR.
             # Re-read the badge from this exact frame, never reuse a cached account.
             node = "识别_日常页面"
@@ -68,7 +77,7 @@ class LiveScreen:
             if badge:
                 words.extend(Word.from_ocr(r.box, r.score, r.text)
                              for r in badge.all_results if isinstance(r, OCRResult))
-                screen = self.reader.read(words, self.frame, captured, nav_lit, active)
+                screen = self.reader.read(words, self.frame, captured, nav_lit, active, cues)
         return screen
 
     def supports(self, action: str) -> bool:
@@ -102,7 +111,8 @@ class Replay:
         self.frame += 1
         step = self.steps[0]
         words = [Word.from_ocr(*entry) for entry in step["ocr"]]
-        return self.reader.read(words, self.frame, time.monotonic(), step["nav_lit"], step.get("park_card_active", False))
+        return self.reader.read(words, self.frame, time.monotonic(), step["nav_lit"],
+                                step.get("park_card_active", False), frozenset(step.get("cues", ())))
 
     def supports(self, action: str) -> bool:
         return True
@@ -223,6 +233,14 @@ class Navigator:
             if current.page == "park_tasks":
                 self.input(current, "leave_park_tasks", self.reader.points["leave_park_tasks"])
                 current = self.observe({"park", "park_lobby"})
+                continue
+            if current.page == "park_bingo":
+                self.input(current, "return_park_tasks", current.button)
+                current = self.observe({"park_tasks"})
+                continue
+            if current.page in {"gift_box", "free_pass", "events"}:
+                self.input(current, "leave_rewards", dict(current.options).get("back"))
+                current = self.observe({"home"})
                 continue
             if current.page == "park":
                 current = self.exit_park(current)

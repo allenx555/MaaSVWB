@@ -80,7 +80,7 @@ def park_card(expect=None, state="完成", progress="1/1", active=False, extra=(
     return dict(step("home", expect, upper + decoy + list(extra), lit=False), park_card_active=active)
 
 
-class DailyTests(unittest.TestCase):
+class DailyReplayCase(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -110,6 +110,8 @@ class DailyTests(unittest.TestCase):
             self.assertEqual(list(run.results), list(plan.tasks))
             return run, io
 
+
+class DailyTests(DailyReplayCase):
     def test_catalog_order_options_and_legacy_user_ids(self):
         self.assertEqual(self.catalog.defaults,
                          ("login_rewards", "daily_free_pack", "park_key", "advance_solo_missions"))

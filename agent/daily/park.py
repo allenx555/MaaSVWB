@@ -1,4 +1,4 @@
-"""Only collect the upper daily plaza entry card. Never open a chest."""
+"""Shared plaza navigation, read-only full scan and upper daily key collection."""
 from __future__ import annotations
 
 from daily.observation import Screen
@@ -14,7 +14,23 @@ def _tasks(nav: Navigator, page: Screen) -> Screen:
     return nav.observe({"park_tasks"})
 
 
-def _visit(nav: Navigator, tasks: Screen) -> Screen:
+def open_tasks(nav: Navigator, current: Screen | None = None) -> Screen:
+    current = current or nav.observe()
+    if current.page == "park_tasks":
+        return current
+    if current.page not in {"park_lobby", "park"}:
+        current = nav.goto("park_lobby")
+    return _tasks(nav, current)
+
+
+def scan_park(nav: Navigator) -> Outcome:
+    tasks = open_tasks(nav)
+    if not tasks.park or not tasks.park.complete_read:
+        return Outcome("partial", "部分乐园任务卡未能确认", "park_incomplete", tasks.frame)
+    return Outcome("succeeded", "已识别乐园每日和每周任务", "park_scanned", tasks.frame)
+
+
+def visit(nav: Navigator, tasks: Screen) -> Screen:
     nav.input(tasks, "leave_park_tasks", nav.reader.points["leave_park_tasks"])
     page = nav.observe({"park_lobby", "park"}, extra_reads=8)
     if page.page == "park_lobby":
@@ -32,11 +48,7 @@ def collect_park_key(nav: Navigator) -> Outcome:
     status = ledger.operations().get("park_key")
     if status == "confirmed":
         return Outcome("succeeded", "今日乐园钥匙已有完成记录", "park_recorded", current.frame)
-    if current.page == "park_tasks":
-        tasks = current
-    else:
-        lobby = current if current.page in {"park_lobby", "park"} else nav.goto("park_lobby")
-        tasks = _tasks(nav, lobby)
+    tasks = open_tasks(nav, current)
 
     if tasks.status == "done":
         ledger.confirm("park_key", f"already complete frame={tasks.frame}")
@@ -44,7 +56,7 @@ def collect_park_key(nav: Navigator) -> Outcome:
     if status == "pending":
         raise Blocked("上次乐园钥匙领取结果未确认，未重复点击")
     if tasks.status == "visit":
-        tasks = _visit(nav, tasks)
+        tasks = visit(nav, tasks)
         if tasks.status == "done":
             ledger.confirm("park_key", f"completed after visit frame={tasks.frame}")
             return Outcome("succeeded", "进入广场后已显示完成", "park_completed", tasks.frame)

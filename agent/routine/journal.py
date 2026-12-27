@@ -128,7 +128,7 @@ class Journal:
         # This is only a hint to inspect the first page. Recovery still needs a
         # matching account, game day, selected item and positive receipt.
         return self.db.execute("""SELECT 1 FROM operations o JOIN runs r ON r.id=o.run_id
-            WHERE o.state='pending' AND o.name IN ('free_pack','park_key')
+            WHERE o.state='pending' AND o.name IN ('free_pack','park_key','gift_box','free_pass')
             AND r.device=? AND r.day=? LIMIT 1""", (self.device, self.day)).fetchone() is not None
 
     def pending_evidence(self, name: str) -> dict:

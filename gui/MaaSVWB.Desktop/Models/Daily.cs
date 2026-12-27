@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace MaaSVWB.Desktop.Models;
 
-public sealed record DailyDefinition(string Id, string Label, string Description, bool Enabled);
+public sealed record DailyDefinition(string Id, string Label, string Description, bool Enabled, bool Available = true);
 public sealed record DailyRefresh(string Id, string Label)
 {
     public override string ToString() => Label;

@@ -16,7 +16,13 @@
             <ItemsControl ItemsSource="{Binding Items}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
-                  <Border Padding="0,4" BorderThickness="0,0,0,1" BorderBrush="#E5E9ED">
+                  <Border Padding="0,4" BorderThickness="0,0,0,1" BorderBrush="#E5E9ED"
+                          IsEnabled="{Binding Task.Available}">
+                    <Border.Styles>
+                      <Style Selector="Border:disabled">
+                        <Setter Property="Opacity" Value="0.55" />
+                      </Style>
+                    </Border.Styles>
                     <Grid ColumnDefinitions="*,Auto,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="5">
                       <StackPanel>
                         <StackPanel Orientation="Horizontal" Spacing="8">

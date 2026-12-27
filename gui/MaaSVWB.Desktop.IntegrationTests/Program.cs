@@ -298,7 +298,16 @@ internal static class Program
             new RelayCommand(() => { }), fixture.Root);
         var defaults = view.Snapshot();
         Check(defaults.Tasks.SequenceEqual(["login_rewards", "daily_free_pack", "park_key", "advance_solo_missions"])
-            && defaults.RefreshStrategy == "random_only" && view.Items.Count == 5, "Default daily catalog");
+            && defaults.RefreshStrategy == "random_only", "Default daily catalog");
+        Check(view.Items.Where(item => !item.Enabled).Select(item => item.Task.Id).SequenceEqual([
+            "dungeon_once", "park_scan", "park_guild_emote", "park_spectate", "park_oz",
+            "gift_box", "free_pass", "bingo_reminder", "event_reminder"
+        ]), "New activities must require explicit selection");
+        var oz = view.Items.Single(i => i.Task.Id == "park_oz");
+        oz.Enabled = true;
+        oz.Run.Execute(null);
+        Check(!oz.Enabled && !oz.Task.Available && !oz.Run.CanExecute(null) && started is null,
+            "Disabled plaza battle must not run or enter the queue");
         var missions = view.Items.Single(i => i.IsMissions);
         var dungeon = view.Items.Single(i => i.Task.Id == "dungeon_once");
         dungeon.Enabled = true;

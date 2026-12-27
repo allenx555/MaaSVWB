@@ -5,7 +5,15 @@
         { "id": "daily_free_pack", "label": "每日免费包", "enabled": true, "description": "只开登录奖励免费包，跳过付费和用券入口" },
         { "id": "park_key", "label": "乐园广场每日钥匙", "enabled": true, "description": "进入广场，领取「进入乐园」的 1 把宝箱钥匙" },
         { "id": "advance_solo_missions", "label": "完成每日任务", "enabled": true, "description": "扫描常规任务，按策略变更目标，逐局通过地城推进" },
-        { "id": "dungeon_once", "label": "地城试炼", "enabled": false, "description": "每天 1 局，胜负均可。每日任务打过即算" }
+        { "id": "dungeon_once", "label": "地城试炼", "enabled": false, "description": "每天 1 局，胜负均可。每日任务打过即算" },
+        { "id": "park_scan", "label": "识别乐园任务", "enabled": false, "description": "只读乐园每日和每周任务，不领奖、不开箱" },
+        { "id": "park_guild_emote", "label": "发送公会表情", "enabled": false, "description": "仅在乐园消息周任务未完成时，向已加入的公会发送一次问候表情" },
+        { "id": "park_spectate", "label": "乐园观战", "enabled": false, "description": "仅在观战周任务未完成时观看一场对战，不参与匹配" },
+        { "id": "park_oz", "label": "乐园欧丝对战", "enabled": false, "available": false, "description": "暂未开放。仅识别每周任务卡，不会开战" },
+        { "id": "gift_box", "label": "礼物箱", "enabled": false, "description": "只领取可直接领取的礼物，自选或用途不明时提醒" },
+        { "id": "free_pass", "label": "免费通行证奖励", "enabled": false, "description": "仅领取明确标注免费的奖励，跳过升级和付费奖励" },
+        { "id": "bingo_reminder", "label": "宾果任务提醒", "enabled": false, "description": "进入乐园查看宾果任务和到期提示，不领奖" },
+        { "id": "event_reminder", "label": "限时活动提醒", "enabled": false, "description": "查看主界面横幅或庆典一览，不前往活动或商店" }
     ],
     "refresh_strategies": [
         { "id": "random_only", "label": "只变更强制随机对战任务" },

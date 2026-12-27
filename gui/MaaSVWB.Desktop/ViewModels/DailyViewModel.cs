@@ -19,7 +19,7 @@ public sealed class DailyItem : ViewModelBase
         get => _enabled;
         set
         {
-            if (SetProperty(ref _enabled, value)) Owner.SelectionChanged();
+            if (SetProperty(ref _enabled, value && Task.Available)) Owner.SelectionChanged();
         }
     }
 
@@ -27,7 +27,7 @@ public sealed class DailyItem : ViewModelBase
     {
         Owner = owner;
         Task = task;
-        Run = new AsyncCommand(() => owner.RunSingle(task));
+        Run = new AsyncCommand(() => owner.RunSingle(task), () => task.Available);
         MoveUp = new RelayCommand(() => owner.Move(this, -1), () => owner.Items.IndexOf(this) > 0);
         MoveDown = new RelayCommand(() => owner.Move(this, 1), () => owner.Items.IndexOf(this) < owner.Items.Count - 1);
     }
@@ -78,7 +78,7 @@ public sealed class DailyViewModel : ViewModelBase
     public bool Idle { get => _idle; set => SetProperty(ref _idle, value); }
     public bool Succeeded => _progress.MatchesExit(0);
     public bool HasSelection => Items.Any(i => i.Enabled);
-    public string CountText => $"已勾选 {Items.Count(i => i.Enabled)} / {Items.Count}";
+    public string CountText => $"已勾选 {Items.Count(i => i.Enabled)} / {Items.Count(i => i.Task.Available)}";
     public string MissionOptions => $"{SelectedStrategy?.Label} · 最多 {MaxMatches} 局 · {RunMinutes} 分钟";
     public DailyRefresh? SelectedStrategy
     {
@@ -154,6 +154,7 @@ public sealed class DailyViewModel : ViewModelBase
         var strategy = RefreshStrategies.FirstOrDefault(s => s.Id == queue.RefreshStrategy);
         order ??= queue.Tasks;
         if (!queue.Valid() || strategy is null || order.Distinct().Count() != order.Length
+            || queue.Tasks.Any(id => Items.All(item => item.Task.Id != id || !item.Task.Available))
             || order.Any(id => Items.All(item => item.Task.Id != id))
             || !order.Where(queue.Tasks.Contains).SequenceEqual(queue.Tasks)) return false;
         var wasChanging = _changing;
@@ -207,7 +208,8 @@ public sealed class DailyViewModel : ViewModelBase
         SelectionChanged();
     }
 
-    internal Task RunSingle(DailyDefinition task) => Begin(Snapshot() with { Tasks = [task.Id] });
+    internal Task RunSingle(DailyDefinition task) =>
+        task.Available ? Begin(Snapshot() with { Tasks = [task.Id] }) : Task.CompletedTask;
 
     private Task Begin(DailyQueue queue)
     {

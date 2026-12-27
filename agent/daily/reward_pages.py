@@ -1,0 +1,127 @@
+"""Extract only bounded, non-personal reminders and direct free claim controls."""
+from __future__ import annotations
+
+from dataclasses import replace
+import re
+from typing import Callable
+
+from daily.screen import Screen, Word, unique_button
+
+Region = Callable[[str, float], list[Word]]
+_EXPIRY = re.compile(
+    r"(?:剩余时间|剩余|还剩|领取期限|距离结束|活动剩余时间)[:：♀]?"
+    r"((?:\d{1,3}(?:天|小时|分钟|分)){1,3}|\d{1,2}[/月]\d{1,2}日?(?:\d{1,2}:\d{2})?)"
+)
+
+
+def _expiry(words: list[Word]) -> str:
+    times = {m[1] for w in words if w.score >= 0.92 and (m := _EXPIRY.fullmatch(w.text))}
+    return " · 期限 " + times.pop() if len(times) == 1 else ""
+
+
+def event_notice(words: list[Word]) -> str:
+    # The home carousel can contain adverts or player information. Only relay an
+    # anchored event name paired with an explicit, simultaneous running marker.
+    titles = [w.text for w in words if re.fullmatch(r"[\u4e00-\u9fff·]{1,14}(?:活动|庆典|祭典|联动)", w.text)]
+    if (len(titles) == 1 and any(re.fullmatch("正在举办[！!]?|举办中|进行中|限时开放中", w.text) for w in words)
+            and not any(re.search("结束|即将|预告|维护", w.text) and not _EXPIRY.fullmatch(w.text) for w in words)):
+        return titles[0] + "正在举办" + _expiry(words)
+    return ""
+
+
+def read_rewards(base: Screen, region: Region, nav_lit: bool, cues: frozenset[str]) -> Screen | None:
+    titles = {w.text for w in region("panel_header", 0.95)}
+    main = {w.text for w in region("title", 0.95)}
+    if not (titles & {"礼物箱", "礼物", "对战通行证", "庆典一览", "任务", "宾果任务"}
+            or any(w.text in {"领取成功", "获得奖励", "获得道具", "领取结果"}
+                   for w in region("dialog_title", 0.95))):
+        return None
+    body = region("panel_body", 0.45)
+    footer = region("panel_footer", 0.45)
+    text = "".join(w.text for w in body + footer)
+    labels = {w.text for w in body + footer if w.score >= 0.94}
+    expiry = _expiry(body + footer)
+    unsafe = re.search("支付|消耗|消费|花费|充值|扣除|确定购买|确认领取|确认升级|购买确认|确认支付", text)
+    if ("庆典一览" in main and "前往" in labels and region("events_list", 0.95)
+            and not labels & {"确认", "取消", "关闭", "确认购买", "确定"}):
+        names = [w.text for w in region("events_heading", 0.94)
+                 if re.fullmatch(r"[\u4e00-\u9fff·]{1,14}(?:庆典|联动|活动|祭典)", w.text)]
+        back = unique_button(region("nav_home", 0.95), {"主界面"})
+        return replace(base, page="events", options=(("back", back),) if back else (),
+                       notice=names[0] + expiry if len(names) == 1 else "")
+
+    if ("宾果任务" in main or ("任务" in main and any(w.text == "宾果任务" for w in region("park_bingo_tab", 0.95))
+                               and not any(w.text == "每日任务" for w in region("park_daily_header", 0.84)))):
+        if not any(re.search("宾果卡|宾果奖励|连线奖励|达成宾果|宾果一览|宾果任务一览|已结束|剩余时间", s)
+                   for s in labels):
+            return None
+        if unsafe or labels & {"确认", "取消", "购买"}:
+            return replace(base, page="blocked")
+        back = unique_button(region("park_tasks_tab", 0.95), {"乐园任务"})
+        ended = "已结束" in text
+        available = labels & {"领取", "领取奖励", "可领取", "有奖励可领取"}
+        message = "宾果活动已结束" if ended else ("宾果有奖励可领取，请手动查看" if available else "宾果任务开放中")
+        return replace(base, page="park_bingo", status="ended" if ended else "open", button=back,
+                       notice=message + ("" if ended else expiry))
+
+    dialog = {w.text for w in region("dialog_title", 0.95)}
+    if not nav_lit and dialog & {"领取成功", "获得奖励", "获得道具", "领取结果"}:
+        sources = [name for name, names in (("gift_box", {"来自礼物箱", "礼物箱奖励", "已领取礼物"}),
+                                            ("free_pass", {"通行证免费奖励", "已领取免费奖励", "免费通行证奖励"}))
+                   if names & labels]
+        if len(sources) == 1 and not unsafe and not re.search("自选|购买|取消|付费|升级|选择", text):
+            return replace(base, page="reward_receipt", status=sources[0],
+                           button=unique_button(region("dialog_action", 0.95), {"好的", "关闭"}))
+
+    gift_tabs = {w.text for w in region("gift_header", 0.95)}
+    gift = "礼物箱" in titles and (any(re.search("领取期限|收取期限|礼物一览|礼物列表|领取记录|领取履历", s)
+                                    for s in labels) or labels & {"没有礼物", "暂无礼物", "没有可领取的礼物", "礼物箱为空"})
+    gift = gift or ("礼物" in main and {"礼物", "领取记录"} <= gift_tabs
+                    and any("超过期限的礼物" in t for t in gift_tabs))
+    free = "对战通行证" in titles and any(re.fullmatch("免费奖励|普通奖励|免费通行证|第[0-9]+赛季", s) for s in labels)
+    if not gift and not free:
+        return None
+    if (gift and free) or unsafe or labels & {"确认", "取消", "确定", "领取确认", "获得奖励", "获得道具"}:
+        return replace(base, page="blocked")
+    back = unique_button(region("panel_return", 0.95), {"返回", "关闭", "返回主界面"})
+    if not back and nav_lit:
+        back = unique_button(region("nav_home", 0.95), {"主界面"})
+    options = (("back", back),) if back else ()
+    controls = region("reward_actions", 0.45)
+    manual = re.search("自选|请选择|选择奖励|选择礼物|任选|已过期|无法领取|超出上限|容量不足|库存已满|"
+                       "兑换|钻石|水晶|点券|价格|收费|需要购买|购买后|解锁后", text)
+    if gift:
+        empty = labels & {"没有礼物", "暂无礼物", "没有可领取的礼物", "礼物箱为空", "已全部领取", "已经领取所有礼物。"}
+        manual = manual or re.search("购买|付费|升级|有偿|价格", text)
+        button = unique_button(controls, {"领取", "领取礼物", "直接领取"})
+        # An unqualified bulk button may also include off-screen choice gifts.
+        if not button and (labels & {"共1件", "共1个", "仅含可直接领取的礼物"}):
+            button = unique_button(controls, {"全部领取", "一键领取"})
+    else:
+        normal_row = {w.text for w in region("pass_free", 0.95)}
+        premium_row = {w.text for w in region("pass_premium", 0.95)}
+        split_tracks = {"一般", "通行证"} <= normal_row and {"高级", "通行证"} <= premium_row
+        # In this layout '已领取' is sometimes detected as '领取'. Disabled
+        # bulk action + both labelled tracks is evidence of no claimable reward.
+        if (split_tracks and "对战通行证任务" in labels and "pass_disabled" in cues
+                and nav_lit and not manual):
+            return replace(base, page="free_pass", status="empty", options=options)
+        empty = labels & {"暂无可领取的免费奖励", "免费奖励已全部领取", "免费奖励已领取", "没有可领取的免费奖励"}
+        button = unique_button(controls, {"领取免费奖励", "领取全部免费奖励", "免费奖励一键领取"})
+        if not button and not split_tracks and not re.search("付费|购买|高级|豪华|升级|白金|有偿|解锁|钻石", text):
+            # Only a single control on the same row as the free label is eligible.
+            line = [w for w in body if w.text == "免费奖励" and w.score >= 0.95]
+            if len(line) == 1:
+                aligned = [w for w in controls if abs(w.center[1] - line[0].center[1]) <= 18
+                           and w.center[0] > line[0].center[0]]
+                button = unique_button(aligned, {"领取"})
+    claims = any(re.fullmatch("领取|领取礼物|领取奖励|直接领取|全部领取|一键领取|领取.*免费奖励|免费奖励一键领取",
+                              w.text) for w in controls)
+    if manual or (empty and claims):
+        status = "manual"
+    elif empty:
+        status = "empty"
+    else:
+        status = "available" if button else "manual"
+    return replace(base, page="gift_box" if gift else "free_pass", status=status, options=options,
+                   button=button if status == "available" else None, notice=expiry)

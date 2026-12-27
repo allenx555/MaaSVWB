@@ -9,7 +9,9 @@ from daily.planner import (
     MatchChoice, advanced, choose_match, choose_refresh, mission_keys, mission_summary,
     progress_details, refresh_result, unique_target,
 )
-from daily.park import collect_park_key, verify_key
+from daily.park import collect_park_key, scan_park, verify_key
+from daily.park_activities import run_activity
+from daily.rewards import bingo_reminder, collect_reward, event_reminder, verify_reward
 from runtime.battle_runner import BattleOutcome
 from runtime.solo import available_modes, play_one
 from routine.journal import Blocked
@@ -35,6 +37,10 @@ class DailyTasks:
                 and self.journal.operations().get("park_key") == "pending"):
             verify_key(self.nav, screen)
             self.run.event("receipt_recovered", "已核对上次乐园钥匙领取结果")
+        elif (screen.page == "reward_receipt" and screen.status in self.run.plan.tasks
+              and self.journal.operations().get(screen.status) == "pending"):
+            verify_reward(self.nav, screen.status, screen)
+            self.run.event("receipt_recovered", "已核对上次直接领取的奖励")
         elif (screen.page == "login_pack_result" and "daily_free_pack" in self.run.plan.tasks
               and self.journal.pending_evidence("free_pack").get("offer") == "login_pack"):
             self._verify_login_pack(screen)
@@ -295,6 +301,13 @@ HANDLERS = {
     "advance_solo_missions": DailyTasks.advance_solo_missions,
     "dungeon_once": DailyTasks.dungeon_once,
     "park_key": DailyTasks.park_key,
+    "park_scan": lambda tasks: scan_park(tasks.nav),
+    "park_guild_emote": lambda tasks: run_activity(tasks.nav, "park_guild_emote"),
+    "park_spectate": lambda tasks: run_activity(tasks.nav, "park_spectate"),
+    "gift_box": lambda tasks: collect_reward(tasks.nav, "gift_box"),
+    "free_pass": lambda tasks: collect_reward(tasks.nav, "free_pass"),
+    "bingo_reminder": lambda tasks: bingo_reminder(tasks.nav),
+    "event_reminder": lambda tasks: event_reminder(tasks.nav),
 }
 
 

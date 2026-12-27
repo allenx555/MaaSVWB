@@ -1,72 +1,16 @@
 """Pure interpretation of one 1280x720 OCR read. Never export the raw screen."""
 from __future__ import annotations
 
-from dataclasses import dataclass
-from math import dist
 from pathlib import Path
 import re
 from typing import Iterable
 
+from daily.park_board import read_board
+from daily.park_pages import read_activity
+from daily.reward_pages import event_notice, read_rewards
+from daily.screen import Mission, Point, Screen, Word, unique_button
 from routine.journal import digest
 from solution_engine.layout import BoardLayout
-
-Point = tuple[int, int]
-
-
-@dataclass(frozen=True)
-class Word:
-    text: str
-    score: float
-    center: Point
-
-    @classmethod
-    def from_ocr(cls, box, score, text) -> Word:
-        x, y, w, h = box
-        return cls(re.sub(r"\s+", "", text), float(score), (int(x + w // 2), int(y + h // 2)))
-
-
-@dataclass(frozen=True)
-class Mission:
-    label: str
-    state: str
-    target_id: str = ""
-    current: int | None = None
-    total: int | None = None
-    mode: str = "unknown"
-    confidence: float = 0
-    button: Point | None = None
-    change: Point | None = None
-    coins: int | None = None
-
-
-@dataclass(frozen=True)
-class Screen:
-    page: str
-    frame: int
-    captured: float
-    account: str = ""
-    missions: tuple[Mission, ...] = ()
-    status: str = ""
-    button: Point | None = None
-    options: tuple[tuple[str, Point], ...] = ()
-
-    def signature(self):
-        # Scores and coordinates jitter. Compare intent, not exact OCR rectangles.
-        return (self.page, self.account, self.status, self.button is not None, self.options,
-                tuple((m.label, m.state, m.current, m.total, m.coins, m.confidence >= 0.95) for m in self.missions))
-
-    def agrees_with(self, other: Screen) -> bool:
-        if self.signature() != other.signature():
-            return False
-        first = [self.button, *(m.button for m in self.missions), *(m.change for m in self.missions)]
-        second = [other.button, *(m.button for m in other.missions), *(m.change for m in other.missions)]
-        return all(a == b or (a is not None and b is not None and dist(a, b) <= 8)
-                   for a, b in zip(first, second))
-
-
-def unique_button(words: list[Word], labels: set[str]) -> Point | None:
-    matches = [w.center for w in words if w.text in labels and w.score >= 0.95]
-    return matches[0] if len(matches) == 1 else None
 
 
 def read_mission(words: list[Word]) -> Mission:
@@ -149,7 +93,7 @@ class Reader:
         self.points = self.layout.fixed
 
     def read(self, words: Iterable[Word], frame: int, captured: float, nav_lit: bool,
-             park_card_active: bool = False) -> Screen:
+             park_card_active: bool = False, cues: frozenset[str] = frozenset()) -> Screen:
         all_words = [w for w in words if w.text]
 
         def region(key: str, minimum: float = 0.84) -> list[Word]:
@@ -169,14 +113,30 @@ class Reader:
 
         middle = "".join(w.text for w in region("dialog_text", 0.5) + region("dialog_action", 0.5))
         danger = re.search("购买|消费|支付|钥匙|卡包券|钻石|消耗|匹配|阶位|房间|未开放|已结束|付费|金币|水晶|变更券", middle)
-        if re.search("账号验证|安全验证|重新登录|验证码|确认购买|是否|确定要|网络异常|连接失败|发生错误", middle):
+        if re.search("账号验证|安全验证|重新登录|验证码|确认购买|是否|网络异常|连接失败|发生错误", middle):
             return screen("blocked")
+        activity = read_activity(screen("unknown"), region, self.points, cues)
+        if "确定要" in middle and (not activity or activity.page != "park_room_exit"):
+            return screen("blocked")
+        if activity:
+            if re.search("消费|支付|消耗|充值|确认购买|确定匹配|匹配中|开始匹配|加入房间", middle):
+                return screen("blocked")
+            return activity
         actions = region("dialog_action", 0.45)
+        rewards = read_rewards(screen("unknown"), region, nav_lit, cues)
+        if rewards:
+            return rewards
         if (has("title", "任务") and has("park_tasks_tab", "乐园任务")
                 and has("park_daily_header", "每日任务") and not re.search("取消|确认|关闭|消耗|购买", middle)):
             status, point = park_key_status(region("park_daily_entry", 0.4), self.points["park_entry_card"],
                                             park_card_active)
-            return screen("park_tasks", status, point)
+            board = read_board(region, self.regions, cues)
+            options = [(card.key, card.point) for card in board.cards if card.point and board.find(card.key)]
+            bingo = unique_button(region("park_bingo_tab"), {"宾果任务"})
+            if bingo:
+                options.append(("bingo", bingo))
+            return Screen("park_tasks", frame, captured, account, status=status, button=point,
+                          options=tuple(options), park=board)
         if (nav_lit and has("title", "影之诗乐园") and has("nav_park", "乐园")
                 and has("nav_home", "主界面") and has("park_lobby_header", "广场一览")
                 and not re.search("取消|确认|关闭|购买|消耗|退出", middle)):
@@ -305,5 +265,15 @@ class Reader:
         if has("level", "收藏等级") and has("pass", "对战通行证.*"):
             if has("home_center", ".{2,}"):
                 return screen("unknown")
-            return screen("home")
+            options = []
+            if "gift_icon" in cues:
+                options.append(("gift_box", self.points["open_gift_box"]))
+            events = unique_button(region("home_events_link"), {"庆典一览"})
+            if events:
+                options.append(("events", events))
+            passes = [w for w in region("pass", 0.95) if re.fullmatch(r"对战通行证(?:第\d+赛季)?", w.text)]
+            if len(passes) == 1:
+                options.append(("free_pass", passes[0].center))
+            return Screen("home", frame, captured, account, options=tuple(options),
+                          notice=event_notice(region("home_event", 0.94)))
         return screen("unknown")

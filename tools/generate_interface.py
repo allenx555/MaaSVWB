@@ -67,6 +67,8 @@ def build_interface() -> dict[str, Any]:
 
     daily = load_json(PROJECT_ROOT / "assets" / "catalog" / "automation_tasks.json")
     for item in daily["tasks"]:
+        if not item.get("available", True):
+            continue
         key = item["id"]
         mission = key == "advance_solo_missions"
         task = {

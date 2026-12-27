@@ -42,7 +42,7 @@ class Catalog:
         if not folder.is_dir():
             folder = root / "catalog"
         catalog = read_json(folder / "automation_tasks.json")
-        definitions = catalog["tasks"]
+        definitions = [task for task in catalog["tasks"] if task.get("available", True)]
         self.tasks = {task["id"]: task for task in definitions}
         # scan_missions remains a read-only compatibility command for existing
         # schedules and diagnostics. It is not selectable in the new UI.
