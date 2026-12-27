@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import logging
 import time
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from enum import Enum
 
 from battle_engine.deck_tracker import DeckTracker
-from battle_engine.models import ActionPlan, BattleState, CardCatalog, CardRule, Target
+from battle_engine.models import ActionPlan, BattleState, CardCatalog, CardRule, PlannedCardPlay, Target
 from battle_engine.objectives import BattleGoals
 from battle_engine.observer import (
     HandText,
@@ -34,6 +35,7 @@ from solution_engine.models import SolutionError
 
 from .backend import LeaderHealth, MaaBackend
 from .hand_observer import HandObserver, hand_is_expanded
+from .play_confirmation import PlayObservation
 from .tracker_session import DeckTrackingSession
 
 
@@ -509,7 +511,6 @@ class BattleRunner:
         played_counts: dict[str, int] = session.played_counts if session is not None else {}
         played_followers: list[str] = []
         pending_plan: ActionPlan | None = None
-        no_progress = 0
         for _ in range(self.policy.profile.safety.max_actions_per_turn):
             if session is not None and session.remaining_actions <= 0:
                 break
@@ -568,7 +569,7 @@ class BattleRunner:
                 (item for item in hand if item.card.hand_index == step.hand_index),
                 None,
             )
-            if selected is None:
+            if selected is None or selected.card.card_id != step.card_id:
                 break
             LOGGER.info(
                 "[出牌] %s（手牌 %d，策略优先级 %d）",
@@ -577,8 +578,10 @@ class BattleRunner:
                 plan.priority,
             )
             before = self.backend.capture_frame()
-            if before is None:
-                LOGGER.warning("[出牌] 动作前截图失败，本次不执行卡牌操作")
+            baseline = PlayObservation.read(self.backend, before)
+            if (baseline is None or baseline.energy != energy_pair
+                    or baseline.allies != board.ally_count or baseline.hand < len(hand)):
+                LOGGER.warning("[出牌] 动作前状态缺失或已改变，重新观察")
                 time.sleep(0.2)
                 continue
             if not self.backend.swipe(
@@ -592,35 +595,32 @@ class BattleRunner:
                 if not self.backend.tap(*self.layout.fixed_point(step.target.type)):
                     raise SolutionError(f"选择目标 {step.target.type} 失败: {selected.name}")
                 self._hand_expanded = False
-            changed = self.backend.wait_changed(
+            # A pixel difference only shortens the wait before observing again.
+            self.backend.wait_changed(
                 before,
                 self.layout.region("hand_and_board"),
                 5_000,
                 2.0,
                 350,
             )
-            if changed:
-                # 成功打出任意卡牌后游戏都会重新收拢手牌；下一轮观测
-                # 必须再次展开，不能沿用本地缓存状态。
-                self._hand_expanded = False
-                played_counts[step.card_id] = played_counts.get(step.card_id, 0) + 1
-                if self._deck_tracker.initial_counts:
-                    self._tracker_session.record_played(step.card_id)
-                self._tracker_signature = None
-                definition = self.catalog.cards.get(step.card_id)
-                if definition is not None:
-                    self._goals = self._goals.after_play(definition)
-                if definition is not None and definition.type == "follower":
-                    played_followers.append(step.card_id)
-                no_progress = 0
-                pending_plan = replace(plan, steps=plan.steps[1:]) if len(plan.steps) > 1 else None
-            else:
-                no_progress += 1
-                LOGGER.warning("出牌后未检测到盘面变化: %s", selected.name)
-                if no_progress >= self.policy.profile.safety.no_progress_limit:
-                    break
+            self._hand_expanded = False
+            self._tracker_signature = None
+            outcome = self._confirm_play(baseline, state, step, selected)
+            if outcome is not None:
+                # Settlement proves the result, not which card caused it.
+                if session is not None:
+                    session.outcome = outcome
+                break
+            played_counts[step.card_id] = played_counts.get(step.card_id, 0) + 1
+            if self._deck_tracker.initial_counts:
+                self._tracker_session.record_played(step.card_id)
+            definition = self.catalog.cards[step.card_id]
+            self._goals = self._goals.after_play(definition)
+            if definition.type == "follower":
+                played_followers.append(step.card_id)
+            pending_plan = replace(plan, steps=plan.steps[1:]) if len(plan.steps) > 1 else None
             time.sleep(0.6)
-            if changed and self._turn_followers is not None:
+            if self._turn_followers is not None:
                 self._record_follower_positions(step.card_id, board.ally_count)
             if session is not None and self._current_outcome() is not None:
                 # Settlement is an observed result, not inferred from predicted
@@ -628,9 +628,53 @@ class BattleRunner:
                 pending_plan = None
                 break
 
-        if pending_plan is not None:
+        if pending_plan is not None and not (session and session.outcome):
             raise SolutionError("组合尚未完成：观测失败或达到安全限制，已停止")
         return tuple(played_followers)
+
+    def _confirm_play(self, before: PlayObservation, state: BattleState,
+                      step: PlannedCardPlay, selected: ObservedHandCard) -> BattleOutcome | None:
+        """Observe only. Never retry a swipe whose result is uncertain."""
+        definition = self.catalog.cards[step.card_id]
+        cost = selected.card.observed_cost
+        if cost is None:
+            cost = definition.base_cost
+        remaining = Counter(card.card_id for card in state.hand)
+        remaining[step.card_id] -= 1
+        expected_hp = self.policy._damage_after(definition.effects, state, step.target)
+        previous = None
+        for sample in range(2 * self.policy.profile.safety.no_progress_limit):
+            if sample:
+                time.sleep(0.25)
+            if self.backend.is_stopping():
+                raise SolutionError("战斗已停止")
+            frame = self.backend.capture_frame()
+            if frame is not None:
+                outcome = self._recognize_outcome(frame)
+                if outcome is not None:
+                    return outcome
+            current = PlayObservation.read(self.backend, frame)
+            if current is None or not current.matches(before, definition, cost):
+                previous = None
+                continue
+            if current != previous:
+                previous = current
+                continue
+            if current.hand and before.hand == len(state.hand):
+                # Do not click to expand the hand during confirmation. When
+                # visible, check every remaining copy, not just name presence.
+                observed = self._tracker_observer.observe(frame)
+                if observed.complete and not remaining <= Counter(c.card.card_id for c in observed.cards):
+                    previous = None
+                    continue
+            if expected_hp != (state.ally_health, state.enemy_health):
+                health = self.backend.read_leader_health()
+                if health is None or (health.ally, health.enemy) != expected_hp:
+                    previous = None
+                    continue
+            return None
+        self._tracker_session.invalidate(f"未确认出牌：{selected.name}，保留上次记牌结果")
+        raise SolutionError(f"未确认出牌：{selected.name}，已停止后续操作")
 
     def _sync_tracker(self, hand: tuple[ObservedHandCard, ...] | None) -> None:
         if hand is None:

@@ -218,8 +218,15 @@ class BattleRunnerTests(unittest.TestCase):
 
     def test_play_then_energy_failure_does_not_double_count_or_wait_for_turn_end(self):
         backend = MagicMock(spec=MaaBackend)
-        backend.read_energy_points.side_effect = [(1, 1), None]
-        backend.observe_board_state.return_value = ObservedBoardState(0, 0, ())
+        backend.is_stopping.return_value = False
+        backend.verify.return_value = False
+        # Planning, pre-dispatch baseline, two matching observations, next plan.
+        backend.read_energy_points.side_effect = [(1, 1), (1, 1), (0, 1), (0, 1), None]
+        backend.read_hand_count.side_effect = [1, 0, 0]
+        backend.read_deck_count.return_value = 39
+        backend.observe_board_state.side_effect = [
+            ObservedBoardState(n, 0, ()) for n in (0, 0, 1, 1)
+        ]
         backend.wait_changed.return_value = True
         backend.swipe.return_value = True
         runner = self._runner_with_backend(backend)

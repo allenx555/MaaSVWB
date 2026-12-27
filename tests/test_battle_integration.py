@@ -8,16 +8,19 @@ import tempfile
 from types import SimpleNamespace
 from typing import cast
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+
+import numpy as np
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "agent"))
 
 from battle_engine.models import CardCatalog  # noqa: E402
+from battle_engine.objectives import BattleGoals  # noqa: E402
 from battle_engine.policy import BattlePolicy  # noqa: E402
 from battle_engine.repository import BattleProfileRepository  # noqa: E402
-from runtime.backend import MaaBackend, ObservedBoardState  # noqa: E402
+from runtime.backend import LeaderHealth, MaaBackend, ObservedBoardState  # noqa: E402
 from runtime.battle_runner import BattleRunner  # noqa: E402
 from solution_engine.layout import BoardLayout  # noqa: E402
 from solution_engine.models import SolutionError  # noqa: E402
@@ -39,18 +42,29 @@ class _BattleDevice:
         self.energy_after_first: int | None = None
         self.fail_changes = False
         self.fail_observations_after_first = False
+        self.draw: list[str] = []
+        self.deck_count: int | None = None
+
+    def is_stopping(self):
+        return False
+
+    def verify(self, _node, _frame):
+        return False
 
     def capture_frame(self):
         return None if self.fail_observations_after_first and self.played else object()
 
-    def read_energy_points(self):
+    def read_energy_points(self, **_kwargs):
         return self.energy, 3
 
     def read_hand_count(self, **_kwargs):
         return len(self.hand)
 
     def read_deck_count(self, **_kwargs):
-        return None
+        return self.deck_count
+
+    def read_leader_health(self, **_kwargs):
+        return LeaderHealth(20, 20)
 
     def recognize(self, _node, **_kwargs):
         return SimpleNamespace(hit=bool(self.hand), all_results=tuple(
@@ -59,8 +73,8 @@ class _BattleDevice:
             for i, cid in enumerate(self.hand)
         ))
 
-    def observe_board_state(self):
-        return ObservedBoardState(0, 0, ())
+    def observe_board_state(self, **_kwargs):
+        return ObservedBoardState(sum(self.catalog.cards[cid].type == "follower" for cid in self.played), 0, ())
 
     def swipe(self, x1, _y1, _x2, _y2, _duration):
         index = (x1 - 200) // 200
@@ -83,6 +97,10 @@ class _BattleDevice:
         self.hand.remove(card_id)
         self.energy -= self.catalog.cards[card_id].base_cost
         self.played.append(card_id)
+        if self.draw:
+            self.hand.append(self.draw.pop(0))
+            if self.deck_count is not None:
+                self.deck_count -= 1
         if len(self.played) == 1 and self.energy_after_first is not None:
             self.energy = self.energy_after_first
 
@@ -130,8 +148,9 @@ class BattleIntegrationTests(unittest.TestCase):
     def test_combo_does_not_continue_or_insert_single_when_energy_changes(self):
         with self.runner(["setup_spell", "basic_follower", "leader_burn"]) as (runner, device):
             device.energy_after_first = 1
-            with self.assertRaisesRegex(SolutionError, "组合剩余步骤无法执行"):
+            with self.assertRaisesRegex(SolutionError, "未确认出牌"):
                 runner._play_cards()
+            self.assertFalse(runner._deck_tracker.played_total)
             self.assertEqual(device.played, ["setup_spell"])
 
     def test_combo_with_repeated_card_rebinds_each_remaining_copy(self):
@@ -155,18 +174,126 @@ class BattleIntegrationTests(unittest.TestCase):
         profile["safety"]["max_actions_per_turn"] = 3
         with self.runner(["setup_spell", "leader_burn"], profile=profile) as (runner, device):
             device.fail_observations_after_first = True
-            with self.assertRaisesRegex(SolutionError, "组合尚未完成"):
+            with self.assertRaisesRegex(SolutionError, "未确认出牌"):
                 runner._play_cards()
+            self.assertFalse(runner._deck_tracker.played_total)
             self.assertEqual(device.played, ["setup_spell"])
 
-    def test_unconfirmed_combo_step_is_not_committed_or_followed_by_another_card(self):
+    def test_brightness_change_only_is_not_committed_or_followed_by_another_card(self):
         with self.runner(["setup_spell", "leader_burn"]) as (runner, device):
-            device.fail_changes = True
-            with patch.object(runner._tracker_session, "record_played") as record_played:
-                with self.assertRaisesRegex(SolutionError, "组合剩余步骤无法执行"):
+            runner._goals = BattleGoals(spells=2)
+            before = np.full((720, 1280, 3), 110, dtype=np.uint8)
+            after = before + 3
+            context = MagicMock()
+            context.tasker.stopping = False
+            context.wait_freezes.return_value = False
+            pixels = MaaBackend(context, runner.layout)
+
+            def brightness():
+                return after if device.sources else before
+
+            def swallowed():
+                device.pending = None
+
+            def changed(*args):
+                self.assertTrue(pixels.wait_changed(*args))
+                return True
+
+            with (
+                patch.object(device, "_commit", side_effect=swallowed),
+                patch.object(device, "capture_frame", side_effect=brightness),
+                patch.object(pixels, "capture_frame", return_value=after),
+                patch.object(device, "wait_changed", side_effect=changed) as probe,
+                patch.object(runner._tracker_session, "record_played") as record_played,
+            ):
+                with self.assertRaisesRegex(SolutionError, "未确认出牌"):
                     runner._play_cards()
                 record_played.assert_not_called()
+                probe.assert_called_once()
+            self.assertEqual(runner._goals.spells, 2)
+            self.assertEqual(device.sources, [200])
+
+    def test_matching_observations_confirm_play_even_when_pixel_probe_times_out(self):
+        with self.runner(["setup_spell", "leader_burn"]) as (runner, device):
+            device.fail_changes = True
+            with patch.object(runner._tracker_session, "record_played") as recorded:
+                runner._play_cards()
+            self.assertEqual([call.args[0] for call in recorded.call_args_list], ["setup_spell", "leader_burn"])
+
+    def test_immediate_draw_of_same_card_requires_deck_and_energy_evidence(self):
+        with self.runner(["setup_spell"], energy=1) as (runner, device):
+            device.deck_count = 8
+            device.draw = ["setup_spell"]
+            runner._play_cards()
+            self.assertEqual(runner._deck_tracker.played_total, {"setup_spell": 1})
+            self.assertEqual(device.hand, ["setup_spell"])
+            self.assertEqual(device.deck_count, 7)
+        with self.runner(["setup_spell"], energy=1) as (runner, device):
+            device.draw = ["setup_spell"]
+            with self.assertRaisesRegex(SolutionError, "未确认出牌"):
+                runner._play_cards()
+            self.assertFalse(runner._deck_tracker.played_total)
+
+    def test_energy_conflict_no_follower_or_missing_target_effect_do_not_count(self):
+        catalog = catalog_data()
+        catalog["cards"][2]["effects"] = {"leader_damage": 3}
+        for card in ("basic_follower", "setup_spell", "leader_burn"):
+            with self.subTest(card=card), self.runner([card], catalog=catalog) as (runner, device):
+                if card == "setup_spell":
+                    device.energy_after_first = 3
+                with (
+                    patch.object(device, "observe_board_state", return_value=ObservedBoardState(0, 0, ())),
+                    self.assertRaisesRegex(SolutionError, "未确认出牌"),
+                ):
+                    runner._play_cards()
+                self.assertFalse(runner._deck_tracker.played_total)
+                self.assertEqual(device.played, [card])
+
+    def test_cancel_during_confirmation_never_commits_or_follows_combo(self):
+        with self.runner(["setup_spell", "leader_burn"]) as (runner, device):
+            with (
+                patch.object(device, "is_stopping", side_effect=lambda: bool(device.played)),
+                self.assertRaisesRegex(SolutionError, "停止"),
+            ):
+                runner._play_cards()
+            self.assertFalse(runner._deck_tracker.played_total)
             self.assertEqual(device.played, ["setup_spell"])
+
+    def test_zero_cost_draw_without_other_evidence_cannot_advance(self):
+        catalog = catalog_data()
+        catalog["cards"][1]["base_cost"] = 0
+        with self.runner(["setup_spell"], catalog=catalog, energy=0) as (runner, device):
+            device.deck_count = 8
+            device.draw = ["setup_spell"]
+            with self.assertRaisesRegex(SolutionError, "未确认出牌"):
+                runner._play_cards()
+            self.assertFalse(runner._deck_tracker.played_total)
+            self.assertEqual(device.played, ["setup_spell"])
+
+    def test_visible_wrong_remaining_copy_rejects_apparent_play(self):
+        with self.runner(["setup_spell", "leader_burn"]) as (runner, device):
+            def wrong_card():
+                device.pending = None
+                device.hand.remove("leader_burn")
+                device.energy -= 1
+
+            with (
+                patch.object(device, "_commit", side_effect=wrong_card),
+                self.assertRaisesRegex(SolutionError, "未确认出牌"),
+            ):
+                runner._play_cards()
+            self.assertFalse(runner._deck_tracker.played_total)
+            self.assertEqual(device.sources, [200])
+
+    def test_target_damage_observed_without_settlement_records_one_play(self):
+        catalog = catalog_data()
+        catalog["cards"][2]["effects"] = {"leader_damage": 3, "self_damage": 2}
+        with self.runner(["leader_burn"], catalog=catalog, energy=2) as (runner, device):
+            device.targeted["leader_burn"] = "enemy_leader"
+            with patch.object(device, "read_leader_health", side_effect=[LeaderHealth(20, 20), LeaderHealth(18, 17)]):
+                runner._play_cards()
+            self.assertEqual(runner._deck_tracker.played_total, {"leader_burn": 1})
+            self.assertEqual(device.played, ["leader_burn"])
 
     def test_single_card_can_target_ally_leader(self):
         profile = profile_data()

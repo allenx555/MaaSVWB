@@ -347,10 +347,13 @@ class MaaBackend:
             LOGGER.info("检测到敌方守护随从序号: %s", wards)
         return tuple(wards)
 
-    def observe_board_state(self, *, include_attacks: bool = False, attack_indexes: tuple[int, ...] | None = None) -> ObservedBoardState | None:
+    def observe_board_state(self, *, include_attacks: bool = False,
+                            attack_indexes: tuple[int, ...] | None = None,
+                            frame=_FRAME_UNSET) -> ObservedBoardState | None:
         """用一张截图同步读取双方随从数量和敌方守护状态。"""
-        frame = self.capture_frame()
-        if frame is None or frame.ndim < 3:
+        if frame is _FRAME_UNSET:
+            frame = self.capture_frame()
+        if not isinstance(frame, np.ndarray) or frame.ndim < 3:
             return None
         ally_count = self.read_follower_count("ally", frame=frame)
         enemy_peaks = self._follower_stat_peaks("enemy", frame=frame)
