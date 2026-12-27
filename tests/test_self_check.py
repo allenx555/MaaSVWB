@@ -25,6 +25,7 @@ class SelfCheckTests(unittest.TestCase):
             root = Path(temporary).resolve()
             for source, destination in (("battle", "battle"), ("catalog", "catalog"),
                                         ("resource/layouts", "resource/layouts"),
+                                        ("resource/recordings", "resource/recordings"),
                                         ("resource/solutions", "resource/solutions")):
                 shutil.copytree(PROJECT_ROOT / "assets" / source, root / destination)
             shutil.copyfile(PROJECT_ROOT / "assets/interface.json", root / "interface.json")
@@ -46,6 +47,21 @@ class SelfCheckTests(unittest.TestCase):
             self.assertEqual({call.args[0] for call in instance.register_custom_action.call_args_list},
                              {"ExecuteSolution", "ExecuteDungeon", "ExecuteDeckTracker", "ExecuteRoutine"})
             emit.assert_called_once()
+
+    def test_broken_tutorial_recording_fails_instead_of_using_the_checkout(self):
+        name = "tutorial_spec_latest_barbaros.mmor"
+        for content in (None, "{", '{"info":{"resolution_x":1280,"resolution_y":720},"actions":[]}'):
+            with self.subTest(content=content), self.packaged_assets() as root, \
+                    patch("os.environ", {"MAASVWB_ROOT": str(PROJECT_ROOT)}), \
+                    patch("runtime.self_check.Resource") as resource:
+                recording = root / "resource" / "recordings" / name
+                if content is None:
+                    recording.unlink()
+                else:
+                    recording.write_text(content, encoding="utf-8")
+                with self.assertRaisesRegex(RuntimeError, name):
+                    check_runtime(root, "runner")
+                resource.assert_not_called()
 
     def test_missing_model_or_corrupt_profile_fails_before_native_load(self):
         for kind in ("model", "profile", "catalog"):

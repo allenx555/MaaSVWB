@@ -34,7 +34,8 @@ class ReleaseSmokeTests(unittest.TestCase):
                          "project_root": str(root)}
                 return SimpleNamespace(returncode=0, stdout="@maasvwb-event " + json.dumps(event), stderr="")
 
-            with patch.dict(os.environ, {"MAASVWB_ROOT": str(PROJECT_ROOT), "MAAFW_BINARY_PATH": "poison", "PYTHONPATH": "poison", "PYTHONHOME": "poison"}), \
+            with patch("os.environ", {**os.environ, "MAASVWB_ROOT": str(PROJECT_ROOT), "MAAFW_BINARY_PATH": "poison",
+                                      "PYTHONPATH": "poison", "PYTHONHOME": "poison"}), \
                     patch("smoke_release.subprocess.run", side_effect=run) as child:
                 check_executables(root, working)
                 self.assertEqual(child.call_count, 2)

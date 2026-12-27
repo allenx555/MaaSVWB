@@ -28,6 +28,7 @@
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
 | Profile → Policy → BattleRunner → 有状态设备替身      | 固定组合不被单卡插入、实时手牌序号、重复卡牌、目标覆盖、条件失效与安全限制                                            | `tests/test_battle_integration.py`                            |
 | 停止文件 → Monitor → Tasker → MaaBackend → Controller | 提前停止不提交任务；运行中接受停止后不继续排入点击、拖动或按键                                                        | `tests/test_run_android.py`、`tests/test_stop_integration.py` |
+| 教程录制 → 手势解析 → 回放 | 源码目录与解压目录的录制定位、缺失或损坏的录制、模拟点击与拖拽 | `tests/test_solution_runtime.py`、`tests/test_self_check.py` |
 | AutomationService → 真实 Python 子进程 → 事件解析     | 含空格及中文的参数、UTF-8 事件、末行输出、错误事件、非零退出、优雅停止、强制终止、取消、Dispose、并发运行、失败后重试 | `gui/MaaSVWB.Desktop.IntegrationTests/`                       |
 | 最终 ZIP → 解压 → Runner/Agent                        | ZIP 内容、独立工作目录启动、无开发环境变量、原生库与资源加载                                                | `tools/smoke_release.py`                                      |
 
@@ -46,6 +47,8 @@ Artifact，解压到独立临时目录；只有冒烟通过后，构建
 job 才成功，发布 job 才能继续。不会修改 GitHub 上已有的发布包。
 
 两个程序均支持 `--self-check`，运行过程中不发现设备、不连接模拟器、不发出输入。
+两个程序都会从解法中的 `replay_mumu_script` 找到引用的录制，使用回放时的解析器检查
+`resource/recordings/` 中的文件。缺失、无法解析或没有可回放手势时，自检失败。
 Runner 检查模型文件、布局、卡牌、策略、解法、目录及 Interface，并由真实 MaaFramework
 加载资源、注册动作；Agent 检查相同静态资源，并加载自己的原生服务库。Agent 的检查
 不启动 socket 服务，不代表客户端与 Agent 的通信已验证。

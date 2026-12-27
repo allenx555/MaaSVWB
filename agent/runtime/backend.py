@@ -15,6 +15,8 @@ from maa.pipeline import JWaitFreezes
 from pipeline_nodes import BATTLE_FOLLOWER_ATTACK, BATTLE_LEADER_HEALTH, CURRENT_ENERGY, CURRENT_HAND_COUNT
 from solution_engine.layout import BoardLayout
 
+from .paths import find_resource_root
+
 
 LOGGER = logging.getLogger("maasvwb.solution")
 _FRAME_UNSET = object()
@@ -398,29 +400,20 @@ class MaaBackend:
         )
         return expanded
 
-    def replay_mumu_script(self, script_name: str) -> bool:
-        """把 MuMu 录制聚合成 Maa 点击/直线拖拽后按时间轴回放。"""
-        if Path(script_name).name != script_name or not script_name.endswith(".mmor"):
-            LOGGER.error("MuMu 录制文件名不合法: %r", script_name)
-            return False
-        path = (
-            Path(__file__).resolve().parents[2]
-            / "assets"
-            / "resource"
-            / "recordings"
-            / script_name
-        )
-        try:
-            payload = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            LOGGER.error("读取 MuMu 录制失败 %s: %s", path, exc)
-            return False
-
-        info = payload.get("info")
-        actions = payload.get("actions")
+    @classmethod
+    def load_mumu_recording(
+        cls, script_name: str, project_root: Path | None = None
+    ) -> tuple[list[RecordedGesture], int]:
+        """与发布自检共用同一套路径和手势解析，无需连接设备。"""
+        if not isinstance(script_name, str) or not re.fullmatch(r"[^/\\:]+\.mmor", script_name):
+            raise ValueError(f"MuMu 录制文件名不合法: {script_name!r}")
+        path = find_resource_root(project_root) / "recordings" / script_name
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(payload, dict):
+            raise ValueError(f"MuMu 录制格式无效: {path}")
+        info, actions = payload.get("info"), payload.get("actions")
         if not isinstance(info, dict) or not isinstance(actions, list):
-            LOGGER.error("MuMu 录制缺少 info/actions: %s", path)
-            return False
+            raise ValueError(f"MuMu 录制缺少 info/actions: {path}")
         width = info.get("resolution_x")
         height = info.get("resolution_y")
         if (
@@ -429,18 +422,24 @@ class MaaBackend:
             or width <= 0
             or height <= 0
         ):
-            LOGGER.error("MuMu 录制分辨率无效: %s", info)
-            return False
+            raise ValueError(f"MuMu 录制分辨率无效: {path}")
 
-        gestures = self._parse_mumu_gestures(actions, width, height)
-        if gestures is None:
+        gestures = cls._parse_mumu_gestures(actions, width, height)
+        if not gestures:
+            raise ValueError(f"MuMu 录制没有可回放的手势: {path}")
+        total_ms = info.get("total_running_time", 0)
+        return gestures, total_ms if isinstance(total_ms, int) else 0
+
+    def replay_mumu_script(self, script_name: str) -> bool:
+        """把 MuMu 录制聚合成 Maa 点击/直线拖拽后按时间轴回放。"""
+        try:
+            gestures, total_ms = self.load_mumu_recording(script_name)
+        except (OSError, ValueError, RuntimeError) as exc:
+            LOGGER.error("读取 MuMu 录制失败 %s: %s", script_name, exc)
             return False
         LOGGER.info(
-            "开始回放 MuMu 录制: %s（原始事件=%d，Maa 手势=%d，录制时长=%sms）",
-            path,
-            len(actions),
-            len(gestures),
-            info.get("total_running_time"),
+            "开始回放 MuMu 录制: %s（Maa 手势=%d，录制时长=%dms）",
+            script_name, len(gestures), total_ms,
         )
         timeline_ms = 0
         for gesture in gestures:
@@ -463,11 +462,10 @@ class MaaBackend:
             if not self._wait_success(job):
                 return False
 
-        total_ms = info.get("total_running_time", timeline_ms)
-        if isinstance(total_ms, int) and total_ms > timeline_ms:
+        if total_ms > timeline_ms:
             if not self._sleep_interruptible(total_ms - timeline_ms):
                 return False
-        LOGGER.info("MuMu 录制回放完成: %s", path)
+        LOGGER.info("MuMu 录制回放完成: %s", script_name)
         return True
 
     @staticmethod

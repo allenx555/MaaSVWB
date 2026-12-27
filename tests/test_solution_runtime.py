@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 import json
+import tempfile
 import unittest
 import numpy as np
 from pathlib import Path
@@ -618,7 +619,7 @@ class SolutionRuntimeTests(unittest.TestCase):
         controller.cached_image = np.zeros_like(frame)
         self.assertFalse(backend.hand_is_expanded((420, 665)))
 
-    def test_replays_mumu_script_as_maa_click(self) -> None:
+    def test_frozen_runner_replays_mumu_click_from_installed_resources(self) -> None:
         backend, _navigator, controller = self.make_backend([])
         payload = {
             "actions": [
@@ -642,18 +643,21 @@ class SolutionRuntimeTests(unittest.TestCase):
             },
         }
         with (
-            patch(
-                "runtime.backend.Path.read_text",
-                return_value=json.dumps(payload),
-            ),
+            tempfile.TemporaryDirectory() as temporary,
+            patch("os.environ", {}),
+            patch.object(sys, "frozen", True, create=True),
+            patch.object(sys, "executable", str(Path(temporary) / "runtime/MaaSVWB.Runner.exe")),
             patch.object(backend, "_sleep_interruptible", return_value=True),
         ):
+            folder = Path(temporary) / "resource/recordings"
+            folder.mkdir(parents=True)
+            (folder / "test.mmor").write_text(json.dumps(payload), encoding="utf-8")
             self.assertTrue(backend.replay_mumu_script("test.mmor"))
 
         controller.post_click.assert_called_once_with(1170, 320)
         controller.post_swipe.assert_not_called()
 
-    def test_replays_mumu_script_as_maa_swipe(self) -> None:
+    def test_configured_project_replays_mumu_swipe_from_source_resources(self) -> None:
         backend, _navigator, controller = self.make_backend([])
         payload = {
             "actions": [
@@ -683,16 +687,26 @@ class SolutionRuntimeTests(unittest.TestCase):
             },
         }
         with (
-            patch(
-                "runtime.backend.Path.read_text",
-                return_value=json.dumps(payload),
-            ),
+            tempfile.TemporaryDirectory() as temporary,
+            patch("os.environ", {"MAASVWB_ROOT": temporary}),
             patch.object(backend, "_sleep_interruptible", return_value=True),
         ):
+            folder = Path(temporary) / "assets/resource/recordings"
+            folder.mkdir(parents=True)
+            (folder / "test.mmor").write_text(json.dumps(payload), encoding="utf-8")
             self.assertTrue(backend.replay_mumu_script("test.mmor"))
 
         controller.post_click.assert_not_called()
         controller.post_swipe.assert_called_once_with(720, 80, 576, 208, 150)
+
+    def test_invalid_recording_name_is_rejected_before_read_or_input(self) -> None:
+        backend, _, controller = self.make_backend([])
+        with patch.object(Path, "read_text") as read:
+            for name in ("../other.mmor", r"..\other.mmor", "other.json"):
+                self.assertFalse(backend.replay_mumu_script(name))
+            read.assert_not_called()
+        controller.post_click.assert_not_called()
+        controller.post_swipe.assert_not_called()
 
     @patch("runtime.backend.time.sleep")
     def test_tap_recognition_clicks_detected_box_center(

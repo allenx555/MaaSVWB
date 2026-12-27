@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import logging
-import os
-import sys
 import time
 from collections.abc import Callable
 from functools import lru_cache
@@ -28,28 +26,11 @@ from solution_engine.repository import SolutionRepository
 
 from .backend import MaaBackend
 from .events import emit_event
+from .paths import find_resource_root, resolve_project_root
 from .puzzle_navigator import ListNavigationNodes, PuzzleNavigator
 
 
 LOGGER = logging.getLogger("maasvwb.solution")
-
-
-def resolve_project_root() -> Path:
-    configured = os.environ.get("MAASVWB_ROOT")
-    if configured:
-        return Path(configured).resolve()
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent.parent
-    return Path(__file__).resolve().parents[2]
-
-
-def find_resource_root(project_root: Path | None = None) -> Path:
-    root = project_root or resolve_project_root()
-    candidates = (root / "assets" / "resource", root / "resource")
-    for candidate in candidates:
-        if candidate.is_dir():
-            return candidate
-    raise RuntimeError("找不到 MaaSVWB resource 目录")
 
 
 def wait_for_puzzle_list(

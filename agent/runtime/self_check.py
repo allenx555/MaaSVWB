@@ -13,8 +13,9 @@ from routine.config import Catalog
 from battle_engine.repository import BattleProfileRepository, CardCatalogRepository
 from solution_engine.layout import BoardLayout
 from solution_engine.repository import SolutionRepository
-from .runner import find_resource_root
+from .backend import MaaBackend
 from .events import emit_event
+from .paths import find_resource_root
 
 
 def check_runtime(project_root: Path, role: str) -> dict:
@@ -37,7 +38,14 @@ def check_runtime(project_root: Path, role: str) -> dict:
     if not solution_files:
         raise RuntimeError("No solutions were packaged")
     for path in solution_files:
-        solutions.load(path.stem)
+        solution = solutions.load(path.stem)
+        for step in solution.steps:
+            if step["action"] == "replay_mumu_script":
+                name = step.get("script_name", "")
+                try:
+                    MaaBackend.load_mumu_recording(name, root)
+                except (OSError, ValueError) as exc:
+                    raise RuntimeError(f"Invalid recording {name!r} in {solution.id}: {exc}") from exc
     interface_path = root / "interface.json"
     if not interface_path.is_file():
         interface_path = root / "assets" / "interface.json"
