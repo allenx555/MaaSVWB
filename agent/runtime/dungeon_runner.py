@@ -3,14 +3,17 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable
+from functools import partial
 
 from maa.context import Context
 
 from battle_engine.policy import BattlePolicy
 from battle_engine.repository import BattleProfileRepository, CardCatalogRepository
 from pipeline_nodes import (
+    DUNGEON_BLOCKED,
     DUNGEON_CHALLENGE,
     DUNGEON_DECK_CONFIRM,
+    DUNGEON_FIRST,
     DUNGEON_LIST,
     DUNGEON_REPLAY,
     DUNGEON_RETURN,
@@ -53,8 +56,9 @@ class DungeonRunner:
         return self.battle_runner.run()
 
     def run(self) -> None:
+        enter = None
         while True:
-            outcome = self.play_one()
+            outcome = self.play_one(enter=enter)
             if outcome is BattleOutcome.VICTORY:
                 action = self.session.record_victory()
                 emit_event(
@@ -81,12 +85,15 @@ class DungeonRunner:
                 if outcome in (BattleOutcome.UNKNOWN, BattleOutcome.SETTLED):
                     raise SolutionError("无法确认战斗结算状态，已安全停止")
                 raise SolutionError("连续失败超过两次，已停止地城试炼")
-            # The entry loop owns replay clicks and verifies the next battle.
-            # A successful controller click alone does not confirm navigation.
+            # Only this loop may advance from a just-confirmed result. A new
+            # invocation (including after interruption) always starts cold.
+            enter = partial(self._enter_or_resume_battle, replay=True)
 
-    def _enter_or_resume_battle(self) -> None:
+    def _enter_or_resume_battle(self, *, replay: bool = False) -> None:
         deadline = time.monotonic() + 120
         stage_clicked = False
+        challenged = False
+        deck_confirmed = False
         replay_attempts = 0
         while time.monotonic() < deadline:
             if self.backend.is_stopping():
@@ -95,9 +102,18 @@ class DungeonRunner:
             if frame is None:
                 time.sleep(0.5)
                 continue
+            if self.backend.verify(DUNGEON_BLOCKED, frame):
+                raise SolutionError("检测到其他对战模式、消费或不可用提示，已停止地城试炼")
             if self.battle_runner.is_start_state(frame):
-                return
+                if deck_confirmed or replay_attempts:
+                    return
+                raise SolutionError("无法确认当前对局属于本次地城试炼，请返回地城关卡列表重新开始")
             if self.backend.verify(DUNGEON_REPLAY, frame):
+                if not replay:
+                    raise SolutionError("本次会话尚未完成地城对局，不能从结算页再战")
+                if not self.backend.verify(DUNGEON_RETURN, frame):
+                    time.sleep(0.5)
+                    continue
                 if replay_attempts >= 3:
                     raise SolutionError("点击再战 3 次后仍停留在结算页，未能进入下一场")
                 replay_attempts += 1
@@ -108,26 +124,40 @@ class DungeonRunner:
                     raise SolutionError("结算后点击再战失败")
                 time.sleep(3.0)
                 continue
-            if self.backend.verify(DUNGEON_DECK_CONFIRM, frame):
-                LOGGER.info("[开局] 使用游戏当前牌组并点击决定")
-                if not self.backend.tap(*self.layout.fixed_point("dungeon_deck_decide")):
-                    raise SolutionError("确认当前牌组失败")
-                time.sleep(4.0)
+            if replay or deck_confirmed:
+                time.sleep(0.5)
                 continue
-            if self.backend.verify(DUNGEON_CHALLENGE, frame):
-                if not self.backend.tap_recognition(DUNGEON_CHALLENGE, 3_000):
-                    raise SolutionError("点击地城挑战按钮失败")
-                time.sleep(1.0)
-                continue
-            if self.backend.verify(DUNGEON_LIST, frame) and not stage_clicked:
-                LOGGER.info("[入口] 选择当前第一个地城关卡")
-                if not self.backend.tap(*self.layout.fixed_point("dungeon_stage_first")):
-                    raise SolutionError("点击地城关卡失败")
-                stage_clicked = True
-                time.sleep(1.0)
-                continue
+            if challenged:
+                deck = self.backend.recognize(DUNGEON_DECK_CONFIRM, frame=frame)
+                if deck and deck.hit:
+                    self._tap_button(deck.box, "确认当前牌组")
+                    deck_confirmed = True
+                    time.sleep(4.0)
+                    continue
+            elif self.backend.verify(DUNGEON_LIST, frame):
+                # The stage and the button must belong to this exact frame.
+                challenge = self.backend.recognize(DUNGEON_CHALLENGE, frame=frame)
+                if challenge and challenge.hit:
+                    self._tap_button(challenge.box, "点击地城挑战按钮")
+                    challenged = True
+                    time.sleep(1.0)
+                    continue
+                if not stage_clicked and self.backend.verify(DUNGEON_FIRST, frame):
+                    LOGGER.info("[入口] 选择当前第一个地城关卡")
+                    if not self.backend.tap(*self.layout.fixed_point("dungeon_stage_first")):
+                        raise SolutionError("点击地城关卡失败")
+                    stage_clicked = True
+                    time.sleep(1.0)
+                    continue
+            elif (self.backend.verify(DUNGEON_DECK_CONFIRM, frame)
+                  or self.backend.verify(DUNGEON_CHALLENGE, frame)):
+                raise SolutionError("未确认地城模式，请返回地城关卡列表重新开始")
             time.sleep(0.5)
         raise SolutionError("120 秒内未能进入地城战斗")
+
+    def _tap_button(self, box, action: str) -> None:
+        if box is None or not self.backend.tap(box.x + box.w // 2, box.y + box.h // 2):
+            raise SolutionError(f"{action}失败")
 
 
 def run_dungeon(

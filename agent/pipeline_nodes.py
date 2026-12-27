@@ -29,6 +29,8 @@ PUZZLE_CONFIRM = "识别_盘面解密决定"
 PUZZLE_CONFIRM_ENABLED = "识别_盘面解密决定可用"
 
 DUNGEON_LIST = "识别_地城试炼列表"
+DUNGEON_FIRST = "识别_地城首个关卡"
+DUNGEON_BLOCKED = "识别_地城冲突提示"
 DUNGEON_CHALLENGE = "识别_地城挑战按钮"
 DUNGEON_DECK_CONFIRM = "识别_地城确认牌组页"
 DUNGEON_REPLAY = "识别_地城再战按钮"

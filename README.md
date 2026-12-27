@@ -140,7 +140,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\run_gui.ps1
     --execute
 ```
 
-从地城关卡列表或己方回合启动自动对战，目标完成 3 场胜利：
+选好牌组后从地城关卡列表启动自动对战，目标完成 3 场胜利。中断后请先手动返回列表，程序不会接管来源不明的战斗。
 
 ```powershell
 .\.venv\Scripts\python tools\run_android.py `
