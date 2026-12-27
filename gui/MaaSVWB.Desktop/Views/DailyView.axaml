@@ -13,6 +13,11 @@
           <StackPanel Spacing="12" IsEnabled="{Binding Idle}">
             <TextBlock Classes="caption" TextWrapping="Wrap"
                        Text="勾选后按从上到下的顺序执行。调整顺序和选项后自动保存。" />
+            <StackPanel IsVisible="{Binding Android}" Spacing="2">
+              <CheckBox Content="自动启动影之诗并继续登录" IsChecked="{Binding AutoStart, Mode=TwoWay}" />
+              <TextBlock Classes="caption" TextWrapping="Wrap"
+                         Text="需提前启动模拟器。将切换到游戏并沿用当前账号，登录失效或需要验证时停止。" />
+            </StackPanel>
             <ItemsControl ItemsSource="{Binding Items}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
@@ -75,7 +80,7 @@
             <Expander Header="Windows 定时计划" IsVisible="{Binding CanSchedule}" HorizontalAlignment="Stretch">
               <StackPanel DataContext="{Binding Schedule}" Spacing="9" IsEnabled="{Binding Idle}" Margin="4,10">
                 <ComboBox ItemsSource="{Binding Plans}" SelectedItem="{Binding Selected}" PlaceholderText="新计划" HorizontalAlignment="Stretch" />
-                <TextBlock Classes="caption" TextWrapping="Wrap" Text="保存时记录当前勾选顺序、高级选项和设备。定时执行时需已登录 Windows，游戏停在主页。" />
+                <TextBlock Classes="caption" TextWrapping="Wrap" Text="保存时记录当前列表、启动选项和设备。运行时需已登录 Windows 并启动模拟器。未勾选自动启动时，请将游戏停在主页。" />
                 <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="5">
                   <TextBlock Text="时间  HH:mm" />
                   <TextBlock Grid.Column="1" Text="星期  1 周一至 7 周日" />

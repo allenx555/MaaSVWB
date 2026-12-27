@@ -298,7 +298,7 @@ internal static class Program
             new RelayCommand(() => { }), fixture.Root);
         var defaults = view.Snapshot();
         Check(defaults.Tasks.SequenceEqual(["login_rewards", "daily_free_pack", "park_key", "advance_solo_missions"])
-            && defaults.RefreshStrategy == "random_only", "Default daily catalog");
+            && defaults.RefreshStrategy == "random_only" && !defaults.AutoStart, "Default daily catalog");
         Check(view.Items.Where(item => !item.Enabled).Select(item => item.Task.Id).SequenceEqual([
             "dungeon_once", "park_scan", "park_guild_emote", "park_spectate", "park_oz",
             "gift_box", "free_pass", "bingo_reminder", "event_reminder"
@@ -317,6 +317,7 @@ internal static class Program
         view.SelectedStrategy = view.RefreshStrategies.Single(s => s.Id == "never");
         view.MaxMatches = 2;
         view.RunMinutes = 18;
+        view.AutoStart = true;
         view.Start.Execute(null);
         Check(started is { RefreshStrategy: "never", MaxMatches: 2, RunMinutes: 18 } &&
             started.Tasks.SequenceEqual(["advance_solo_missions", "login_rewards", "park_key", "dungeon_once"]),
@@ -345,13 +346,13 @@ internal static class Program
         var root = args.RootElement;
         Check(root.GetProperty("preset").ValueKind == JsonValueKind.Null &&
               root.GetProperty("daily_tasks").GetString() == "advance_solo_missions,login_rewards,park_key,dungeon_once" &&
-              root.GetProperty("refresh_strategy").GetString() == "never" &&
+              root.GetProperty("refresh_strategy").GetString() == "never" && root.GetProperty("auto_start").GetBoolean() &&
               root.GetProperty("max_matches").GetInt32() == 2 && root.GetProperty("run_minutes").GetInt32() == 18 &&
               root.GetProperty("solution").ValueKind == JsonValueKind.Null &&
               root.GetProperty("deck_code").ValueKind == JsonValueKind.Null &&
               !root.GetProperty("skip_completed").GetBoolean(), "Daily arguments leaked unrelated options");
         var restored = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }), fixture.Root);
-        Check(restored.Matches.Single().Details == match.Details, "Match history was lost on restart");
+        Check(restored.AutoStart && restored.Matches.Single().Details == match.Details, "Daily settings or history lost");
         Check(restored.Snapshot().Tasks.SequenceEqual(view.Snapshot().Tasks) && restored.MaxMatches == 2 &&
             restored.RunMinutes == 18 && restored.SelectedStrategy?.Id == "never" && restored.Goals.Count == 3,
             "Saved daily list, limits or previous results missing");

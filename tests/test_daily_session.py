@@ -1,0 +1,109 @@
+from __future__ import annotations
+
+from contextlib import closing
+import sys
+from unittest.mock import Mock, patch
+
+from test_daily import DailyReplayCase, step, word
+from daily.screen import Word
+from daily.session import BLOCKED, RECONNECT, boot_scene
+from routine.journal import Blocked, Cancelled, Journal, Transient
+from runtime import windows_ready
+from runtime.game_display import ensure_game
+from runtime.navigation import LiveScreen, Navigator, Replay
+import run_android
+
+
+def title() -> dict:
+    return dict(nav_lit=False, expect="continue_session", point=(639, 643),
+                ocr=[word(110, 38, "菜单"), word(110, 99, "用户中心"),
+                     word(109, 157, "平台选择"), word(639, 643, "点击开始游戏")])
+
+
+def reconnect():
+    return [word(640, 150, "提示"), word(640, 310, "网络连接中断，请重新连接。"),
+            word(640, 524, "重新连接")]
+
+
+class SessionTests(DailyReplayCase):
+    def test_launch_is_restricted_to_one_device_and_client(self):
+        other = b" mResumedActivity: ActivityRecord{u0 other.app/Main}"
+        game = b" topResumedActivity=ActivityRecord{u0 com.netease.yzs/Main}"
+        device = Mock(adb_path="adb", address="selected")
+        with patch("runtime.game_display.subprocess.check_output", side_effect=[other, b"Starting", game, game]) as adb, \
+                patch("runtime.game_display.time.sleep"):
+            self.assertTrue(ensure_game(device, lambda: False))
+            self.assertFalse(ensure_game(device, lambda: False))
+            commands = [call.args[0] for call in adb.call_args_list]
+            self.assertTrue(all(command[:3] == ["adb", "-s", "selected"] for command in commands))
+            self.assertEqual([c[-2:] for c in commands if "start" in c], [["-p", "com.netease.yzs"]])
+        with patch("runtime.game_display._adb", return_value=b"unrecognized") as adb:
+            self.assertRaises(Cancelled, ensure_game, device, lambda: True)
+            self.assertRaises(Blocked, ensure_game, device, lambda: False)
+            adb.assert_called_once()
+
+    def test_explicit_start_reuses_session_then_checks_login_receipt(self):
+        receipt = step("login", "close_login", [word(620, 306, "今日已领取"), word(640, 552, "关闭")], lit=False)
+        _, io = self.play("login_rewards", [title(), step("notice", "close_notice", lit=False), receipt,
+                                            step("home")], auto_start=True)
+        self.assertEqual(io.actions, ["continue_session", "close_notice", "close_login"])
+        self.assertTrue(all(action in LiveScreen.VERIFIED_ACTIONS for action in io.actions))
+        self.assertRaises(ValueError, self.catalog.queue, {"tasks": ["login_rewards"], "auto_start": 1})
+        self.assertFalse(self.catalog.resolve("quick").auto_start)
+        _, io = self.play("login_rewards", [title()], code=3)
+        self.assertFalse(io.actions)
+        _, io = self.play("login_rewards", [title(), title()], auto_start=True, code=3)
+        self.assertEqual(io.actions, ["continue_session"])
+
+    def test_reconnect_does_not_replay_navigation_or_accept_a_different_account(self):
+        dialog = step("home", "reconnect", reconnect(), lit=False)
+        full = [word(x, 325, "完成") for x in (471, 779, 1088)]
+        _, io = self.play("scan_missions", [step("home", "missions"), dialog, step("missions", "home", full),
+                                           step("home")])
+        self.assertEqual(io.actions, ["missions", "reconnect", "home"])
+        _, io = self.play("scan_missions", [dialog, step("home", account="000000000002")], code=3)
+        self.assertEqual(io.actions, ["reconnect"])
+        _, io = self.play("scan_missions", [dialog] * 3, code=3)
+        self.assertEqual(io.actions, ["reconnect"] * 2)
+
+    def test_sensitive_or_ambiguous_dialogs_are_never_tapped(self):
+        for text in ["扫码登录", "用户协议", "验证码", "切换账号", "确认购买", "维护中", "领取", "取消", "重试"]:
+            with self.subTest(text=text):
+                dialog = step("home", extra=reconnect() + [word(410, 540, text)], lit=False)
+                _, io = self.play("scan_missions", [dialog], code=3, auto_start=True)
+                self.assertFalse(io.actions)
+        for text in ["同意", "登录失效", "支付", "教程"]:
+            frame = title()
+            frame["ocr"].append(word(600, 330, text))
+            _, io = self.play("scan_missions", [frame], code=3, auto_start=True)
+            self.assertFalse(io.actions)
+        for label, score in [("好的", 1), ("重新连接", 0.7)]:
+            words = reconnect()[:2] + [word(640, 530, label, score)]
+            self.assertEqual(boot_scene([Word.from_ocr(*w) for w in words]), windows_ready.Scene(BLOCKED))
+
+    def test_capture_loss_invalidates_old_frames(self):
+        plan = self.catalog.resolve("scan")
+        io = Replay(self.reader, [step("home")])
+        read = io.read
+        io.read = Mock(side_effect=[read(), Transient(), read(), read()])
+        with closing(Journal(self.folder, plan, "test")) as journal:
+            nav = Navigator(io, self.reader, journal, plan, lambda: False)
+            self.assertEqual(nav.observe().frame, 3)
+            self.assertEqual(io.read.call_count, 4)
+            self.assertEqual(io.actions, [])
+
+    @patch("runtime.windows_ready.pause")
+    def test_windows_startup_also_reconnects_with_a_limit(self, _pause):
+        scene = boot_scene([Word.from_ocr(*w) for w in reconnect()])
+        self.assertTrue(scene and scene.name == RECONNECT)
+        tap = Mock()
+        self.assertRaises(Blocked, windows_ready.wait_for_daily, Mock(return_value=scene), tap,
+                          lambda: False, Mock(), False)
+        self.assertEqual(tap.call_count, 2)
+
+    def test_auto_start_must_never_leak_into_a_probe_or_another_plan(self):
+        for options in ([], ["--execute", "--schedule", "id"], ["--execute", "--preset", "scan"],
+                        ["--platform", "windows", "--execute"]):
+            with patch.object(sys, "argv", ["runner", "--task", "daily", "--auto-start", *options]), \
+                    patch("sys.stderr"):
+                self.assertRaises(SystemExit, run_android.parse_args)

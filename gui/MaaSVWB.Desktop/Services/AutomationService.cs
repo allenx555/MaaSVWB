@@ -204,6 +204,7 @@ public sealed class AutomationService : IDisposable
             startInfo.ArgumentList.Add(dailyQueue.MaxMatches.ToString());
             startInfo.ArgumentList.Add("--run-minutes");
             startInfo.ArgumentList.Add(dailyQueue.RunMinutes.ToString());
+            if (dailyQueue.AutoStart && !windowsHd) startInfo.ArgumentList.Add("--auto-start");
         }
         else if (batch is not null)
         {

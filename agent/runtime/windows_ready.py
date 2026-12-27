@@ -4,10 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable
 import ctypes
 from ctypes import wintypes
-from dataclasses import dataclass
-from math import dist
 from pathlib import Path
-import re
 import time
 
 from maa.define import OCRResult
@@ -15,34 +12,12 @@ from maa.pipeline import JOCR, JRecognitionType
 import numpy as np
 
 from daily.observation import Point, Reader, Word
+from daily.session import BLOCKED, DOWNLOAD, LOGIN, OPTIMIZE, READY, RECONNECT, RESTART, TITLE, UNKNOWN, Scene, boot_scene
 from routine.journal import Blocked
 from runtime import windows_hd as hd
 from runtime.runner import find_resource_root
 from runtime.session import create_tasker
 from runtime.windows_launcher import check_stop, pause
-
-
-@dataclass(frozen=True)
-class Scene:
-    name: str
-    button: Point | None = None
-    page: str = ""
-    account: str = ""
-
-    def matches(self, other: Scene | None) -> bool:
-        return bool(other and self.name == other.name and self.page == other.page
-                    and self.account == other.account and (self.button == other.button
-                    or self.button and other.button and dist(self.button, other.button) <= 6))
-
-
-TITLE = "标题页"
-DOWNLOAD = "资源下载"
-OPTIMIZE = "资源优化"
-RESTART = "更新后需重启"
-LOGIN = "需手动登录或验证"
-BLOCKED = "需人工处理"
-READY = "已识别日常页面"
-UNKNOWN = "尚未识别页面"
 
 
 def words_on_screen(tasker, image: np.ndarray) -> list[Word]:
@@ -54,39 +29,6 @@ def words_on_screen(tasker, image: np.ndarray) -> list[Word]:
     return [Word.from_ocr(hit.box, hit.score, hit.text)
             for node in result.nodes if node.recognition
             for hit in node.recognition.all_results if isinstance(hit, OCRResult)]
-
-
-def boot_scene(words: list[Word]) -> Scene | None:
-    def unique(text: str, x1: int, y1: int, x2: int, y2: int) -> Point | None:
-        matches = [w for w in words if w.text == text and w.score >= 0.65]
-        if len(matches) != 1 or matches[0].score < 0.90:
-            return None
-        x, y = matches[0].center
-        return (x, y) if x1 <= x <= x2 and y1 <= y <= y2 else None
-
-    labels = [w.text for w in words if w.score >= 0.60]
-    if any(re.search(r"账号登录|手机登录|验证码|扫码登录|重新登录|登录失效|实名认证|账号验证|安全验证|密码登录|其他设备登录", s)
-           or s in {"登录", "切换账号"} for s in labels):
-        return Scene(LOGIN)
-    if any(re.search("游戏有更新.*重启", s) for s in labels):
-        button = unique("好的", 530, 486, 750, 580)
-        if (button and unique("确认", 520, 125, 760, 215)
-                and unique("游戏有更新请重启", 460, 292, 820, 400)
-                and not any(re.search("购买|支付|消费|取消|充值|花费|同意|退出账号", s) for s in labels)):
-            return Scene(RESTART, button)
-        return Scene(BLOCKED)
-    if any("正在根据您的设备优化游戏" in s for s in labels):
-        return Scene(OPTIMIZE)
-    if any("正在下载运行游戏所需的数据" in s or "下载速度" in s for s in labels):
-        return Scene(DOWNLOAD)
-    button = unique("点击开始游戏", 460, 595, 820, 690)
-    if button and unique("用户中心", 15, 70, 230, 128) and unique("平台选择", 15, 130, 230, 190):
-        if (unique("菜单", 15, 5, 230, 68) and
-                not any(re.search("取消|确定|同意|确认|维护|网络异常|连接失败|关闭|下载|公告|购买|支付|好的", s)
-                        for s in labels)):
-            return Scene(TITLE, button)
-        return Scene(BLOCKED)
-    return None
 
 
 def classify(words: list[Word], image: np.ndarray, reader: Reader) -> Scene:
@@ -119,6 +61,7 @@ def wait_for_daily(observe: Callable[[], Scene], click: Callable[[Point], None],
     """Return True only after dispatching a validated restart confirmation."""
     previous = None
     sent_title = False
+    reconnects = 0
     deadline = time.monotonic() + 120
     limit = time.monotonic() + 2700
     while time.monotonic() < min(deadline, limit):
@@ -135,7 +78,9 @@ def wait_for_daily(observe: Callable[[], Scene], click: Callable[[Point], None],
         if current.matches(previous):
             if current.name == READY:
                 return False
-            if current.name in (TITLE, RESTART):
+            if current.name in (TITLE, RESTART, RECONNECT):
+                if current.name == RECONNECT and reconnects >= 2:
+                    raise Blocked("游戏重连次数已用完，请检查网络。")
                 if current.name == RESTART and not can_restart:
                     raise Blocked("游戏有更新请重启。当前窗口未获自动重启授权或已重启一次。")
                 if current.name == TITLE and sent_title:
@@ -146,7 +91,10 @@ def wait_for_daily(observe: Callable[[], Scene], click: Callable[[Point], None],
                 click(current.button)
                 if current.name == RESTART:
                     return True
-                sent_title = True
+                if current.name == RECONNECT:
+                    reconnects += 1
+                else:
+                    sent_title = True
                 previous = None
                 pause(3, stopped)
                 continue

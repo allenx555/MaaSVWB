@@ -34,6 +34,7 @@ class Plan:
     category: str = "daily"
     open_login_pack: bool = False
     refresh_strategy: str = "random_only"
+    auto_start: bool = False
 
 
 class Catalog:
@@ -54,7 +55,7 @@ class Catalog:
 
     def parse(self, raw: dict) -> Plan:
         if set(raw) - {"schema_version", "id", "label", "tasks", "run_minutes", "recovery_attempts", "finish",
-                       "allowed_modes", "max_matches", "open_login_pack", "refresh_strategy"}:
+                       "allowed_modes", "max_matches", "open_login_pack", "refresh_strategy", "auto_start"}:
             raise ValueError("日常队列包含未知选项")
         tasks = raw.get("tasks")
         if not isinstance(tasks, list) or not tasks or any(
@@ -72,10 +73,11 @@ class Catalog:
                     raw.get("recovery_attempts", 2), raw.get("finish", "home"),
                     tuple(modes), raw.get("max_matches", 3),
                     open_login_pack=raw.get("open_login_pack", "daily_free_pack" in tasks),
-                    refresh_strategy=raw.get("refresh_strategy", "random_only"))
+                    refresh_strategy=raw.get("refresh_strategy", "random_only"),
+                    auto_start=raw.get("auto_start", False))
         if (type(plan.run_minutes) is not int or not 1 <= plan.run_minutes <= 30
                 or type(plan.recovery_attempts) is not int or not 0 <= plan.recovery_attempts <= 5
-                or plan.finish not in ("home", "stay")
+                or type(plan.auto_start) is not bool or plan.finish not in ("home", "stay")
                 or plan.refresh_strategy not in REFRESH_STRATEGIES
                 or type(plan.max_matches) is not int or not 1 <= plan.max_matches <= 10
                 or type(plan.open_login_pack) is not bool or plan.open_login_pack and "daily_free_pack" not in tasks):
@@ -83,7 +85,7 @@ class Catalog:
         return plan
 
     def queue(self, raw: dict) -> Plan:
-        if not isinstance(raw, dict) or set(raw) - {"tasks", "refresh_strategy", "max_matches", "run_minutes"}:
+        if not isinstance(raw, dict) or set(raw) - {"tasks", "refresh_strategy", "max_matches", "run_minutes", "auto_start"}:
             raise ValueError("日常任务参数无效")
         return self.parse({"id": "queue", **raw})
 

@@ -9,7 +9,8 @@ public sealed record DailyRefresh(string Id, string Label)
     public override string ToString() => Label;
 }
 
-public sealed record DailyQueue(string[] Tasks, string RefreshStrategy, int MaxMatches, int RunMinutes)
+public sealed record DailyQueue(string[] Tasks, string RefreshStrategy, int MaxMatches, int RunMinutes,
+    bool AutoStart = false)
 {
     public bool Valid() => Tasks is not null && Tasks.All(id => !string.IsNullOrWhiteSpace(id)) &&
         Tasks.Distinct().Count() == Tasks.Length && !string.IsNullOrWhiteSpace(RefreshStrategy) &&

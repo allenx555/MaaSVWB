@@ -9,6 +9,7 @@ from daily.park_board import read_board
 from daily.park_pages import read_activity
 from daily.reward_pages import event_notice, read_rewards
 from daily.screen import Mission, Point, Screen, Word, unique_button
+from daily.session import DOWNLOAD, OPTIMIZE, RECONNECT, TITLE, boot_scene
 from routine.journal import digest
 from solution_engine.layout import BoardLayout
 
@@ -115,6 +116,15 @@ class Reader:
                    missions: tuple[Mission, ...] = ()) -> Screen:
             return Screen(page, frame, captured, account, missions, status, button)
 
+        session = boot_scene(all_words)
+        if session:
+            if session.name == RECONNECT:
+                return screen("reconnect", session.page, session.button)
+            if session.name == TITLE:
+                return screen("title", button=session.button)
+            if session.name in (DOWNLOAD, OPTIMIZE):
+                return screen("startup", "loading")
+            return screen("blocked", session.name)
         middle = "".join(w.text for w in region("dialog_text", 0.5) + region("dialog_action", 0.5))
         danger = re.search("购买|消费|支付|钥匙|卡包券|钻石|消耗|匹配|阶位|房间|未开放|已结束|付费|金币|水晶|变更券", middle)
         if re.search("账号验证|安全验证|重新登录|验证码|确认购买|是否|网络异常|连接失败|发生错误", middle):
@@ -220,7 +230,7 @@ class Reader:
         if not nav_lit:
             if re.search("消耗|消费|购买|钻石|支付|兑换|卡包券|取消|确认|充值", middle):
                 return screen("blocked")
-            if has("dialog_title", "登录奖励|每日登录奖励"):
+            if has("dialog_title", "登录奖励|每日登录奖励") and len(actions) == 1:
                 if has("dialog_text", "今日已领取|已获得今日登录奖励|今日登录奖励已领取") and close:
                     included = has("dialog_text", "今日免费卡包已开启|今日免费开包资格已用")
                     return screen("login", "received_with_pack" if included else "received", close)
@@ -228,7 +238,7 @@ class Reader:
                     return screen("login", "available", unique_button(actions, {"领取", "领取奖励"}))
             if has("dialog_title", "每日免费卡包") and has("dialog_text", "开包结果|获得卡牌") and close:
                 return screen("pack_result", "received", close)
-            if has("dialog_title", "游戏公告|更新公告") and close:
+            if has("dialog_title", "游戏公告|更新公告") and close and len(actions) == 1:
                 return screen("notice", "dismiss", close)
             return screen("unknown")
 

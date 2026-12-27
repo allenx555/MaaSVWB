@@ -54,6 +54,13 @@ public sealed class DailyViewModel : ViewModelBase
     private DailyRefresh? _strategy;
     private int _maxMatches = 3;
     private int _runMinutes = 30;
+    private bool _autoStart;
+    public bool Android { get; }
+    public bool AutoStart
+    {
+        get => _autoStart;
+        set { if (Android && SetProperty(ref _autoStart, value)) SelectionChanged(); }
+    }
     private DailyProgress _progress = new();
     public ObservableCollection<DailyItem> Items { get; } = [];
     public DailyRefresh[] RefreshStrategies { get; } = [];
@@ -100,6 +107,7 @@ public sealed class DailyViewModel : ViewModelBase
         string? folder = null, bool windowsHd = false, Func<ScheduleTarget>? target = null)
     {
         _start = start;
+        Android = !windowsHd;
         var baseFolder = folder ?? Path.GetDirectoryName(SettingsStore.SettingsPath)!;
         _folder = windowsHd ? Path.Combine(baseFolder, "windows") : baseFolder;
         Stop = stop;
@@ -147,7 +155,7 @@ public sealed class DailyViewModel : ViewModelBase
     private string LastResult => Path.Combine(_folder, "daily-last.json");
 
     public DailyQueue Snapshot() => new(Items.Where(i => i.Enabled).Select(i => i.Task.Id).ToArray(),
-        SelectedStrategy?.Id ?? "", MaxMatches, RunMinutes);
+        SelectedStrategy?.Id ?? "", MaxMatches, RunMinutes, AutoStart);
 
     internal bool LoadQueue(DailyQueue queue, string[]? order = null)
     {
@@ -168,6 +176,7 @@ public sealed class DailyViewModel : ViewModelBase
         SelectedStrategy = strategy;
         MaxMatches = queue.MaxMatches;
         RunMinutes = queue.RunMinutes;
+        AutoStart = queue.AutoStart;
         _changing = wasChanging;
         SelectionChanged();
         return true;

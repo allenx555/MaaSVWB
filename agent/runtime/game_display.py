@@ -5,13 +5,48 @@ from io import BytesIO
 from collections.abc import Callable
 import re
 import subprocess
+import time
 
 from maa.controller import Controller, CustomController
 import numpy as np
 from PIL import Image
 
-from routine.journal import Blocked
+from routine.journal import Blocked, Cancelled, Transient
 from runtime.session import connect_controller
+
+
+def _adb(device, *args: str) -> bytes:
+    return subprocess.check_output([str(device.adb_path), "-s", str(device.address), *args], timeout=8,
+                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+def ensure_game(device, stopped: Callable[[], bool]) -> bool:
+    """Bring only the CN Android client to the foreground on this device."""
+    def check() -> None:
+        if stopped():
+            raise Cancelled()
+
+    def foreground() -> bool:
+        check()
+        raw = _adb(device, "shell", "dumpsys", "activity", "activities").decode(errors="ignore")
+        lines = re.findall(r"(?m)^\s*(?:topResumedActivity|mResumedActivity|ResumedActivity)\s*[:=]\s*(.+)$", raw)
+        if not lines:
+            raise Blocked("无法确认模拟器前台应用，未尝试切换游戏")
+        return any(re.search(r"\bcom\.netease\.yzs/", line) for line in lines)
+
+    if foreground():
+        return False
+    check()
+    output = _adb(device, "shell", "am", "start", "-a", "android.intent.action.MAIN",
+                  "-c", "android.intent.category.LAUNCHER", "-p", "com.netease.yzs")
+    if b"Error" in output or b"Exception" in output:
+        raise Blocked("启动影之诗失败，请检查国服客户端是否已安装")
+    for _ in range(60):
+        check()
+        time.sleep(0.5)
+        if foreground():
+            return True
+    raise Transient("等待影之诗进入前台超时")
 
 
 def locate_display(activities: str, displays: str) -> tuple[int, str] | None:
@@ -35,12 +70,11 @@ class DisplayController(CustomController):
         super().__init__()
         self.stopped = stopped
         self.address = str(device.address)
-        self.adb = [str(device.adb_path), "-s", self.address]
+        self.device = device
         self.display = self.locate()
 
     def command(self, *args: str) -> bytes:
-        return subprocess.check_output([*self.adb, *args], timeout=8,
-                                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return _adb(self.device, *args)
 
     def locate(self) -> tuple[int, str] | None:
         activities = self.command("shell", "dumpsys", "activity", "activities")

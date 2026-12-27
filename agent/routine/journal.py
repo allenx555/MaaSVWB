@@ -17,6 +17,10 @@ class Blocked(Exception):
     """There is no verified safe next action."""
 
 
+class Transient(Blocked):
+    """A temporary availability problem, never an ambiguous game action."""
+
+
 class Cancelled(Exception):
     pass
 

@@ -4,6 +4,7 @@ import argparse
 from _thread import LockType
 from contextlib import closing
 import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -30,9 +31,9 @@ from daily.observation import Reader  # noqa: E402
 from routine.batch import batch_plan  # noqa: E402
 from routine.schedule import Schedule  # noqa: E402
 from routine.config import REFRESH_STRATEGIES, Catalog, Plan, data_directory  # noqa: E402
-from routine.journal import Blocked, Cancelled, Journal, device_lock  # noqa: E402
+from routine.journal import Blocked, Cancelled, Journal, Transient, device_lock  # noqa: E402
 from routine.runner import RoutineRunner  # noqa: E402
-from runtime.game_display import connect_daily_controller  # noqa: E402
+from runtime.game_display import connect_daily_controller, ensure_game  # noqa: E402
 from runtime.navigation import Navigator, Replay  # noqa: E402
 from runtime.runner import find_resource_root  # noqa: E402
 from battle_engine.deck_tracker import DeckTracker  # noqa: E402
@@ -87,6 +88,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--refresh-strategy", choices=REFRESH_STRATEGIES, help="每日任务的变更策略")
     parser.add_argument("--max-matches", type=int, choices=range(1, 11), help="本轮地城对局上限")
     parser.add_argument("--run-minutes", type=int, choices=range(1, 31), help="日常时限（分钟）")
+    parser.add_argument("--auto-start", action="store_true", help="在已连接的安卓设备上启动影之诗并沿用当前登录")
     parser.add_argument("--plan-only", type=Path, help="使用现有 OCR 回放文件推演日常，不连接设备")
     parser.add_argument("--solution", help="解法 ID；盘面解密默认使用 puzzle_001")
     parser.add_argument("--profile", default="aggro_nightmare", help="地城对战策略 ID")
@@ -168,6 +170,9 @@ def parse_args() -> argparse.Namespace:
         parser.error("高级选项仅可用于手动日常队列")
     if args.plan_only and args.execute:
         parser.error("--plan-only 不允许同时传入 --execute")
+    if args.auto_start and (args.task != "daily" or args.platform != "android" or args.schedule or args.preset
+                            or not (args.execute or args.plan_only) or args.self_check):
+        parser.error("--auto-start 仅适用于安卓日常执行或回放，定时运行使用保存的配置")
     return args
 
 
@@ -366,7 +371,7 @@ def main() -> int:
             tasks = args.daily_tasks.split(",") if args.daily_tasks is not None else (
                 list(catalog.defaults) if args.execute else ["scan_missions"])
             options = {k: v for k, v in vars(args).items()
-                       if k in {"refresh_strategy", "max_matches", "run_minutes"} and v is not None}
+                       if k in {"refresh_strategy", "max_matches", "run_minutes", "auto_start"} and v is not None}
             plan = catalog.queue({"tasks": tasks, **options})
         if args.plan_only:
             return replay_daily(plan, args.plan_only)
@@ -424,7 +429,7 @@ def main() -> int:
                 except Blocked as error:
                     run.state, run.reason = "blocked", str(error)
                     return run.finish(False)
-                except KeyboardInterrupt:
+                except (Cancelled, KeyboardInterrupt):
                     return run.finish(False, cancelled=True)
                 except Exception:
                     return run.finish(False, error="设备或执行器异常，请检查本地日志")
@@ -522,10 +527,20 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
     if window is not None:
         controller = prepared if prepared is not None else connect_windows(window)
         check_window(window)
+        screenshot_size = save_screenshot(controller, save=run is None, windows=True)
+    elif run and args.task == "daily":
+        try:
+            if run.plan.auto_start:
+                run.event("window_state", "正在确认安卓游戏前台和登录状态")
+                if ensure_game(device, run.stopped):
+                    run.event("window_state", "已请求启动影之诗，等待游戏就绪")
+            controller = connect_daily_controller(device, run.stopped)
+            screenshot_size = save_screenshot(controller, save=False)
+        except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+            raise Transient("模拟器连接或截图失败") from error
     else:
-        controller = (connect_daily_controller(device, run.stopped if run else None)
-                      if args.task == "daily" else connect_controller(device))
-    screenshot_size = save_screenshot(controller, save=run is None, windows=window is not None)
+        controller = connect_daily_controller(device) if args.task == "daily" else connect_controller(device)
+        screenshot_size = save_screenshot(controller, save=run is None)
 
     if not args.execute:
         if window is not None:

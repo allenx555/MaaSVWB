@@ -12,7 +12,7 @@ from maa.define import OCRResult
 from daily.observation import Point, Reader, Screen, Word
 from daily.visual import visual_cues
 from routine.config import Plan
-from routine.journal import Blocked, Cancelled, Journal
+from routine.journal import Blocked, Cancelled, Journal, Transient
 from runtime.backend import MaaBackend
 
 
@@ -27,6 +27,7 @@ class ScreenIO(Protocol):
 class LiveScreen:
     # Only allow named actions. Configuration and OCR labels cannot create inputs.
     VERIFIED_ACTIONS = frozenset({
+        "continue_session", "reconnect", "close_notice", "close_login",
         "home", "missions", "shop", "packs", "solo", "computer", "dungeon",
         "dungeon_first", "challenge_stage", "select_deck", "play_dungeon",
         "change_random", "confirm_free_change",
@@ -50,7 +51,9 @@ class LiveScreen:
         self.frame += 1
         captured = time.monotonic()
         image = self.backend.capture_frame()
-        if image is None or image.shape[:2] != (720, 1280):
+        if image is None:
+            raise Transient("日常截图中断")
+        if image.shape[:2] != (720, 1280):
             raise Blocked("日常需要有效的 1280×720 横屏截图")
         result = self.backend.recognize("识别_日常页面", frame=image)
         words = [Word.from_ocr(r.box, r.score, r.text)
@@ -156,6 +159,9 @@ class Navigator:
         self.deadline = time.monotonic() + plan.run_minutes * 60
         self.retries = plan.recovery_attempts
         self.last_frame = 0
+        self.starting = plan.auto_start
+        self.title_sent = False
+        self.reconnects = 0
 
     @property
     def remaining_seconds(self) -> float:
@@ -174,24 +180,72 @@ class Navigator:
             self.io.wait(min(seconds, 0.1))
             seconds -= 0.1
 
+    def _resume(self, screen: Screen) -> None:
+        # Only session controls can be used while the account badge is hidden.
+        # No previous game input is replayed, even on a successful reconnect.
+        if screen.page == "title":
+            if not self.starting or self.title_sent or self.journal.account:
+                raise Blocked("请手动进入游戏，未重复点击标题页")
+            self.title_sent = True
+            action = "continue_session"
+        elif screen.page == "reconnect":
+            if self.reconnects >= self.retries:
+                raise Blocked("重连次数已用完，请检查网络")
+            if not (self.starting or screen.account or self.journal.account):
+                raise Blocked("无法核对游戏账号，未尝试重连")
+            self.reconnects += 1
+            action = "reconnect"
+        else:
+            raise Blocked("未知登录状态")
+        if screen.account:
+            self.journal.bind(screen.account)
+        self.check()
+        if not screen.button or time.monotonic() - screen.captured > 4 or not self.io.supports(action):
+            raise Blocked("登录或重连按钮不明确，未操作")
+        self.last_frame = 0
+        if not self.io.tap(action, screen.button):
+            raise Blocked("登录或重连输入结果未确认")
+        self.pause(3)
+
     def observe(self, pages: set[str] | None = None, *, extra_reads: int = 0) -> Screen:
         previous = None
-        for attempt in range(2 + self.retries * 2 + extra_reads):
-            if attempt:
-                self.pause(0.3)
+        remaining = 2 + self.retries * 2 + extra_reads
+        wait_until = time.monotonic() + 120 if self.starting else 0
+        read_failures = 0
+        # Also cap the number of frames for offline replays with a virtual wait.
+        while remaining > 0 or (remaining > -200 and time.monotonic() < wait_until):
+            if previous:
+                self.pause(0.6 if self.starting else 0.3)
             self.check()
-            current = self.io.read()
+            try:
+                current = self.io.read()
+            except Transient:
+                if read_failures >= self.retries:
+                    raise
+                read_failures += 1
+                self.last_frame = 0
+                previous = None
+                self.pause(1)
+                continue
             self.check()
+            remaining -= 1
             if current.page == "blocked":
-                raise Blocked("检测到验证、消费或异常弹窗")
+                raise Blocked(current.status or "检测到验证、消费或异常弹窗")
             if current.account and self.journal.account and current.account != self.journal.account:
                 raise Blocked("账号已变化，停止输入")
-            if (current.account and current.page != "unknown" and current.status != "loading"
-                    and (pages is None or current.page in pages)
-                    and previous and previous.agrees_with(current)
-                    and current.frame > previous.frame):
+            stable = previous and previous.agrees_with(current) and current.frame > previous.frame
+            if current.page in ("title", "reconnect"):
+                if stable:
+                    self._resume(current)
+                    previous = None
+                    remaining = 2 + self.retries * 2 + extra_reads
+                    wait_until = max(wait_until, time.monotonic() + 15)
+                    continue
+            elif (stable and current.account and current.page != "unknown" and current.status != "loading"
+                  and (pages is None or current.page in pages)):
                 self.journal.bind(current.account)
                 self.last_frame = current.frame
+                self.starting = False
                 return current
             previous = current
         raise Blocked("未能连续确认目标页面，请检查登录、遮罩及分辨率")
@@ -249,9 +303,10 @@ class Navigator:
                 self.input(current, "visit_pack", current.button)
                 current = self.observe({"packs"})
                 continue
-            if current.page == "notice":
-                self.input(current, "close_notice", current.button)
-                current = self.observe({"home"})
+            if current.page == "notice" or (current.page == "login" and current.status in (
+                    "received", "received_with_pack")):
+                self.input(current, "close_" + current.page, current.button)
+                current = self.observe({"home", "login"} if current.page == "notice" else {"home"})
                 continue
             if (current.page, target) in self.ROUTES:
                 step = target
