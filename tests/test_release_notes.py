@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from contextlib import chdir
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -19,28 +21,42 @@ def published(tag: str, **options):
             "published_at": "2026-10-18T09:00:00Z", **options}
 
 
-class ReleaseNotesTests(unittest.TestCase):
-    def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
-        self.original = Path.cwd()
-        os.chdir(self.root)
-        self.addCleanup(os.chdir, self.original)
-        self.git("init", "-q")
-        self.git("config", "user.name", "Release Test")
-        self.git("config", "user.email", "release@example.test")
-        self.commit("v1.0.0")
-        self.commit("v1.1.0")  # tag with a failed build, no Release
-        self.commit("v1.1.1-rc.1")
-        self.commit("v1.1.1")
+class ReleaseFormatTests(unittest.TestCase):
+    def test_version_classification_rejects_unknown_tags_and_contradictory_flags(self):
+        for tag in ("v1.2.0", "v1.2.0-rc.1", "v1.2.0-preview.1", "v1.2.0-beta", "v1.2.0-dev.5"):
+            self.assertEqual(release_notes.is_prerelease(tag), "-" in tag)
+            with self.assertRaises(ValueError):
+                prepare([], tag, "-" not in tag)
+        for tag in ("v1.2", "v1.2.0-", "v1.2.3-rc..1", "v1.2.3-rc.1\nnext=true", "v1.2.3-unrecognized"):
+            with self.subTest(tag=tag), self.assertRaises(ValueError):
+                release_notes.is_prerelease(tag)
 
-    def git(self, *arguments):
+
+class ReleaseNotesTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.root = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
+        cls.enterClassContext(chdir(cls.root))
+        cls.git("init", "-q")
+        cls.git("config", "user.name", "Release Test")
+        cls.git("config", "user.email", "release@example.test")
+        cls.commit("v1.0.0")
+        cls.commit("v1.1.0")  # tag with a failed build, no Release
+        cls.commit("v1.1.1-rc.1")
+        cls.commit("v1.1.1")
+
+    def isolate_history(self):
+        temp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(chdir(shutil.copytree(self.root, temp / "repo")))
+
+    @staticmethod
+    def git(*arguments):
         return subprocess.check_output(["git", *arguments], text=True, encoding="utf-8").strip()
 
-    def commit(self, tag):
-        self.git("commit", "--allow-empty", "-qm", f"feat: {tag}")
-        self.git("tag", tag)
+    @classmethod
+    def commit(cls, tag):
+        cls.git("commit", "--allow-empty", "-qm", f"feat: {tag}")
+        cls.git("tag", tag)
 
     def test_failed_tags_and_prereleases_are_folded_into_stable_release(self):
         result = prepare([published("v1.0.0"), published("v1.1.1-rc.1", prerelease=True),
@@ -50,6 +66,7 @@ class ReleaseNotesTests(unittest.TestCase):
         self.assertEqual(result["tag_pattern"], r"^v1\.1\.1$")
 
     def test_two_tags_on_same_commit_keep_the_exact_event_ref_and_previous_ancestor(self):
+        self.isolate_history()
         self.git("tag", "-a", "v1.1.1-preview.1", "-m", "preview")
         releases = [published("v1.0.0"), published("v1.1.1"), published("v1.1.1-preview.1", prerelease=True)]
         for tag, pre in (("v1.1.1", False), ("v1.1.1-preview.1", True)):
@@ -67,15 +84,6 @@ class ReleaseNotesTests(unittest.TestCase):
         self.assertEqual(metadata["is_prerelease"], "true")
         self.assertRegex(metadata["tag"], r"^v1\.1\.1-ci\.[0-9]+\.g[0-9a-f]+$")
         self.assertEqual(prepare([], metadata["tag"], True)["base"], "")
-
-    def test_version_classification_rejects_unknown_tags_and_contradictory_flags(self):
-        for tag in ("v1.2.0", "v1.2.0-rc.1", "v1.2.0-preview.1", "v1.2.0-beta", "v1.2.0-dev.5"):
-            self.assertEqual(release_notes.is_prerelease(tag), "-" in tag)
-            with self.assertRaises(ValueError):
-                prepare([], tag, "-" not in tag)
-        for tag in ("v1.2", "v1.2.0-", "v1.2.3-rc..1", "v1.2.3-rc.1\nnext=true", "v1.2.3-unrecognized"):
-            with self.subTest(tag=tag), self.assertRaises(ValueError):
-                release_notes.is_prerelease(tag)
 
     def test_workflow_metadata_uses_environment_without_a_second_tag_lookup(self):
         workflow = Path(release_notes.__file__).resolve().parents[1] / ".github/workflows/install.yml"
@@ -95,6 +103,7 @@ class ReleaseNotesTests(unittest.TestCase):
         self.assertEqual(result["base"], "v1.1.1-rc.1")
 
     def test_drafts_and_unrelated_branch_releases_are_ignored(self):
+        self.isolate_history()
         self.git("checkout", "-qb", "unrelated", "v1.0.0")
         self.commit("v9.0.0")
         self.git("checkout", "-q", "v1.1.1")
