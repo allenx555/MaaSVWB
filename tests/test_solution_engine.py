@@ -634,56 +634,26 @@ class SolutionEngineTests(unittest.TestCase):
             )
 
     def test_attack_uses_follower_indexes(self) -> None:
-        solution = Solution.from_dict(
-            {
-                "id": "attack_test",
-                "name": "attack test",
-                "category": "puzzle",
-                "reference_resolution": [1280, 720],
-                "steps": [
-                    {
+        for attacker, allies, target, enemies, start_x, end_x in (
+            (2, 3, 2, 2, 640, 730),
+            (1, 5, 5, 5, 320, 960),
+        ):
+            with self.subTest(allies=allies, enemies=enemies):
+                solution = Solution.from_dict({
+                    "id": "attack_test",
+                    "name": "attack test",
+                    "category": "puzzle",
+                    "reference_resolution": [1280, 720],
+                    "steps": [{
                         "action": "attack",
-                        "attacker_index": 2,
-                        "ally_count": 3,
-                        "target": {
-                            "type": "enemy_follower",
-                            "index": 2,
-                            "count": 2,
-                        },
-                    }
-                ],
-            }
-        )
-        backend = FakeBackend()
-        SolutionExecutor(backend, layout=self.layout).execute(solution)
-        self.assertEqual(backend.calls, [("swipe", 640, 465, 730, 265, 300)])
-
-    def test_attack_uses_calibrated_five_object_layout(self) -> None:
-        solution = Solution.from_dict(
-            {
-                "id": "five_object_attack",
-                "name": "five object attack",
-                "category": "puzzle",
-                "reference_resolution": [1280, 720],
-                "steps": [
-                    {
-                        "action": "attack",
-                        "attacker_index": 1,
-                        "ally_count": 5,
-                        "target": {
-                            "type": "enemy_follower",
-                            "index": 5,
-                            "count": 5,
-                        },
-                    }
-                ],
-            }
-        )
-        backend = FakeBackend()
-
-        SolutionExecutor(backend, layout=self.layout).execute(solution)
-
-        self.assertEqual(backend.calls, [("swipe", 320, 465, 960, 265, 300)])
+                        "attacker_index": attacker,
+                        "ally_count": allies,
+                        "target": {"type": "enemy_follower", "index": target, "count": enemies},
+                    }],
+                })
+                backend = FakeBackend()
+                SolutionExecutor(backend, layout=self.layout).execute(solution)
+                self.assertEqual(backend.calls, [("swipe", start_x, 465, end_x, 265, 300)])
 
     def test_attack_detects_missing_ally_and_target_counts(self) -> None:
         solution = Solution.from_dict(
