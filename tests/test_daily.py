@@ -497,6 +497,8 @@ class DailyTests(unittest.TestCase):
         ], code=2)
         self.assertEqual(io.actions, ["play_dungeon", "play_dungeon", "home"])
         self.assertEqual([len(m["progressed"]) for m in run.matches], [2, 0])
+        self.assertEqual(run.matches[0]["focus"], {"followers": 20, "spells": 10, "evolutions": 10})
+        self.assertEqual(run.matches[1]["focus"], {"followers": 18, "spells": 10, "evolutions": 9})
         self.assertEqual([d["after"] for d in run.matches[0]["progress"]], [2, 0, 1])
         self.assertEqual([d["before"] for d in run.matches[1]["progress"]], [2, 0, 1])
         self.assertGreaterEqual(run.matches[0]["duration_seconds"], 0)
@@ -529,6 +531,7 @@ class DailyTests(unittest.TestCase):
         self.assertEqual(io.actions, ["play_dungeon", "play_dungeon", "home"])
         self.assertEqual(run.missions["complete"], 3)
         self.assertEqual(run.matches[0]["progress"][0]["after"], 20)
+        self.assertEqual(run.matches[1]["focus"], {"spells": 1})
 
     def test_free_change_to_nonrandom_routes_to_dungeon(self):
         done = [word(471, 325, "完成"), word(1087, 325, "完成")]

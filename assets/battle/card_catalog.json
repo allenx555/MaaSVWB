@@ -100,6 +100,7 @@
       "name": "渴望的恶魔",
       "type": "follower",
       "base_cost": 2,
+      "effects": { "last_words_draw": 1, "last_words_self_damage": 1 },
       "templates": [
         "unused/10651110.png"
       ],
@@ -264,7 +265,7 @@
       "deck_code_id": "c9hM",
       "name": "不屈的剑斗士",
       "type": "follower",
-      "base_cost": 0,
+      "base_cost": 2,
       "templates": [
         "unused/10001110.png"
       ],
@@ -294,7 +295,7 @@
       "deck_code_id": "c9hg",
       "name": "激震的歌利亚",
       "type": "follower",
-      "base_cost": 0,
+      "base_cost": 4,
       "templates": [
         "unused/10001130.png"
       ],
@@ -302,7 +303,7 @@
       "allowed_targets": [
         "none"
       ],
-      "traits": []
+      "traits": ["ward"]
     },
     {
       "id": "10001210",
@@ -324,7 +325,7 @@
       "deck_code_id": "c9w-",
       "name": "煌响使者·亨莉雅妲",
       "type": "follower",
-      "base_cost": 0,
+      "base_cost": 3,
       "templates": [
         "unused/10002110.png"
       ],
@@ -804,7 +805,8 @@
       "deck_code_id": "cLum",
       "name": "黑夜鬼人",
       "type": "follower",
-      "base_cost": 0,
+      "base_cost": 3,
+      "effects": { "self_damage": 1 },
       "templates": [
         "unused/10051120.png"
       ],
@@ -834,7 +836,7 @@
       "deck_code_id": "cM8E",
       "name": "魅惑的魅魔·莉莉姆",
       "type": "follower",
-      "base_cost": 0,
+      "base_cost": 1,
       "templates": [
         "unused/10052110.png"
       ],
@@ -849,7 +851,7 @@
       "deck_code_id": "cM8O",
       "name": "多情的唤灵师",
       "type": "follower",
-      "base_cost": 0,
+      "base_cost": 4,
       "templates": [
         "unused/10052120.png"
       ],
@@ -863,15 +865,27 @@
       "id": "10052310",
       "deck_code_id": "cMBM",
       "name": "捕食灵魂",
-      "type": "follower",
-      "base_cost": 0,
+      "type": "spell",
+      "base_cost": 2,
       "templates": [
         "unused/10052310.png"
       ],
-      "default_target": "none",
+      "default_target": "ally_follower",
       "allowed_targets": [
-        "none"
+        "ally_follower"
       ],
+      "traits": []
+    },
+    {
+      "id": "11152310",
+      "deck_code_id": "gYks",
+      "name": "怪物的复活",
+      "type": "spell",
+      "base_cost": 3,
+      "templates": ["unused/11152310.png"],
+      "default_target": "none",
+      "allowed_targets": ["none"],
+      "effects": { "self_damage": 3, "summon_count": 1 },
       "traits": []
     },
     {
@@ -7883,14 +7897,14 @@
       "id": "10551310",
       "deck_code_id": "eG0E",
       "name": "奥夜花的开战",
-      "type": "follower",
-      "base_cost": 0,
+      "type": "spell",
+      "base_cost": 2,
       "templates": [
         "unused/10551310.png"
       ],
-      "default_target": "none",
+      "default_target": "enemy_follower",
       "allowed_targets": [
-        "none"
+        "enemy_follower"
       ],
       "traits": []
     },
@@ -10495,6 +10509,7 @@
       "name": "恶魔鼓手·拉兹",
       "type": "follower",
       "base_cost": 2,
+      "effects": { "evolve_targets_enemy": true },
       "templates": [
         "unused/10751120.png"
       ],

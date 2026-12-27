@@ -5,6 +5,7 @@ from collections import Counter
 from dataclasses import dataclass
 import re
 
+from battle_engine.objectives import BattleGoals
 from daily.observation import Mission, Screen
 
 
@@ -55,6 +56,26 @@ def refresh_result(evidence: dict, now: tuple[Mission, ...]) -> str:
 class MatchChoice:
     mode: str
     targets: tuple[Mission, ...]
+
+    def battle_goals(self) -> BattleGoals:
+        """Translate only the verified objectives that this mode can advance."""
+        needed: dict[str, int] = {}
+        kinds = {"随从": "followers", "法术": "spells", "护符": "amulets", "卡牌": "plays"}
+        for goal in self.targets:
+            if self.mode not in candidates(goal) or goal.current is None or goal.total is None:
+                continue
+            use = re.search(r"使用(?:\d+次)?(随从|法术|护符|卡牌)", goal.label)
+            if use:
+                key = kinds[use[1]]
+            elif "抽" in goal.label:
+                key = "draws"
+            elif "进化" in goal.label:
+                key = "evolutions"
+            else:
+                continue
+            # A single cast advances all overlapping spell targets.
+            needed[key] = max(needed.get(key, 0), goal.total - goal.current)
+        return BattleGoals(**needed)
 
 
 # Full positive matches only. Keep unknown conditions, negations and all

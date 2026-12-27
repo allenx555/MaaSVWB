@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from collections.abc import Callable
 
 from battle_engine.policy import BattlePolicy
+from battle_engine.objectives import BattleGoals
 from battle_engine.repository import BattleProfileRepository, CardCatalogRepository
 from routine.config import SOLO_MODES
 from routine.journal import Blocked
@@ -33,6 +34,15 @@ MODES = {
     "dungeon": Mode(DUNGEON_SETTLEMENT, "aggro_nightmare", "dungeon"),
 }
 VERIFIED_MODES = frozenset({"dungeon"})
+
+# The in-game deck selector only confirms the class. Some accounts use the
+# starter Nightmare cards instead of the configured aggro list. Allow only
+# individually checked, untargeted plays here, never the zero-cost OCR catalog.
+DUNGEON_SUPPLEMENTS = frozenset({
+    "10001110", "10001130", "10002110",  # 不屈的剑斗士、激震的歌利亚、煌响使者
+    "10051120", "10052110", "10052120",  # 黑夜鬼人、魅惑的魅魔、多情的唤灵师
+    "11152310",  # 怪物的复活
+})
 
 
 def enter_dungeon(nav: Navigator, before_start: Callable[[], None]) -> None:
@@ -64,7 +74,8 @@ def available_modes(nav: Navigator) -> set[str]:
     return {name for name in VERIFIED_MODES if nav.io.supports("play_" + name)}
 
 
-def play_one(nav: Navigator, mode: str, before_start: Callable[[], None]) -> BattleOutcome:
+def play_one(nav: Navigator, mode: str, before_start: Callable[[], None], *,
+             goals: BattleGoals = BattleGoals()) -> BattleOutcome:
     nav.check()
     if mode not in available_modes(nav):
         raise Blocked("单人玩法尚未校准")
@@ -82,7 +93,9 @@ def play_one(nav: Navigator, mode: str, before_start: Callable[[], None]) -> Bat
     backend = MaaBackend(nav.io.backend.context, layout, checkpoint=nav.check)
     cards = CardCatalogRepository.for_project(root).load()
     profile = BattleProfileRepository.for_project(root, cards).load(binding.profile)
-    battle = BattleRunner(backend, layout, cards, BattlePolicy(profile, cards), settlement=binding.settlement)
+    supplements = DUNGEON_SUPPLEMENTS if mode == "dungeon" else frozenset()
+    policy = BattlePolicy(profile, cards, supplemental_cards=supplements)
+    battle = BattleRunner(backend, layout, cards, policy, settlement=binding.settlement, goals=goals)
     if mode == "dungeon":
         dungeon = DungeonRunner(backend, layout, battle, DungeonSession(1))
         outcome = dungeon.play_one(enter=lambda: enter_dungeon(nav, before_start))

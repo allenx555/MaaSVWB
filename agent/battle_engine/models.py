@@ -4,6 +4,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
+from .objectives import BattleGoals
+
 
 VALID_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 TARGET_TYPES = {
@@ -103,15 +105,23 @@ class CardEffects:
     leader_damage: int = 0
     self_damage: int = 0
     damage_lowest_health: bool = False
+    last_words_draw: int = 0
+    last_words_self_damage: int = 0
+    evolve_targets_enemy: bool = False
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any], label: str) -> "CardEffects":
-        _reject_unknown(data, {"summon_count", "leader_damage", "self_damage", "damage_lowest_health"}, label)
+        _reject_unknown(data, {"summon_count", "leader_damage", "self_damage", "damage_lowest_health",
+                              "last_words_draw", "last_words_self_damage", "evolve_targets_enemy"}, label)
         return cls(
             summon_count=_require_int(data.get("summon_count", 0), f"{label}.summon_count", 0, 4),
             leader_damage=_require_int(data.get("leader_damage", 0), f"{label}.leader_damage", 0, 20),
             self_damage=_require_int(data.get("self_damage", 0), f"{label}.self_damage", 0, 20),
             damage_lowest_health=_optional_bool(data, "damage_lowest_health", False, label),
+            last_words_draw=_require_int(data.get("last_words_draw", 0), f"{label}.last_words_draw", 0, 9),
+            last_words_self_damage=_require_int(data.get("last_words_self_damage", 0),
+                                                f"{label}.last_words_self_damage", 0, 20),
+            evolve_targets_enemy=_optional_bool(data, "evolve_targets_enemy", False, label),
         )
 
 
@@ -615,6 +625,7 @@ class BattleState:
     ally_health: int | None = None
     enemy_health: int | None = None
     remaining_actions: int | None = None
+    goals: BattleGoals = BattleGoals()
 
     def __post_init__(self) -> None:
         if not 0 <= self.energy <= 20:

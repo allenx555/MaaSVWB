@@ -61,6 +61,7 @@ class HandText:
     y: int
     width: int
     height: int
+    confidence: float = 1.0
 
     @property
     def center_x(self) -> int:
@@ -105,8 +106,25 @@ def recognition_results_to_hand_texts(results: Iterable[object]) -> tuple[HandTe
             y = int(getattr(box, "y"))
             width = int(getattr(box, "w"))
             height = int(getattr(box, "h"))
-        texts.append(HandText(str(text), x, y, width, height))
+        score = getattr(result, "score", 1.0)
+        texts.append(HandText(str(text), x, y, width, height, float(score) if isinstance(score, (int, float)) else 0.0))
     return tuple(texts)
+
+
+def _crowded_prefixes(catalog: CardCatalog) -> dict[str, tuple[str, float] | None]:
+    """A second card with the same prefix disqualifies it, including aliases."""
+    prefixes: dict[str, tuple[str, float] | None] = {}
+    for card_id, definition in catalog.cards.items():
+        for title in (definition.name, *definition.aliases):
+            name = normalize_card_name(title)
+            for length in range(3, min(len(name), 6) + 1):
+                key = name[:length]
+                current = prefixes.get(key)
+                if key not in prefixes or (current and current[0] == card_id):
+                    prefixes[key] = (card_id, max(length / len(name), current[1] if current else 0.0))
+                else:
+                    prefixes[key] = None
+    return prefixes
 
 
 def parse_hand_texts(
@@ -117,11 +135,21 @@ def parse_hand_texts(
     source_y: int = 665,
     minimum_score: float = 0.52,
     minimum_margin: float = 0.0,
+    crowded: bool = False,
 ) -> tuple[ObservedHandCard, ...]:
     matches: list[tuple[HandText, str, float]] = []
+    prefixes = _crowded_prefixes(catalog) if crowded else {}
     for text in texts:
-        matched = match_card_name(text.text, catalog, minimum_score=minimum_score,
-                                  minimum_margin=minimum_margin)
+        name = normalize_card_name(text.text)
+        if name in prefixes:
+            # Overlapping cards can reveal only the first few characters.
+            # A partial read must be unambiguous across the entire catalog.
+            matched = prefixes[name]
+            if not matched or (matched[1] < 1.0 and text.confidence < 0.95):
+                continue
+        else:
+            matched = match_card_name(text.text, catalog, minimum_score=minimum_score,
+                                      minimum_margin=minimum_margin)
         if matched is None:
             continue
         card_id, score = matched

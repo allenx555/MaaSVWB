@@ -18,6 +18,7 @@ from .models import (
     Target,
 )
 
+from .objectives import BattleGoals
 from .strategies import AggroNightmareStrategy, GenericStrategy
 
 
@@ -31,11 +32,13 @@ class _RankedPlan:
 class BattlePolicy:
     """把已识别盘面映射为确定性的出牌计划，不执行任何设备操作。"""
 
-    def __init__(self, profile: BattleProfile, catalog: CardCatalog) -> None:
+    def __init__(self, profile: BattleProfile, catalog: CardCatalog, *,
+                 supplemental_cards: frozenset[str] = frozenset()) -> None:
         self.profile = profile
         self.catalog = catalog
+        self.supplemental_cards = supplemental_cards
         self.strategy = AggroNightmareStrategy() if profile.strategy == "aggro_nightmare" else GenericStrategy()
-        self.playable_ids = frozenset(item.card_id for item in profile.deck) | frozenset(
+        self.playable_ids = supplemental_cards | frozenset(item.card_id for item in profile.deck) | frozenset(
             card_id
             for card_id, definition in catalog.cards.items()
             if "generated" in definition.traits
@@ -69,6 +72,11 @@ class BattlePolicy:
             ]
         candidates.sort(
             key=lambda item: (
+                # Among equally useful routes, play the scarce mission card
+                # first. The next observation may change cost or board space.
+                tuple(-v for v in state.goals.route_score(
+                    (self.catalog.cards[item.plan.steps[0].card_id],), empty_board=state.board_slots == 5
+                )) if state.goals.active and not self.profile.combos else (),
                 -item.plan.priority,
                 0 if item.combo else 1,
                 item.tie_order,
@@ -85,7 +93,8 @@ class BattlePolicy:
             definition = self.catalog.cards[card.card_id]
             effects = definition.effects
             rule = self.profile.cards.get(card.card_id, CardRule())
-            if not (effects.leader_damage or effects.self_damage):
+            if not (effects.leader_damage or effects.self_damage
+                    or (state.goals.draws and effects.last_words_self_damage)):
                 continue
             if self._cost(card) > state.energy or self._needs_slot(definition.type) and not state.board_slots:
                 continue
@@ -108,11 +117,17 @@ class BattlePolicy:
 
     def _damage_safe(self, card_id: str, state: BattleState, target: Target) -> bool:
         effects = self.catalog.cards[card_id].effects
+        if (state.goals.active or self.supplemental_cards) and effects.self_damage and state.ally_health is None:
+            return False
         if effects.damage_lowest_health and (
             state.ally_health is None or state.enemy_health is None
         ):
             return False
         own, _enemy = self._damage_after(effects, state, target)
+        if state.goals.draws and effects.last_words_self_damage:
+            # Do not boost an immediately lethal Last Words risk for a draw.
+            # The conditional damage is not subtracted from current HP.
+            return own is not None and own > effects.last_words_self_damage
         return own is None or own > 0
 
     def choose_lethal_plan(self, state: BattleState) -> ActionPlan | None:
@@ -192,6 +207,14 @@ class BattlePolicy:
         rules = tuple(self.profile.cards.get(card.card_id, CardRule()) for card in cards)
         effects = tuple(self.catalog.cards[card.card_id].effects for card in cards)
 
+        @lru_cache(maxsize=None)
+        def objective_score(mask: int) -> tuple[int, ...]:
+            if not state.goals.active:
+                return ()
+            selected = tuple(self.catalog.cards[card.card_id] for i, card in enumerate(cards)
+                             if mask & (1 << i))
+            return state.goals.route_score(selected, empty_board=state.board_slots == 5)
+
         def simulated_state(mask: int, board_slots: int, own: int | None, enemy: int | None) -> BattleState:
             energy = state.energy
             counts = dict(state.played_counts)
@@ -203,18 +226,20 @@ class BattlePolicy:
                            ally_health=own, enemy_health=enemy)
 
         @lru_cache(maxsize=None)
-        def best_route(mask: int, board_slots: int, added_followers: int, own: int | None, enemy: int | None) -> tuple[int, int]:
+        def best_route(mask: int, board_slots: int, added_followers: int, own: int | None,
+                       enemy: int | None) -> tuple[tuple[int, ...], int, int]:
             if mask.bit_count() >= min(self.profile.safety.max_actions_per_turn,
                                        state.remaining_actions if state.remaining_actions is not None else 100):
-                return (0, 0)
+                return objective_score(mask), 0, 0
             current = simulated_state(mask, board_slots, own, enemy)
             return max((
                 route_score(index, mask, board_slots, added_followers, own, enemy)
                 for index, card in enumerate(cards)
                 if not mask & (1 << index) and self._plan_single(card, current) is not None
-            ), default=(0, 0))
+            ), default=(objective_score(mask), 0, 0))
 
-        def route_score(index: int, mask: int, board_slots: int, added_followers: int, own: int | None, enemy: int | None) -> tuple[int, int]:
+        def route_score(index: int, mask: int, board_slots: int, added_followers: int,
+                        own: int | None, enemy: int | None) -> tuple[tuple[int, ...], int, int]:
             next_slots = max(0, board_slots - base_slots[index] - effects[index].summon_count)
             added = board_slots - next_slots
             if self.catalog.cards[cards[index].card_id].type == "amulet":
@@ -222,13 +247,14 @@ class BattlePolicy:
             current = simulated_state(mask, board_slots, own, enemy)
             target = rules[index].target or self.catalog.cards[cards[index].card_id].default_target
             own, enemy = self._damage_after(effects[index], current, target)
-            spent, setup = (0, 0) if enemy is not None and enemy <= 0 else best_route(
-                mask | (1 << index), next_slots, added_followers + added, own, enemy,
+            used = mask | (1 << index)
+            goals, spent, setup = (objective_score(used), 0, 0) if enemy is not None and enemy <= 0 else best_route(
+                used, next_slots, added_followers + added, own, enemy,
             )
             # The bonus only breaks equal-energy routes. Counting occupied slots
             # added by this route avoids assuming identities of existing cards.
             setup += self.strategy.setup_bonus(cards[index].card_id, added_followers)
-            return costs[index] + spent, setup
+            return goals, costs[index] + spent, setup
 
         optimum = best_route(0, state.board_slots, 0, state.ally_health, state.enemy_health)
         return frozenset(
@@ -239,12 +265,24 @@ class BattlePolicy:
         )
 
     def choose_mulligan_replacements(
-        self, hand: tuple[ObservedCard, ...]
+        self, hand: tuple[ObservedCard, ...], *, goals: BattleGoals = BattleGoals()
     ) -> tuple[int, ...]:
         """返回应交换的起手序号；未识别卡牌不会出现在 hand 中，因而会安全保留。"""
         if not self.profile.mulligan.enabled:
             return ()
         keep = frozenset(self.profile.mulligan.keep)
+        if self.supplemental_cards:
+            keep |= frozenset(cid for cid in self.supplemental_cards if self.catalog.cards[cid].base_cost == 1)
+            hand = tuple(item for item in hand if item.card_id in self.playable_ids)
+        if goals.active:
+            keep = keep | frozenset(
+                item.card_id for item in hand
+                if item.card_id in self.playable_ids
+                and self.profile.cards.get(item.card_id, CardRule()).enabled
+                and self._cost(item) <= 2
+                and any(goals.route_score((self.catalog.cards[item.card_id],), empty_board=True))
+            )
+            return tuple(card.hand_index for card in hand if card.card_id in self.playable_ids and card.card_id not in keep)
         if self.profile.mulligan.keep_all_if_any_kept and any(
             card.card_id in keep for card in hand
         ):

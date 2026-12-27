@@ -34,6 +34,7 @@ class ObservedBoardState:
     enemy_count: int
     enemy_ward_indexes: tuple[int, ...]
     ally_attacks: tuple[int | None, ...] = ()
+    enemy_centers: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -210,7 +211,7 @@ class MaaBackend:
         if side not in regions:
             raise ValueError(f"未知场上阵营: {side}")
         frame = self.capture_frame() if frame is None else frame
-        if frame is None or frame.ndim < 3:
+        if frame is None or frame.ndim != 3 or frame.shape[2] < 3:
             return None
 
         region_x, y, width, height = self.layout.region(regions[side])
@@ -228,16 +229,23 @@ class MaaBackend:
         )
         # On the blue dungeon board the background alone can saturate the
         # attack colour mask. Use the paired red defence badge in that case.
-        blue_board = stat_pixels.mean() > 0.25
+        blue_board = stat_pixels.mean() > 0.12
         if blue_board:
-            stat_pixels = (red > 100) & (red > green * 1.38) & (red > blue * 1.3)
+            # Saturated red badges, excluding the gold countdown on amulets,
+            # skill banners and the reddish edge of a card being drawn.
+            stat_pixels = ((red > 100) & (red > green * 1.7) & (red > blue * 1.5)
+                           & (green < 83) & (blue < 98))
         histogram = np.count_nonzero(stat_pixels, axis=0).astype(np.float32)
         score = np.convolve(histogram, np.ones(17, dtype=np.float32), mode="same")
 
         peaks: list[int] = []
         while len(peaks) < 5:
             x = int(np.argmax(score))
-            if score[x] < 420:
+            if score[x] < (320 if blue_board else 420):
+                if blue_board and 280 <= score[x] < 320:
+                    # A partly obscured badge during an animation could hide a
+                    # ward or change follower indices. Ask for a fresh frame.
+                    return None
                 break
             # The two badges straddle the follower centre by about 46 px.
             peaks.append(x + region_x - (92 if blue_board else 0))
@@ -290,12 +298,13 @@ class MaaBackend:
         enemy_count: int,
         *,
         frame=None,
+        centers: tuple[int, ...] = (),
     ) -> tuple[int, ...]:
         """按敌方随从序号检测明亮的黄绿色守护盾牌。"""
         if enemy_count <= 0:
             return ()
         frame = self.capture_frame() if frame is None else frame
-        if frame is None or frame.ndim < 3:
+        if frame is None or frame.ndim != 3 or frame.shape[2] < 3:
             return ()
 
         wards: list[int] = []
@@ -303,8 +312,10 @@ class MaaBackend:
             center_x, center_y = self.layout.indexed_point(
                 "enemy_followers", enemy_count, index
             )
-            left = max(0, center_x - 78)
-            right = min(frame.shape[1], center_x + 79)
+            if len(centers) == enemy_count:
+                center_x = centers[index - 1]
+            left = max(0, center_x - 66)
+            right = min(frame.shape[1], center_x + 67)
             top = max(0, center_y - 105)
             bottom = min(frame.shape[0], center_y + 45)
             crop = frame[top:bottom, left:right].astype(np.float32)
@@ -319,7 +330,10 @@ class MaaBackend:
             )
             count = int(np.count_nonzero(shield_pixels))
             LOGGER.debug("敌方随从 %d 守护特征像素=%d", index, count)
-            if count >= 900:
+            # A shield has two flanks. A single green status icon or spell
+            # animation leaking from the next slot is insufficient.
+            if (count >= 900 and np.count_nonzero(shield_pixels[:110, :47]) >= 150
+                    and np.count_nonzero(shield_pixels[:110, -47:]) >= 150):
                 wards.append(index)
         if wards:
             LOGGER.info("检测到敌方守护随从序号: %s", wards)
@@ -331,8 +345,14 @@ class MaaBackend:
         if frame is None or frame.ndim < 3:
             return None
         ally_count = self.read_follower_count("ally", frame=frame)
-        enemy_count = self.read_follower_count("enemy", frame=frame)
-        if ally_count is None or enemy_count is None:
+        enemy_peaks = self._follower_stat_peaks("enemy", frame=frame)
+        if ally_count is None or enemy_peaks is None:
+            return None
+        # An amulet between followers occupies a slot but has no attack stat.
+        # Use the same observed centres for both shield detection and targeting.
+        centers = tuple(x + 46 for x in enemy_peaks)
+        enemy_count = len(centers)
+        if any(right - left < 115 for left, right in zip(centers, centers[1:])):
             return None
         attacks: tuple[int | None, ...] = ()
         if include_attacks:
@@ -340,8 +360,9 @@ class MaaBackend:
         return ObservedBoardState(
             ally_count=ally_count,
             enemy_count=enemy_count,
-            enemy_ward_indexes=self.read_ward_indexes(enemy_count, frame=frame),
+            enemy_ward_indexes=self.read_ward_indexes(enemy_count, frame=frame, centers=centers),
             ally_attacks=attacks,
+            enemy_centers=centers,
         )
 
     def hand_is_expanded(

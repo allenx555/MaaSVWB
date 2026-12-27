@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import asdict
 from functools import partial
 import time
 
@@ -194,12 +195,13 @@ class DailyTasks:
         return screen
 
     def _play(self, screen: Screen, choice: MatchChoice) -> dict:
-        mode = choice.mode
+        mode, goals = choice.mode, choice.battle_goals()
         targets = {goal.target_id: goal.current for goal in choice.targets}
+        focus = {key: value for key, value in asdict(goals).items() if value}
         number = len(self.run.matches) + 1
         started = time.monotonic()
         entry: dict = dict(mode=mode, number=number, outcome="unknown",
-                           before_frame=screen.frame, targets=list(targets))
+                           before_frame=screen.frame, targets=list(targets), focus=focus)
         attempt = ""
 
         def before_start() -> None:
@@ -210,7 +212,7 @@ class DailyTasks:
             title = "、".join(g.label for g in choice.targets) or "完成一局"
             self.run.event("match_started", f"地城试炼 · 第 {number} 局 · {title}", **entry)
 
-        outcome = play_one(self.nav, mode, before_start)
+        outcome = play_one(self.nav, mode, before_start, goals=goals)
         if outcome == BattleOutcome.UNKNOWN:
             raise Blocked("单局结束未确认，停止后续操作")
         entry["outcome"] = outcome.value

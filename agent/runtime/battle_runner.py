@@ -7,6 +7,7 @@ from enum import Enum
 
 from battle_engine.deck_tracker import DeckTracker
 from battle_engine.models import ActionPlan, BattleState, CardCatalog, CardRule, Target
+from battle_engine.objectives import BattleGoals
 from battle_engine.observer import (
     HandText,
     ObservedHandCard,
@@ -86,11 +87,13 @@ class BattleRunner:
         deck_code: str | None = None,
         *,
         settlement: Settlement = DUNGEON_SETTLEMENT,
+        goals: BattleGoals = BattleGoals(),
     ) -> None:
         self.backend = backend
         self.layout = layout
         self.catalog = catalog
         self.policy = policy
+        self._initial_goals = self._goals = goals
         self._validate_play_targets()
         self._deck_code = deck_code
         self._deck_tracker = self._make_tracker()
@@ -130,10 +133,14 @@ class BattleRunner:
     def _make_tracker(self) -> DeckTracker:
         if self._deck_code:
             return DeckTracker.from_deck_code(self._deck_code, self.catalog)
+        if self.policy.supplemental_cards:
+            # Only the class is known. Do not display an invented deck list.
+            return DeckTracker({}, unknown_count=sum(entry.copies for entry in self.policy.profile.deck))
         return DeckTracker.from_profile(self.policy.profile)
 
     def reset_tracker(self) -> None:
         """Reinitialise the deck tracker at the start of a new battle."""
+        self._goals = self._initial_goals
         self._deck_tracker = self._make_tracker()
         self._tracker_signature = None
         self._tracker_session = DeckTrackingSession(self._deck_tracker, self.catalog, self.settlement.mode)
@@ -183,10 +190,10 @@ class BattleRunner:
         source_y = self.layout.fixed_point("mulligan_card_anchor")[1]
         target_y = self.layout.fixed_point("mulligan_replace_anchor")[1]
         texts = recognition_results_to_hand_texts(detail.all_results)
-        observed = parse_hand_texts(texts, self.catalog, energy=20, source_y=source_y)
+        observed = self._read_cards(texts, energy=20, source_y=source_y)
         replacement_indexes = frozenset(
             self.policy.choose_mulligan_replacements(
-                tuple(item.card for item in observed)
+                tuple(item.card for item in observed), goals=self._goals
             )
         )
         replacements = tuple(
@@ -495,6 +502,7 @@ class BattleRunner:
                 hand=tuple(item.card for item in hand),
                 played_counts=played_counts,
                 remaining_actions=session.remaining_actions if session is not None else None,
+                goals=self._goals,
             )
             if self.policy.needs_health(state):
                 observed_health = self.backend.read_leader_health(hand_expanded=self._hand_expanded)
@@ -552,9 +560,12 @@ class BattleRunner:
                 # 必须再次展开，不能沿用本地缓存状态。
                 self._hand_expanded = False
                 played_counts[step.card_id] = played_counts.get(step.card_id, 0) + 1
-                self._tracker_session.record_played(step.card_id)
+                if self._deck_tracker.initial_counts:
+                    self._tracker_session.record_played(step.card_id)
                 self._tracker_signature = None
                 definition = self.catalog.cards.get(step.card_id)
+                if definition is not None:
+                    self._goals = self._goals.after_play(definition)
                 if definition is not None and definition.type == "follower":
                     played_followers.append(step.card_id)
                 no_progress = 0
@@ -590,6 +601,12 @@ class BattleRunner:
             return
         deck_count = self.backend.read_deck_count(frame=frame)
         deck_count = deck_count if isinstance(deck_count, int) else None
+        if not self._deck_tracker.initial_counts:
+            if deck_count is not None and deck_count != self._deck_tracker.observed_total:
+                if self.backend.read_deck_count(frame=self.backend.capture_frame()) == deck_count:
+                    self._deck_tracker.reconcile_total(deck_count)
+                    self._tracker_session.publish("uncertain", "仅识别牌库张数，日常地城未指定牌组")
+            return
         hand_signature = (tuple(item.card.card_id for item in hand), deck_count)
         signature = (*hand_signature, self._tracker_session.sequence)
         if signature == self._tracker_signature:
@@ -654,6 +671,8 @@ class BattleRunner:
         ordered = sorted(enumerate(known, 1), key=rank)
         return self._try_evolve_candidates(board.ally_count, tuple(
             (index, card_id) for index, (card_id, _existing) in ordered
+            if not (self.policy.supplemental_cards and board.enemy_count and card_id
+                    and self.catalog.cards[card_id].effects.evolve_targets_enemy)
         ))
 
     def _try_evolve_existing_follower(self) -> bool:
@@ -719,6 +738,7 @@ class BattleRunner:
                 if self.backend.tap_recognition(node, 900, 150):
                     name = self.catalog.cards[card_id].name if card_id else f"随从 {index}"
                     LOGGER.info("[进化] %s（%s）", name, evolution_type)
+                    self._goals = self._goals.after_evolution()
                     time.sleep(1.0)
                     return True
 
@@ -726,6 +746,19 @@ class BattleRunner:
         if candidates:
             self.backend.tap(*self.layout.fixed_point("play_area"))
         return False
+
+    def _read_cards(self, texts: tuple[HandText, ...], energy: int, *,
+                    source_y: int = 665) -> tuple[ObservedHandCard, ...]:
+        # A noisy fragment must not acquire a high play priority just because
+        # it resembles a mission card. Compare against the full name catalog.
+        strict = self._initial_goals.active or bool(self.policy.supplemental_cards)
+        crowded = (strict and source_y == 665 and
+                   sum(len(t.text) >= 2 and not t.text.isdigit() and t.confidence >= 0.5 for t in texts) >= 7)
+        if strict:
+            texts = tuple(t for t in texts if t.confidence >= 0.8 and not t.text.isdigit())
+        return parse_hand_texts(texts, self.catalog, energy, source_y=source_y,
+                                minimum_score=0.72 if strict else 0.52,
+                                minimum_margin=0.08 if strict else 0.0, crowded=crowded)
 
     def _observe_hand(self, energy: int) -> tuple[ObservedHandCard, ...] | None:
         self._last_hand_frame = None
@@ -743,7 +776,7 @@ class BattleRunner:
             )
             if self._hand_texts_are_expanded(texts):
                 self._last_hand_frame = frame
-                observed = parse_hand_texts(texts, self.catalog, energy)
+                observed = self._read_cards(texts, energy)
                 LOGGER.info(
                     "[手牌] %s",
                     ", ".join(
@@ -840,23 +873,24 @@ class BattleRunner:
                 # Missing/ambiguous digits must not be interpreted as zero attack.
                 index = max(pending)
                 LOGGER.debug("[攻击] 攻击力识别不完整，回退从右向左尝试")
+            target = self.layout.fixed_point("enemy_leader")
             if board.enemy_ward_indexes and policy.clear_ward:
-                target = self.layout.indexed_point(
-                    "enemy_followers",
-                    board.enemy_count,
-                    board.enemy_ward_indexes[0],
-                )
-                target_name = f"敌方守护 {board.enemy_ward_indexes[0]}"
+                target_index = board.enemy_ward_indexes[0]
+                target_name = f"敌方守护 {target_index}"
             elif policy.otherwise == "enemy_follower" and board.enemy_count:
-                target = self.layout.indexed_point("enemy_followers", board.enemy_count, 1)
+                target_index = 1
                 target_name = "敌方随从 1"
             elif board.enemy_ward_indexes:
                 # The profile explicitly declines clearing wards; a leader
                 # attack would be blocked, so keep the follower unspent.
                 return performed
             else:
-                target = self.layout.fixed_point("enemy_leader")
+                target_index = 0
                 target_name = "敌方主战者"
+            if target_index:
+                target = self.layout.indexed_point("enemy_followers", board.enemy_count, target_index)
+                if len(board.enemy_centers) == board.enemy_count:
+                    target = (board.enemy_centers[target_index - 1], target[1])
             source = self.layout.indexed_point(
                 "ally_followers", board.ally_count, index
             )
