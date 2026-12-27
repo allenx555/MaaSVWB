@@ -299,23 +299,22 @@ class Navigator:
                   evidence: dict | None, before_start: Callable[[], str] | None) -> bool:
         previous = self.journal.action_started
         attempt = None
-        # Wait for other writers, reserve, then re-read without navigation or
-        # reconnect side effects. A crash before commit rolls back the reservation.
+        # Only the reservation and a cheap guard belong under the shared write lock.
         with self.journal.preparing():
             if operation:
                 self.journal.reserve(operation, screen.frame, evidence=evidence)
             elif before_start:
                 attempt = before_start()
             self._check_screen(screen)
+
+        # The account lock still protects this run. A crash after commit leaves
+        # a pending record. Only an unsubmitted request can be undone.
+        submitting = False
+        try:
+            self._check_screen(screen)
             current = self.io.read()
             if current.frame <= screen.frame or not screen.agrees_with(current):
                 raise Blocked("登记后画面、按钮或账号已变化，未发送输入")
-            self._check_screen(screen)
-
-        # Commit may itself have waited. After the final guard only an explicit
-        # pre-post rejection permits undo. A timeout or lost response is unknown.
-        submitting = False
-        try:
             self._check_screen(screen)
             submitting = True
             sent = self.io.tap(action, point)

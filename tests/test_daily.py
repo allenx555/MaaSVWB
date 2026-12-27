@@ -209,18 +209,39 @@ class DailyTests(DailyReplayCase):
         self.assertEqual(run.results["daily_free_pack"].reason, "already_opened")
         self.assertEqual(io.actions, ["close_notice", "close_login"])
 
-    def test_no_reward_click_with_moving_button_or_expired_frame(self):
-        plan = self.catalog.resolve("quick")
+    def test_expired_frame_rejected_before_reserving_park_key(self):
+        plan = self.catalog.queue({"tasks": ["park_key"]})
         with closing(Journal(self.folder, plan, "one")) as journal:
-            io = Replay(self.reader, [step("packs", extra=[word(1140, 547, "今日免费1包")])])
+            io = Replay(self.reader, [park_card("park_key", "领取")])
             nav = Navigator(io, self.reader, journal, plan, lambda: False)
             screen = nav.observe()
-            io.steps = [step("packs", extra=[word(1100, 547, "今日免费1包")])]
-            self.assertFalse(io.read().agrees_with(screen))
-            with patch("runtime.navigation.time.monotonic", return_value=screen.captured + 5), self.assertRaises(Blocked):
-                nav.input(screen, "free_pack", screen.button, "free_pack")
-            self.assertEqual(io.actions, [])
+            self.assertEqual(screen.button, (1060, 362))
+            with (patch("runtime.navigation.time.monotonic", return_value=screen.captured + 5),
+                  patch.object(journal, "reserve", wraps=journal.reserve) as reserve,
+                  patch.object(io, "tap", wraps=io.tap) as tap,
+                  self.assertRaisesRegex(Blocked, "缺少有效的新画面或账号已变化")):
+                nav.input(screen, "park_key", screen.button, "park_key")
+            reserve.assert_not_called()
+            tap.assert_not_called()
             self.assertEqual(journal.operations(), {})
+            self.assertFalse(journal.action_started)
+
+    def test_park_key_button_moved_at_recheck_cancels_reservation(self):
+        plan = self.catalog.queue({"tasks": ["park_key"]})
+        with closing(Journal(self.folder, plan, "one")) as journal:
+            io = Replay(self.reader, [park_card("park_key", "领取")])
+            nav = Navigator(io, self.reader, journal, plan, lambda: False)
+            screen = nav.observe()
+            io.steps = [park_card("park_key", state="", extra=[word(1100, 362, "领取")])]
+            moved = io.read()
+            self.assertEqual((screen.button, moved.button), ((1060, 362), (1100, 362)))
+            self.assertEqual(screen.signature(), moved.signature())
+            with (patch.object(io, "tap", wraps=io.tap) as tap,
+                  self.assertRaisesRegex(Blocked, "登记后画面、按钮或账号已变化")):
+                nav.input(screen, "park_key", screen.button, "park_key")
+            tap.assert_not_called()
+            self.assertEqual(journal.operations(), {})
+            self.assertFalse(journal.action_started)
 
     def test_pending_operation_prevents_other_reward(self):
         with closing(Journal(self.folder, self.catalog.resolve("quick"), "one")) as journal:

@@ -6,13 +6,13 @@ import json
 import sqlite3
 import subprocess
 import sys
-from threading import Barrier
+from threading import Barrier, Event
 from unittest.mock import Mock, patch
 
 from test_daily import DailyReplayCase, ROOT, card, park_card, step, word
 from daily.tasks import DailyTasks
 from routine import digest, game_day
-from routine.device import Blocked, Cancelled
+from routine.device import Blocked, Cancelled, Transient
 from routine.journal import Journal
 from routine.runner import RoutineRunner
 from runtime.backend import MaaBackend
@@ -279,8 +279,13 @@ os._exit(32)
                 self.assertEqual(recovered.operations(), expected)
 
     def test_cancel_after_reserve_or_delayed_frame_rolls_back_without_input(self):
-        for reason in ("stop", "stale", "changed"):
-            with self.subTest(reason=reason), closing(self.journal(self.folder)) as journal:
+        for reason, refusal in (
+            ("stop", self.assertRaises(Cancelled)),
+            ("stale", self.assertRaisesRegex(Blocked, "缺少有效的新画面或账号已变化")),
+            ("changed", self.assertRaisesRegex(Blocked, "登记后画面、按钮或账号已变化")),
+        ):
+            folder = self.folder / reason
+            with self.subTest(reason=reason), closing(self.journal(folder)) as journal:
                 io = Replay(self.reader, [park_card("park_key", "领取")])
                 stopped = False
                 nav = Navigator(io, self.reader, journal, self.plan, lambda: stopped)
@@ -298,14 +303,16 @@ os._exit(32)
                     else:
                         io.steps = [step("home", account="000000000002")]
 
-                with (patch.object(journal, "reserve", side_effect=delayed),
+                with (patch.object(journal, "reserve", side_effect=delayed) as reservation,
+                      patch.object(io, "tap", wraps=io.tap) as tap,
                       patch("runtime.navigation.time.monotonic", side_effect=lambda: now),
-                      self.assertRaises(Cancelled if reason == "stop" else Blocked)):
+                      refusal):
                     nav.input(screen, "park_key", screen.button, "park_key")
-                self.assertEqual(io.actions, [])
+                reservation.assert_called_once()
+                tap.assert_not_called()
                 self.assertEqual(journal.operations(), {})
                 self.assertFalse(journal.action_started)
-                self.assertEqual(self.journal(self.windows).operations(), {})
+                self.assertEqual(self.journal(folder / "windows").operations(), {})
 
     def test_dispatch_without_receipt_blocks_even_on_other_platform(self):
         journal = self.journal(self.windows)
@@ -320,6 +327,68 @@ os._exit(32)
             android.reserve("park_key", 2)
         with self.assertRaises(Blocked):
             android.begin_match("dungeon", {})
+
+    def test_stop_expiry_or_failure_during_recheck_releases_only_the_unsent_claim(self):
+        for reason, refusal in (
+            ("stop", self.assertRaises(Cancelled)),
+            ("stale", self.assertRaisesRegex(Blocked, "缺少有效的新画面")),
+            ("capture", self.assertRaisesRegex(Transient, "截图中断")),
+        ):
+            with self.subTest(reason=reason), closing(self.journal(self.folder / reason)) as journal:
+                journal.reserve("gift_box", 1)
+                journal.confirm("gift_box", "receipt")
+                io = Replay(self.reader, [park_card("park_key", "领取")])
+                stopped = False
+                nav = Navigator(io, self.reader, journal, self.plan, lambda: stopped)
+                screen = nav.observe()
+                now = screen.captured
+                read = io.read
+
+                def recheck():
+                    nonlocal now, stopped
+                    self.assertEqual(journal.operations()["park_key"], "pending")
+                    if reason == "capture":
+                        raise Transient("截图中断")
+                    stopped = reason == "stop"
+                    if reason == "stale":
+                        now += 4.9
+                    return read()
+
+                with (patch.object(io, "read", side_effect=recheck),
+                      patch("runtime.navigation.time.monotonic", side_effect=lambda: now), refusal):
+                    nav.input(screen, "park_key", screen.button, "park_key")
+                self.assertFalse(io.actions)
+                self.assertEqual(journal.operations(), {"gift_box": "confirmed"})
+                self.assertTrue(journal.action_started)
+
+    def test_slow_screen_recheck_does_not_lock_another_accounts_writes(self):
+        owner = self.journal(self.folder)
+        other = self.journal(self.windows, digest("another"))
+        other.bind_active(other.account)
+        other.accounts.execute("PRAGMA busy_timeout=0")
+        io = Replay(self.reader, [park_card("park_key", "领取")])
+        nav = Navigator(io, self.reader, owner, self.plan, lambda: False)
+        screen = nav.observe()
+        reading, release = Event(), Event()
+        read = io.read
+
+        def slow_read():
+            reading.set()
+            self.assertTrue(release.wait(timeout=5))
+            return read()
+
+        with patch.object(io, "read", side_effect=slow_read), ThreadPoolExecutor(max_workers=1) as pool:
+            work = pool.submit(nav.input, screen, "park_key", screen.button, "park_key")
+            try:
+                self.assertTrue(reading.wait(timeout=5))
+                other.reserve("gift_box", 1)
+                self.assertEqual(other.operations(), {"gift_box": "pending"})
+                self.assertFalse(owner.accounts.in_transaction)
+                self.assertEqual(io.actions, [])
+            finally:
+                release.set()
+            work.result(timeout=5)
+        self.assertEqual(io.actions, ["park_key"])
 
     def test_controller_stops_before_post_or_acknowledges_without_confirming(self):
         journal = self.journal(self.folder)
