@@ -14,7 +14,7 @@
     </Style>
     <Style Selector="Border.taskRow.dropTarget">
       <Setter Property="BorderBrush" Value="{DynamicResource SvAccentBrush}" />
-      <Setter Property="Background" Value="#DCEBFF" />
+      <Setter Property="Background" Value="{DynamicResource SvAccentTintBrush}" />
     </Style>
     <!-- Paint the inset header with its own inner radius. Clipping the whole
          card also clips its outer stroke at fractional Windows scale factors. -->
@@ -31,10 +31,10 @@
     <Style Selector="TextBlock.taskName">
       <Setter Property="FontSize" Value="14" />
       <Setter Property="FontWeight" Value="Medium" />
-      <Setter Property="Foreground" Value="#1B2434" />
+      <Setter Property="Foreground" Value="{DynamicResource SvTextBrush}" />
     </Style>
     <Style Selector="TextBlock.taskName.muted">
-      <Setter Property="Foreground" Value="#758194" />
+      <Setter Property="Foreground" Value="{DynamicResource SvMutedBrush}" />
     </Style>
     <Style Selector="CheckBox.enable">
       <Setter Property="MinWidth" Value="22" />
@@ -51,11 +51,11 @@
       <Setter Property="Padding" Value="7,8,14,8" />
     </Style>
     <Style Selector="Button.rowTitle:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="#142464BC" />
+      <Setter Property="Background" Value="{DynamicResource SvAccentTintBrush}" />
     </Style>
     <Style Selector="Path.arrow">
       <Setter Property="Data" Value="M3,1 L8,6 L3,11" />
-      <Setter Property="Stroke" Value="#66758A" />
+      <Setter Property="Stroke" Value="{DynamicResource SvMutedBrush}" />
       <Setter Property="StrokeThickness" Value="1.6" />
       <Setter Property="Width" Value="12" />
       <Setter Property="Height" Value="12" />
@@ -63,7 +63,7 @@
     </Style>
     <Style Selector="Border.taskHeader.expanded Path.arrow">
       <Setter Property="Data" Value="M1,3 L6,8 L11,3" />
-      <Setter Property="Stroke" Value="{DynamicResource SvAccentBrush}" />
+      <Setter Property="Stroke" Value="{DynamicResource SvAccentStrongBrush}" />
     </Style>
   </UserControl.Styles>
 
@@ -73,7 +73,31 @@
         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
           <TextBlock Classes="sectionTitle" Text="日常任务" VerticalAlignment="Center" />
           <TextBlock Grid.Column="1" Classes="caption" Text="{Binding CountText}" VerticalAlignment="Center" />
-          <TextBlock Grid.Column="2" Classes="caption" Text="拖动排序 · 点击展开" VerticalAlignment="Center" />
+          <Button Grid.Column="2" Classes="secondary compact" Content="任务预设" IsEnabled="{Binding Idle}">
+            <Button.Flyout>
+              <Flyout Placement="BottomEdgeAlignedRight">
+                <StackPanel Spacing="9" Width="340" IsEnabled="{Binding Idle}">
+                  <TextBlock Classes="panelTitle" Text="任务预设" />
+                  <TextBlock Classes="hint" Text="保存当前平台的任务、顺序和策略。载入会替换当前列表，保留设备、启动和关闭设置，不影响定时计划。" />
+                  <ComboBox ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedPreset, Mode=TwoWay}"
+                            PlaceholderText="选择预设" HorizontalAlignment="Stretch" AutomationProperties.Name="选择任务预设" />
+                  <StackPanel Orientation="Horizontal" Spacing="7">
+                    <Button Classes="secondary compact" Content="载入列表" Click="LoadPreset" />
+                    <Button Classes="secondary compact" Content="删除" IsVisible="{Binding !DeletingPreset}" Click="DeletePreset" />
+                    <Button Classes="secondary compact" Content="取消" IsVisible="{Binding DeletingPreset}" Click="KeepPreset" />
+                    <Button Classes="primary compact" Content="确认删除" IsVisible="{Binding DeletingPreset}" Click="DeletePreset" />
+                  </StackPanel>
+                  <Border Background="{DynamicResource SvDividerBrush}" Height="1" />
+                  <TextBox Text="{Binding PresetName, Mode=TwoWay}" Watermark="输入新名称" MaxLength="40" AutomationProperties.Name="预设名称" />
+                  <StackPanel Orientation="Horizontal" Spacing="7">
+                    <Button Classes="primary compact" Content="保存当前列表" Click="SavePreset" />
+                    <Button Classes="secondary compact" Content="复制所选预设" Click="CopyPreset" />
+                  </StackPanel>
+                  <TextBlock Classes="hint" Text="{Binding PresetStatus}" />
+                </StackPanel>
+              </Flyout>
+            </Button.Flyout>
+          </Button>
         </Grid>
 
         <ScrollViewer Grid.Row="1" x:Name="TaskScroller" VerticalScrollBarVisibility="Auto" FontFamily="Segoe UI, Microsoft YaHei UI">
@@ -88,6 +112,7 @@
                       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                         <TextBlock Classes="taskName" Classes.muted="{Binding !AutoStart}" Text="自动启动" VerticalAlignment="Center" />
                         <TextBlock Grid.Column="1" Classes="caption" VerticalAlignment="Center"
+                                   IsVisible="{Binding $parent[Window].DataContext.Preferences.ShowOptionPreview}"
                                    Text="{Binding LaunchSummary}" TextTrimming="CharacterEllipsis" />
                         <Path Grid.Column="2" Classes="arrow" />
                       </Grid>
@@ -98,6 +123,7 @@
                   <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding LaunchModes}" AutomationProperties.Name="启动方式"
                             SelectedItem="{Binding LaunchMode, Mode=TwoWay}" />
                   <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding LaunchHint}" />
+                  <views:AndroidStartupView IsVisible="{Binding Android}" />
                   <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" IsEnabled="{Binding AutoStart}">
                     <CheckBox IsChecked="{Binding SpecifyResolution, Mode=TwoWay}" Content="指定分辨率" FontSize="13" />
                     <ComboBox Grid.Column="1" ItemsSource="{Binding Resolutions}" SelectedItem="{Binding Resolution, Mode=TwoWay}"
@@ -143,7 +169,7 @@
                             </Border.ContextMenu>
                             <Path Width="10" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center"
                                   Data="M1,1 h3 v3 h-3 Z M7,1 h3 v3 h-3 Z M1,7 h3 v3 h-3 Z M7,7 h3 v3 h-3 Z M1,13 h3 v3 h-3 Z M7,13 h3 v3 h-3 Z"
-                                  Fill="#8997AC" />
+                                  Fill="{DynamicResource SvMutedBrush}" />
                           </Border>
                           <CheckBox Grid.Column="1" Classes="enable" AutomationProperties.Name="{Binding Label}"
                                     IsChecked="{Binding Enabled, Mode=TwoWay}" />
@@ -151,6 +177,7 @@
                             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                               <TextBlock Classes="taskName" Classes.muted="{Binding !Enabled}" Text="{Binding Label}" VerticalAlignment="Center" />
                               <TextBlock Grid.Column="1" Classes="caption" Text="{Binding Summary}" VerticalAlignment="Center"
+                                         IsVisible="{Binding $parent[Window].DataContext.Preferences.ShowOptionPreview}"
                                          TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Summary}" />
                               <Path Grid.Column="2" Classes="arrow" />
                             </Grid>
@@ -163,7 +190,7 @@
                             <ItemsControl.ItemTemplate>
                               <DataTemplate>
                                 <StackPanel Margin="0,4">
-                                  <Border IsVisible="{Binding StartsReminders}" BorderBrush="#DDE5EF"
+                                  <Border IsVisible="{Binding StartsReminders}" BorderBrush="{DynamicResource SvBorderBrush}"
                                           BorderThickness="0,1,0,0" Margin="0,4,0,8" Padding="0,8,0,0">
                                     <TextBlock Classes="caption" Foreground="{DynamicResource SvAccentStrongBrush}" FontWeight="SemiBold" Text="附加提醒" />
                                   </Border>
@@ -180,7 +207,7 @@
                               </DataTemplate>
                             </ItemsControl.ItemTemplate>
                           </ItemsControl>
-                          <Border Background="#F0F6FF" CornerRadius="6" Padding="10,7" IsVisible="{Binding Weekly}">
+                          <Border Background="{DynamicResource SvAccentLightBrush}" CornerRadius="6" Padding="10,7" IsVisible="{Binding Weekly}">
                             <TextBlock Classes="hint" Foreground="{DynamicResource SvAccentStrongBrush}"
                                        Text="已完成自动跳过，状态不明时不操作。公会表情对成员可见。" />
                           </Border>
@@ -220,6 +247,7 @@
                       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                         <TextBlock Classes="taskName" Classes.muted="{Binding !CloseGame}" Text="自动关闭游戏" VerticalAlignment="Center" />
                         <TextBlock Grid.Column="1" Classes="caption" Text="{Binding CloseSummary}" VerticalAlignment="Center"
+                                   IsVisible="{Binding $parent[Window].DataContext.Preferences.ShowOptionPreview}"
                                    ToolTip.Tip="{Binding CloseSummary}" TextTrimming="CharacterEllipsis" />
                         <Path Grid.Column="2" Classes="arrow" />
                       </Grid>
@@ -230,6 +258,8 @@
                   <TextBlock Classes="hint" Text="{Binding CloseHint}" />
                   <CheckBox FontSize="13" Content="仅关闭本轮启动的高清版游戏" IsVisible="{Binding ShowOnlyNew}"
                             IsEnabled="{Binding CloseGame}" IsChecked="{Binding OnlyNew, Mode=TwoWay}" />
+                  <CheckBox FontSize="13" Content="仅关闭本轮启动的 MuMu 模拟器" IsVisible="{Binding StartEmulator}"
+                            IsEnabled="{Binding CloseGame}" IsChecked="{Binding CloseEmulator, Mode=TwoWay}" />
                   <CheckBox FontSize="13" Content="恢复分辨率" IsEnabled="{Binding CanRestore}"
                             IsChecked="{Binding RestoreResolution, Mode=TwoWay}" />
                   <TextBlock Classes="hint" Text="启用「自动启动 → 指定分辨率」后可选。关闭前恢复本轮调整前的尺寸。" />
@@ -239,6 +269,18 @@
                 </StackPanel>
               </StackPanel>
             </Border>
+            <Expander Classes="inline" Header="日常运行选项" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+              <StackPanel Spacing="6" Margin="0,8,0,4">
+                <Grid ColumnDefinitions="*,92" ColumnSpacing="10">
+                  <TextBlock FontSize="13" VerticalAlignment="Center" Text="单轮恢复次数" />
+                  <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding RecoveryLimits}"
+                            SelectedItem="{Binding RecoveryAttempts, Mode=TwoWay}" AutomationProperties.Name="单轮恢复次数" />
+                </Grid>
+                <TextBlock Classes="hint" Text="仅用于重连或重新读取画面，0 次表示关闭。定时计划的失败补跑单独设置。" />
+                <CheckBox FontSize="13" IsChecked="{Binding ReturnHome, Mode=TwoWay}" Content="日常结束后返回游戏主页" />
+                <TextBlock Classes="hint" Text="取消勾选可停留在最后一个任务页面。已启用的自动关闭仍然生效。" />
+              </StackPanel>
+            </Expander>
             <TextBlock Classes="hint" IsVisible="{Binding MixedOrder}"
                        Text="已保留旧列表的交错顺序。移动任务后将按组连续执行。" />
           </StackPanel>
@@ -249,6 +291,8 @@
             <TextBlock Classes="hint" Foreground="{DynamicResource SvWarningBrush}" IsVisible="{Binding HasEmptyGroup}"
                        Text="已勾选的任务组为空，请展开选择子项或取消勾选该组。" />
             <TextBlock Classes="hint" Foreground="{DynamicResource SvWarningBrush}" IsVisible="{Binding HasHint}" Text="{Binding Hint}" />
+            <TextBlock Classes="hint" Foreground="{DynamicResource SvWarningBrush}" IsVisible="{Binding Schedule.HasPathWarning, FallbackValue=False}"
+                       Text="定时计划需要检查，请打开「定时计划」核对运行路径。" />
             <Grid ColumnDefinitions="Auto,*,Auto">
               <Button Classes="secondary compact" IsVisible="{Binding CanSchedule}" IsEnabled="{Binding Idle}"
                       VerticalAlignment="Center" AutomationProperties.Name="定时计划">
@@ -263,7 +307,7 @@
                   <Path Width="16" Height="16" Stroke="{DynamicResource SvAccentStrongBrush}" StrokeThickness="1.4" VerticalAlignment="Center"
                         Data="M8,1 A7,7 0 1 1 7.99,1 Z M8,4 V8 L11,10" />
                   <TextBlock Text="定时计划" VerticalAlignment="Center" />
-                  <Border Background="White" CornerRadius="5" Padding="5,1">
+                  <Border Background="{DynamicResource SvSurfaceBrush}" CornerRadius="5" Padding="5,1">
                     <TextBlock Text="{Binding Schedule.EnabledCount}" Foreground="{DynamicResource SvAccentStrongBrush}" FontWeight="SemiBold" />
                   </Border>
                 </StackPanel>
@@ -271,7 +315,7 @@
               <Button Grid.Column="2" Classes="primary" MinWidth="126" Command="{Binding Start}"
                       IsVisible="{Binding Idle}" IsEnabled="{Binding HasSelection}">
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                  <Path Width="12" Height="14" Fill="White" Data="M1,1 L11,7 1,13 Z" VerticalAlignment="Center" />
+                  <Path Width="12" Height="14" Fill="{DynamicResource SvOnAccentBrush}" Data="M1,1 L11,7 1,13 Z" VerticalAlignment="Center" />
                   <TextBlock Text="开始日常" />
                 </StackPanel>
               </Button>

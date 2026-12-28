@@ -24,13 +24,38 @@ public sealed class ScheduleViewModel : ViewModelBase
     private readonly DailyViewModel _owner;
     private readonly SortedSet<int> _times = [];
     private DailySchedule? _selected;
-    private bool _idle = true, _editing, _confirmDelete, _useCurrent, _notifyResult;
+    private bool _idle = true, _editing, _confirmDelete, _useCurrent, _notifyResult, _useEmulator;
     private int _retryCount, _retryDelayMinutes = 3;
     private int? _offset = 480, _grace = 60;
     private TimeSpan? _time;
     private string _name = "", _lastResult = "", _status = "";
 
     public ObservableCollection<DailySchedule> Plans { get; } = [];
+    private string _pathWarning = "";
+    private int _checkId;
+    public string PathWarning
+    {
+        get => _pathWarning;
+        private set { if (SetProperty(ref _pathWarning, value)) OnPropertyChanged(nameof(HasPathWarning)); }
+    }
+    public bool HasPathWarning => PathWarning.Length > 0;
+
+    public async Task CheckPathsAsync()
+    {
+        int request = ++_checkId;
+        var enabled = Plans.Where(p => p.Enabled).ToArray();
+        if (enabled.Length == 0) { PathWarning = ""; return; }
+        try
+        {
+            var target = _target();
+            var warning = await Task.Run(() => SchedulePathCheck.Inspect(enabled, target));
+            if (request == _checkId) PathWarning = warning;
+        }
+        catch (Exception)
+        {
+            if (request == _checkId) PathWarning = "未能核对 Windows 计划运行路径，请检查任务计划程序和当前项目目录。";
+        }
+    }
     public IEnumerable<ScheduleRow> Rows => Plans.OrderBy(p => p.Times().Min()).Select(plan => new ScheduleRow(
         string.IsNullOrWhiteSpace(plan.Name) ? "日常计划" : plan.Name,
         $"{Repeat(plan.Weekdays)} · {string.Join("、", plan.Times().Order().Select(Clock))}",
@@ -62,7 +87,21 @@ public sealed class ScheduleViewModel : ViewModelBase
     public bool NotifyResult { get => _notifyResult; set => SetProperty(ref _notifyResult, value); }
     public int RetryCount { get => _retryCount; set => SetProperty(ref _retryCount, value); }
     public int RetryDelayMinutes { get => _retryDelayMinutes; set => SetProperty(ref _retryDelayMinutes, value); }
-    public bool UseCurrent { get => _useCurrent; set => SetProperty(ref _useCurrent, value); }
+    public bool UseCurrent
+    {
+        get => _useCurrent;
+        set
+        {
+            if (!SetProperty(ref _useCurrent, value)) return;
+            UseEmulator = false;
+            OnPropertyChanged(nameof(CanAddEmulator));
+        }
+    }
+    public bool UseEmulator { get => _useEmulator; set => SetProperty(ref _useEmulator, value); }
+    public bool CanAddEmulator => (!Existing || UseCurrent) && _owner.StartEmulator;
+    public string EmulatorHint => _owner.CloseEmulator
+        ? $"启动 MuMu 实例 {_owner.EmulatorIndex}，成功后仅关闭本轮启动的实例"
+        : $"允许本计划启动 MuMu 实例 {_owner.EmulatorIndex}";
     public string LastResult { get => _lastResult; private set => SetProperty(ref _lastResult, value); }
     public string Name { get => _name; set => SetProperty(ref _name, value); }
     public TimeSpan? Time { get => _time; set => SetProperty(ref _time, value); }
@@ -104,6 +143,7 @@ public sealed class ScheduleViewModel : ViewModelBase
             RetryCount = value?.RetryCount ?? 0;
             RetryDelayMinutes = value?.RetryDelayMinutes ?? 3;
             UseCurrent = false;
+            UseEmulator = false;
             Status = "";
             ConfirmDelete = false;
             Editing = true;
@@ -113,6 +153,8 @@ public sealed class ScheduleViewModel : ViewModelBase
             OnPropertyChanged(nameof(CanLoad));
             OnPropertyChanged(nameof(SaveText));
             OnPropertyChanged(nameof(SnapshotText));
+            OnPropertyChanged(nameof(CanAddEmulator));
+            OnPropertyChanged(nameof(EmulatorHint));
             OnPropertyChanged(nameof(Times));
         }
     }
@@ -122,6 +164,16 @@ public sealed class ScheduleViewModel : ViewModelBase
         _directory = Path.Combine(folder, "schedules");
         _target = target;
         _owner = owner;
+        owner.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName is nameof(DailyViewModel.StartEmulator) or nameof(DailyViewModel.EmulatorIndex)
+                or nameof(DailyViewModel.EmulatorCli) or nameof(DailyViewModel.CloseEmulator))
+            {
+                UseEmulator = false;
+                OnPropertyChanged(nameof(CanAddEmulator));
+                OnPropertyChanged(nameof(EmulatorHint));
+            }
+        };
         Save = new AsyncCommand(() => Apply(Action.Save, Selected));
         Disable = new AsyncCommand(() => Apply(Action.Disable, Selected));
         Delete = new AsyncCommand(() => Apply(Action.Delete, Selected), () => ConfirmDelete);
@@ -172,6 +224,7 @@ public sealed class ScheduleViewModel : ViewModelBase
     private static string Zone(int minutes) => $"UTC{(minutes >= 0 ? "+" : "-")}{Clock(Math.Abs(minutes))}";
     private static string Describe(DailySchedule plan) =>
         $"{(plan.Queue is null ? "旧计划" : $"{plan.Queue.Tasks.Select(DailyItem.GroupId).Distinct().Count()} 项")} · {plan.Serial}"
+        + (plan.Queue?.Emulator is { } vm ? $" · 启动 MuMu {vm.Index}" + (vm.Close ? " · 仅关新实例" : "") : "")
         + (plan.Queue?.Resolution is { } size ? $" · {size}" : "")
         + (plan.Queue?.CloseGame == true ? " · 关闭游戏" : "")
         + (plan.Queue?.RestoreResolution == true ? " · 恢复分辨率" : "");
@@ -219,6 +272,12 @@ public sealed class ScheduleViewModel : ViewModelBase
         var prior = Selected;
         var replace = prior is null || UseCurrent;
         var queue = replace ? _owner.Snapshot() : prior!.Queue;
+        if (replace && queue?.Emulator is { } emulator)
+        {
+            if (!UseEmulator) queue = queue with { Emulator = null };
+            else if (!emulator.Valid() || !AndroidEmulator.ValidSerial(target.Serial))
+                throw new InvalidOperationException("请核对 MuMu 路径、实例编号和设备序列号（127.0.0.1:端口）。");
+        }
         if (replace && (queue is null || !queue.Valid() || queue.Tasks.Length == 0))
             throw new InvalidOperationException("请先勾选日常任务。");
         if (replace && string.IsNullOrWhiteSpace(target.Serial))
@@ -273,6 +332,7 @@ public sealed class ScheduleViewModel : ViewModelBase
             OnPropertyChanged(nameof(Rows));
             OnPropertyChanged(nameof(EnabledCount));
             OnPropertyChanged(nameof(CountText));
+            _ = CheckPathsAsync();
         }
     }
 }

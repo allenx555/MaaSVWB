@@ -24,6 +24,10 @@ internal static partial class Program
         var tests = new (string Name, Func<Task> Run)[]
         {
             ("release upgrades and custom runtime settings", ReleaseUpgrade),
+            ("desktop themes, contrast and accent changes", Appearance),
+            ("desktop settings, shortcuts and daily presets", DesktopOptions),
+            ("settings maintenance and updates", MaintenanceTests.RunAsync),
+            ("Android MuMu startup and daily advanced options", AndroidDailyOptions),
             ("arguments and Python events", ArgumentsAndEvents),
             ("Android target selection and read-only probes", AndroidSelection),
             ("Windows HD listing and read-only connection without ADB", WindowsHd),

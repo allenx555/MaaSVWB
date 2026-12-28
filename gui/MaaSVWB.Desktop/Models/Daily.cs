@@ -9,22 +9,39 @@ public sealed record DailyRefresh(string Id, string Label)
     public override string ToString() => Label;
 }
 
+public sealed record AndroidEmulator(string Cli, int Index = -1, int TimeoutSeconds = 120, bool Close = false)
+{
+    public bool Valid() => Index >= 0 && TimeoutSeconds is >= 10 and <= 300 &&
+        !string.IsNullOrWhiteSpace(Cli) && Path.IsPathFullyQualified(Cli) && !Cli.StartsWith(@"\\") &&
+        !Cli.StartsWith("//", StringComparison.Ordinal) &&
+        string.Equals(Path.GetFileName(Cli), "mumu-cli.exe", StringComparison.OrdinalIgnoreCase);
+
+    public static bool ValidSerial(string serial) =>
+        serial.StartsWith("127.0.0.1:", StringComparison.Ordinal) &&
+        ushort.TryParse(serial.AsSpan(10), out var port) && port != 0 && serial == $"127.0.0.1:{port}";
+}
+
 public sealed record DailyQueue(string[] Tasks, string RefreshStrategy, int MaxMatches, int RunMinutes,
     bool AutoStart = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] string? Resolution = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CloseGame = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool RestoreResolution = false)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool RestoreResolution = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AndroidEmulator? Emulator = null,
+    int RecoveryAttempts = 2, string Finish = "home")
 {
     public static readonly string[] Sizes = ["1280x720", "1600x900", "1920x1080"];
     public bool Valid() => Tasks is not null && Tasks.All(id => !string.IsNullOrWhiteSpace(id)) &&
         Tasks.Distinct().Count() == Tasks.Length && !string.IsNullOrWhiteSpace(RefreshStrategy) &&
         (Resolution is null || Sizes.Contains(Resolution)) && (!RestoreResolution || CloseGame && Resolution is not null) &&
+        RecoveryAttempts is >= 0 and <= 5 && Finish is "home" or "stay" &&
+        (Emulator is null || AutoStart && Emulator.Valid() && (!Emulator.Close || CloseGame)) &&
         MaxMatches is >= 1 and <= 10 && RunMinutes is >= 1 and <= 30;
 }
 
-// Keep the executable queue flat so old lists, the Runner and scheduled snapshots share one format.
+// Keep list-only drafts and preferences out of the Runner's scheduled snapshots.
 public sealed record DailyListState(string[] Order, DailyQueue Queue, string[]? InactiveOptions = null,
-    bool ExitAssistant = false, string? PreferredResolution = null, bool? OnlyNewWindow = null);
+    bool ExitAssistant = false, string? PreferredResolution = null, bool? OnlyNewWindow = null,
+    AndroidEmulator? EmulatorDraft = null, bool EditingEmulator = false);
 
 public sealed record DailyGoal(string Label, string State, int? Current, int? Total, string Mode)
 {

@@ -2,6 +2,10 @@ namespace MaaSVWB.Desktop.Models;
 
 public sealed class FrontendSettings
 {
+    public DesktopPreferences Preferences { get; set; } = new();
+    public MaintenanceSettings Maintenance { get; set; } = new();
+    public WindowLayout? Layout { get; set; }
+
     public string ProjectRoot { get; set; } = string.Empty;
 
     public string PythonPath { get; set; } = string.Empty;

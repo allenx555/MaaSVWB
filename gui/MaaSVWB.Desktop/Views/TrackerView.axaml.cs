@@ -26,14 +26,17 @@ public partial class TrackerView : UserControl
 
     private void ToggleOverlay(object? sender, RoutedEventArgs args)
     {
+        if (TopLevel.GetTopLevel(this) is Window owner && DataContext is TrackerViewModel model)
+            ToggleOverlay(owner, model);
+    }
+
+    internal void ToggleOverlay(Window owner, TrackerViewModel model)
+    {
         if (_overlay is not null)
         {
             _overlay.Close();
             return;
         }
-        if (TopLevel.GetTopLevel(this) is not Window owner || DataContext is not TrackerViewModel model)
-            return;
-
         // Show independently: minimizing the main window must leave the tracker visible.
         // Tie shutdown to the main window, not to the tab's visual lifetime.
         var overlay = new TrackerOverlayWindow { DataContext = model };

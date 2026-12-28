@@ -1,0 +1,27 @@
+<UserControl
+    x:Class="MaaSVWB.Desktop.Views.AndroidStartupView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <StackPanel IsVisible="{Binding Android}" IsEnabled="{Binding Idle}" Spacing="6">
+    <CheckBox IsChecked="{Binding StartEmulator, Mode=TwoWay}" FontSize="13"
+              Content="日常自动启动 MuMu 模拟器和游戏" />
+    <StackPanel IsVisible="{Binding StartEmulator}" Spacing="6">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+        <TextBox Text="{Binding EmulatorCli, Mode=TwoWay}" Watermark="mumu-cli.exe 完整路径"
+                 AutomationProperties.Name="安卓 MuMu 启动程序" />
+        <Button Grid.Column="1" Classes="secondary compact" Click="PickCli" Content="浏览" />
+      </Grid>
+      <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="4">
+        <TextBlock FontSize="13" Text="安卓实例编号" />
+        <TextBlock Grid.Column="1" FontSize="13" Text="等待设备（秒）" />
+        <NumericUpDown Grid.Row="1" Minimum="0" Maximum="2147483647" FormatString="0"
+                       Value="{Binding EmulatorIndex, Mode=TwoWay}" AutomationProperties.Name="安卓实例编号" />
+        <NumericUpDown Grid.Row="1" Grid.Column="1" Minimum="10" Maximum="300" Increment="10" FormatString="0"
+                       Value="{Binding EmulatorTimeout, Mode=TwoWay}" AutomationProperties.Name="等待设备秒数" />
+      </Grid>
+      <TextBlock Classes="hint" Text="请先选定设备或填写 127.0.0.1:端口。实例启动后核对地址，不符时停止。每条定时计划需单独勾选。" />
+      <TextBlock Classes="hint" Foreground="{DynamicResource SvWarningBrush}" IsVisible="{Binding InvalidEmulator}"
+                 Text="请输入本机 mumu-cli.exe 完整路径、实例编号和 10–300 秒的等待时间。" />
+    </StackPanel>
+  </StackPanel>
+</UserControl>

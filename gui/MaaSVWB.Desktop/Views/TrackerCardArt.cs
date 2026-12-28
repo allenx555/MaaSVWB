@@ -15,7 +15,7 @@ public sealed class TrackerCardArt : Border
     private readonly Image _image = new() { Stretch = Stretch.UniformToFill };
     private readonly TextBlock _fallback = new()
     {
-        Text = "无图", FontSize = 11, Foreground = Brushes.SlateGray,
+        Text = "无图", FontSize = 11,
         HorizontalAlignment = HorizontalAlignment.Center,
         VerticalAlignment = VerticalAlignment.Center,
     };
@@ -25,7 +25,8 @@ public sealed class TrackerCardArt : Border
         Width = 48;
         Height = 26;
         ClipToBounds = true;
-        Background = Brushes.AliceBlue;
+        Bind(BackgroundProperty, this.GetResourceObservable("SvAccentLightBrush"));
+        _fallback.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("SvAccentStrongBrush"));
         CornerRadius = new CornerRadius(4);
         Child = new Grid { Children = { _fallback, _image } };
         DataContextChanged += (_, _) => Refresh();

@@ -6,7 +6,7 @@ using MaaSVWB.Desktop.Services;
 
 namespace MaaSVWB.Desktop.ViewModels;
 
-public sealed class MainWindowViewModel : ViewModelBase, IDisposable
+public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 {
     private readonly AutomationService _automation = new();
     private readonly bool _windowsProfile;
@@ -20,6 +20,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     private bool _saveDraw;
     private int _dungeonBattleCount;
     private string _logText = string.Empty;
+    private readonly Queue<string> _logLines = new();
     private string _statusText = "准备就绪";
     private bool _isBusy;
     public MainWindowViewModel(bool windowsProfile = false, bool launchOnOpen = false)
@@ -45,12 +46,36 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         StopCommand = new RelayCommand(Stop, () => IsBusy);
         Daily = CreateDailyView();
         Activity = new ActivityViewModel(Daily, _catalogRoot);
+        Preferences = settings.Preferences;
+        Layout = settings.Layout;
+        _initialSerial = DeviceSerial;
+        _initialWindows = WindowsHd;
+        if (StandardProfile)
+        {
+            try
+            {
+                var registration = DesktopStartup.Registration();
+                _oldLoginPath = registration == LoginState.Moved;
+                _loginStartup = registration is LoginState.Current or LoginState.Moved;
+                if (_oldLoginPath) LoginHint = "登录启动指向旧目录。保存后会改用当前助手，取消勾选则移除启动项。";
+                if (registration == LoginState.Occupied) LoginHint = "同名启动项已被其他程序使用，无法设置登录启动。";
+            }
+            catch (Exception e) { LoginHint = $"无法读取登录启动项，{e.Message}"; }
+        }
+        ResetLayout = new RelayCommand(() => ResetLayoutRequested?.Invoke());
+        TestNotification = new RelayCommand(() => SendNotification("测试通知，MaaSVWB 已就绪。"));
+        Maintenance = new(settings.Maintenance, _catalogRoot, () => Runtime, () => IsBusy || Activity.Exporting, ElevatedHd);
+        Activity.LogLimit = Maintenance.LogLimit;
+        Maintenance.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(Maintenance.LogLimit)) Activity.LogLimit = Maintenance.LogLimit;
+        };
         Startup.PropertyChanged += (_, change) =>
         {
             if (change.PropertyName == nameof(Startup.Selected) && WindowsHd) Daily.LaunchChanged();
         };
-        SaveSettingsCommand = new RelayCommand(SaveSettings);
-        ClearLogCommand = new RelayCommand(() => LogText = string.Empty);
+        SaveSettingsCommand = new RelayCommand(ApplySettings);
+        ClearLogCommand = new RelayCommand(() => { _logLines.Clear(); LogText = string.Empty; });
         Tracker = new TrackerViewModel(_catalogRoot, settings.TrackerDeckCode,
             TrackerStore.ForProfile(windowsProfile), RunTrackerAsync, Stop, _automation.SendTrackerEdit);
 
@@ -86,7 +111,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             SolutionCatalog.Load(_catalogRoot, "tutorial"));
 
         AppendLog($"MaaSVWB 前端已启动，项目目录：{ProjectRoot}");
-        if (!launchOnOpen) _ = RefreshDevicesAsync();
+        _discovery = launchOnOpen ? Task.CompletedTask : RefreshDevicesAsync();
     }
 
     public TaskTabViewModel Puzzle { get; }
@@ -332,14 +357,14 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             Batch: configured.Select(item => item.Id).ToArray()), $"批量{batchNoun}");
     }
 
-    private async Task RefreshWindowsAsync()
+    private async Task RefreshWindowsAsync(CancellationToken cancellationToken = default)
     {
         var previous = SelectedWindow;
         SelectedWindow = null;
         Windows.Clear();
         var found = new List<GameWindow>();
         var code = await _automation.RunAsync(Runtime, new(WindowsHd: true),
-            new AutomationRequest.ListWindows(), AppendLog, onWindow: found.Add);
+            new AutomationRequest.ListWindows(), AppendLog, cancellationToken: cancellationToken, onWindow: found.Add);
         if (code != 0) throw new InvalidOperationException("查找窗口失败，请检查 Runner 版本。");
         foreach (var window in found) Windows.Add(window);
         SelectedWindow = found.Count == 1 ? found[0] : found.FirstOrDefault(w => w == previous);
@@ -348,6 +373,8 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     private async Task RefreshDevicesAsync()
     {
         if (IsBusy) return;
+        using var discovery = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        _discovering = discovery;
         IsBusy = true;
         ResetConnection("正在查找…");
         try
@@ -355,7 +382,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             if (WindowsHd)
             {
                 StatusText = "正在查找高清版…";
-                await RefreshWindowsAsync();
+                await RefreshWindowsAsync(discovery.Token);
                 ResetConnection(Windows.Count > 1 && SelectedWindow is null ? "请选择窗口" : null);
                 StatusText = Windows.Count == 0 ? (Startup.CanLaunchGame ? "等待启动高清版" : "未发现高清版")
                     : $"已发现 {Windows.Count} 个高清版窗口";
@@ -365,7 +392,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
                 return;
             }
             StatusText = "正在查找模拟器…";
-            var devices = await AdbService.FindDevicesAsync(AdbPath);
+            var devices = await AdbService.FindDevicesAsync(AdbPath, discovery.Token);
             var selected = AdbService.SelectDevice(devices, DeviceSerial);
             Devices.Clear();
             foreach (var device in devices)
@@ -383,14 +410,23 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
                 ? "未发现处于 device 状态的 ADB 设备。"
                 : $"发现设备：{string.Join(", ", devices)}");
         }
+        catch (OperationCanceledException)
+        {
+            StatusText = _cancelStartup ? "已停止设备查找" : "设备查找超时";
+            _cancelStartup = true;
+            ResetConnection(StatusText);
+            AppendLog(StatusText);
+        }
         catch (Exception exception)
         {
+            _cancelStartup = true;
             StatusText = "设备发现失败";
             ResetConnection(StatusText);
             AppendLog($"[错误] {exception.Message}");
         }
         finally
         {
+            _discovering = null;
             IsBusy = false;
         }
     }
@@ -464,6 +500,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             StatusText = "请先选择安卓设备。";
             AppendLog(StatusText);
             if (category == "daily") Daily.End(-1, false);
+            NotifyTask(category, false);
             return;
         }
         if (WindowsHd && SelectedWindow is null && ((execute && startup is null) || Windows.Count != 0))
@@ -471,6 +508,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             StatusText = Windows.Count == 0 ? "请刷新窗口" : "请选择高清版窗口";
             AppendLog(StatusText);
             if (category == "daily") Daily.End(-1, false);
+            if (execute) NotifyTask(category, false);
             return;
         }
 
@@ -500,6 +538,8 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
                 var stopped = _automation.WasStopped;
                 StatusText = Daily.End(exitCode, stopped);
                 AppendLog(StatusText);
+                if (!stopped && exitCode != 130)
+                    NotifyTask(category, Daily.History.FirstOrDefault()?.State == "succeeded");
                 if (exitAfterClose && Daily.CanExitAfterRun(exitCode, stopped))
                 {
                     // Complete the result/history writes and unwind the busy state before desktop shutdown.
@@ -533,6 +573,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
                 return;
             }
             StatusText = exitCode == 0 ? "执行完成" : $"执行失败（退出码 {exitCode}）";
+            NotifyTask(category, exitCode == 0);
             AppendLog(exitCode == 0 ? "任务正常结束。" : $"[错误] 进程退出码：{exitCode}");
         }
         catch (Exception exception)
@@ -540,6 +581,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             AppendLog($"[错误] {exception.Message}");
             if (!execute) ResetConnection("连接失败");
             StatusText = category == "daily" ? Daily.End(-1, false) : execute ? "执行失败" : ConnectionStatus;
+            if (execute) NotifyTask(category, false);
         }
         finally
         {
@@ -573,16 +615,21 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
 
     private void Stop()
     {
+        CancelDiscovery();
         _automation.Stop();
         StatusText = "正在停止…";
         AppendLog("已请求停止当前任务。");
     }
 
-    private void SaveSettings()
+    private void SaveSettings(bool savePreferences = false)
     {
         var (root, runner) = ProjectLocator.RuntimeForSettings(ProjectRoot, PythonPath, _catalogRoot);
+        var previous = SettingsStore.Load(_windowsProfile);
         var settings = new FrontendSettings
         {
+            Preferences = savePreferences ? Preferences : previous.Preferences,
+            Maintenance = savePreferences ? Maintenance.Settings : previous.Maintenance,
+            Layout = savePreferences && !Preferences.RememberWindow ? null : previous.Layout,
             ProjectRoot = root,
             PythonPath = runner,
             AdbPath = AdbPath,
@@ -607,12 +654,16 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         Dispatcher.UIThread.Post(() =>
         {
             if (Daily == daily) Activity.Append(time, line);
-            LogText += string.IsNullOrEmpty(line) ? Environment.NewLine : line + Environment.NewLine;
+            _logLines.Enqueue(line);
+            while (_logLines.Count > Activity.LogLimit) _logLines.Dequeue();
+            LogText = string.Join(Environment.NewLine, _logLines) + Environment.NewLine;
         });
     }
 
     public void Dispose()
     {
+        CancelDiscovery();
+        Maintenance.Dispose();
         Tracker.End("应用关闭");
         Tracker.SavePreferences();
         _automation.Dispose();

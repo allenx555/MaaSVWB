@@ -16,7 +16,7 @@
     </Style>
     <Style Selector="TextBlock.note">
       <Setter Property="FontSize" Value="12" />
-      <Setter Property="Foreground" Value="#607079" />
+      <Setter Property="Foreground" Value="{DynamicResource SvMutedBrush}" />
       <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
     <Style Selector="ToggleButton.day">
@@ -30,7 +30,7 @@
     <Style Selector="ToggleButton.day:checked /template/ ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource SvAccentBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource SvAccentBrush}" />
-      <Setter Property="Foreground" Value="White" />
+      <Setter Property="Foreground" Value="{DynamicResource SvOnAccentBrush}" />
     </Style>
   </UserControl.Styles>
   <StackPanel Spacing="10" IsEnabled="{Binding Idle}">
@@ -40,11 +40,13 @@
         <TextBlock Grid.Column="1" Classes="note" VerticalAlignment="Center" Text="{Binding CountText}" />
         <Button Grid.Column="2" Classes="primary" Command="{Binding New}" Content="＋ 新建" />
       </Grid>
-      <TextBlock Classes="note" Text="Windows 登录后可在后台执行。请提前启动模拟器。" />
+      <TextBlock Classes="note" Text="Windows 登录后可在后台执行。未配置 MuMu 启动的计划需提前打开模拟器。" />
+      <TextBlock IsVisible="{Binding HasPathWarning}" Classes="hint" Foreground="{DynamicResource SvWarningBrush}"
+                 Text="{Binding PathWarning}" />
       <ItemsControl ItemsSource="{Binding Rows}">
         <ItemsControl.ItemTemplate>
           <DataTemplate>
-            <Border Padding="0,10" BorderThickness="0,1,0,0" BorderBrush="#E5E9ED">
+            <Border Padding="0,10" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource SvBorderBrush}">
               <Grid ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="3">
                 <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding Title}"
                            TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}" />
@@ -112,7 +114,10 @@
       </Grid>
       <CheckBox IsVisible="{Binding Existing}" IsChecked="{Binding UseCurrent, Mode=TwoWay}" FontSize="13"
                 Content="改用当前勾选、选项和设备" />
-      <TextBlock Classes="note" Text="运行前请登录 Windows 并启动模拟器。未勾选自动启动时，请将游戏停在主页。" />
+      <CheckBox IsVisible="{Binding CanAddEmulator}" IsChecked="{Binding UseEmulator, Mode=TwoWay}" FontSize="13">
+        <TextBlock Text="{Binding EmulatorHint}" TextWrapping="Wrap" />
+      </CheckBox>
+      <TextBlock Classes="note" Text="运行前请登录 Windows。未授权启动 MuMu 时请提前打开模拟器，未启用游戏自动启动时请停在主页。" />
       <Expander Classes="inline" Header="高级选项" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
         <StackPanel Spacing="8" Margin="0,8,0,4">
           <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="5" ColumnSpacing="8">
@@ -140,18 +145,18 @@
         <Button Grid.Column="1" Classes="secondary" Command="{Binding Refresh}" Content="刷新结果" />
       </Grid>
       <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding !ConfirmDelete}">
-        <Button IsVisible="{Binding Existing}" Classes="secondary" Foreground="#A33D32" Command="{Binding AskDelete}" Content="删除" />
+        <Button IsVisible="{Binding Existing}" Classes="secondary" Foreground="{DynamicResource SvErrorBrush}" Command="{Binding AskDelete}" Content="删除" />
         <Button Grid.Column="1" Classes="primary" Command="{Binding Save}" Content="{Binding SaveText}" />
       </Grid>
       <StackPanel Spacing="6" IsVisible="{Binding ConfirmDelete}">
         <TextBlock Classes="note" Text="确定停用并删除此计划？历史结果会保留。" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
           <Button Classes="secondary" Command="{Binding Keep}" Content="取消删除" />
-          <Button Classes="primary" Background="#AD483D" Command="{Binding Delete}" Content="确认删除" />
+          <Button Classes="primary" Background="{DynamicResource SvDangerFillBrush}" Command="{Binding Delete}" Content="确认删除" />
         </StackPanel>
       </StackPanel>
     </StackPanel>
-    <TextBlock Classes="note" Foreground="#776025" Text="{Binding Status}"
+    <TextBlock Classes="note" Foreground="{DynamicResource SvWarningBrush}" Text="{Binding Status}"
                IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
   </StackPanel>
 </UserControl>

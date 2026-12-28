@@ -9,6 +9,7 @@ public sealed record RunnerTarget(string AdbPath = "", string Serial = "", bool 
 public abstract record AutomationRequest
 {
     public sealed record ListWindows : AutomationRequest;
+    public sealed record SelfCheck(Action<string> Passed) : AutomationRequest;
     public sealed record Probe : AutomationRequest;
     public sealed record Launch : AutomationRequest;
     public sealed record Execute(string Category, string? SolutionId = null, string? ProfileId = null,
@@ -20,6 +21,12 @@ public abstract record AutomationRequest
     public List<string> BuildArguments(RunnerTarget target, string stopFile, bool saveDraw = false)
     {
         var args = new List<string>();
+        if (this is SelfCheck)
+        {
+            if (target != new RunnerTarget(WindowsHd: target.WindowsHd) || saveDraw)
+                throw new ArgumentException("环境自检不能包含设备、启动或截图选项。");
+            return ["--self-check"];
+        }
         if (target.Startup is not null && (!target.WindowsHd || this is not (Launch or Execute { Category: "daily" })))
             throw new ArgumentException("高清版启动配置仅用于执行 Windows 日常或启动到标题页。");
         if (this is Launch && (!target.WindowsHd || target.Window is not null ||
@@ -87,7 +94,19 @@ public abstract record AutomationRequest
                     "--refresh-strategy", queue.RefreshStrategy,
                     "--max-matches", queue.MaxMatches.ToString(CultureInfo.InvariantCulture),
                     "--run-minutes", queue.RunMinutes.ToString(CultureInfo.InvariantCulture)]);
+                if (queue.RecoveryAttempts != 2)
+                    args.AddRange(["--recovery-attempts", queue.RecoveryAttempts.ToString(CultureInfo.InvariantCulture)]);
+                if (queue.Finish != "home") args.AddRange(["--finish", queue.Finish]);
                 if (queue.AutoStart && !target.WindowsHd) args.Add("--auto-start");
+                if (queue.Emulator is { } emulator)
+                {
+                    if (target.WindowsHd || !AndroidEmulator.ValidSerial(target.Serial))
+                        throw new ArgumentException("请指定安卓 MuMu 实例的设备序列号（127.0.0.1:端口）。");
+                    args.AddRange(["--android-mumu-cli", emulator.Cli,
+                        "--android-mumu-index", emulator.Index.ToString(CultureInfo.InvariantCulture),
+                        "--emulator-timeout", emulator.TimeoutSeconds.ToString(CultureInfo.InvariantCulture)]);
+                    if (emulator.Close) args.Add("--close-emulator");
+                }
                 if (queue.Resolution is not null)
                 {
                     if (target.WindowsHd ? target.Startup is null : !queue.AutoStart)

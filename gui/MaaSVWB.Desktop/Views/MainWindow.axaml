@@ -10,13 +10,13 @@
     MinWidth="900"
     MinHeight="620"
     WindowStartupLocation="CenterScreen">
-  <TabControl Classes="mainTabs" Padding="0" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+  <TabControl x:Name="WorkspaceTabs" Classes="mainTabs" Padding="0" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
     <TabControl.Template>
       <ControlTemplate>
         <Grid RowDefinitions="Auto,*">
-          <Border Background="White" BorderBrush="#DDE5EF" BorderThickness="0,0,0,1" Padding="16,0">
+          <Border Background="{DynamicResource SvSurfaceBrush}" BorderBrush="{DynamicResource SvBorderBrush}" BorderThickness="0,0,0,1" Padding="16,0">
             <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="14">
-              <TextBlock FontSize="17" FontWeight="Bold" Foreground="#16365F" VerticalAlignment="Center"
+              <TextBlock FontSize="17" FontWeight="Bold" Foreground="{DynamicResource SvAccentStrongBrush}" VerticalAlignment="Center"
                          Text="MaaSVWB" ToolTip.Tip="影之诗：超凡世界助手" />
               <ItemsPresenter Name="PART_ItemsPresenter" Grid.Column="1" ItemsPanel="{TemplateBinding ItemsPanel}" />
               <TextBlock Name="GlobalStatus" Grid.Column="2" Classes="caption" HorizontalAlignment="Right" VerticalAlignment="Center"
@@ -41,7 +41,7 @@
     <TabItem Header="盘面解密"><views:TaskTabView DataContext="{Binding Puzzle}" /></TabItem>
     <TabItem Header="对战教程"><views:TaskTabView DataContext="{Binding Tutorial}" /></TabItem>
     <TabItem Header="地城试炼"><views:DungeonView /></TabItem>
-    <TabItem Header="记牌器"><views:TrackerView DataContext="{Binding Tracker}" /></TabItem>
+    <TabItem Header="记牌器"><views:TrackerView x:Name="TrackerPanel" DataContext="{Binding Tracker}" /></TabItem>
     <TabItem Header="设置"><views:SettingsView /></TabItem>
   </TabControl>
 </Window>

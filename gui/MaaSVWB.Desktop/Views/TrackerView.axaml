@@ -38,7 +38,7 @@
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
       <Setter Property="Padding" Value="12,9" />
       <Setter Property="MinHeight" Value="42" />
-      <Setter Property="Background" Value="White" />
+      <Setter Property="Background" Value="{DynamicResource SvSurfaceBrush}" />
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="CornerRadius" Value="8" />
     </Style>
@@ -99,9 +99,9 @@
             <Button Grid.Column="1" Classes="secondary compact" Content="本局切换"
                     Command="{Binding ApplyMatchCommand}" IsEnabled="{Binding CanApplyMatch}" />
           </Grid>
-          <Border Background="#FFF6E5" Padding="10,7" CornerRadius="7"
+          <Border Background="{DynamicResource SvWarningBackgroundBrush}" Padding="10,7" CornerRadius="7"
                   IsVisible="{Binding PendingText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-            <TextBlock FontSize="12" Foreground="#80601D" TextWrapping="Wrap" Text="{Binding PendingText}"
+            <TextBlock FontSize="12" Foreground="{DynamicResource SvWarningBrush}" TextWrapping="Wrap" Text="{Binding PendingText}"
                        MaxLines="3" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding PendingText}" />
           </Border>
           <Button IsVisible="{Binding HasOpponentHint}" Classes="secondary compact" HorizontalAlignment="Stretch"
@@ -111,7 +111,7 @@
         </StackPanel>
 
         <Grid Grid.Row="1" RowDefinitions="Auto,*">
-          <Border Background="#F3F5F7" CornerRadius="7" Padding="9,6" IsVisible="{Binding !!#DeckRows.ItemCount}">
+          <Border Background="{DynamicResource SvWindowBrush}" CornerRadius="7" Padding="9,6" IsVisible="{Binding !!#DeckRows.ItemCount}">
             <Grid ColumnDefinitions="*,Auto">
               <TextBlock Classes="hint" Text="费用　卡牌" />
               <TextBlock Grid.Column="1" Classes="hint" Text="用 − / + 修正余量，灰色表示已抽完" />
@@ -120,13 +120,13 @@
           <StackPanel Grid.Row="1" IsVisible="{Binding !#DeckRows.ItemCount}" VerticalAlignment="Center" Spacing="7">
             <Grid Width="48" Height="48" Margin="0,0,0,4">
               <Border Width="29" Height="36" Margin="0,0,10,8" Background="{DynamicResource SvAccentLightBrush}" CornerRadius="5"
-                      BorderThickness="1" BorderBrush="#ABC9F1" />
-              <Border Width="29" Height="36" Margin="10,8,0,0" Background="White" CornerRadius="5"
+                      BorderThickness="1" BorderBrush="{DynamicResource SvAccentTintBrush}" />
+              <Border Width="29" Height="36" Margin="10,8,0,0" Background="{DynamicResource SvSurfaceBrush}" CornerRadius="5"
                       BorderThickness="1.5" BorderBrush="{DynamicResource SvAccentBrush}">
                 <StackPanel VerticalAlignment="Center" Spacing="5" Margin="5,0">
                   <Border Height="2" CornerRadius="1" Background="{DynamicResource SvAccentBrush}" />
-                  <Border Height="2" CornerRadius="1" Background="#ABC9F1" />
-                  <Border Height="2" Width="10" HorizontalAlignment="Left" CornerRadius="1" Background="#ABC9F1" />
+                  <Border Height="2" CornerRadius="1" Background="{DynamicResource SvAccentTintBrush}" />
+                  <Border Height="2" Width="10" HorizontalAlignment="Left" CornerRadius="1" Background="{DynamicResource SvAccentTintBrush}" />
                 </StackPanel>
               </Border>
             </Grid>
@@ -166,7 +166,7 @@
         <Border Grid.Row="2" Padding="0,10,0,0" BorderBrush="{DynamicResource SvBorderBrush}" BorderThickness="0,1,0,0">
           <StackPanel Spacing="7">
             <TextBlock Classes="hint" Text="独立监听只截图，不点击。从开局开始监听，己方回合展开手牌 1–2 秒。漏帧、生成和洗回可能造成误差。请遵守游戏及赛事规则。" />
-            <TextBlock x:Name="OverlayError" IsVisible="False" FontSize="12" Foreground="#AA462C" TextWrapping="Wrap" />
+            <TextBlock x:Name="OverlayError" IsVisible="False" FontSize="12" Foreground="{DynamicResource SvErrorBrush}" TextWrapping="Wrap" />
             <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="9">
               <Button Classes="secondary compact" x:Name="OverlayToggle" Click="ToggleOverlay" Content="打开悬浮窗" />
               <CheckBox Grid.Column="1" Content="鼠标穿透" IsChecked="{Binding ClickThrough, Mode=TwoWay}"
@@ -203,7 +203,7 @@
                   </ComboBox.ItemTemplate>
                 </ComboBox>
                 <Button Grid.Column="1" Classes="secondary compact" Content="载入" Command="{Binding LoadDeckCommand}" />
-                <Button Grid.Column="2" Classes="secondary compact" Foreground="#A33D32" Content="删除" Command="{Binding DeleteDeckCommand}" />
+                <Button Grid.Column="2" Classes="secondary compact" Foreground="{DynamicResource SvErrorBrush}" Content="删除" Command="{Binding DeleteDeckCommand}" />
               </Grid>
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                 <TextBox Text="{Binding DeckCode, Mode=TwoWay}" TextWrapping="Wrap" AcceptsReturn="True"

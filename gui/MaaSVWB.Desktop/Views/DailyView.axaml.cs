@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MaaSVWB.Desktop.ViewModels;
 
@@ -12,6 +13,16 @@ public partial class DailyView : UserControl
     private Border? _target;
 
     public DailyView() => InitializeComponent();
+
+    private DailyViewModel? Current => (DataContext as MainWindowViewModel)?.Daily;
+    private void LoadPreset(object? sender, RoutedEventArgs e) => Current?.LoadPreset();
+    private void SavePreset(object? sender, RoutedEventArgs e) => Current?.SavePreset(false);
+    private void CopyPreset(object? sender, RoutedEventArgs e) => Current?.SavePreset(true);
+    private void DeletePreset(object? sender, RoutedEventArgs e) => Current?.DeletePreset();
+    private void KeepPreset(object? sender, RoutedEventArgs e)
+    {
+        if (Current is { } daily) daily.DeletingPreset = false;
+    }
 
     private void BeginDrag(object? sender, PointerPressedEventArgs e)
     {

@@ -1,0 +1,56 @@
+<UserControl
+    x:Class="MaaSVWB.Desktop.Views.UpdatesView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <StackPanel Spacing="10">
+    <Border Classes="panel">
+      <StackPanel Spacing="12">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <StackPanel VerticalAlignment="Center" Spacing="4">
+            <TextBlock Classes="panelTitle" Text="更新频道" />
+            <TextBlock Classes="hint" Text="测试版频道也会检查正式版。" />
+          </StackPanel>
+          <ComboBox Grid.Column="1" Width="160" VerticalAlignment="Center" IsEnabled="{Binding !Checking}"
+                    AutomationProperties.Name="更新频道" SelectedIndex="{Binding Channel, Mode=TwoWay}">
+            <ComboBoxItem Content="正式版" />
+            <ComboBoxItem Content="测试版" />
+          </ComboBox>
+        </Grid>
+        <Border Height="1" Background="{DynamicResource SvDividerBrush}" />
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <StackPanel VerticalAlignment="Center" Spacing="4">
+            <TextBlock FontWeight="SemiBold" Text="启动时检查更新" />
+            <TextBlock Classes="hint" Text="从 GitHub 查询发布版本。下载和安装由你决定。" />
+          </StackPanel>
+          <ToggleSwitch Grid.Column="1" IsChecked="{Binding CheckOnStartup, Mode=TwoWay}" MinWidth="0"
+                        OnContent="" OffContent="" VerticalAlignment="Center" AutomationProperties.Name="启动时检查更新" />
+        </Grid>
+      </StackPanel>
+    </Border>
+    <Border Classes="panel">
+      <StackPanel Spacing="12">
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
+          <StackPanel Spacing="3">
+            <TextBlock Classes="caption" Text="当前版本" />
+            <TextBlock FontWeight="SemiBold" Text="{Binding CurrentVersion}" TextWrapping="Wrap" />
+          </StackPanel>
+          <StackPanel Grid.Column="1" Spacing="3">
+            <TextBlock Classes="caption" Text="频道最新版本" />
+            <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource SvAccentStrongBrush}"
+                       Text="{Binding LatestVersion}" TextWrapping="Wrap" />
+          </StackPanel>
+        </Grid>
+        <TextBlock Text="{Binding UpdateStatus}" TextWrapping="Wrap" />
+        <StackPanel Orientation="Horizontal" Spacing="9">
+          <Button Classes="primary compact" Content="检查更新" Command="{Binding CheckNow}" IsEnabled="{Binding !Checking}" />
+          <Button Classes="secondary compact" Content="打开发布页" Command="{Binding OpenRelease}" />
+        </StackPanel>
+        <StackPanel IsVisible="{Binding HasRelease}" Spacing="8">
+          <Border Height="1" Background="{DynamicResource SvDividerBrush}" />
+          <TextBlock Classes="panelTitle" Text="更新日志" />
+          <SelectableTextBlock FontSize="13" TextWrapping="Wrap" Text="{Binding Notes}" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

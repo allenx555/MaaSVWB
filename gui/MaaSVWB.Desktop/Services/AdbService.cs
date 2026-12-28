@@ -33,7 +33,14 @@ public static class AdbService
             ?? throw new InvalidOperationException("无法启动 ADB。");
         var outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
         var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
-        await process.WaitForExitAsync(cancellationToken);
+        try { await process.WaitForExitAsync(cancellationToken); }
+        catch (OperationCanceledException)
+        {
+            // Stop only this client, never a shared ADB server or emulator process.
+            try { if (!process.HasExited) process.Kill(); }
+            catch (InvalidOperationException) { }
+            throw;
+        }
         var output = await outputTask;
         var error = await errorTask;
 

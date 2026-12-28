@@ -144,7 +144,8 @@ public sealed class AutomationService : IDisposable
         {
             if (args.Data is not null)
             {
-                var formatted = FormatOutputLine(args.Data, out var snapshot, daily ? onDaily : null, onWindow, onProbe);
+                var formatted = FormatOutputLine(args.Data, out var snapshot, daily ? onDaily : null, onWindow, onProbe,
+                    (request as AutomationRequest.SelfCheck)?.Passed);
                 if (snapshot is not null)
                 {
                     TrackerUpdated?.Invoke(this, snapshot);
@@ -284,7 +285,7 @@ public sealed class AutomationService : IDisposable
     }
 
     private static string? FormatOutputLine(string line, out TrackerSnapshot? snapshot,
-        Action<DailyEvent>? onDaily, Action<GameWindow>? onWindow, Action<string>? onProbe)
+        Action<DailyEvent>? onDaily, Action<GameWindow>? onWindow, Action<string>? onProbe, Action<string>? onChecked)
     {
         snapshot = null;
         const string prefix = "@maasvwb-event ";
@@ -299,6 +300,12 @@ public sealed class AutomationService : IDisposable
             if (root.TryGetProperty("event", out var eventProp))
             {
                 var eventType = eventProp.GetString();
+                if (eventType == "self_check" && onChecked is not null
+                    && root.TryGetProperty("state", out var state) && state.GetString() == "succeeded"
+                    && root.TryGetProperty("role", out var role) && role.GetString() == "runner"
+                    && root.TryGetProperty("native_check", out var check) && check.GetString() == "resource_registration"
+                    && root.TryGetProperty("project_root", out var path) && path.GetString() is { } project)
+                    onChecked(project);
                 if (eventType == "window_probe" && root.TryGetProperty("message", out var summary))
                     onProbe?.Invoke(summary.GetString() ?? "");
                 if (eventType == "game_window" && onWindow is not null

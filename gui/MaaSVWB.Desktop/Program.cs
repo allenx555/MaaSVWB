@@ -5,6 +5,7 @@ namespace MaaSVWB.Desktop;
 
 internal static class Program
 {
+    internal static DesktopInstance? Instance { get; private set; }
     [STAThread]
     public static int Main(string[] args)
     {
@@ -30,7 +31,18 @@ internal static class Program
                 return 1;
             }
         }
-        return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        var profile = args.Contains("--windows");
+        if (SettingsStore.Load(profile).Preferences.SingleInstance)
+        {
+            Instance = new DesktopInstance(profile);
+            if (!Instance.IsFirst)
+            {
+                Instance.Dispose();
+                return launch ? 183 : 0;
+            }
+        }
+        try { return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args); }
+        finally { Instance?.Dispose(); }
     }
 
     public static AppBuilder BuildAvaloniaApp() => AppBuilder

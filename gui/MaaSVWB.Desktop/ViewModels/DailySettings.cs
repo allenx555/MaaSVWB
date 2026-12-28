@@ -29,6 +29,70 @@ public sealed partial class DailyViewModel
     }
 
     public WindowsStartupViewModel Startup { get; }
+    private int _recoveryAttempts = 2;
+    private bool _returnHome = true;
+    public int[] RecoveryLimits { get; } = [0, 1, 2, 3, 4, 5];
+    public int RecoveryAttempts
+    {
+        get => _recoveryAttempts;
+        set { if (RecoveryLimits.Contains(value) && SetProperty(ref _recoveryAttempts, value)) SelectionChanged(); }
+    }
+    public bool ReturnHome
+    {
+        get => _returnHome;
+        set { if (SetProperty(ref _returnHome, value)) SelectionChanged(); }
+    }
+
+    // These options are Android-only. In particular, never re-use the HD
+    // shortcut's path, instance number or permission to switch applications.
+    private bool _startEmulator, _closeEmulator;
+    private string _emulatorCli = "";
+    private int? _emulatorIndex, _emulatorTimeout = 120;
+    public bool StartEmulator
+    {
+        get => Android && _startEmulator;
+        set
+        {
+            if (!Android || !SetProperty(ref _startEmulator, value)) return;
+            if (value) AutoStart = true;
+            else CloseEmulator = false;
+            LaunchChanged();
+            SelectionChanged();
+        }
+    }
+    public string EmulatorCli
+    {
+        get => _emulatorCli;
+        set { if (SetProperty(ref _emulatorCli, value ?? "")) SelectionChanged(); }
+    }
+    public int? EmulatorIndex
+    {
+        get => _emulatorIndex;
+        set { if (SetProperty(ref _emulatorIndex, value)) SelectionChanged(); }
+    }
+    public int? EmulatorTimeout
+    {
+        get => _emulatorTimeout;
+        set { if (SetProperty(ref _emulatorTimeout, value)) SelectionChanged(); }
+    }
+    public bool CloseEmulator
+    {
+        get => _closeEmulator;
+        set { if (SetProperty(ref _closeEmulator, value && StartEmulator && CloseGame)) EndOptionsChanged(); }
+    }
+    private AndroidEmulator EmulatorOptions => new(EmulatorCli.Trim(), EmulatorIndex ?? -1,
+        EmulatorTimeout ?? 0, CloseEmulator);
+    public bool InvalidEmulator => StartEmulator && !EmulatorOptions.Valid();
+
+    private void LoadEmulator(AndroidEmulator? emulator, bool enabled)
+    {
+        StartEmulator = enabled;
+        if (emulator is null) return;
+        EmulatorCli = emulator.Cli;
+        EmulatorIndex = emulator.Index >= 0 ? emulator.Index : null;
+        EmulatorTimeout = emulator.TimeoutSeconds is >= 10 and <= 300 ? emulator.TimeoutSeconds : null;
+        CloseEmulator = enabled && emulator.Close;
+    }
     private bool _specifyResolution, _closeGame, _restoreResolution, _exitAssistant;
     private string _resolution = DailyQueue.Sizes[0];
     public string[] Resolutions => DailyQueue.Sizes;
@@ -55,6 +119,7 @@ public sealed partial class DailyViewModel
             if (!value)
             {
                 ExitAssistant = false;
+                CloseEmulator = false;
                 RestoreResolution = false;
                 OnlyNew = false;
             }
@@ -89,9 +154,10 @@ public sealed partial class DailyViewModel
     }
     public string CloseSummary => !CloseGame ? "运行结束后保留游戏" :
         (OnlyNew ? "仅关闭新启动的高清版" : "全部成功后关闭游戏") +
+        (CloseEmulator ? " · 关闭新启动的模拟器" : "") +
         (CanRestore && RestoreResolution ? " · 恢复分辨率" : "") + (ExitAssistant ? " · 退出助手" : "");
     public string CloseHint => Android
-        ? "全部成功后关闭所选设备上的影之诗，保留模拟器。停止或任务未完成时保留游戏。"
+        ? "全部成功后关闭所选设备上的影之诗。停止或任务未完成时保留游戏和模拟器。"
         : "全部成功后请求所选高清版窗口正常退出。停止、任务未完成或需手动确认时保留游戏。";
 
     private void EndOptionsChanged()
@@ -133,6 +199,7 @@ public sealed partial class DailyViewModel
             if (Android)
             {
                 _autoStart = value;
+                if (!value) StartEmulator = false;
                 SelectionChanged();
             }
             else
@@ -145,10 +212,10 @@ public sealed partial class DailyViewModel
     }
 
     public string LaunchSummary => !AutoStart ? "手动进入游戏主页" :
-        $"{LaunchMode.Title} · {(UseResolution ? Resolution : "继续当前账号登录")}";
+        $"{(StartEmulator ? $"MuMu 实例 {EmulatorIndex}" : LaunchMode.Title)} · {(UseResolution ? Resolution : "继续当前账号登录")}";
     public string LaunchHint => LaunchMode.Id switch
     {
-        -1 => Emulator.Description,
+        -1 => StartEmulator ? "优先复用已启动的实例，确认所选设备就绪后启动游戏。" : Emulator.Description,
         0 => "仅连接当前高清版画面。请先进入游戏主页。",
         1 => "在已打开的高清版游戏中，从标题页继续登录。",
         2 => "先打开官方高清版启动器，助手会接管启动器或复用已有游戏。",

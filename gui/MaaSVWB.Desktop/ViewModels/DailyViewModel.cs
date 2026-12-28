@@ -7,10 +7,10 @@ namespace MaaSVWB.Desktop.ViewModels;
 
 public sealed record DailyRow(string Label, string Status, string Message)
 {
-    public string StatusColor => Status switch
+    public string Tone => Status switch
     {
-        "已核实" => "#184F9A", "执行中" => "#2464BC",
-        "未确认" or "需人工" => "#97610B", "失败" => "#B63737", _ => "#647384"
+        "已核实" or "执行中" => "accent", "未确认" or "需人工" => "warning",
+        "失败" => "error", _ => "muted"
     };
 }
 
@@ -52,6 +52,7 @@ public sealed partial class DailyViewModel : ViewModelBase
     public string Summary { get => _summary; private set => SetProperty(ref _summary, value); }
     public bool Idle { get => _idle; set => SetProperty(ref _idle, value); }
     public bool HasSelection => Items.Any(i => i.Enabled) && !HasEmptyGroup;
+    public bool RestoredList { get; }
     public bool HasEmptyGroup => Items.Any(i => i.Enabled && !i.HasOptions);
     public bool MixedOrder => !BuildQueue().Tasks.SequenceEqual(Items.Where(i => i.Enabled).SelectMany(SelectedIds));
     public string CountText => $"已勾选 {Items.Count(i => i.Enabled)} / {Items.Count(i => i.Available)}";
@@ -113,9 +114,12 @@ public sealed partial class DailyViewModel : ViewModelBase
                         Startup.WindowsClose = onlyNew;
                         CloseGame = state.Queue.CloseGame || onlyNew;
                     }
+                    if (Android && state.Queue.Emulator is null && state.EmulatorDraft is { } draft)
+                        LoadEmulator(draft, state.EditingEmulator && state.Queue.AutoStart && !draft.Valid());
                     ExitAssistant = CloseGame && state.ExitAssistant;
                     if (state.Queue.Resolution is null && state.PreferredResolution is { } preferred)
                         Resolution = preferred;
+                    RestoredList = true;
                 }
                 catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException)
                 {
@@ -153,14 +157,16 @@ public sealed partial class DailyViewModel : ViewModelBase
         var tasks = _order.Where(id => selected.Contains(DailyItem.GroupId(id)) && _options[id].Selected).ToArray();
         var close = CloseGame && (!OnlyNew || Startup.CanLaunchGame);
         return new(tasks, SelectedStrategy?.Id ?? "", MaxMatches, RunMinutes, Android && AutoStart,
-            UseResolution ? Resolution : null, close, close && CanRestore && RestoreResolution);
+            UseResolution ? Resolution : null, close, close && CanRestore && RestoreResolution,
+            StartEmulator ? EmulatorOptions : null, RecoveryAttempts, ReturnHome ? "home" : "stay");
     }
 
-    internal bool LoadQueue(DailyQueue queue, string[]? order = null, string[]? inactive = null)
+    internal bool LoadQueue(DailyQueue queue, string[]? order = null, string[]? inactive = null, bool tasksOnly = false)
     {
         var strategy = RefreshStrategies.FirstOrDefault(s => s.Id == queue.RefreshStrategy);
         order ??= queue.Tasks;
         if (!queue.Valid() || (Android && queue.Resolution is not null && !queue.AutoStart)
+            || (!Android && queue.Emulator is not null)
             || strategy is null || order.Distinct().Count() != order.Length
             || queue.Tasks.Any(id => !_options.TryGetValue(id, out var option) || !option.Task.Available)
             || order.Any(id => string.IsNullOrEmpty(id) || !_options.ContainsKey(id))
@@ -183,12 +189,18 @@ public sealed partial class DailyViewModel : ViewModelBase
         SelectedStrategy = strategy;
         MaxMatches = queue.MaxMatches;
         RunMinutes = queue.RunMinutes;
-        if (Android) AutoStart = queue.AutoStart;
-        SpecifyResolution = queue.Resolution is not null;
-        if (queue.Resolution is not null) Resolution = queue.Resolution;
-        CloseGame = queue.CloseGame || OnlyNew;
-        RestoreResolution = queue.RestoreResolution;
-        ExitAssistant = false;
+        RecoveryAttempts = queue.RecoveryAttempts;
+        ReturnHome = queue.Finish == "home";
+        if (!tasksOnly)
+        {
+            if (Android) AutoStart = queue.AutoStart;
+            SpecifyResolution = queue.Resolution is not null;
+            if (queue.Resolution is not null) Resolution = queue.Resolution;
+            CloseGame = queue.CloseGame || OnlyNew;
+            if (Android) LoadEmulator(queue.Emulator, queue.Emulator is not null);
+            RestoreResolution = queue.RestoreResolution;
+            ExitAssistant = false;
+        }
         _changing = wasChanging;
         SelectionChanged();
         return true;
@@ -202,11 +214,16 @@ public sealed partial class DailyViewModel : ViewModelBase
         OnPropertyChanged(nameof(MissionOptions));
         OnPropertyChanged(nameof(HasEmptyGroup));
         OnPropertyChanged(nameof(MixedOrder));
+        OnPropertyChanged(nameof(InvalidEmulator));
+        OnPropertyChanged(nameof(LaunchSummary));
         foreach (var item in Items) item.Refresh();
         Hint = "";
         var inactive = Items.Where(i => i.IsGroup && !i.Enabled).SelectMany(SelectedIds).ToArray();
-        var state = new DailyListState(_order, BuildQueue(), inactive, CloseGame && ExitAssistant, Resolution,
-            Android ? null : OnlyNew);
+        // Keep an incomplete path or instance edit outside the executable queue.
+        var queue = BuildQueue();
+        if (InvalidEmulator) queue = queue with { Emulator = null };
+        var state = new DailyListState(_order, queue, inactive, CloseGame && ExitAssistant, Resolution,
+            Android ? null : OnlyNew, Android && queue.Emulator is null ? EmulatorOptions : null, InvalidEmulator);
         try
         {
             Directory.CreateDirectory(_folder);
@@ -233,6 +250,11 @@ public sealed partial class DailyViewModel : ViewModelBase
     private async Task Begin(DailyQueue queue)
     {
         if (!Idle) return;
+        if (InvalidEmulator)
+        {
+            Hint = "请在「自动启动」中填写本机 mumu-cli.exe 路径、实例编号和等待时间。";
+            return;
+        }
         if (!queue.Valid() || queue.Tasks.Length == 0)
         {
             Hint = "请至少勾选一个日常任务。";

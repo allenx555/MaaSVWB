@@ -27,6 +27,7 @@ public sealed record DailySchedule(string Id, string Preset, string Serial, stri
         && !string.IsNullOrWhiteSpace(Serial) && !string.IsNullOrEmpty(Preset)
         && (Preset == "queue" ? Queue is { Tasks.Length: > 0 } && Queue.Valid() : Queue is null)
         && (Queue?.Resolution is null || Queue.AutoStart)
+        && (Queue?.Emulator is null || AndroidEmulator.ValidSerial(Serial))
         && Hour is >= 0 and < 24 && Minute is >= 0 and < 60
         && Name is { Length: <= 40 } && (ExtraTimes is null || (ExtraTimes.Length < MaxTimes
             && ExtraTimes.All(t => t is >= 0 and < 1440) && Times().Distinct().Count() == ExtraTimes.Length + 1))
@@ -199,6 +200,8 @@ public static class DailyScheduler
             throw new InvalidOperationException("请在设置中选择 Python 或 Runner 的完整路径。");
         if (!string.IsNullOrEmpty(plan.Adb) && (!Path.IsPathFullyQualified(plan.Adb) || !File.Exists(plan.Adb)))
             throw new InvalidOperationException("请检查 ADB 路径。");
+        if (plan.Queue?.Emulator is { } emulator && !File.Exists(emulator.Cli))
+            throw new InvalidOperationException("请检查安卓 MuMu 启动程序 mumu-cli.exe 的完整路径。");
         var xml = TaskXml(plan, target);
         Directory.CreateDirectory(folder);
         var taskFile = temp + ".xml";

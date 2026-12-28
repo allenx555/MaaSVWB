@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using MaaSVWB.Desktop.Services;
 using MaaSVWB.Desktop.ViewModels;
 using MaaSVWB.Desktop.Views;
 
@@ -16,15 +17,27 @@ public partial class App : Application
         {
             var launch = desktop.Args?.Contains("--start-game") == true;
             var viewModel = new MainWindowViewModel(desktop.Args?.Contains("--windows") == true, launch);
-            desktop.MainWindow = new MainWindow
+            var preferences = viewModel.Preferences;
+            AppearanceService.Apply(preferences.ThemeName, preferences.AccentName);
+            var window = new MainWindow
             {
                 DataContext = viewModel,
             };
-            if (launch)
-                desktop.MainWindow.Opened += async (_, _) =>
+            desktop.MainWindow = window;
+            window.Configure(viewModel);
+            Program.Instance?.Listen(window.Restore);
+            // Restoring from the tray raises Opened again. Activation must never re-run a task.
+            window.Opened += FirstOpen;
+            async void FirstOpen(object? sender, EventArgs e)
+            {
+                window.Opened -= FirstOpen;
+                if (launch)
                     await viewModel.LaunchWindowsAsync(new("launcher",
                         Foreground: desktop.Args?.Contains("--launcher-foreground") == true));
-            viewModel.ExitRequested += () => desktop.Shutdown();
+                else if (preferences.RunDailyOnLaunch && viewModel.StandardProfile)
+                    await viewModel.RunOnLaunchAsync();
+            }
+            viewModel.ExitRequested += window.ExitAfterRun;
             desktop.Exit += (_, _) => viewModel.Dispose();
         }
 

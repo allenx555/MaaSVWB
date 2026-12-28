@@ -33,6 +33,8 @@ public static class SettingsStore
         {
             settings = new FrontendSettings();
         }
+        settings.Preferences ??= new();
+        settings.Maintenance ??= new();
 
         (settings.ProjectRoot, settings.PythonPath) =
             ProjectLocator.ResolveRuntime(settings.ProjectRoot, settings.PythonPath);
@@ -45,8 +47,39 @@ public static class SettingsStore
 
     public static void Save(FrontendSettings settings, bool windowsProfile = false)
     {
+        Write(ProfilePath(windowsProfile), JsonSerializer.Serialize(settings, JsonOptions));
+    }
+
+    // Saving geometry must not persist paths resolved for this run. In particular, blank
+    // paths are how portable installs follow upgrades to a different folder.
+    public static void SaveLayout(WindowLayout? layout, bool windowsProfile)
+    {
+        var path = ProfilePath(windowsProfile);
+        var json = File.Exists(path) ? File.ReadAllText(path) : "{}";
+        var updated = WithLayout(json, layout);
+        if (updated != json) Write(path, updated);
+    }
+
+    public static string WithLayout(string json, WindowLayout? layout)
+    {
+        var document = System.Text.Json.Nodes.JsonNode.Parse(json)?.AsObject() ?? throw new JsonException();
+        if (document[nameof(FrontendSettings.Preferences)]?.Deserialize<DesktopPreferences>()?.RememberWindow == false)
+            layout = null;
+        if (document[nameof(FrontendSettings.Layout)]?.Deserialize<WindowLayout>() == layout) return json;
+        document[nameof(FrontendSettings.Layout)] = JsonSerializer.SerializeToNode(layout);
+        return document.ToJsonString(JsonOptions);
+    }
+
+    private static void Write(string path, string json)
+    {
         var directory = Path.GetDirectoryName(SettingsPath)!;
         Directory.CreateDirectory(directory);
-        File.WriteAllText(ProfilePath(windowsProfile), JsonSerializer.Serialize(settings, JsonOptions));
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(temp, json);
+            File.Move(temp, path, true);
+        }
+        finally { File.Delete(temp); }
     }
 }

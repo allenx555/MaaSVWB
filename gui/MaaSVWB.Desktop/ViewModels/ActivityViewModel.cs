@@ -5,7 +5,7 @@ using MaaSVWB.Desktop.Services;
 
 namespace MaaSVWB.Desktop.ViewModels;
 
-public sealed record ActivityLine(string Time, string Message, string Color)
+public sealed record ActivityLine(string Time, string Message, string Tone)
 {
     public DateTimeOffset Timestamp { get; init; }
     // Reuse the time in archived lines and the desktop's start marker.
@@ -19,11 +19,11 @@ public sealed record ActivityLine(string Time, string Message, string Color)
         }
         var state = line.StartsWith("[状态] ", StringComparison.Ordinal);
         if (state) line = line[5..];
-        var color = line.StartsWith("[错误]") || line.Contains("失败") ? "#B63737"
-            : line.Contains("未确认") || line.Contains("未知") || line.Contains("跳过") || line.Contains("需要人工") ? "#97610B"
-            : line.Contains("已完成") || line.Contains("正常结束") || line.Contains("测试通过") ? "#13724B"
-            : state || line.StartsWith("开始任务") ? "#184F9A" : "#455468";
-        return new(clock, line, color) { Timestamp = time };
+        var tone = line.StartsWith("[错误]") || line.Contains("失败") ? "error"
+            : line.Contains("未确认") || line.Contains("未知") || line.Contains("跳过") || line.Contains("需要人工") ? "warning"
+            : line.Contains("已完成") || line.Contains("正常结束") || line.Contains("测试通过") ? "success"
+            : state || line.StartsWith("开始任务") ? "accent" : "normal";
+        return new(clock, line, tone) { Timestamp = time };
     }
 }
 
@@ -33,9 +33,9 @@ public sealed record ActivityRun(DailyHistoryEntry Entry)
     private TimeSpan Elapsed => Entry.Finished - Entry.Started;
     public string Duration => Elapsed > TimeSpan.Zero ? $"{(int)Elapsed.TotalMinutes}:{Elapsed.Seconds:00}" : "—";
     public string Count => $"{Entry.Results.Count(r => r.Status == "已核实")}/{Entry.Results.Length}";
-    public string Color => Entry.State switch
+    public string Tone => Entry.State switch
     {
-        "succeeded" => "#13724B", "failed" => "#B63737", "cancelled" => "#647384", _ => "#97610B"
+        "succeeded" => "success", "failed" => "error", "cancelled" => "muted", _ => "warning"
     };
     public string Mark => Entry.State switch
     {
@@ -53,6 +53,16 @@ public sealed class ActivityViewModel : ViewModelBase
     private readonly string? _projectRoot;
     public DailyViewModel Daily { get; private set; }
     public ObservableCollection<ActivityLine> Lines { get; } = [];
+    private int _logLimit = 2000;
+    public int LogLimit
+    {
+        get => _logLimit;
+        set
+        {
+            _logLimit = Math.Clamp(value, 1, 10000);
+            while (Lines.Count > _logLimit) Lines.RemoveAt(0);
+        }
+    }
     public ActivityDay[] Days => Daily.History.GroupBy(entry => entry.Started.LocalDateTime.Date)
         .Select(day => new ActivityDay(day.Key.ToString("yyyy-MM-dd"),
             day.Select(entry => new ActivityRun(entry)).ToArray())).ToArray();
@@ -90,7 +100,7 @@ public sealed class ActivityViewModel : ViewModelBase
     public void Append(DateTimeOffset at, string text)
     {
         if (string.IsNullOrWhiteSpace(text)) return;
-        if (Lines.Count >= 500) Lines.RemoveAt(0);
+        if (Lines.Count >= LogLimit) Lines.RemoveAt(0);
         Lines.Add(ActivityLine.Parse(text, at));
     }
 

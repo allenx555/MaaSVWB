@@ -1,0 +1,52 @@
+<UserControl
+    x:Class="MaaSVWB.Desktop.Views.DiagnosticsView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <StackPanel Spacing="10">
+    <Border Classes="panel">
+      <StackPanel Spacing="12">
+        <Grid ColumnDefinitions="*,140" ColumnSpacing="14">
+          <StackPanel Spacing="3" VerticalAlignment="Center">
+            <TextBlock Classes="panelTitle" Text="运行日志上限" />
+            <TextBlock Classes="hint" Text="保留最近 100～10000 条实时日志。" />
+          </StackPanel>
+          <NumericUpDown Grid.Column="1" Minimum="100" Maximum="10000" Increment="100" FormatString="0"
+                         Value="{Binding LogLimit, Mode=TwoWay}" AutomationProperties.Name="运行日志上限" />
+        </Grid>
+        <Border Height="1" Background="{DynamicResource SvDividerBrush}" />
+        <Grid ColumnDefinitions="*,140" ColumnSpacing="14" IsEnabled="{Binding !Working}">
+          <StackPanel Spacing="3" VerticalAlignment="Center">
+            <TextBlock FontWeight="SemiBold" Text="调试文件保留天数" />
+            <TextBlock Classes="hint" Text="仅清理已过期的日志备份、启动日志和调试图。保留当前日志、账号记录和任务历史。" />
+          </StackPanel>
+          <NumericUpDown Grid.Column="1" Minimum="1" Maximum="365" Increment="1" FormatString="0"
+                         Value="{Binding RetentionDays, Mode=TwoWay}" AutomationProperties.Name="调试文件保留天数" />
+        </Grid>
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" IsEnabled="{Binding !Working}">
+          <CheckBox Content="启动时自动清理过期文件" IsChecked="{Binding AutoClean, Mode=TwoWay}" />
+          <Button Grid.Column="1" Classes="secondary compact" Content="查看可清理文件量" Command="{Binding Scan}" />
+        </Grid>
+      </StackPanel>
+    </Border>
+    <Border Classes="panel">
+      <StackPanel Spacing="8">
+        <TextBlock Classes="panelTitle" Text="诊断工具" />
+        <TextBlock Classes="hint" Text="环境自检在本机检查运行依赖和资源，无需连接设备。" />
+        <WrapPanel IsEnabled="{Binding !Working}" Margin="0,0,-8,-6">
+          <Button Classes="secondary compact" Margin="0,0,8,6" Content="环境自检" Command="{Binding SelfCheck}" />
+          <Button Classes="secondary compact" Margin="0,0,8,6" Content="打开日志目录" Command="{Binding OpenLogs}" />
+          <Button Classes="secondary compact" Margin="0,0,8,6" Content="打开配置目录" Command="{Binding OpenConfig}" />
+        </WrapPanel>
+        <SelectableTextBlock Classes="hint" TextWrapping="Wrap" Text="{Binding Diagnostics}" />
+        <StackPanel Spacing="8" IsVisible="{Binding ConfirmCleanup}">
+          <TextBlock Classes="hint" Foreground="{DynamicResource SvWarningBrush}" Text="文件删除后无法撤销，确定清理吗？" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Classes="secondary compact" Content="取消" Command="{Binding CancelCleanup}" />
+            <Button Classes="primary compact" Background="{DynamicResource SvDangerFillBrush}"
+                    Content="确认清理" Command="{Binding Clean}" />
+          </StackPanel>
+        </StackPanel>
+      </StackPanel>
+    </Border>
+  </StackPanel>
+</UserControl>
