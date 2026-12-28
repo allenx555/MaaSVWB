@@ -31,7 +31,7 @@ public sealed record DailyQueue(string[] Tasks, string RefreshStrategy, int MaxM
 {
     public const string HdDefault = "1920x1080";
     private static readonly string[] AndroidSizes = ["1280x720", "1600x900", "1920x1080"];
-    private static readonly string[] HdSizes = [.. AndroidSizes, "2560x1440"];
+    private static readonly string[] HdSizes = ["1280x720", HdDefault, "2560x1440"];
     public static string[] SizesFor(bool windowsHd) => windowsHd ? HdSizes : AndroidSizes;
 
     public bool Valid(bool windowsHd = false) => Tasks is not null && Tasks.All(id => !string.IsNullOrWhiteSpace(id)) &&

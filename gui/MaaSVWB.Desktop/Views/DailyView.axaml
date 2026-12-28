@@ -127,9 +127,9 @@
                   <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding LaunchHint}" />
                   <views:AndroidStartupView IsVisible="{Binding Android}" />
                   <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" IsEnabled="{Binding AutoStart}">
-                    <CheckBox IsChecked="{Binding SpecifyResolution, Mode=TwoWay}" Content="指定分辨率" FontSize="13" />
+                    <CheckBox IsChecked="{Binding SpecifyResolution, Mode=TwoWay}" Content="自动调整分辨率" FontSize="13" />
                     <ComboBox Grid.Column="1" ItemsSource="{Binding Resolutions}" SelectedItem="{Binding Resolution, Mode=TwoWay}"
-                              IsEnabled="{Binding SpecifyResolution}" HorizontalAlignment="Stretch" AutomationProperties.Name="启动分辨率" />
+                              IsEnabled="{Binding SpecifyResolution}" HorizontalAlignment="Stretch" AutomationProperties.Name="当前分辨率不受支持时改为" />
                   </Grid>
                   <TextBlock Classes="hint" IsVisible="{Binding UseResolution}" Text="{Binding ResolutionHint}" />
                   <TextBlock Classes="caption" TextWrapping="Wrap" IsVisible="{Binding Android}"

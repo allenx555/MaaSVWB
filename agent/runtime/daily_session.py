@@ -15,7 +15,7 @@ class DailyGameSession:
         self.device = device
         self.windows = windows
         self._undo_size: Callable[[], None] | None = None
-        self.requested = None
+        self.effective_size: tuple[int, int] | None = None
         self.close_target = None
         self.restarting = False
         self.game_closed = False
@@ -25,20 +25,22 @@ class DailyGameSession:
             self.close_target = android_session.capture_target(self.device, self.run.stopped)
         if size := self.run.plan.resolution:
             width, height = size.split("x")
-            self.requested = (int(width), int(height))
-            self.run.event("window_state", f"正在设置游戏显示尺寸 {width}×{height}")
+            fallback = (int(width), int(height))
+            self.run.event("window_state", "正在核对游戏显示尺寸")
             if self.windows:
-                client = windows_resolution.apply_resolution(self.device, self.requested, self.run.stopped)
+                self.effective_size, client = windows_resolution.apply_resolution(self.device, fallback, self.run.stopped)
                 if client is not None:
                     self._undo_size = partial(
-                        windows_resolution.restore_resolution, self.device, client, self.requested, lambda: False)
+                        windows_resolution.restore_resolution, self.device, client, self.effective_size, lambda: False)
             else:
-                display = android_session.apply_resolution(
-                    self.device, self.requested, self.run.stopped, expected=self.close_target)
+                self.effective_size, display = android_session.apply_resolution(
+                    self.device, fallback, self.run.stopped, expected=self.close_target)
                 if display is not None:
                     self._undo_size = partial(
-                        android_session.restore_resolution, self.device, display, self.requested, lambda: False)
-            self.run.event("window_state", "已调整游戏显示尺寸" if self._undo_size else "游戏已使用目标尺寸")
+                        android_session.restore_resolution, self.device, display, self.effective_size, lambda: False)
+            message = "已调整游戏显示尺寸为" if self._undo_size else "已保留当前游戏显示尺寸"
+            w, h = self.effective_size
+            self.run.event("window_state", f"{message} {w}×{h}")
         return self
 
     def _restore(self) -> None:

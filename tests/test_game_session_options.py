@@ -15,6 +15,7 @@ sys.path[:0] = [str(ROOT / "agent"), str(ROOT / "tools")]
 
 from routine.config import Plan
 from routine.device import Blocked, Cancelled
+from routine.runner import Outcome
 from runtime import android_session
 from runtime.daily_session import DailyGameSession
 import run_android
@@ -26,6 +27,7 @@ class GameSessionTests(unittest.TestCase):
         self.run_info = Mock(state="succeeded", retryable=False, results={"login_rewards": Mock(state="succeeded")})
         self.run_info.stopped.return_value = False
         self.api = self.enterContext(patch("runtime.daily_session.android_session"))
+        self.api.apply_resolution.return_value = (1600, 900), object()
 
     def session(self, **options):
         self.run_info.plan = Plan("queue", ("login_rewards",), **options)
@@ -40,9 +42,11 @@ class GameSessionTests(unittest.TestCase):
         for original in (None, object()):
             with self.subTest(original=original):
                 self.api.reset_mock()
-                self.api.apply_resolution.return_value = original
+                effective = (1280, 720) if original is None else (1600, 900)
+                self.api.apply_resolution.return_value = effective, original
                 with self.session(auto_start=True, resolution="1600x900", close_game=True,
                                   restore_resolution=True) as session:
+                    self.assertEqual(session.effective_size, effective)
                     session.complete(0, close=True)
                 self.api.apply_resolution.assert_called_once_with(
                     self.device, (1600, 900), self.run_info.stopped, expected=self.api.capture_target.return_value)
@@ -57,7 +61,7 @@ class GameSessionTests(unittest.TestCase):
                 self.assertEqual(self.run_info.event.call_args.args[0], "game_closed")
 
     def test_interrupted_setup_rolls_back_without_closing(self):
-        with self.assertRaises(Cancelled), self.session(auto_start=True, resolution="1280x720", close_game=True,
+        with self.assertRaises(Cancelled), self.session(auto_start=True, resolution="1600x900", close_game=True,
                                                        restore_resolution=True):
             self.run_info.stopped.return_value = True
             raise Cancelled()
@@ -74,7 +78,7 @@ class GameSessionTests(unittest.TestCase):
 
     def test_hd_restore_follows_preference_even_on_block_stop_or_retry(self):
         with patch("runtime.daily_session.windows_resolution") as display:
-            display.apply_resolution.return_value = (2560, 1440)
+            display.apply_resolution.return_value = (1920, 1080), (1600, 900)
             for restore in (False, True):
                 self.run_info.plan = Plan("queue", ("login_rewards",), resolution="1920x1080",
                                           restore_resolution=restore)
@@ -105,9 +109,36 @@ class GameSessionTests(unittest.TestCase):
             close.assert_not_called()
         self.api.close_game.assert_not_called()
 
+    def test_supported_hd_1440p_reaches_runner_without_restoring_to_the_fallback(self):
+        def execute(_args, _device, _solution, _stop, run, *, lease, prepared, expected_size):
+            run.record("login_rewards", Outcome("succeeded", "完成", "test"))
+            run.state = "succeeded"
+            return 0
+
+        window = run_android.GameWindow(1234, 2345)
+        plan = Plan("queue", ("login_rewards",), resolution="1920x1080", restore_resolution=True)
+        args = Mock(windows_start="launcher", windows_restart=False, windows_close=False)
+        with (tempfile.TemporaryDirectory() as root, redirect_stdout(StringIO()),
+              patch.object(run_android, "windows_launcher") as launcher,
+              patch.object(run_android, "windows_ready") as ready,
+              patch.object(run_android, "windows_login"),
+              patch.object(run_android, "restore_game"), patch.object(run_android, "GameMouse"),
+              patch.object(run_android, "input_allowed", return_value=True),
+              patch.object(run_android, "run_device", side_effect=execute) as run_device,
+              patch("runtime.daily_session.windows_resolution") as display):
+            launcher.acquire.return_value = window, False
+            display.apply_resolution.return_value = (2560, 1440), None
+            ready.connect_for_start.return_value.resolution = (2560, 1440)
+            ready.prepare_game.return_value = False
+            result = run_android.run_windows_daily(args, plan, Path(root), threading.Event(), lambda: False)
+            self.assertEqual(result, 0)
+            self.assertEqual(display.apply_resolution.call_args.args[:2], (window, (1920, 1080)))
+            self.assertEqual(run_device.call_args.kwargs["expected_size"], (2560, 1440))
+            display.restore_resolution.assert_not_called()
+
     def test_update_wait_failure_restores_the_still_open_hd_window(self):
         self.device = run_android.GameWindow(1234, 2345)
-        plan = Plan("queue", ("login_rewards",), resolution="1600x900", restore_resolution=True)
+        plan = Plan("queue", ("login_rewards",), resolution="1920x1080", restore_resolution=True)
         args = Mock(windows_start="launcher", windows_restart=True)
         with (tempfile.TemporaryDirectory() as root, redirect_stdout(StringIO()),
               patch.object(run_android, "windows_launcher") as launcher,
@@ -117,8 +148,8 @@ class GameSessionTests(unittest.TestCase):
               patch.object(run_android, "input_allowed", return_value=True),
               patch("runtime.daily_session.windows_resolution") as display):
             launcher.acquire.return_value = self.device, True
-            display.apply_resolution.return_value = (1280, 720)
-            ready.connect_for_start.return_value.resolution = (1600, 900)
+            display.apply_resolution.return_value = (1920, 1080), (1600, 900)
+            ready.connect_for_start.return_value.resolution = (1920, 1080)
             ready.prepare_game.return_value = True
             ready.wait_closed.return_value = False
             result = run_android.run_windows_daily(args, plan, Path(root), threading.Event(), lambda: False)
@@ -126,7 +157,7 @@ class GameSessionTests(unittest.TestCase):
             ready.wait_closed.assert_called_once()
             launcher.after_update.assert_not_called()
             display.restore_resolution.assert_called_once()
-            self.assertEqual(display.restore_resolution.call_args.args[:3], (self.device, (1280, 720), (1600, 900)))
+            self.assertEqual(display.restore_resolution.call_args.args[:3], (self.device, (1600, 900), (1920, 1080)))
 
     def test_partial_success_never_closes(self):
         self.run_info.results.clear()
@@ -135,8 +166,9 @@ class GameSessionTests(unittest.TestCase):
         self.api.close_game.assert_not_called()
 
     def test_hd_restore_failure_preserves_login_blocker(self):
-        self.run_info.plan = Plan("queue", ("login_rewards",), resolution="1600x900", restore_resolution=True)
+        self.run_info.plan = Plan("queue", ("login_rewards",), resolution="1920x1080", restore_resolution=True)
         with patch("runtime.daily_session.windows_resolution") as display:
+            display.apply_resolution.return_value = (1920, 1080), (1600, 900)
             display.restore_resolution.side_effect = Blocked("窗口暂时不可用")
             with self.assertRaisesRegex(Blocked, "网易登录.*未能恢复原分辨率"):
                 with DailyGameSession(self.run_info, self.device, windows=True):
@@ -165,6 +197,8 @@ class GameSessionTests(unittest.TestCase):
         self.assertFalse(catalog.queue(scheduled).restore_resolution)
         self.assertTrue(catalog.queue({**scheduled, "restore_resolution": True}).restore_resolution)
         with self.assertRaises(ValueError):
+            catalog.queue(scheduled, platform="windows")
+        with self.assertRaises(ValueError):
             catalog.queue({"tasks": ["login_rewards"], "restore_resolution": True})
         with self.assertRaises(ValueError):
             catalog.queue({"tasks": ["login_rewards"], "auto_start": True, "resolution": "2560x1440"})
@@ -183,7 +217,7 @@ class GameSessionTests(unittest.TestCase):
             self.assertTrue(args.close_game and args.restore_resolution)
         windows = daily + "--platform windows --windows-start launcher --windows-close "
         self.assertIsNone(parse(windows).resolution)
-        for size in ("1280x720", "1600x900", "1920x1080", "2560x1440"):
+        for size in ("1280x720", "1920x1080", "2560x1440"):
             args = parse(windows + f"--resolution {size} --restore-resolution")
             self.assertEqual(args.resolution, size)
             self.assertTrue(args.restore_resolution)
@@ -192,7 +226,7 @@ class GameSessionTests(unittest.TestCase):
                         daily + "--auto-start --restore-resolution",
                         daily + "--close-game --restore-resolution", daily + "--schedule x --close-game",
                         daily + "--auto-start --resolution 2560x1440", windows + "--resolution 3840x2160",
-                        windows + "--close-game"):
+                        windows + "--resolution 1600x900", windows + "--close-game"):
             with self.subTest(invalid=invalid), self.assertRaises(SystemExit):
                 parse(invalid)
 
@@ -203,7 +237,7 @@ class AndroidSessionTests(unittest.TestCase):
         self.stopped = Mock(return_value=False)
         self.override = ""
         self.rotation = 0
-        self.physical = "1280x720"
+        self.physical = "1536x864"
         self.identity = "1234"
         self.user = "10"
         self.writes = []
@@ -238,26 +272,39 @@ class AndroidSessionTests(unittest.TestCase):
             return b"Package [com.netease.yzs]\n User 10: installed=true stopped=true"
         self.fail(f"Unexpected ADB command {cmd}")
 
+    def test_supported_android_sizes_are_preserved_without_wm_writes(self):
+        for width, height in ((1280, 720), (1600, 900), (1920, 1080)):
+            with self.subTest(width=width):
+                self.override = f"{width}x{height}"
+                fallback = (1280, 720) if width != 1280 else (1920, 1080)
+                result = android_session.apply_resolution(self.device, fallback, self.stopped)
+                self.assertEqual(result, ((width, height), None))
+                self.assertEqual(self.writes, [])
+
     def test_restore_physical_or_previous_override(self):
-        for previous, size, write in (("", (1600, 900), "1600x900"), ("1920x1080", (1600, 900), "1600x900"),
-                                      ("1600x900", (1280, 720), "reset"), ("2560x1440", (1920, 1080), "1920x1080")):
+        for physical, previous, size, write in (("1536x864", "", (1600, 900), "1600x900"),
+                                                ("1280x720", "1536x864", (1280, 720), "reset"),
+                                                ("1280x720", "2560x1440", (1920, 1080), "1920x1080")):
             with self.subTest(previous=previous, size=size):
+                self.physical = physical
                 self.override = previous
                 self.writes.clear()
-                before = android_session.apply_resolution(self.device, size, self.stopped)
-                self.assertIsNone(android_session.apply_resolution(self.device, size, self.stopped))
+                effective, before = android_session.apply_resolution(self.device, size, self.stopped)
+                self.assertEqual(effective, size)
+                self.assertEqual(android_session.apply_resolution(self.device, size, self.stopped), (size, None))
                 android_session.restore_resolution(self.device, before, size, self.stopped)
                 self.assertEqual(self.writes, [write, previous or "reset"])
         with self.assertRaises(Blocked):
             android_session.apply_resolution(self.device, (2560, 1440), self.stopped)
 
     def test_mumu_rotated_display_uses_natural_axes_only_for_wm(self):
-        self.physical = "720x1280"
-        for self.rotation, previous in ((1, ""), (3, "900x1600")):
+        self.physical = "864x1536"
+        for self.rotation, previous in ((1, ""), (3, "1440x2560")):
             self.override = previous
             self.writes.clear()
-            before = android_session.apply_resolution(self.device, (1920, 1080), self.stopped)
-            self.assertIsNone(android_session.apply_resolution(self.device, (1920, 1080), self.stopped))
+            effective, before = android_session.apply_resolution(self.device, (1920, 1080), self.stopped)
+            self.assertEqual(effective, (1920, 1080))
+            self.assertEqual(android_session.apply_resolution(self.device, (1280, 720), self.stopped), (effective, None))
             android_session.restore_resolution(self.device, before, (1920, 1080), self.stopped)
             self.assertEqual(self.writes, ["1080x1920", previous or "reset"])
 
@@ -267,7 +314,7 @@ class AndroidSessionTests(unittest.TestCase):
         self.assertEqual(self.writes, ["1600x900", "reset"])
 
     def test_do_not_overwrite_newer_resolution(self):
-        before = android_session.apply_resolution(self.device, (1600, 900), self.stopped)
+        _, before = android_session.apply_resolution(self.device, (1600, 900), self.stopped)
         self.override = "1920x1080"
         with self.assertRaises(Blocked):
             android_session.restore_resolution(self.device, before, (1600, 900), self.stopped)

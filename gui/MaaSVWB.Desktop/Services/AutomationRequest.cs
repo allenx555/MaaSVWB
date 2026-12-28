@@ -111,7 +111,7 @@ public abstract record AutomationRequest
                 if (queue.Resolution is not null)
                 {
                     if (target.WindowsHd ? target.Startup is null : !queue.AutoStart)
-                        throw new ArgumentException("指定分辨率需要启用自动启动。");
+                        throw new ArgumentException("自动调整分辨率需要启用自动启动。");
                     args.AddRange(["--resolution", queue.Resolution]);
                 }
                 if (queue.CloseGame && target.Startup?.Close != true) args.Add("--close-game");

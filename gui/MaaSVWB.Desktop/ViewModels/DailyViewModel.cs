@@ -170,6 +170,9 @@ public sealed partial class DailyViewModel : ViewModelBase
 
     internal bool LoadQueue(DailyQueue queue, string[]? order = null, string[]? inactive = null, bool tasksOnly = false)
     {
+        // Older HD lists allowed 1600x900. Migrate only the saved size before validating the queue.
+        if (!Android && queue.Resolution == "1600x900")
+            queue = queue with { Resolution = DailyQueue.HdDefault };
         // Keep old policies as placeholders until the user explicitly chooses a current option.
         var strategy = RefreshStrategies.FirstOrDefault(s => s.Id == queue.RefreshStrategy) ?? queue.RefreshStrategy switch
         {

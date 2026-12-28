@@ -114,8 +114,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--android-mumu-index", type=int, help="安卓日常专用 MuMu 实例编号")
     parser.add_argument("--emulator-timeout", type=int, help="等待 MuMu 和 ADB 就绪的秒数（默认 120）")
     parser.add_argument("--close-emulator", action="store_true", help="成功关闭游戏后仅关闭本轮启动的 MuMu")
-    parser.add_argument("--resolution", choices=WINDOWS_RESOLUTIONS,
-                        help="自动启动时设置游戏显示尺寸，2560x1440 仅用于 Windows 高清版")
+    parser.add_argument("--resolution", choices=sorted(set(RESOLUTIONS) | set(WINDOWS_RESOLUTIONS)),
+                        help="自动启动时仅在尺寸不受支持时调整，1600x900 限安卓，2560x1440 限高清版")
     parser.add_argument("--close-game", action="store_true", help="日常全部成功后关闭所选游戏")
     parser.add_argument("--restore-resolution", action="store_true", help="日常结束时恢复本轮调整前的游戏尺寸")
     mode.add_argument("--plan-only", type=Path, help="使用现有 OCR 回放文件推演日常，不连接设备")
@@ -160,6 +160,8 @@ def parse_args() -> argparse.Namespace:
     args.platform = args.platform or "android"
     args.task = args.task or "puzzle"
     windows = args.platform == "windows"
+    if windows and args.resolution is not None and args.resolution not in WINDOWS_RESOLUTIONS:
+        parser.error("1600x900 仅用于安卓模拟器")
     if not windows and args.resolution is not None and args.resolution not in RESOLUTIONS:
         parser.error("2560x1440 仅用于 Windows 高清版")
     allowed = {"platform", "task"}
@@ -505,7 +507,7 @@ def main() -> int:
             else:
                 plan = catalog.queue(schedule.queue) if schedule.queue is not None else catalog.resolve(schedule.preset)
             if plan.resolution and not plan.auto_start:
-                raise ValueError("安卓计划指定分辨率需要启用自动启动")
+                raise ValueError("安卓计划自动调整分辨率需要启用自动启动")
             return run_scheduled(args, schedule, plan)
         if args.preset is not None:
             plan = catalog.resolve(args.preset)
@@ -620,8 +622,8 @@ def run_windows_daily(args: argparse.Namespace, plan: Plan, folder: Path, stop_e
                         login.enter(window)
                         with DailyGameSession(run, window, windows=True) as session:
                             controller = windows_ready.connect_for_start(window, stopped, for_input=True)
-                            if session.requested and controller.resolution != session.requested:
-                                raise Blocked("高清版实际截图与指定分辨率不一致，未操作游戏。")
+                            if session.effective_size and controller.resolution != session.effective_size:
+                                raise Blocked("高清版截图与已确认的窗口尺寸不一致，未操作游戏。")
                             run.event("window_state", "已连接高清版游戏窗口", state="connected",
                                       hwnd=window.hwnd, pid=window.pid)
                             mouse = GameMouse(window, controller, stopped)
@@ -632,7 +634,8 @@ def run_windows_daily(args: argparse.Namespace, plan: Plan, folder: Path, stop_e
                                 login_platform=args.windows_login_platform or "current")
                             if not restarting:
                                 windows_launcher.check_stop(stopped)
-                                code = run_device(args, window, None, stop_event, run, lease=lease, prepared=controller)
+                                code = run_device(args, window, None, stop_event, run, lease=lease, prepared=controller,
+                                                  expected_size=session.effective_size)
                                 session.complete(code, close=started if args.windows_close else plan.close_game)
                                 return run.finish(code == 0, cancelled=code == 130)
                             if attempt or not windows_ready.wait_closed(window, stopped):
@@ -719,7 +722,7 @@ def run_daily_device(args: argparse.Namespace, device, solution_id: str | None, 
         except (RuntimeError, OSError, subprocess.SubprocessError) as error:
             raise Transient("模拟器连接或启动失败") from error
     with DailyGameSession(run, device, windows=windows) as session:
-        code = run_device(args, device, solution_id, stop_event, run, lease=lease)
+        code = run_device(args, device, solution_id, stop_event, run, lease=lease, expected_size=session.effective_size)
         if emulator is not None and code == 0 and run.state == "succeeded" and run.plan.close_game:
             emulator.verify()
         session.complete(code, close=run.plan.close_game)
@@ -729,7 +732,8 @@ def run_daily_device(args: argparse.Namespace, device, solution_id: str | None, 
 
 
 def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_event: threading.Event,
-               run: RoutineRunner | None, *, lease: DeviceLease | None = None, prepared=None) -> int:
+               run: RoutineRunner | None, *, lease: DeviceLease | None = None, prepared=None,
+               expected_size: tuple[int, int] | None = None) -> int:
     if args.execute and (lease is None or not lease.matches(str(device.address))):
         raise Blocked("当前任务未持有目标设备锁")
     print(f"连接设备: {device.name} ({device.address})")
@@ -772,13 +776,13 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
         print("只读连接测试完成。")
         return 0
 
-    if run and run.plan.resolution and controller.resolution != tuple(map(int, run.plan.resolution.split("x"))):
-        raise Blocked("游戏实际截图与指定分辨率不一致，请核对设备或窗口设置。")
+    if run and run.plan.resolution and (expected_size is None or controller.resolution != expected_size):
+        raise Blocked("游戏实际截图与已确认的显示尺寸不一致，请核对设备或窗口设置。")
     if screenshot_size != REFERENCE_RESOLUTION:
         if window is not None:
             raise RuntimeError(f"高清版截图缩放后为 {screenshot_size}，应为 1280×720。请将游戏客户区调整为 16:9。")
         if run:
-            raise Blocked("日常仅支持 1280×720 横屏")
+            raise Blocked("日常截图缩放后应为 1280×720，请检查游戏画面是否为 16:9 横屏。")
         raise RuntimeError(
             "当前 Maa 截图为 "
             f"{screenshot_size[0]}x{screenshot_size[1]}，必须将模拟器设为 1280x720 后再执行"

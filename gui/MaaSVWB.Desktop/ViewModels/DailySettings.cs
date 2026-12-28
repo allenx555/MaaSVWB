@@ -108,9 +108,9 @@ public sealed partial class DailyViewModel
         set { if (Resolutions.Contains(value) && SetProperty(ref _resolution, value)) EndOptionsChanged(); }
     }
     public bool UseResolution => AutoStart && SpecifyResolution;
-    public string ResolutionHint => Android
-        ? "调整模拟器内游戏所在显示屏的尺寸。"
-        : "仅调整高清版游戏窗口的客户区，不更改桌面分辨率。";
+    public string ResolutionHint =>
+        $"当前分辨率为 {string.Join("、", Resolutions).Replace('x', '×')} 时保持不变，其他尺寸才调整为所选分辨率。" +
+        (Android ? "仅调整模拟器内游戏所在的显示屏。" : "仅调整游戏窗口客户区，桌面分辨率不变。");
     public bool CloseGame
     {
         get => _closeGame;
@@ -211,7 +211,7 @@ public sealed partial class DailyViewModel
     }
 
     public string LaunchSummary => !AutoStart ? "手动进入游戏主页" :
-        $"{(StartEmulator ? $"MuMu 实例 {EmulatorIndex}" : LaunchMode.Title)} · {(UseResolution ? Resolution : "继续当前账号登录")}";
+        $"{(StartEmulator ? $"MuMu 实例 {EmulatorIndex}" : LaunchMode.Title)} · {(UseResolution ? $"不支持时改为 {Resolution}" : "继续当前账号登录")}";
     public string LaunchHint => LaunchMode.Id switch
     {
         -1 => StartEmulator ? "优先复用已启动的实例，确认所选设备就绪后启动游戏。" : Emulator.Description,

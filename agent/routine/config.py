@@ -12,7 +12,7 @@ REFRESH_OPTIONS = ("random_only", "low_coins", "never")
 # Saved queues and schedules keep their original behavior until explicitly edited.
 REFRESH_STRATEGIES = (*REFRESH_OPTIONS, "random_then_win", "random_then_low")
 RESOLUTIONS = ("1280x720", "1600x900", "1920x1080")
-WINDOWS_RESOLUTIONS = (*RESOLUTIONS, "2560x1440")
+WINDOWS_RESOLUTIONS = ("1280x720", "1920x1080", "2560x1440")
 RETIRED_TASKS = ("park_scan", "bingo_reminder", "event_reminder")
 
 

@@ -158,16 +158,16 @@ def _rollback(user: ctypes.WinDLL, window: hd.GameWindow, before: _Geometry, req
         time.sleep(0.1)
 
 
-def apply_resolution(window: hd.GameWindow, size: Size, stopped: Stop) -> Size | None:
-    """Return the previous client size only after confirming a real change."""
+def apply_resolution(window: hd.GameWindow, size: Size, stopped: Stop) -> tuple[Size, Size | None]:
+    """Return the effective size and, only for a confirmed change, the original size."""
     _check_stop(stopped)
     if size not in SUPPORTED or any(type(n) is not int for n in size):
-        raise Blocked("高清版仅支持 1280×720、1600×900、1920×1080 或 2560×1440。")
+        raise Blocked("高清版仅支持 1280×720、1920×1080 或 2560×1440。")
     with _physical_pixels() as user:
         before = _measure(user, window, stopped)
-        if before.client == size:
-            _confirm(user, window, size, stopped)
-            return None
+        if before.client in SUPPORTED:
+            _confirm(user, window, before.client, stopped)
+            return before.client, None
         _request(user, window, before, size, stopped)
         try:
             _confirm(user, window, size, stopped)
@@ -177,7 +177,7 @@ def apply_resolution(window: hd.GameWindow, size: Size, stopped: Stop) -> Size |
             except Exception as exc:
                 logging.warning("未能确认高清版原始窗口尺寸已恢复：%s", exc)
             raise
-        return before.client
+        return size, before.client
 
 
 def restore_resolution(window: hd.GameWindow, original: Size | None, requested: Size, stopped: Stop) -> None:

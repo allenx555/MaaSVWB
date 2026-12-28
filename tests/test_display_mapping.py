@@ -150,9 +150,11 @@ class WindowGeometryTests(unittest.TestCase):
         for dpi in (96, 120, 144, 192):
             for size in sizing.SUPPORTED:
                 with self.subTest(dpi=dpi, size=size):
+                    self.client = (1600, 900)
                     self.user.GetDpiForWindow.return_value = dpi
                     self.border = dpi // 6, dpi * 5 // 12
-                    original = sizing.apply_resolution(self.window, size, self.stopped)
+                    actual, original = sizing.apply_resolution(self.window, size, self.stopped)
+                    self.assertEqual((actual, original), (size, (1600, 900)))
                     self.assertEqual(self.client, size)
                     controller = Mock(resolution=size, cached_image=image)
                     self.assertEqual(sizing.verify_input_area(self.window, controller, self.stopped), size)
@@ -162,34 +164,34 @@ class WindowGeometryTests(unittest.TestCase):
                     self.user.GetDpiForWindow.return_value = 144
                     self.border = (24, 60)
                     sizing.restore_resolution(self.window, original, size, self.stopped)
-                    self.assertEqual(self.client, (2560, 1440))
+                    self.assertEqual(self.client, (1600, 900))
                     controller.resolution = self.client
                     self.assertEqual(sizing.verify_input_area(self.window, controller, self.stopped), self.client)
                     self.origin = (-1920, -100)
         with self.assertRaises(Blocked):
             sizing.apply_resolution(self.window, (3840, 2160), self.stopped)
 
-    def test_resize_from_hd_default_to_1440p_and_restore(self):
-        self.client = (1920, 1080)
+    def test_supported_hd_client_is_never_resized_even_with_a_different_fallback(self):
         self.user.GetDpiForWindow.return_value = 144
         self.border = (22, 56)
-        target = (2560, 1440)
-        original = sizing.apply_resolution(self.window, target, self.stopped)
-        self.assertEqual(original, (1920, 1080))
-        self.assertEqual(self.client, target)
-        self.assertIsNone(sizing.apply_resolution(self.window, target, self.stopped))
-        self.user.SetWindowPos.assert_called_once()
-        sizing.restore_resolution(self.window, original, target, self.stopped)
-        self.assertEqual(self.client, (1920, 1080))
+        self.assertEqual(sizing.SUPPORTED, ((1280, 720), (1920, 1080), (2560, 1440)))
+        for current in sizing.SUPPORTED:
+            for fallback in sizing.SUPPORTED:
+                with self.subTest(current=current, fallback=fallback):
+                    self.client = current
+                    self.assertEqual(sizing.apply_resolution(self.window, fallback, self.stopped), (current, None))
+                    self.assertEqual(self.client, current)
+        self.user.SetWindowPos.assert_not_called()
 
     def test_minimized_or_changing_window_never_resized(self):
+        self.client = (1600, 900)
         self.user.IsIconic.return_value = True
         with self.assertRaises(Blocked):
-            sizing.apply_resolution(self.window, (1600, 900), self.stopped)
+            sizing.apply_resolution(self.window, (1920, 1080), self.stopped)
         self.user.IsIconic.return_value = False
         self.user.GetDpiForWindow.side_effect = [96, 120]
         with self.assertRaises(Blocked):
-            sizing.apply_resolution(self.window, (1600, 900), self.stopped)
+            sizing.apply_resolution(self.window, (1920, 1080), self.stopped)
         self.user.SetWindowPos.assert_not_called()
 
     def test_resize_during_task_revokes_input_and_preserves_new_size(self):
@@ -204,7 +206,7 @@ class WindowGeometryTests(unittest.TestCase):
             stop.assert_called_once()
         self.assertTrue(stopped.is_set() and lease.revoked)
         with self.assertRaises(Blocked):
-            sizing.restore_resolution(self.window, (1280, 720), (1600, 900), self.stopped)
+            sizing.restore_resolution(self.window, (1600, 900), (2560, 1440), self.stopped)
         self.user.SetWindowPos.assert_not_called()
 
     def test_changed_client_is_not_owned_even_if_outer_size_matches(self):

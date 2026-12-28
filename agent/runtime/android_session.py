@@ -7,6 +7,7 @@ import re
 import subprocess
 import time
 
+from routine.config import RESOLUTIONS as ANDROID_RESOLUTIONS
 from routine.device import Blocked, Cancelled
 from runtime.game_display import _adb, locate_display
 
@@ -14,7 +15,7 @@ from runtime.game_display import _adb, locate_display
 Size = tuple[int, int]
 Stop = Callable[[], bool]
 PACKAGE = "com.netease.yzs"
-RESOLUTIONS = ((1280, 720), (1600, 900), (1920, 1080))
+RESOLUTIONS = tuple((int(w), int(h)) for w, h in (size.split("x") for size in ANDROID_RESOLUTIONS))
 
 
 @dataclass(frozen=True)
@@ -136,15 +137,16 @@ def capture_target(device, stopped: Stop) -> _Target:
     return target
 
 
-def apply_resolution(device, size: Size, stopped: Stop, *, expected: _Target | None = None) -> Resolution | None:
-    """Called after ensure_game and before creating the screenshot controller."""
+def apply_resolution(device, size: Size, stopped: Stop, *,
+                     expected: _Target | None = None) -> tuple[Size, Resolution | None]:
+    """Keep a supported display intact and remember only overrides we applied."""
     if size not in RESOLUTIONS or any(type(n) is not int for n in size):
         raise Blocked("请选择 1280×720、1600×900 或 1920×1080")
     target, real = _game(device, stopped)
     if expected is not None and target != expected:
         raise Blocked("游戏所在设备、用户或显示屏已变化，未修改分辨率")
-    if real == size:
-        return None
+    if real is not None and real in RESOLUTIONS:
+        return real, None
     # Some older builds silently ignore an extra argument and change display 0.
     help_text = _shell(device, stopped, "wm", "help")
     if not re.search(r"(?m)^[ \t]*size\s+[^\n]*\[-d DISPLAY_ID\]", help_text):
@@ -161,7 +163,7 @@ def apply_resolution(device, size: Size, stopped: Stop, *, expected: _Target | N
         if _read_size(device, target, stopped) != (physical, desired):
             raise Blocked("模拟器未应用所选分辨率")
         _verify(device, target, size, stopped)
-        return original
+        return size, original
     except (Blocked, Cancelled, KeyboardInterrupt):
         # A stop or lost ADB response can arrive after Android has already applied the size.
         restore_resolution(device, original, size, lambda: False)

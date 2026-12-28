@@ -127,7 +127,7 @@ internal static partial class Program
         view = Open();
         view.AutoStart = true;
         Check(view.Snapshot() is { Resolution: "1920x1080", RestoreResolution: true, CloseGame: false }
-            && view.Resolutions.SequenceEqual(["1280x720", "1600x900", "1920x1080", "2560x1440"]),
+            && view.Resolutions.SequenceEqual(["1280x720", "1920x1080", "2560x1440"]),
             "The default HD size was lost while saving a manual list");
         view.Resolution = "2560x1440";
         view = Open();
@@ -156,14 +156,28 @@ internal static partial class Program
         Check(!off.Snapshot().RestoreResolution, "Disabling the resize reset the restore preference");
         // A pre-upgrade list lacks the preference and omitted false in its execution queue.
         var legacy = new { Order = queue.Tasks, Queue = queue with { RestoreResolution = false, CloseGame = true } };
-        File.WriteAllText(Path.Combine(fixture.Root, "windows", "daily-queue.json"),
-            JsonSerializer.Serialize(legacy, DailyEvent.Json));
+        var path = Path.Combine(fixture.Root, "windows", "daily-queue.json");
+        File.WriteAllText(path, JsonSerializer.Serialize(legacy, DailyEvent.Json));
         var upgraded = Open();
         Check(!upgraded.ExitAssistant && upgraded.Snapshot() is { Resolution: "2560x1440", RestoreResolution: true, CloseGame: true },
             "Existing HD lists did not receive the checked default");
+        var oldSize = legacy.Queue with { Tasks = ["free_pass", "login_rewards"], Resolution = "1600x900" };
+        var saved = new DailyListState(oldSize.Tasks, oldSize, PreferredResolution: "1600x900",
+            PreferredRestoreResolution: false);
+        var original = JsonSerializer.Serialize(saved, DailyEvent.Json);
+        File.WriteAllText(path, original);
+        var migrated = Open();
+        Check(migrated.RestoredList && migrated.Snapshot() is
+            { Tasks: ["free_pass", "login_rewards"], Resolution: "1920x1080", CloseGame: true, RestoreResolution: false }
+            && File.ReadAllText(path) == original, "HD size migration changed saved tasks, flags or the original file");
+        File.WriteAllText(path, JsonSerializer.Serialize(saved with { Queue = oldSize with { Resolution = null } },
+            DailyEvent.Json));
+        var disabled = Open();
+        Check(!disabled.SpecifyResolution && disabled.Resolution == "1920x1080" && disabled.Snapshot().Resolution is null,
+            "Migrating an inactive HD size enabled automatic resizing");
         var android = Open(false);
         Check(!android.SpecifyResolution && android.Resolution == "1280x720"
-            && !android.Resolutions.Contains("2560x1440"), "HD options leaked into Android");
+            && android.Resolutions.SequenceEqual(["1280x720", "1600x900", "1920x1080"]), "HD options leaked into Android");
     }
 
     private static void DailyFinishAndExport()
@@ -192,7 +206,9 @@ internal static partial class Program
         Check(android.Contains("--auto-start") && android.Contains("--close-game") && android.Contains("--restore-resolution")
             && android.Contains("--resolution") && android[android.IndexOf("--resolution") + 1] == queue.Resolution
             && !android.Contains("--exit-assistant"), "Android finish options were routed incorrectly");
-        var hd = request.BuildArguments(new(WindowsHd: true, Startup: new("launcher", "", Close: true)), "stop");
+        Check(!queue.Valid(windowsHd: true), "The Android-only 1600x900 fallback was accepted for HD");
+        var hdRequest = request with { DailyQueue = queue with { Resolution = DailyQueue.HdDefault, Emulator = null } };
+        var hd = hdRequest.BuildArguments(new(WindowsHd: true, Startup: new("launcher", "", Close: true)), "stop");
         Check(hd.Contains("--windows-close") && !hd.Contains("--close-game") && !hd.Contains("--auto-start")
             && hd.Contains("--restore-resolution"), "Close-only-new was widened or Android flags leaked");
 
