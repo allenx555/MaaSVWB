@@ -24,6 +24,7 @@ public partial class App : Application
                 desktop.MainWindow.Opened += async (_, _) =>
                     await viewModel.LaunchWindowsAsync(new("launcher",
                         Foreground: desktop.Args?.Contains("--launcher-foreground") == true));
+            viewModel.ExitRequested += () => desktop.Shutdown();
             desktop.Exit += (_, _) => viewModel.Dispose();
         }
 

@@ -44,6 +44,11 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         DungeonRunCommand = new AsyncCommand(RunDungeonAsync, () => !IsBusy);
         StopCommand = new RelayCommand(Stop, () => IsBusy);
         Daily = CreateDailyView();
+        Activity = new ActivityViewModel(Daily, _catalogRoot);
+        Startup.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(Startup.Selected) && WindowsHd) Daily.LaunchChanged();
+        };
         SaveSettingsCommand = new RelayCommand(SaveSettings);
         ClearLogCommand = new RelayCommand(() => LogText = string.Empty);
         Tracker = new TrackerViewModel(_catalogRoot, settings.TrackerDeckCode,
@@ -87,6 +92,8 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     public TaskTabViewModel Puzzle { get; }
 
     public DailyViewModel Daily { get; private set; }
+    public ActivityViewModel Activity { get; }
+    public event Action? ExitRequested;
 
     private (string Root, string Runner) Runtime => ProjectLocator.ActiveRuntime(_catalogRoot, ProjectRoot, PythonPath);
 
@@ -95,7 +102,26 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         {
             var runtime = Runtime;
             return new ScheduleTarget(runtime.Root, runtime.Runner, AdbPath, DeviceSerial);
-        });
+        }, startup: Startup, switchPlatform: _windowsProfile ? null : SwitchDailyPlatform,
+            saveStartup: SaveDailyStartup);
+
+    private void SwitchDailyPlatform(bool windows)
+    {
+        PlatformIndex = windows ? 1 : 0;
+        Daily.Configure(null, startup: true);
+        if (!windows) Daily.AutoStart = true;
+    }
+
+    private void SaveDailyStartup()
+    {
+        var settings = SettingsStore.Load(_windowsProfile);
+        (settings.ProjectRoot, settings.PythonPath) =
+            ProjectLocator.RuntimeForSettings(settings.ProjectRoot, settings.PythonPath);
+        settings.WindowsHd = WindowsHd;
+        Startup.SaveTo(settings);
+        SettingsStore.Save(settings, _windowsProfile);
+        StatusText = "启动设置已保存";
+    }
 
     public TaskTabViewModel Tutorial { get; }
 
@@ -120,6 +146,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         {
             if (!CanChangePlatform || value is not (0 or 1) || !SetProperty(ref _platformIndex, value)) return;
             Daily = CreateDailyView();
+            Activity.ChangePlatform(Daily);
             OnPropertyChanged(nameof(Daily));
             OnPropertyChanged(nameof(WindowsHd));
             OnPropertyChanged(nameof(WindowTitle));
@@ -131,7 +158,31 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     public GameWindow? SelectedWindow
     {
         get => _selectedWindow;
-        set => SetProperty(ref _selectedWindow, value);
+        set
+        {
+            if (SetProperty(ref _selectedWindow, value) && WindowsHd) ResetConnection();
+        }
+    }
+
+    private string _connectionStatus = "未连接";
+    private bool _connectionVerified;
+    public string ConnectionStatus
+    {
+        get => _connectionStatus;
+        private set => SetProperty(ref _connectionStatus, value);
+    }
+    public bool ConnectionVerified
+    {
+        get => _connectionVerified;
+        private set => SetProperty(ref _connectionVerified, value);
+    }
+
+    // Discovery alone does not establish that we can capture the selected game.
+    private void ResetConnection(string? status = null)
+    {
+        ConnectionVerified = false;
+        ConnectionStatus = status ?? ((WindowsHd ? SelectedWindow is not null : SelectedDevice is not null)
+            ? "已选择 · 未测试" : "未连接");
     }
 
     public TrackerViewModel Tracker { get; }
@@ -151,7 +202,10 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     public string AdbPath
     {
         get => _adbPath;
-        set => SetProperty(ref _adbPath, value);
+        set
+        {
+            if (SetProperty(ref _adbPath, value) && !WindowsHd) ResetConnection();
+        }
     }
 
     public string DeviceSerial
@@ -160,7 +214,10 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         set
         {
             if (SetProperty(ref _deviceSerial, value ?? string.Empty))
+            {
                 OnPropertyChanged(nameof(SelectedDevice));
+                if (!WindowsHd) ResetConnection();
+            }
         }
     }
 
@@ -194,7 +251,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     }
 
     public string DungeonBattleCountText =>
-        $"目标完成 {DungeonBattleCount} 场胜利；失败不会计入战斗次数";
+        $"目标 {DungeonBattleCount} 胜 · 失败不计入胜场";
 
     public string DungeonRecommendedDeckCode =>
         "2.5.e3ls.e3ls.e3ls.d6jm.d6jm.d6jm.fPCm.fPCm.fPCm.eSAM.eSAM.eSAM." +
@@ -292,12 +349,14 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
     {
         if (IsBusy) return;
         IsBusy = true;
+        ResetConnection("正在查找…");
         try
         {
             if (WindowsHd)
             {
                 StatusText = "正在查找高清版…";
                 await RefreshWindowsAsync();
+                ResetConnection(Windows.Count > 1 && SelectedWindow is null ? "请选择窗口" : null);
                 StatusText = Windows.Count == 0 ? (Startup.CanLaunchGame ? "等待启动高清版" : "未发现高清版")
                     : $"已发现 {Windows.Count} 个高清版窗口";
                 AppendLog(Windows.Count == 0
@@ -315,6 +374,8 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             }
             if (selected is not null) DeviceSerial = selected;
             OnPropertyChanged(nameof(SelectedDevice));
+            ResetConnection(selected is not null ? null :
+                !string.IsNullOrWhiteSpace(DeviceSerial) ? "设备离线" : devices.Count == 0 ? "未发现设备" : "请选择设备");
             StatusText = selected is not null ? $"已选择 {selected}"
                 : !string.IsNullOrWhiteSpace(DeviceSerial) ? $"原设备 {DeviceSerial} 已离线，请重新连接或选择设备"
                 : devices.Count == 0 ? "未发现设备" : $"发现 {devices.Count} 台设备，请选择";
@@ -325,6 +386,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         catch (Exception exception)
         {
             StatusText = "设备发现失败";
+            ResetConnection(StatusText);
             AppendLog($"[错误] {exception.Message}");
         }
         finally
@@ -392,19 +454,23 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
         if (IsBusy) return;
         var execute = request.IsExecution;
         var category = (request as AutomationRequest.Execute)?.Category;
+        var exitAfterClose = request is AutomationRequest.Execute { Category: "daily", DailyQueue.CloseGame: true }
+            && Daily.ExitAssistant;
         var startup = WindowsHd && category == "daily" ? Startup.ForDaily() : null;
+        if (startup is { Close: true } && request is AutomationRequest.Execute { DailyQueue.CloseGame: false })
+            startup = startup with { Close = false };
         if (!WindowsHd && execute && string.IsNullOrWhiteSpace(DeviceSerial))
         {
-            if (category == "daily") Daily.End(-1, false);
             StatusText = "请先选择安卓设备。";
             AppendLog(StatusText);
+            if (category == "daily") Daily.End(-1, false);
             return;
         }
         if (WindowsHd && SelectedWindow is null && ((execute && startup is null) || Windows.Count != 0))
         {
-            if (category == "daily") Daily.End(-1, false);
             StatusText = Windows.Count == 0 ? "请刷新窗口" : "请选择高清版窗口";
             AppendLog(StatusText);
+            if (category == "daily") Daily.End(-1, false);
             return;
         }
 
@@ -417,6 +483,7 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             _automation.TrackerUpdated += OnTrackerUpdated;
         }
         IsBusy = true;
+        if (!execute) ResetConnection("正在测试…");
         StatusText = execute ? $"正在执行：{displayName}" : "正在测试连接";
         AppendLog(string.Empty);
         AppendLog($"[{DateTime.Now:HH:mm:ss}] {(execute ? "开始任务" : "连接测试")}：{displayName}");
@@ -433,7 +500,16 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
                 var stopped = _automation.WasStopped;
                 StatusText = Daily.End(exitCode, stopped);
                 AppendLog(StatusText);
-                if (startup is not null && !stopped)
+                if (exitAfterClose && Daily.CanExitAfterRun(exitCode, stopped))
+                {
+                    // Complete the result/history writes and unwind the busy state before desktop shutdown.
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (Activity.Exporting) AppendLog("日志正在导出，已保留助手窗口。");
+                        else if (!IsBusy) ExitRequested?.Invoke();
+                    });
+                }
+                else if (WindowsHd && (startup is not null || Daily.GameClosed) && !stopped)
                 {
                     try { await RefreshWindowsAsync(); }
                     catch (Exception error) { AppendLog($"刷新高清版窗口失败：{error.Message}"); }
@@ -442,17 +518,28 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
             }
             if (_automation.WasStopped || exitCode == 130)
             {
+                if (!execute) ResetConnection("测试已停止");
                 StatusText = "任务已停止";
                 AppendLog("任务已停止。");
                 return;
             }
-            StatusText = exitCode == 0 ? (execute ? "执行完成" : probe ?? "连接成功") : $"执行失败（退出码 {exitCode}）";
+            if (!execute)
+            {
+                ConnectionVerified = exitCode == 0;
+                ConnectionStatus = !ConnectionVerified ? "连接失败" :
+                    WindowsHd && SelectedWindow is null ? "启动器测试通过" : "连接测试通过";
+                StatusText = ConnectionVerified ? probe ?? ConnectionStatus : $"连接失败（退出码 {exitCode}）";
+                AppendLog(ConnectionVerified ? ConnectionStatus : $"[错误] {StatusText}");
+                return;
+            }
+            StatusText = exitCode == 0 ? "执行完成" : $"执行失败（退出码 {exitCode}）";
             AppendLog(exitCode == 0 ? "任务正常结束。" : $"[错误] 进程退出码：{exitCode}");
         }
         catch (Exception exception)
         {
-            StatusText = category == "daily" ? Daily.End(-1, false) : "执行失败";
             AppendLog($"[错误] {exception.Message}");
+            if (!execute) ResetConnection("连接失败");
+            StatusText = category == "daily" ? Daily.End(-1, false) : execute ? "执行失败" : ConnectionStatus;
         }
         finally
         {
@@ -514,8 +601,12 @@ public sealed class MainWindowViewModel : ViewModelBase, IDisposable
 
     private void AppendLog(string line)
     {
+        var time = DateTimeOffset.Now;
+        var daily = Daily;
+        daily.RecordLog(line);
         Dispatcher.UIThread.Post(() =>
         {
+            if (Daily == daily) Activity.Append(time, line);
             LogText += string.IsNullOrEmpty(line) ? Environment.NewLine : line + Environment.NewLine;
         });
     }

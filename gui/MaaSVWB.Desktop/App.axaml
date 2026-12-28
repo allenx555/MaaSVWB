@@ -1,69 +1,141 @@
 <Application
     x:Class="MaaSVWB.Desktop.App"
     xmlns="https://github.com/avaloniaui"
+    RequestedThemeVariant="Light"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Application.Resources>
+    <SolidColorBrush x:Key="SvAccentBrush" Color="#2464BC" />
+    <SolidColorBrush x:Key="SvAccentStrongBrush" Color="#184F9A" />
+    <SolidColorBrush x:Key="SvAccentLightBrush" Color="#EAF3FF" />
+    <SolidColorBrush x:Key="SvBorderBrush" Color="#E1E6EA" />
+    <SolidColorBrush x:Key="SvDividerBrush" Color="#EDF0F3" />
+    <SolidColorBrush x:Key="SvLogBackgroundBrush" Color="#132239" />
+    <SolidColorBrush x:Key="SvLogTextBrush" Color="#DFEAFC" />
+    <SolidColorBrush x:Key="SvWarningBrush" Color="#97610B" />
+  </Application.Resources>
   <Application.Styles>
-    <FluentTheme />
+    <FluentTheme>
+      <FluentTheme.Palettes>
+        <ColorPaletteResources x:Key="Light" Accent="#2464BC" />
+      </FluentTheme.Palettes>
+    </FluentTheme>
 
     <Style Selector="Window">
-      <Setter Property="Background" Value="#F5F7FA" />
+      <Setter Property="Background" Value="#F3F5F7" />
+      <Setter Property="Foreground" Value="#18283F" />
       <Setter Property="FontFamily" Value="Inter, Microsoft YaHei UI" />
+      <Setter Property="FontSize" Value="14" />
     </Style>
-
-    <Style Selector="Border.card">
+    <Style Selector="Border.workspace">
       <Setter Property="Background" Value="White" />
-      <Setter Property="BorderBrush" Value="#DDE3EA" />
+      <Setter Property="BorderBrush" Value="#DDE5EF" />
+      <Setter Property="BorderThickness" Value="0,0,1,0" />
+      <Setter Property="Padding" Value="16" />
+    </Style>
+    <Style Selector="Border.card, Border.panel, Border.taskRow">
+      <Setter Property="Background" Value="White" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SvBorderBrush}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="10" />
-      <Setter Property="Padding" Value="20" />
+      <Setter Property="Padding" Value="14" />
     </Style>
-
-    <Style Selector="Button.primary">
-      <Setter Property="Background" Value="#3C8D91" />
-      <Setter Property="Foreground" Value="White" />
-      <Setter Property="CornerRadius" Value="7" />
-      <Setter Property="Padding" Value="22,10" />
+    <Style Selector="Border.taskRow">
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Padding" Value="12,9" />
+    </Style>
+    <Style Selector="TextBlock.sectionTitle, TextBlock.panelTitle">
+      <Setter Property="FontSize" Value="16" />
       <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="#18283F" />
     </Style>
-    <Style Selector="Button.primary:pointerover">
-      <Setter Property="Background" Value="#31777B" />
+    <Style Selector="TextBlock.panelTitle">
+      <Setter Property="FontSize" Value="14" />
     </Style>
-
-    <Style Selector="Button.secondary">
-      <Setter Property="Background" Value="#EEF3F4" />
-      <Setter Property="Foreground" Value="#35565A" />
-      <Setter Property="CornerRadius" Value="7" />
-      <Setter Property="Padding" Value="16,9" />
-    </Style>
-
-    <Style Selector="TextBlock.sectionTitle">
-      <Setter Property="FontSize" Value="18" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="Foreground" Value="#263238" />
-    </Style>
-
-    <Style Selector="TextBlock.caption">
+    <Style Selector="TextBlock.caption, TextBlock.hint">
       <Setter Property="FontSize" Value="12" />
-      <Setter Property="Foreground" Value="#76838F" />
+      <Setter Property="Foreground" Value="#5F6C78" />
+    </Style>
+    <Style Selector="TextBlock.hint">
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="Button.primary, Button.secondary">
+      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="16,9" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.primary">
+      <Setter Property="Background" Value="{DynamicResource SvAccentBrush}" />
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Padding" Value="20,10" />
+    </Style>
+    <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SvAccentStrongBrush}" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="Button.primary:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="#123E7F" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="Button.secondary">
+      <Setter Property="Background" Value="{DynamicResource SvAccentLightBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource SvAccentStrongBrush}" />
+    </Style>
+    <Style Selector="Button.secondary:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#D9EAFF" />
+      <Setter Property="Foreground" Value="#123E7F" />
+    </Style>
+    <Style Selector="Button.compact">
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Padding" Value="10,6" />
+    </Style>
+    <Style Selector="TextBox, ComboBox, NumericUpDown">
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="MinHeight" Value="34" />
+      <Setter Property="BorderBrush" Value="#CBD6E5" />
+    </Style>
+    <Style Selector="TabControl.mainTabs > TabItem">
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="Padding" Value="12,0" />
+      <Setter Property="MinHeight" Value="53" />
+      <Setter Property="Foreground" Value="#556578" />
+    </Style>
+    <Style Selector="TabControl.mainTabs > TabItem:selected">
+      <Setter Property="Foreground" Value="{DynamicResource SvAccentStrongBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="TabControl.mainTabs[SelectedIndex=0] /template/ Button#ConnectionButton">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="TabControl.mainTabs[SelectedIndex=0] /template/ TextBlock#GlobalStatus">
+      <Setter Property="IsVisible" Value="False" />
     </Style>
 
-    <Style Selector="TabControl.mainTabs /template/ ItemsPresenter#PART_ItemsPresenter">
-      <Setter Property="Margin" Value="24,0,0,2" />
+    <Style Selector="Expander.inline">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Background" Value="White" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SvAccentBrush}" />
+      <Setter Property="Padding" Value="12,10" />
     </Style>
-    <Style Selector="TabControl.mainTabs /template/ TabStripItem">
-      <Setter Property="FontSize" Value="15" />
-      <Setter Property="Padding" Value="34,15" />
-      <Setter Property="Foreground" Value="#4C5964" />
-      <Setter Property="Background" Value="Transparent" />
+    <Style Selector="Expander.inline /template/ ToggleButton#ExpanderHeader">
+      <Setter Property="Background" Value="White" />
+      <Setter Property="Padding" Value="12,0,0,0" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SvBorderBrush}" />
     </Style>
-    <Style Selector="TabControl.mainTabs /template/ TabStripItem:selected">
-      <Setter Property="Foreground" Value="#3C8D91" />
-      <Setter Property="FontWeight" Value="SemiBold" />
+    <Style Selector="Expander.inline:expanded /template/ ToggleButton#ExpanderHeader">
+      <Setter Property="Background" Value="{DynamicResource SvAccentLightBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource SvAccentStrongBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SvAccentBrush}" />
     </Style>
 
     <Style Selector="TextBox.logBox">
-      <Setter Property="Background" Value="#182126" />
-      <Setter Property="Foreground" Value="#D8E2E6" />
+      <Setter Property="Background" Value="{DynamicResource SvLogBackgroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource SvLogTextBrush}" />
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="CornerRadius" Value="8" />
       <Setter Property="FontFamily" Value="Cascadia Mono, Consolas" />
@@ -71,30 +143,30 @@
       <Setter Property="Padding" Value="14" />
     </Style>
     <Style Selector="TextBox.logBox:pointerover">
-      <Setter Property="Background" Value="#182126" />
-      <Setter Property="Foreground" Value="#D8E2E6" />
+      <Setter Property="Background" Value="{DynamicResource SvLogBackgroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource SvLogTextBrush}" />
     </Style>
     <Style Selector="TextBox.logBox:focus">
-      <Setter Property="Background" Value="#182126" />
-      <Setter Property="Foreground" Value="#D8E2E6" />
+      <Setter Property="Background" Value="{DynamicResource SvLogBackgroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource SvLogTextBrush}" />
     </Style>
     <Style Selector="TextBox.logBox:focus-within">
-      <Setter Property="Background" Value="#182126" />
-      <Setter Property="Foreground" Value="#D8E2E6" />
+      <Setter Property="Background" Value="{DynamicResource SvLogBackgroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource SvLogTextBrush}" />
     </Style>
     <Style Selector="TextBox.logBox /template/ Border#PART_BorderElement">
-      <Setter Property="Background" Value="#182126" />
+      <Setter Property="Background" Value="{DynamicResource SvLogBackgroundBrush}" />
       <Setter Property="BorderBrush" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
     </Style>
     <Style Selector="TextBox.logBox:pointerover /template/ Border#PART_BorderElement">
-      <Setter Property="Background" Value="#182126" />
+      <Setter Property="Background" Value="{DynamicResource SvLogBackgroundBrush}" />
       <Setter Property="BorderBrush" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
     </Style>
     <Style Selector="TextBox.logBox:focus /template/ Border#PART_BorderElement">
-      <Setter Property="Background" Value="#182126" />
-      <Setter Property="BorderBrush" Value="#3C8D91" />
+      <Setter Property="Background" Value="{DynamicResource SvLogBackgroundBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SvAccentBrush}" />
       <Setter Property="BorderThickness" Value="1" />
     </Style>
   </Application.Styles>

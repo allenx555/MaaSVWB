@@ -10,14 +10,21 @@ public sealed record DailyRefresh(string Id, string Label)
 }
 
 public sealed record DailyQueue(string[] Tasks, string RefreshStrategy, int MaxMatches, int RunMinutes,
-    bool AutoStart = false)
+    bool AutoStart = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] string? Resolution = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CloseGame = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool RestoreResolution = false)
 {
+    public static readonly string[] Sizes = ["1280x720", "1600x900", "1920x1080"];
     public bool Valid() => Tasks is not null && Tasks.All(id => !string.IsNullOrWhiteSpace(id)) &&
         Tasks.Distinct().Count() == Tasks.Length && !string.IsNullOrWhiteSpace(RefreshStrategy) &&
+        (Resolution is null || Sizes.Contains(Resolution)) && (!RestoreResolution || CloseGame && Resolution is not null) &&
         MaxMatches is >= 1 and <= 10 && RunMinutes is >= 1 and <= 30;
 }
 
-public sealed record DailyListState(string[] Order, DailyQueue Queue);
+// Keep the executable queue flat so old lists, the Runner and scheduled snapshots share one format.
+public sealed record DailyListState(string[] Order, DailyQueue Queue, string[]? InactiveOptions = null,
+    bool ExitAssistant = false, string? PreferredResolution = null, bool? OnlyNewWindow = null);
 
 public sealed record DailyGoal(string Label, string State, int? Current, int? Total, string Mode)
 {

@@ -57,7 +57,7 @@ public abstract record AutomationRequest
         {
             case ListWindows or Probe: args.Add("puzzle"); break;
             case Launch: args.Add("launch"); break;
-            case Execute task: AddTask(args, task, target.WindowsHd); break;
+            case Execute task: AddTask(args, task, target); break;
             default: throw new ArgumentException("未知操作。");
         }
         if (saveDraw && (this is Execute || this is Probe && (!target.WindowsHd || target.Window is not null)))
@@ -66,7 +66,7 @@ public abstract record AutomationRequest
         return args;
     }
 
-    private static void AddTask(List<string> args, Execute task, bool windowsHd)
+    private static void AddTask(List<string> args, Execute task, RunnerTarget target)
     {
         if (task.Category != "dungeon" && task.ProfileId is not null)
             throw new ArgumentException("只有地城试炼可以指定策略。");
@@ -87,7 +87,15 @@ public abstract record AutomationRequest
                     "--refresh-strategy", queue.RefreshStrategy,
                     "--max-matches", queue.MaxMatches.ToString(CultureInfo.InvariantCulture),
                     "--run-minutes", queue.RunMinutes.ToString(CultureInfo.InvariantCulture)]);
-                if (queue.AutoStart && !windowsHd) args.Add("--auto-start");
+                if (queue.AutoStart && !target.WindowsHd) args.Add("--auto-start");
+                if (queue.Resolution is not null)
+                {
+                    if (target.WindowsHd ? target.Startup is null : !queue.AutoStart)
+                        throw new ArgumentException("指定分辨率需要启用自动启动。");
+                    args.AddRange(["--resolution", queue.Resolution]);
+                }
+                if (queue.CloseGame && target.Startup?.Close != true) args.Add("--close-game");
+                if (queue.RestoreResolution) args.Add("--restore-resolution");
                 return;
             case "puzzle" or "tutorial":
                 if (task.Batch is not null && (task.Batch.Length == 0 || task.SolutionId is not null))

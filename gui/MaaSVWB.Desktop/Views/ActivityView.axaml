@@ -1,0 +1,280 @@
+<UserControl
+    x:Class="MaaSVWB.Desktop.Views.ActivityView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13">
+  <UserControl.Resources>
+    <DataTemplate x:Key="LogLine">
+      <Grid ColumnDefinitions="64,*" ColumnSpacing="9" Margin="8,5,10,5">
+        <TextBlock Foreground="#64748B" FontFamily="Consolas" FontSize="12" LineHeight="21"
+                   VerticalAlignment="Top" TextWrapping="NoWrap" Text="{Binding Time}" />
+        <SelectableTextBlock Grid.Column="1" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13"
+                             Foreground="{Binding Color}" LineHeight="21" TextWrapping="Wrap" Text="{Binding Message}" />
+      </Grid>
+    </DataTemplate>
+
+    <!-- Both the live run and a saved run expose the same task, mission and match details. -->
+    <DataTemplate x:Key="Report">
+      <StackPanel Spacing="8" Margin="8,6,10,6">
+        <ItemsControl ItemsSource="{Binding Results}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="2" Margin="0,5">
+                <TextBlock Text="{Binding Label}" LineHeight="21" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Grid.Column="1" Text="{Binding Status}" LineHeight="21" Foreground="{Binding StatusColor}" />
+                <SelectableTextBlock Grid.Row="1" Grid.ColumnSpan="2" Foreground="#5F6C78" LineHeight="20" TextWrapping="Wrap"
+                                     Text="{Binding Message}" IsVisible="{Binding Message, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" LineHeight="21" Foreground="{DynamicResource SvAccentStrongBrush}" />
+        <ItemsControl ItemsSource="{Binding Goals}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,3">
+                <TextBlock Text="{Binding Title}" TextWrapping="Wrap" LineHeight="21" />
+                <TextBlock Grid.Column="1" Classes="caption" Text="{Binding Status}" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <ItemsControl ItemsSource="{Binding Matches}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <StackPanel Spacing="4" Margin="0,5">
+                <TextBlock Text="{Binding Title}" LineHeight="21" FontWeight="Medium" TextWrapping="Wrap" />
+                <TextBlock Classes="hint" LineHeight="20" Text="{Binding Details}" />
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </DataTemplate>
+  </UserControl.Resources>
+
+  <UserControl.Styles>
+    <Style Selector="Expander /template/ ToggleButton#ExpanderHeader">
+      <Setter Property="Background" Value="White" />
+      <Setter Property="Height" Value="44" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="12,0,0,0" />
+    </Style>
+    <Style Selector="Border.folded">
+      <Setter Property="VerticalAlignment" Value="Top" />
+    </Style>
+    <Style Selector="RadioButton.tab">
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="Padding" Value="9,3" />
+      <Setter Property="Foreground" Value="#58687D" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <ContentPresenter Content="{TemplateBinding Content}" Padding="{TemplateBinding Padding}"
+                            Foreground="{TemplateBinding Foreground}" CornerRadius="4"
+                            VerticalContentAlignment="Center" HorizontalContentAlignment="Center"
+                            Background="Transparent" />
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="RadioButton.tab:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#E1EAF7" />
+    </Style>
+    <Style Selector="RadioButton.tab:checked /template/ ContentPresenter">
+      <Setter Property="Background" Value="White" />
+      <Setter Property="Foreground" Value="#18283F" />
+      <Setter Property="BoxShadow" Value="0 1 3 0 #190D326A" />
+    </Style>
+    <Style Selector="Button.icon, ToggleButton.icon">
+      <Setter Property="Padding" Value="5" />
+      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="MinWidth" Value="26" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="5" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="Path.icon">
+      <Setter Property="Width" Value="16" />
+      <Setter Property="Height" Value="16" />
+      <Setter Property="Stroke" Value="#58687D" />
+      <Setter Property="StrokeThickness" Value="1.4" />
+      <Setter Property="StrokeLineCap" Value="Round" />
+      <Setter Property="StrokeJoin" Value="Round" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.row">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Padding" Value="7,7" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="Button.row:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SvAccentLightBrush}" />
+    </Style>
+    <Style Selector="TextBlock.clock">
+      <Setter Property="FontFamily" Value="Consolas, Microsoft YaHei UI" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+  </UserControl.Styles>
+
+  <Border BorderBrush="{DynamicResource SvBorderBrush}" BorderThickness="1" CornerRadius="8" Background="White"
+          Classes.folded="{Binding !Expanded}">
+    <Grid RowDefinitions="44,*">
+      <!-- Keep the native chevron. The tabs and actions are siblings, so clicks never toggle the header. -->
+      <Expander IsExpanded="{Binding Expanded, Mode=TwoWay}" Height="44" MinHeight="44" MinWidth="0"
+                CornerRadius="7" Background="White" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                Padding="0" BorderThickness="0" AutomationProperties.Name="运行日志与历史记录">
+        <Expander.Resources>
+          <Thickness x:Key="ExpanderChevronMargin">8,0,10,0</Thickness>
+          <x:Double x:Key="ExpanderChevronButtonSize">20</x:Double>
+          <Thickness x:Key="ExpanderContentDownBorderThickness">0</Thickness>
+        </Expander.Resources>
+      </Expander>
+      <Grid Margin="12,0,40,0" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="4" VerticalAlignment="Center">
+        <Border Background="#EFF2F6" Padding="2" CornerRadius="6" VerticalAlignment="Center">
+          <StackPanel Orientation="Horizontal" Spacing="2">
+            <RadioButton Classes="tab" Content="运行日志" IsChecked="True" x:Name="LiveTab" />
+            <RadioButton Classes="tab" Content="历史记录" x:Name="HistoryTab" Click="RefreshHistory"
+                         IsChecked="{Binding BrowsingHistory, Mode=TwoWay}" />
+          </StackPanel>
+        </Border>
+        <Button Grid.Column="2" Classes="icon" x:Name="ExportButton" IsEnabled="{Binding CanExport}"
+                AutomationProperties.Name="导出日志或诊断包" ToolTip.Tip="导出当前日志或选中的历史详情">
+          <Button.Flyout>
+            <Flyout Placement="BottomEdgeAlignedRight">
+              <StackPanel Width="286" Spacing="10">
+                <TextBlock Classes="panelTitle" Text="导出日志" />
+                <TextBlock Classes="hint" LineHeight="19" Text="导出当前日志或选中的历史详情。ZIP 还会按运行时段查找本平台的调试截图，可能包含同期其他任务的图片。" />
+                <TextBlock Classes="hint" LineHeight="19" Foreground="{DynamicResource SvWarningBrush}"
+                           Text="日志和截图可能含有账号、设备信息或本机路径。分享前请检查并脱敏。" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                  <Button Classes="secondary compact" Click="ExportLogs" Content="纯文本 TXT" />
+                  <Button Classes="primary compact" Click="ExportZip" Content="日志和截图 ZIP" />
+                </StackPanel>
+              </StackPanel>
+            </Flyout>
+          </Button.Flyout>
+          <Path Classes="icon" Data="M8,1 V10 M4.5,6.5 L8,10 11.5,6.5 M2,10 V14 H14 V10" />
+        </Button>
+        <Button Grid.Column="3" Classes="icon" Click="ClearLogs" IsEnabled="{Binding !!Lines.Count}"
+                IsVisible="{Binding #LiveTab.IsChecked}" AutomationProperties.Name="清空日志" ToolTip.Tip="清空日志">
+          <Path Classes="icon" Data="M2,10 L10,2 15,7 8,14 H6 Z M5,7 L10,12 M8,14 H15" />
+        </Button>
+        <Button Grid.Column="3" x:Name="HistoryClearButton" Classes="icon" IsVisible="{Binding #HistoryTab.IsChecked}"
+                IsEnabled="{Binding !!Daily.History.Count}" AutomationProperties.Name="清空历史记录" ToolTip.Tip="清空历史记录">
+          <Button.Flyout>
+            <Flyout Placement="BottomEdgeAlignedRight">
+              <StackPanel Spacing="12">
+                <TextBlock Text="清空当前平台的日常历史和归档日志？" />
+                <TextBlock Classes="hint" Text="上次结果与独立的运行记录文件仍会保留。" />
+                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                  <Button Classes="secondary compact" Content="取消" Click="CancelClear" />
+                  <Button Classes="primary compact" Background="#B63737" Content="确认清空" Click="ClearHistory" />
+                </StackPanel>
+              </StackPanel>
+            </Flyout>
+          </Button.Flyout>
+          <Path Classes="icon" Data="M1.5,4 H14.5 M6,4 V2 H10 V4 M3.5,4 L4.5,14 H11.5 L12.5,4 M6.5,7 V11 M9.5,7 V11" />
+        </Button>
+      </Grid>
+      <Grid Grid.Row="1" RowDefinitions="Auto,Auto,*" IsVisible="{Binding Expanded}">
+        <Border Height="1" Background="{DynamicResource SvDividerBrush}" />
+        <TextBlock Grid.Row="1" Margin="12,6,12,0" Classes="hint" LineHeight="19" Text="{Binding Notice}"
+                   IsVisible="{Binding Notice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+        <Grid Grid.Row="2" RowDefinitions="*,Auto" IsVisible="{Binding #LiveTab.IsChecked}">
+          <Grid IsVisible="{Binding !#ReportSwitch.IsChecked}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" ScrollChanged="FollowLog" Margin="4,4,2,4">
+              <ItemsControl ItemsSource="{Binding Lines}" ItemTemplate="{StaticResource LogLine}" Margin="0,0,6,0" />
+            </ScrollViewer>
+            <TextBlock Classes="caption" IsVisible="{Binding !Lines.Count}" VerticalAlignment="Center"
+                       HorizontalAlignment="Center" Text="暂无日志" />
+          </Grid>
+          <ScrollViewer IsVisible="{Binding #ReportSwitch.IsChecked}" VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled" Margin="4">
+            <ContentControl Content="{Binding Daily}" ContentTemplate="{StaticResource Report}" HorizontalContentAlignment="Stretch" />
+          </ScrollViewer>
+          <Border Grid.Row="1" BorderBrush="{DynamicResource SvDividerBrush}" BorderThickness="0,1,0,0"
+                  Padding="6" IsVisible="{Binding !!Daily.Results.Count}">
+            <ToggleButton x:Name="ReportSwitch" IsChecked="{Binding ShowReport, Mode=TwoWay}"
+                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                          Background="#F1F6FE" Foreground="{DynamicResource SvAccentStrongBrush}"
+                          BorderThickness="0" CornerRadius="5" FontSize="12" Padding="8,6">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                <TextBlock Text="{Binding Daily.Heading}" ToolTip.Tip="{Binding Daily.Heading}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="1" Text="运行结果  ›" IsVisible="{Binding !#ReportSwitch.IsChecked}" />
+                <TextBlock Grid.Column="1" Text="返回日志" IsVisible="{Binding #ReportSwitch.IsChecked}" />
+              </Grid>
+            </ToggleButton>
+          </Border>
+        </Grid>
+
+        <Grid Grid.Row="2" Margin="8" IsVisible="{Binding #HistoryTab.IsChecked}">
+          <TextBlock Classes="caption" IsVisible="{Binding !Daily.History.Count}" VerticalAlignment="Center"
+                     HorizontalAlignment="Center" Text="暂无日常运行记录" />
+          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding !HasSelection}">
+            <ItemsControl ItemsSource="{Binding Days}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <StackPanel>
+                    <TextBlock Classes="caption" Text="{Binding Date}" Margin="5,7,0,4" />
+                    <ItemsControl ItemsSource="{Binding Runs}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                          <Button Classes="row" Click="OpenRecord" ToolTip.Tip="{Binding Entry.Status}">
+                            <Grid ColumnDefinitions="16,*,Auto,16" RowDefinitions="Auto,Auto" RowSpacing="4" ColumnSpacing="9">
+                              <Grid Width="16" Height="16" VerticalAlignment="Center" Grid.RowSpan="2">
+                                <Ellipse Width="13" Height="13" StrokeThickness="1.4" Stroke="{Binding Color}" />
+                                <Path Data="{Binding Mark}" Stroke="{Binding Color}" StrokeThickness="1.5" StrokeLineCap="Round" />
+                              </Grid>
+                              <TextBlock Grid.Column="1" Classes="clock" Text="{Binding Time}" TextWrapping="Wrap" LineHeight="19" />
+                              <TextBlock Grid.Column="2" Classes="clock" Foreground="#647384" Text="{Binding Duration}" ToolTip.Tip="耗时（分:秒）" />
+                              <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Entry.Status}" Foreground="{Binding Color}"
+                                         TextWrapping="Wrap" LineHeight="19" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                              <TextBlock Grid.Row="1" Grid.Column="2" Classes="clock" Foreground="#647384" Text="{Binding Count}" ToolTip.Tip="已核实项 / 全部项目" />
+                              <Path Grid.Column="3" Grid.RowSpan="2" Classes="icon" Data="M6,4 L10,8 6,12" />
+                            </Grid>
+                          </Button>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+          <Grid RowDefinitions="Auto,*" IsVisible="{Binding HasSelection}">
+            <Border BorderBrush="{DynamicResource SvDividerBrush}" BorderThickness="0,0,0,1" Padding="0,0,0,5">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+                <Button Classes="icon" Click="BackToHistory" ToolTip.Tip="返回历史记录" AutomationProperties.Name="返回历史记录">
+                  <Path Classes="icon" Data="M14,8 H2 M7,3 L2,8 7,13" />
+                </Button>
+                <TextBlock Grid.Column="1" Text="{Binding Selected.Entry.Title}" VerticalAlignment="Center"
+                           TextWrapping="Wrap" LineHeight="21" FontWeight="Medium" />
+                <TextBlock Grid.Column="2" Classes="clock" Text="{Binding Selected.Duration}" ToolTip.Tip="耗时（分:秒）" />
+              </Grid>
+            </Border>
+            <ScrollViewer Grid.Row="1" x:Name="RecordScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <StackPanel>
+                <TextBlock Text="{Binding Selected.Entry.Status}" Foreground="{Binding Selected.Color}" Margin="8,8,10,0"
+                           FontWeight="SemiBold" LineHeight="21" TextWrapping="Wrap" />
+                <ContentControl Content="{Binding Selected.Entry}" ContentTemplate="{StaticResource Report}" HorizontalContentAlignment="Stretch" />
+                <Border BorderBrush="{DynamicResource SvBorderBrush}" BorderThickness="0,1,0,0" Margin="6,0" Padding="0,8,0,3">
+                  <TextBlock Classes="caption" Text="运行日志" />
+                </Border>
+                <TextBlock Classes="hint" Text="该次运行仅保存了结果，没有逐行日志。" Margin="7,6" IsVisible="{Binding !ArchivedLines.Length}" />
+                <ItemsControl ItemsSource="{Binding ArchivedLines}" ItemTemplate="{StaticResource LogLine}" />
+              </StackPanel>
+            </ScrollViewer>
+          </Grid>
+        </Grid>
+      </Grid>
+    </Grid>
+  </Border>
+</UserControl>

@@ -166,6 +166,8 @@ class ParkActivities(daily.DailyReplayCase):
                             [board(done=["guild", "watch", "oz"]), *finish()])
         self.assertEqual(io.actions, ["leave_park_tasks", "home"])
         self.assertEqual(run.results["park_scan"].reason, "park_scanned")
+        for key in ("park_guild_emote", "park_spectate"):
+            self.assertEqual(run.results[key].reason, "park_already_done")
         self.assertNotIn("100/100", json.dumps(self.events))
         self.assertEqual(run.missions, {})
         self.assertEqual(run.matches, [])

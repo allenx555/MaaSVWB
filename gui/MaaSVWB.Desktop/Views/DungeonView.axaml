@@ -1,0 +1,102 @@
+<UserControl
+    x:Class="MaaSVWB.Desktop.Views.DungeonView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Grid ColumnDefinitions="1.42*,*">
+    <Border Classes="workspace">
+      <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <TextBlock Classes="sectionTitle" VerticalAlignment="Center" Text="地城试炼" />
+          <Border Background="{DynamicResource SvAccentLightBrush}" CornerRadius="6" Padding="8,3" VerticalAlignment="Center">
+            <TextBlock FontSize="12" Foreground="{DynamicResource SvAccentStrongBrush}" Text="单人对战 · 无限制" />
+          </Border>
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="8">
+            <Expander Classes="inline" IsExpanded="True">
+              <Expander.Header>
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                  <TextBlock FontWeight="SemiBold" VerticalAlignment="Center" Text="战斗次数" />
+                  <TextBlock Grid.Column="1" Classes="hint" VerticalAlignment="Center"
+                             Text="{Binding DungeonBattleCountText}" />
+                </Grid>
+              </Expander.Header>
+              <Grid ColumnDefinitions="*,128" ColumnSpacing="12">
+                <TextBlock VerticalAlignment="Center" Text="目标胜场（1–99）" />
+                <NumericUpDown Grid.Column="1" Minimum="1" Maximum="99" Increment="1" FormatString="0"
+                               Value="{Binding DungeonBattleCount, Mode=TwoWay}" IsEnabled="{Binding !IsBusy}"
+                               HorizontalAlignment="Stretch" AutomationProperties.Name="地城试炼目标胜场" />
+              </Grid>
+            </Expander>
+
+            <Expander Classes="inline" IsExpanded="True">
+              <Expander.Header>
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                  <TextBlock FontWeight="SemiBold" Text="推荐牌组" />
+                  <TextBlock Classes="hint" VerticalAlignment="Center" Text="快攻梦魇（快梦）" />
+                </StackPanel>
+              </Expander.Header>
+              <StackPanel Spacing="8">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                  <TextBlock x:Name="DeckCodeHint" Classes="hint" VerticalAlignment="Center" Text="复制牌组码后，请在游戏内导入并选用这副牌组。" />
+                  <Button Grid.Column="1" Classes="secondary compact" Click="OnCopyDeckCode" Content="复制牌组码" />
+                </Grid>
+                <TextBox IsReadOnly="True" TextWrapping="Wrap" FontFamily="Cascadia Mono, Consolas" FontSize="12"
+                         Text="{Binding DungeonRecommendedDeckCode, Mode=OneWay}" AutomationProperties.Name="快梦牌组码" />
+              </StackPanel>
+            </Expander>
+
+            <Border Background="{DynamicResource SvAccentLightBrush}" CornerRadius="8" Padding="12,10" Margin="0,4,0,0">
+              <StackPanel Spacing="5">
+                <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource SvAccentStrongBrush}" Text="开始前请停在地城试炼关卡列表" />
+                <TextBlock Classes="hint" Text="助手会使用游戏中已选定的无限制牌组，不会核对名称或切换牌组。" />
+                <TextBlock Classes="hint" IsVisible="{Binding !WindowsHd}" Text="请将模拟器设为 1280 × 720 横屏。" />
+                <TextBlock Classes="hint" IsVisible="{Binding WindowsHd}" Text="请保持高清版游戏画面为 16:9，运行期间不要最小化窗口。" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+
+        <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource SvBorderBrush}" Padding="0,12,0,0">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <TextBlock Classes="hint" VerticalAlignment="Center" Text="对战时自动记牌，可在“记牌器”查看。" />
+            <Button Grid.Column="1" Classes="primary" IsVisible="{Binding !IsBusy}"
+                    Command="{Binding DungeonRunCommand}" Content="开始地城试炼" />
+            <Button Grid.Column="1" Classes="secondary" IsVisible="{Binding IsBusy}"
+                    Command="{Binding StopCommand}" Content="停止运行" />
+          </Grid>
+        </Border>
+      </Grid>
+    </Border>
+
+    <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="14" Spacing="12">
+        <Border Classes="panel">
+          <StackPanel Spacing="12">
+            <TextBlock Classes="panelTitle" Text="快梦对战策略" />
+            <Border Height="1" Background="{DynamicResource SvDividerBrush}" />
+            <Grid RowDefinitions="Auto,Auto,Auto,Auto" ColumnDefinitions="Auto,*" RowSpacing="12" ColumnSpacing="14">
+              <TextBlock FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource SvAccentStrongBrush}" Text="起手" />
+              <TextBlock Grid.Column="1" Classes="hint" Text="识别到 1 费牌时保留整手，否则换掉所有已识别的牌。" />
+              <TextBlock Grid.Row="1" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource SvAccentStrongBrush}" Text="出牌" />
+              <TextBlock Grid.Row="1" Grid.Column="1" Classes="hint" Text="优先用满能量，每出一张牌后重新判断手牌和场面。" />
+              <TextBlock Grid.Row="2" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource SvAccentStrongBrush}" Text="进化" />
+              <TextBlock Grid.Row="2" Grid.Column="1" Classes="hint" Text="出牌后优先进化疾驰随从，只使用普通进化。" />
+              <TextBlock Grid.Row="3" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource SvAccentStrongBrush}" Text="攻击" />
+              <TextBlock Grid.Row="3" Grid.Column="1" Classes="hint" Text="优先处理敌方守护随从，其余情况攻击敌方主战者。" />
+            </Grid>
+          </StackPanel>
+        </Border>
+        <Border Classes="panel">
+          <StackPanel Spacing="10">
+            <TextBlock Classes="panelTitle" Text="结算与再战" />
+            <Border Height="1" Background="{DynamicResource SvDividerBrush}" />
+            <TextBlock Classes="hint" Text="从首局开始累计胜场。每次获胜都会清零连败次数，达到目标后返回地城。" />
+            <TextBlock Classes="hint" Text="失败后自动再战。连续失败 3 次或无法确认结算结果时停止。" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

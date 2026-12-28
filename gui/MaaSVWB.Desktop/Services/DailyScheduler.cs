@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using MaaSVWB.Desktop.Models;
@@ -14,15 +15,21 @@ public sealed record ScheduleTarget(string Root, string Runner, string Adb, stri
 public sealed record DailySchedule(string Id, string Preset, string Serial, string Adb,
     int Hour, int Minute, int[] Weekdays, int UtcOffsetMinutes, int CatchUpMinutes,
     bool Enabled = true, int SchemaVersion = 1, DailyQueue? Queue = null,
-    bool NotifyResult = false, int RetryCount = 0, int RetryDelayMinutes = 3)
+    bool NotifyResult = false, int RetryCount = 0, int RetryDelayMinutes = 3,
+    string Name = "", [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int[]? ExtraTimes = null)
 {
+    public const int MaxTimes = 12;
+    public IEnumerable<int> Times() => (ExtraTimes ?? []).Prepend(Hour * 60 + Minute);
     public override string ToString() =>
         $"{Hour:00}:{Minute:00}  {(Queue is null ? "旧计划" : $"{Queue.Tasks.Length} 项")}  {Serial}  {(Enabled ? "" : "已停用")}";
     public static bool ValidId(string id) => id != null && Regex.IsMatch(id, @"^schedule_[0-9a-f]{32}\z");
     public bool Valid() => SchemaVersion == 1 && ValidId(Id)
         && !string.IsNullOrWhiteSpace(Serial) && !string.IsNullOrEmpty(Preset)
         && (Preset == "queue" ? Queue is { Tasks.Length: > 0 } && Queue.Valid() : Queue is null)
+        && (Queue?.Resolution is null || Queue.AutoStart)
         && Hour is >= 0 and < 24 && Minute is >= 0 and < 60
+        && Name is { Length: <= 40 } && (ExtraTimes is null || (ExtraTimes.Length < MaxTimes
+            && ExtraTimes.All(t => t is >= 0 and < 1440) && Times().Distinct().Count() == ExtraTimes.Length + 1))
         && UtcOffsetMinutes is >= -720 and <= 840 && CatchUpMinutes is >= 0 and < 1440
         && RetryCount is >= 0 and <= 2 && RetryDelayMinutes is >= 1 and <= 10
         && Weekdays is { Length: > 0 } && Weekdays.All(d => d is >= 1 and <= 7)
@@ -35,7 +42,7 @@ public static class DailyScheduler
 
     // Use the registered task by name. A missing task is already inactive.
     // The localized error text from schtasks.exe cannot distinguish that case.
-    private static bool DisableTask(string name)
+    private static bool ChangeTask(string name, bool delete)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         var type = Type.GetTypeFromProgID("Schedule.Service", throwOnError: true)!;
@@ -45,6 +52,12 @@ public static class DailyScheduler
         dynamic task;
         try { task = folder.GetTask(name); }
         catch (Exception e) when (e.HResult == unchecked((int)0x80070002)) { return false; }
+        if (delete)
+        {
+            if (task.Enabled) throw new IOException("系统任务已重新启用。");
+            folder.DeleteTask(name, 0);
+            return true;
+        }
         if (task.Enabled) task.Enabled = false;
         if (folder.GetTask(name).Enabled) throw new IOException("系统任务仍处于启用状态。");
         return true;
@@ -94,13 +107,38 @@ public static class DailyScheduler
         string system;
         try
         {
-            var found = await Task.Run(() => (disableTask ?? DisableTask)($"MaaSVWB-{id}"));
+            var found = await Task.Run(() => (disableTask ?? (name => ChangeTask(name, false)))($"MaaSVWB-{id}"));
             system = found ? "系统任务已停用" : "系统任务已不存在";
             taskDisabled = true;
         }
         catch (Exception error) { system = $"系统停用未确认（{error.Message}）"; }
         var retry = localDisabled && taskDisabled ? "" : "，请重试停用。";
         return new(plan, localDisabled, taskDisabled, $"{local}，{system}{retry}");
+    }
+
+    public sealed record DeleteResult(bool Deleted, DailySchedule? Plan, string Message);
+
+    public static async Task<DeleteResult> DeleteAsync(string folder, string id,
+        Func<string, bool>? disableTask = null, Func<string, bool>? deleteTask = null)
+    {
+        var stopped = await DisableAsync(folder, id, disableTask);
+        if (!stopped.LocalDisabled || !stopped.TaskDisabled)
+            return new(false, stopped.Plan, $"未删除计划。{stopped.Message}");
+        try
+        {
+            // Keep the disabled file available for retries if Windows denies deletion.
+            await Task.Run(() => (deleteTask ?? (name => ChangeTask(name, true)))($"MaaSVWB-{id}"));
+            var file = Path.Combine(folder, $"{id}.json");
+            if (File.Exists(file))
+            {
+                var current = JsonNode.Parse(File.ReadAllText(file));
+                if (current?["id"]?.GetValue<string>() != id || current?["enabled"]?.GetValue<bool>() != false)
+                    throw new IOException("计划已更改，请重新检查。");
+                File.Delete(file);
+            }
+            return new(true, null, "已删除计划，历史结果已保留。");
+        }
+        catch (Exception error) { return new(false, stopped.Plan, $"删除未完成，请重试。{error.Message}"); }
     }
 
     public static string TaskXml(DailySchedule plan, ScheduleTarget target)
@@ -113,16 +151,20 @@ public static class DailyScheduler
         args += $"--task daily --schedule {plan.Id} --execute";
         var offset = TimeSpan.FromMinutes(plan.UtcOffsetMinutes);
         var today = DateTimeOffset.UtcNow.ToOffset(offset).Date;
-        var start = new DateTimeOffset(today.AddHours(plan.Hour).AddMinutes(plan.Minute), offset);
         XNamespace ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
         XElement Node(string name, params object[] values) => new(ns + name, values);
-        var days = plan.Weekdays.Select(day => Node(((DayOfWeek)(day % 7)).ToString())).ToArray();
-        var limitMinutes = 40 + plan.RetryCount * (40 + plan.RetryDelayMinutes);
-        return Node("Task", new XAttribute("version", "1.2"),
-            Node("Triggers", Node("CalendarTrigger",
+        XElement Trigger(int minutes)
+        {
+            var start = new DateTimeOffset(today.AddMinutes(minutes), offset);
+            var days = plan.Weekdays.Select(day => Node(((DayOfWeek)(day % 7)).ToString())).ToArray();
+            return Node("CalendarTrigger",
                 Node("StartBoundary", start.ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture)),
                 Node("Enabled", true),
-                Node("ScheduleByWeek", Node("WeeksInterval", 1), Node("DaysOfWeek", days)))),
+                Node("ScheduleByWeek", Node("WeeksInterval", 1), Node("DaysOfWeek", days)));
+        }
+        var limitMinutes = 40 + plan.RetryCount * (40 + plan.RetryDelayMinutes);
+        return Node("Task", new XAttribute("version", "1.2"),
+            Node("Triggers", plan.Times().Order().Select(Trigger).ToArray()),
             Node("Principals", Node("Principal", new XAttribute("id", "Owner"),
                 Node("UserId", Environment.UserDomainName + "\\" + Environment.UserName),
                 Node("LogonType", "InteractiveToken"), Node("RunLevel", "LeastPrivilege"))),
@@ -137,28 +179,30 @@ public static class DailyScheduler
 
     public static async Task SaveAsync(string folder, DailySchedule plan, ScheduleTarget target)
     {
-        if (!plan.Enabled)
-        {
-            var result = await DisableAsync(folder, plan.Id);
-            if (!result.LocalDisabled || !result.TaskDisabled) throw new IOException(result.Message);
-            return;
-        }
         if (!OperatingSystem.IsWindows() || !plan.Valid()) throw new InvalidOperationException("计划参数无效。");
-        if (!Path.IsPathFullyQualified(target.Runner) || !File.Exists(target.Runner))
-            throw new InvalidOperationException("请在设置中选择 Python 或 Runner 的完整路径。");
-        if (plan.Adb.Length > 0 && (!Path.IsPathFullyQualified(plan.Adb) || !File.Exists(plan.Adb)))
-            throw new InvalidOperationException("请检查 ADB 路径。");
-        var xml = TaskXml(plan, target);
-        Directory.CreateDirectory(folder);
         var file = Path.Combine(folder, $"{plan.Id}.json");
         var temp = Path.Combine(folder, $"{Guid.NewGuid():N}.tmp");
-        var taskFile = temp + ".xml";
-        var previous = File.Exists(file) ? File.ReadAllBytes(file) : null;
         void Write(DailySchedule value)
         {
             File.WriteAllText(temp, JsonSerializer.Serialize(value, DailyEvent.Json));
             File.Move(temp, file, true);
         }
+        if (!plan.Enabled)
+        {
+            var result = await DisableAsync(folder, plan.Id);
+            if (!result.LocalDisabled || !result.TaskDisabled) throw new IOException(result.Message);
+            try { Write(plan); }
+            finally { File.Delete(temp); }
+            return;
+        }
+        if (!Path.IsPathFullyQualified(target.Runner) || !File.Exists(target.Runner))
+            throw new InvalidOperationException("请在设置中选择 Python 或 Runner 的完整路径。");
+        if (!string.IsNullOrEmpty(plan.Adb) && (!Path.IsPathFullyQualified(plan.Adb) || !File.Exists(plan.Adb)))
+            throw new InvalidOperationException("请检查 ADB 路径。");
+        var xml = TaskXml(plan, target);
+        Directory.CreateDirectory(folder);
+        var taskFile = temp + ".xml";
+        var previous = File.Exists(file) ? File.ReadAllBytes(file) : null;
 
         try
         {

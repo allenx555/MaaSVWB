@@ -80,6 +80,8 @@ public sealed class TaskTabViewModel : ViewModelBase
             {
                 OnPropertyChanged(nameof(IsCatalogSolutionSelectorVisible));
                 OnPropertyChanged(nameof(IsBatchModeSelected));
+                OnPropertyChanged(nameof(ShowBatchCaption));
+                OnPropertyChanged(nameof(ShowTaskDetails));
                 OnPropertyChanged(nameof(BatchAvailabilityHint));
                 RunCommand.RaiseCanExecuteChanged();
             }
@@ -89,10 +91,18 @@ public sealed class TaskTabViewModel : ViewModelBase
     public bool IsBatchModeSelected =>
         ShowRunModeSelector && SelectedRunMode?.Id == "all_incomplete";
 
+    public bool ShowBatchCaption => IsBatchModeSelected && Category != "puzzle";
+
+    public bool ShowTaskDetails =>
+        IsCatalogSolutionSelectorVisible || ShowBatchCaption || (IsBatchModeSelected && !BatchSolutions().Any());
+
     public string BatchAvailabilityHint
     {
         get
         {
+            if (Category == "puzzle")
+                return BatchSolutions().Any() ? string.Empty : "暂无可执行的盘面解密关卡。";
+
             var configured = BatchSolutions().ToArray();
             if (configured.Length == 0)
             {

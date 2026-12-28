@@ -1,58 +1,119 @@
 using System.Collections.ObjectModel;
-using System.Globalization;
 using System.Text.Json;
 using MaaSVWB.Desktop.Models;
 using MaaSVWB.Desktop.Services;
 
 namespace MaaSVWB.Desktop.ViewModels;
 
+public sealed class ScheduleDay(int number) : ViewModelBase
+{
+    private bool _active = true;
+    public int Number { get; } = number;
+    public string Label => "一二三四五六日"[Number - 1].ToString();
+    public bool Active { get => _active; set => SetProperty(ref _active, value); }
+}
+
 public sealed class ScheduleViewModel : ViewModelBase
 {
+    public sealed record ScheduleRow(string Title, string Summary, string Target, bool Enabled,
+        RelayCommand Edit, AsyncCommand Toggle);
+    public sealed record ScheduleTime(string Label, RelayCommand Remove);
+
     private readonly string _directory;
     private readonly Func<ScheduleTarget> _target;
     private readonly DailyViewModel _owner;
+    private readonly SortedSet<int> _times = [];
     private DailySchedule? _selected;
-    private bool _idle = true;
-    private bool _notifyResult;
+    private bool _idle = true, _editing, _confirmDelete, _useCurrent, _notifyResult;
     private int _retryCount, _retryDelayMinutes = 3;
-    private string _lastResult = "";
-    private string _time = "09:00", _days = "1234567", _offset = "480", _grace = "60", _status = "";
+    private int? _offset = 480, _grace = 60;
+    private TimeSpan? _time;
+    private string _name = "", _lastResult = "", _status = "";
+
     public ObservableCollection<DailySchedule> Plans { get; } = [];
+    public IEnumerable<ScheduleRow> Rows => Plans.OrderBy(p => p.Times().Min()).Select(plan => new ScheduleRow(
+        string.IsNullOrWhiteSpace(plan.Name) ? "日常计划" : plan.Name,
+        $"{Repeat(plan.Weekdays)} · {string.Join("、", plan.Times().Order().Select(Clock))}",
+        $"{Zone(plan.UtcOffsetMinutes)} · {Describe(plan)}", plan.Enabled,
+        new RelayCommand(() => Selected = plan), new AsyncCommand(() => Apply(Action.Toggle, plan))));
+    public int EnabledCount => Plans.Count(plan => plan.Enabled);
+    public string CountText => $"已启用 {EnabledCount} / {Plans.Count}";
+    public ScheduleDay[] Weekdays { get; } = Enumerable.Range(1, 7).Select(d => new ScheduleDay(d)).ToArray();
+    public IEnumerable<ScheduleTime> Times => _times.Select(t => new ScheduleTime(Clock(t), new RelayCommand(() =>
+    {
+        _times.Remove(t);
+        OnPropertyChanged(nameof(Times));
+    })));
     public AsyncCommand Save { get; }
     public AsyncCommand Disable { get; }
+    public AsyncCommand Delete { get; }
     public RelayCommand New { get; }
+    public RelayCommand Cancel { get; }
+    public RelayCommand AskDelete { get; }
+    public RelayCommand Keep { get; }
     public RelayCommand Load { get; }
     public RelayCommand Refresh { get; }
+    public RelayCommand Daily { get; }
+    public RelayCommand Workdays { get; }
+    public RelayCommand Weekend { get; }
+    public RelayCommand AddTime { get; }
     public int[] RetryCounts { get; } = [0, 1, 2];
     public int[] RetryDelays { get; } = Enumerable.Range(1, 10).ToArray();
     public bool NotifyResult { get => _notifyResult; set => SetProperty(ref _notifyResult, value); }
     public int RetryCount { get => _retryCount; set => SetProperty(ref _retryCount, value); }
     public int RetryDelayMinutes { get => _retryDelayMinutes; set => SetProperty(ref _retryDelayMinutes, value); }
+    public bool UseCurrent { get => _useCurrent; set => SetProperty(ref _useCurrent, value); }
     public string LastResult { get => _lastResult; private set => SetProperty(ref _lastResult, value); }
-    public string Time { get => _time; set => SetProperty(ref _time, value); }
-    public string Days { get => _days; set => SetProperty(ref _days, value); }
-    public string Offset { get => _offset; set => SetProperty(ref _offset, value); }
-    public string Grace { get => _grace; set => SetProperty(ref _grace, value); }
+    public string Name { get => _name; set => SetProperty(ref _name, value); }
+    public TimeSpan? Time { get => _time; set => SetProperty(ref _time, value); }
+    public int? Offset
+    {
+        get => _offset;
+        set { if (SetProperty(ref _offset, value)) OnPropertyChanged(nameof(TimeZoneText)); }
+    }
+    public int? Grace { get => _grace; set => SetProperty(ref _grace, value); }
+    public string TimeZoneText => Offset is int value ? Zone(value) : "请选择时差";
     public string Status { get => _status; private set => SetProperty(ref _status, value); }
     public bool Idle { get => _idle; private set => SetProperty(ref _idle, value); }
+    public bool Editing { get => _editing; private set => SetProperty(ref _editing, value); }
+    public bool ConfirmDelete
+    {
+        get => _confirmDelete;
+        private set { if (SetProperty(ref _confirmDelete, value)) Delete.RaiseCanExecuteChanged(); }
+    }
+    public bool Existing => Selected is not null;
+    public bool CanLoad => Selected?.Queue is not null;
+    public string SaveText => Existing ? "保存更改" : "保存并启用";
+    public string SnapshotText => Selected is { } plan
+        ? $"{(plan.Enabled ? "" : "已停用 · ")}{Describe(plan)}"
+        : "保存当前勾选顺序、选项和设备。";
     public DailySchedule? Selected
     {
         get => _selected;
         set
         {
-            if (!SetProperty(ref _selected, value)) return;
+            _selected = value;
+            Name = value?.Name ?? $"计划 {Plans.Count + 1}";
+            _times.Clear();
+            if (value is not null) _times.UnionWith(value.Times());
+            Time = value is null ? TimeSpan.FromHours(9) : null;
+            foreach (var day in Weekdays) day.Active = value?.Weekdays.Contains(day.Number) ?? true;
+            Offset = value?.UtcOffsetMinutes ?? 480;
+            Grace = value?.CatchUpMinutes ?? 60;
+            NotifyResult = value?.NotifyResult ?? false;
+            RetryCount = value?.RetryCount ?? 0;
+            RetryDelayMinutes = value?.RetryDelayMinutes ?? 3;
+            UseCurrent = false;
+            Status = "";
+            ConfirmDelete = false;
+            Editing = true;
             ReadResult();
-            if (value is null) return;
-            Time = $"{value.Hour:00}:{value.Minute:00}";
-            Days = string.Concat(value.Weekdays);
-            Offset = value.UtcOffsetMinutes.ToString();
-            Grace = value.CatchUpMinutes.ToString();
-            NotifyResult = value.NotifyResult;
-            RetryCount = value.RetryCount;
-            RetryDelayMinutes = value.RetryDelayMinutes;
-            Status = value.Queue is null
-                ? "旧计划仍按原配置执行。保存后改用当前日常列表和设备。"
-                : $"计划包含 {value.Queue.Tasks.Length} 项，原设备为 {value.Serial}。保存时使用上方列表和当前设备。";
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(Existing));
+            OnPropertyChanged(nameof(CanLoad));
+            OnPropertyChanged(nameof(SaveText));
+            OnPropertyChanged(nameof(SnapshotText));
+            OnPropertyChanged(nameof(Times));
         }
     }
 
@@ -61,21 +122,34 @@ public sealed class ScheduleViewModel : ViewModelBase
         _directory = Path.Combine(folder, "schedules");
         _target = target;
         _owner = owner;
-        Save = new AsyncCommand(() => Apply(true));
-        Disable = new AsyncCommand(() => Apply(false));
+        Save = new AsyncCommand(() => Apply(Action.Save, Selected));
+        Disable = new AsyncCommand(() => Apply(Action.Disable, Selected));
+        Delete = new AsyncCommand(() => Apply(Action.Delete, Selected), () => ConfirmDelete);
+        AskDelete = new RelayCommand(() => ConfirmDelete = Existing);
+        Keep = new RelayCommand(() => ConfirmDelete = false);
         Refresh = new RelayCommand(ReadResult);
-        New = new RelayCommand(() =>
+        New = new RelayCommand(() => Selected = null);
+        Cancel = new RelayCommand(() => { Editing = false; Status = ""; });
+        Daily = new RelayCommand(() =>
         {
-            Selected = null;
-            NotifyResult = false;
-            RetryCount = 0;
-            RetryDelayMinutes = 3;
-            Status = "保存将新建一条计划。";
+            var all = Weekdays.All(day => day.Active);
+            foreach (var day in Weekdays) day.Active = !all;
+        });
+        Workdays = new RelayCommand(() => { foreach (var day in Weekdays) day.Active = day.Number <= 5; });
+        Weekend = new RelayCommand(() => { foreach (var day in Weekdays) day.Active = day.Number > 5; });
+        AddTime = new RelayCommand(() =>
+        {
+            if (Time is not { } time) { Status = "请先选择执行时间。"; return; }
+            if (_times.Count == DailySchedule.MaxTimes) { Status = "每条计划最多添加 12 个时刻。"; return; }
+            if (!_times.Add((int)time.TotalMinutes)) { Status = "这个时刻已经添加。"; return; }
+            Time = null;
+            Status = "";
+            OnPropertyChanged(nameof(Times));
         });
         Load = new RelayCommand(() =>
         {
-            Status = Selected?.Queue is not { } queue ? "请选择已保存日常列表的计划。"
-                : _owner.LoadQueue(queue) ? "已将计划的勾选顺序和高级选项载入上方列表。" : "计划包含不支持的任务或选项。";
+            Status = Selected?.Queue is not { } queue ? "旧计划没有保存任务列表。"
+                : _owner.LoadQueue(queue) ? "已将计划的勾选顺序和选项载入日常列表。" : "计划包含不支持的任务或选项。";
         });
         if (!Directory.Exists(_directory)) return;
         foreach (var file in Directory.EnumerateFiles(_directory, "schedule_*.json").Order())
@@ -85,6 +159,7 @@ public sealed class ScheduleViewModel : ViewModelBase
                 var plan = JsonSerializer.Deserialize<DailySchedule>(File.ReadAllText(file), DailyEvent.Json);
                 if (plan is not null && plan.Valid() && plan.Id == Path.GetFileNameWithoutExtension(file))
                     Plans.Add(plan);
+                else Status = "部分计划内容无效，已跳过。";
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
             {
@@ -92,6 +167,21 @@ public sealed class ScheduleViewModel : ViewModelBase
             }
         }
     }
+
+    private static string Clock(int minute) => $"{minute / 60:00}:{minute % 60:00}";
+    private static string Zone(int minutes) => $"UTC{(minutes >= 0 ? "+" : "-")}{Clock(Math.Abs(minutes))}";
+    private static string Describe(DailySchedule plan) =>
+        $"{(plan.Queue is null ? "旧计划" : $"{plan.Queue.Tasks.Select(DailyItem.GroupId).Distinct().Count()} 项")} · {plan.Serial}"
+        + (plan.Queue?.Resolution is { } size ? $" · {size}" : "")
+        + (plan.Queue?.CloseGame == true ? " · 关闭游戏" : "")
+        + (plan.Queue?.RestoreResolution == true ? " · 恢复分辨率" : "");
+    private static string Repeat(int[] days) => days.Order().ToArray() switch
+    {
+        { Length: 7 } => "每天",
+        [1, 2, 3, 4, 5] => "工作日",
+        [6, 7] => "周末",
+        var sorted => "周" + string.Join("、", sorted.Select(d => "一二三四五六日"[d - 1]))
+    };
 
     private sealed record Result(DateTimeOffset Finished, string Summary);
 
@@ -114,51 +204,75 @@ public sealed class ScheduleViewModel : ViewModelBase
         }
     }
 
-    private async Task Apply(bool enable)
+    public DailySchedule BuildPlan(ScheduleTarget target)
     {
-        if (!Idle) return;
+        var days = Weekdays.Where(day => day.Active).Select(day => day.Number).ToArray();
+        if (days.Length == 0) throw new InvalidOperationException("请至少选择一天。");
+        var times = new SortedSet<int>(_times);
+        if (Time is { } time) times.Add((int)time.TotalMinutes);
+        if (times.Count is 0 or > DailySchedule.MaxTimes)
+            throw new InvalidOperationException("请设置 1 到 12 个执行时刻。");
+        if (Offset is not int offset || Grace is not int grace)
+            throw new InvalidOperationException("请检查高级选项中的时差和补跑窗口。");
+        if (RetryCount > 0 && grace < RetryDelayMinutes)
+            throw new InvalidOperationException("补跑窗口需至少覆盖一次重试间隔。");
+        var prior = Selected;
+        var replace = prior is null || UseCurrent;
+        var queue = replace ? _owner.Snapshot() : prior!.Queue;
+        if (replace && (queue is null || !queue.Valid() || queue.Tasks.Length == 0))
+            throw new InvalidOperationException("请先勾选日常任务。");
+        if (replace && string.IsNullOrWhiteSpace(target.Serial))
+            throw new InvalidOperationException("请先选择模拟器设备。");
+        var plan = new DailySchedule(prior?.Id ?? $"schedule_{Guid.NewGuid():N}", replace ? "queue" : prior!.Preset,
+            replace ? target.Serial : prior!.Serial, replace ? target.Adb : prior!.Adb, times.Min / 60, times.Min % 60,
+            days, offset, grace, Enabled: prior?.Enabled ?? true, Queue: queue, NotifyResult: NotifyResult,
+            RetryCount: RetryCount, RetryDelayMinutes: RetryDelayMinutes, Name: Name?.Trim() ?? "",
+            ExtraTimes: times.Count > 1 ? times.Skip(1).ToArray() : null);
+        return plan.Valid() ? plan : throw new InvalidOperationException("请检查计划名称、时间和高级选项。");
+    }
+
+    private enum Action { Save, Toggle, Disable, Delete }
+
+    private async Task Apply(Action action, DailySchedule? old)
+    {
+        if (!Idle || (old is null && action != Action.Save)) return;
         Idle = false;
         try
         {
-            var old = Selected;
-            if (!enable)
+            if (action == Action.Delete)
             {
-                if (old is null) { Status = "请先选择要停用的计划。"; return; }
-                var result = await DailyScheduler.DisableAsync(_directory, old.Id);
-                if (result.LocalDisabled)
-                {
-                    var disabled = result.Plan ?? old with { Enabled = false };
-                    Plans[Plans.IndexOf(old)] = disabled;
-                    Selected = disabled;
-                }
+                var result = await DailyScheduler.DeleteAsync(_directory, old!.Id);
+                if (result.Deleted) Plans.Remove(old);
+                else if (result.Plan is { } disabled && disabled.Valid()) Plans[Plans.IndexOf(old)] = disabled;
                 Status = result.Message;
-                return;
             }
-            var target = _target();
-            var queue = _owner.Snapshot();
-            if (!queue.Valid() || queue.Tasks.Length == 0) { Status = "请先勾选日常任务。"; return; }
-            if (string.IsNullOrWhiteSpace(target.Serial)) { Status = "请先选择模拟器设备。"; return; }
-            if (!TimeOnly.TryParseExact(Time, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)
-                || !int.TryParse(Offset, out var offset) || !int.TryParse(Grace, out var grace))
+            else if (action == Action.Disable || (action == Action.Toggle && old!.Enabled))
             {
-                Status = "时间格式为 HH:mm，时差及补跑窗口使用整数分钟。";
-                return;
+                var result = await DailyScheduler.DisableAsync(_directory, old!.Id);
+                if (result.LocalDisabled)
+                    Plans[Plans.IndexOf(old)] = result.Plan is { } disabled && disabled.Valid()
+                        ? disabled : old with { Enabled = false };
+                Status = result.Message;
             }
-            if (RetryCount > 0 && grace < RetryDelayMinutes)
+            else
             {
-                Status = "补跑窗口需至少覆盖一次重试间隔。";
-                return;
+                var target = _target();
+                var plan = action == Action.Toggle ? old! with { Enabled = true } : BuildPlan(target);
+                await DailyScheduler.SaveAsync(_directory, plan, target);
+                if (old is null) Plans.Add(plan);
+                else Plans[Plans.IndexOf(old)] = plan;
+                Status = plan.Enabled ? "已保存并启用计划。" : "已保存更改，计划仍处于停用状态。";
             }
-            var plan = new DailySchedule(old?.Id ?? $"schedule_{Guid.NewGuid():N}", "queue", target.Serial,
-                target.Adb, time.Hour, time.Minute, Days.Select(d => d - '0').ToArray(), offset, grace, Queue: queue,
-                NotifyResult: NotifyResult, RetryCount: RetryCount, RetryDelayMinutes: RetryDelayMinutes);
-            await DailyScheduler.SaveAsync(_directory, plan, target);
-            if (old is null) Plans.Add(plan);
-            else Plans[Plans.IndexOf(old)] = plan;
-            Selected = plan;
-            Status = $"已注册 {Time} 的 {plan.Queue!.Tasks.Length} 项日常，设备 {plan.Serial}。";
+            ConfirmDelete = false;
+            Editing = false;
         }
         catch (Exception error) { Status = error.Message; }
-        finally { Idle = true; }
+        finally
+        {
+            Idle = true;
+            OnPropertyChanged(nameof(Rows));
+            OnPropertyChanged(nameof(EnabledCount));
+            OnPropertyChanged(nameof(CountText));
+        }
     }
 }

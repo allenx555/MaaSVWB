@@ -1,0 +1,174 @@
+<UserControl
+    x:Class="MaaSVWB.Desktop.Views.SettingsView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Grid ColumnDefinitions="1.42*,*">
+    <Border Classes="workspace">
+      <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <TextBlock Classes="sectionTitle" VerticalAlignment="Center" Text="设置" />
+          <Border Background="{DynamicResource SvAccentLightBrush}" CornerRadius="6" Padding="8,3" VerticalAlignment="Center">
+            <Grid>
+              <TextBlock FontSize="12" Foreground="{DynamicResource SvAccentStrongBrush}" IsVisible="{Binding !WindowsHd}" Text="安卓模拟器" />
+              <TextBlock FontSize="12" Foreground="{DynamicResource SvAccentStrongBrush}" IsVisible="{Binding WindowsHd}" Text="Windows 高清版" />
+            </Grid>
+          </Border>
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="8">
+            <Expander Classes="inline" IsExpanded="True" IsVisible="{Binding WindowsHd}" IsEnabled="{Binding !IsBusy}">
+              <Expander.Header>
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                  <TextBlock FontWeight="SemiBold" Text="高清版启动方式" />
+                  <TextBlock Classes="hint" VerticalAlignment="Center" Text="{Binding Startup.Selected.Title}" />
+                </StackPanel>
+              </Expander.Header>
+              <StackPanel Spacing="9">
+                <ComboBox ItemsSource="{Binding Startup.Options}" SelectedItem="{Binding Startup.Selected, Mode=TwoWay}"
+                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.Name="高清版启动方式">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                      <Grid ColumnDefinitions="124,*" ColumnSpacing="8">
+                        <TextBlock Text="{Binding Title}" />
+                        <TextBlock Grid.Column="1" Classes="hint" Text="{Binding Description}" VerticalAlignment="Center" />
+                      </Grid>
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+                <TextBlock Classes="hint" Text="优先连接已打开的游戏。切换选项和测试连接都不会启动游戏。" />
+                <StackPanel IsVisible="{Binding Startup.UsesLocalEntry}" Spacing="6">
+                  <TextBlock FontSize="13" Text="本机启动入口" />
+                  <TextBox Text="{Binding Startup.WindowsEntry, Mode=TwoWay}" Watermark=".lnk 或 .exe 完整路径"
+                           AutomationProperties.Name="本机启动入口" />
+                  <TextBlock Classes="hint" Text="请选择已验证可启动高清版的可信快捷方式或程序。助手不会添加启动凭据。" />
+                </StackPanel>
+                <StackPanel IsVisible="{Binding Startup.UsesMuMu}" Spacing="6">
+                  <Grid ColumnDefinitions="*,108" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="5">
+                    <TextBlock FontSize="13" Text="mumu-cli.exe 完整路径" />
+                    <TextBlock Grid.Column="1" FontSize="13" Text="MuMu 实例编号" />
+                    <TextBox Grid.Row="1" Text="{Binding Startup.MuMuCli, Mode=TwoWay}" AutomationProperties.Name="mumu-cli.exe 完整路径" />
+                    <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Startup.MuMuIndex, Mode=TwoWay}" AutomationProperties.Name="MuMu 实例编号" />
+                  </Grid>
+                  <TextBlock Classes="hint" Foreground="{DynamicResource SvWarningBrush}" Text="启动时可能切换该实例的安卓前台。其他会话正在使用时，请勿启动。" />
+                </StackPanel>
+                <StackPanel IsVisible="{Binding Startup.UsesSevo}" Spacing="6">
+                  <TextBlock FontSize="13" Text="sevo.exe 完整路径" />
+                  <TextBox Text="{Binding Startup.SevoPath, Mode=TwoWay}" Watermark="请填写可信安装目录中的 sevo.exe 路径"
+                           AutomationProperties.Name="sevo.exe 完整路径" />
+                  <TextBlock Classes="hint"
+                             Text="请先在 SEVO 内完成游戏安装和更新，再退出 SEVO。助手自动添加 --skip。建议与官方版分开安装。" />
+                </StackPanel>
+                <StackPanel IsVisible="{Binding Startup.CanLaunchGame}" Spacing="2">
+                  <Border Height="1" Margin="0,0,0,6" Background="{DynamicResource SvDividerBrush}" />
+                  <TextBlock Classes="hint" Text="日常任务选项" />
+                  <CheckBox FontSize="13" IsChecked="{Binding Startup.WindowsRestart, Mode=TwoWay}"
+                            Content="确认“游戏有更新请重启”并重连一次" />
+                  <TextBlock Classes="hint" Text="分辨率和关闭选项可在「日常」页的「自动启动」与「自动关闭游戏」中设置。" />
+                </StackPanel>
+              </StackPanel>
+            </Expander>
+
+            <Expander Classes="inline" IsExpanded="True" IsVisible="{Binding !WindowsHd}">
+              <Expander.Header>
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                  <TextBlock FontWeight="SemiBold" Text="安卓连接" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1" Classes="hint" VerticalAlignment="Center" Text="{Binding DeviceSerial}"
+                             TextTrimming="CharacterEllipsis" MaxLines="1" />
+                </Grid>
+              </Expander.Header>
+              <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="14" RowSpacing="8">
+                <TextBlock FontSize="13" VerticalAlignment="Center" Text="ADB 可执行文件" />
+                <TextBox Grid.Column="1" Text="{Binding AdbPath, Mode=TwoWay}" AutomationProperties.Name="ADB 可执行文件" />
+                <TextBlock Grid.Row="1" FontSize="13" VerticalAlignment="Center" Text="设备序列号" />
+                <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding DeviceSerial, Mode=TwoWay}" AutomationProperties.Name="设备序列号" />
+              </Grid>
+            </Expander>
+
+            <Expander Classes="inline" IsExpanded="True">
+              <Expander.Header>
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                  <TextBlock FontWeight="SemiBold" Text="运行环境" />
+                  <TextBlock Classes="hint" VerticalAlignment="Center" Text="项目目录与运行程序" />
+                </StackPanel>
+              </Expander.Header>
+              <StackPanel Spacing="8">
+                <TextBlock FontSize="13" Text="项目目录" />
+                <TextBox Text="{Binding ProjectRoot, Mode=TwoWay}" IsReadOnly="{Binding ElevatedHd}"
+                         Watermark="留空以跟随当前安装目录" AutomationProperties.Name="项目目录" />
+                <TextBlock FontSize="13" Text="自动化运行程序（Runner / Python）" />
+                <TextBox Text="{Binding PythonPath, Mode=TwoWay}" IsReadOnly="{Binding ElevatedHd}"
+                         Watermark="留空以自动选择运行程序" AutomationProperties.Name="自动化运行程序" />
+                <TextBlock Classes="hint" IsVisible="{Binding !ElevatedHd}"
+                           Text="更改项目目录后，保存并重启助手再运行任务或创建计划。仅更改运行程序无需重启。" />
+              </StackPanel>
+            </Expander>
+
+            <Border Classes="taskRow">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <StackPanel Spacing="2" VerticalAlignment="Center">
+                  <TextBlock FontWeight="SemiBold" Text="保存识别调试图" />
+                  <TextBlock Classes="hint" Text="保存在项目目录的 debug/vision 文件夹中" />
+                </StackPanel>
+                <ToggleSwitch Grid.Column="1" IsChecked="{Binding SaveDraw, Mode=TwoWay}" MinWidth="0"
+                              OnContent="" OffContent="" VerticalAlignment="Center" AutomationProperties.Name="保存识别调试图" />
+              </Grid>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+
+        <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource SvBorderBrush}" Padding="0,12,0,0">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <TextBlock Classes="hint" VerticalAlignment="Center" Text="{Binding StatusText}" />
+            <Button Grid.Column="1" Classes="primary" Command="{Binding SaveSettingsCommand}" Content="保存设置" />
+          </Grid>
+        </Border>
+      </Grid>
+    </Border>
+
+    <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="14" Spacing="12">
+        <Border Classes="panel" IsVisible="{Binding !WindowsHd}">
+          <StackPanel Spacing="10">
+            <TextBlock Classes="panelTitle" Text="切换到高清版" />
+            <Border Height="1" Background="{DynamicResource SvDividerBrush}" />
+            <TextBlock Classes="hint" Text="打开顶部的“设备连接”，将“控制器”切换为“Windows 高清版”，即可设置官方启动器、MuMu 或 SEVO。" />
+          </StackPanel>
+        </Border>
+        <Border Classes="panel" IsVisible="{Binding WindowsHd}" IsEnabled="{Binding !IsBusy}">
+          <StackPanel Spacing="9">
+            <TextBlock Classes="panelTitle" Text="启动到标题页" />
+            <Border Height="1" Background="{DynamicResource SvDividerBrush}" />
+            <TextBlock Classes="hint" Text="{Binding Startup.TitleHint}" />
+            <CheckBox FontSize="13" IsVisible="{Binding !Startup.UsesSevo}"
+                      IsChecked="{Binding Startup.LauncherForeground, Mode=TwoWay}" Content="启动器使用前台鼠标（含日常）" />
+            <Button Classes="primary compact" Command="{Binding LaunchWindowsCommand}" Content="{Binding Startup.TitleButton}" />
+            <TextBlock Classes="hint" Text="只检查标题页，不点击游戏内按钮或执行日常。请保持游戏窗口为 16:9，且不要最小化。" />
+          </StackPanel>
+        </Border>
+        <Border Classes="panel" IsVisible="{Binding WindowsHd}" IsEnabled="{Binding !IsBusy}">
+          <StackPanel Spacing="9">
+            <TextBlock Classes="panelTitle" Text="管理员权限" />
+            <Border Height="1" Background="{DynamicResource SvDividerBrush}" />
+            <Button Classes="secondary compact" IsVisible="{Binding !ElevatedHd}" Command="{Binding OpenWindowsAdminCommand}"
+                    Content="以管理员身份打开高清版助手" />
+            <TextBlock Classes="hint" IsVisible="{Binding !ElevatedHd}"
+                       Text="Windows 会请求确认。新窗口使用独立的高清版配置，保留当前窗口。" />
+            <TextBlock Classes="hint" IsVisible="{Binding ElevatedHd}" Foreground="{DynamicResource SvWarningBrush}"
+                       Text="正在以管理员身份运行。仅限高清版，使用本地项目或程序自带的 Runner。" />
+          </StackPanel>
+        </Border>
+        <Border Classes="panel">
+          <StackPanel Spacing="10">
+            <TextBlock Classes="panelTitle" Text="关于 MaaSVWB Desktop" />
+            <Border Height="1" Background="{DynamicResource SvDividerBrush}" />
+            <TextBlock Classes="hint" Text="基于 Avalonia 构建的 MaaFramework 桌面前端。任务逻辑由 Python Agent 与资源配置提供。" />
+            <Border Padding="10,8" CornerRadius="7" Background="{DynamicResource SvAccentLightBrush}">
+              <TextBlock Classes="hint" Foreground="{DynamicResource SvAccentStrongBrush}" Text="{Binding SettingsHint}" />
+            </Border>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

@@ -1,0 +1,132 @@
+<UserControl
+    x:Class="MaaSVWB.Desktop.Views.ConnectionView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <UserControl.Styles>
+    <Style Selector="Expander /template/ ToggleButton#ExpanderHeader">
+      <Setter Property="Background" Value="White" />
+      <Setter Property="Height" Value="44" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="12,0,0,0" />
+    </Style>
+    <Style Selector="Path.glyph">
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Stroke" Value="#5F6C78" />
+      <Setter Property="StrokeThickness" Value="1.4" />
+      <Setter Property="StrokeLineCap" Value="Round" />
+      <Setter Property="StrokeJoin" Value="Round" />
+    </Style>
+    <Style Selector="TextBlock.verified">
+      <Setter Property="Foreground" Value="{DynamicResource SvAccentStrongBrush}" />
+    </Style>
+    <Style Selector="ListBoxItem">
+      <Setter Property="Padding" Value="10,5" />
+      <Setter Property="CornerRadius" Value="5" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="Foreground" Value="#5F6C78" />
+    </Style>
+    <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SvAccentBrush}" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="ComboBox">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="MinHeight" Value="32" />
+      <Setter Property="Height" Value="32" />
+      <Setter Property="Padding" Value="9,4,0,4" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SvBorderBrush}" />
+    </Style>
+    <Style Selector="Button.icon">
+      <Setter Property="Height" Value="32" />
+      <Setter Property="Width" Value="32" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SvBorderBrush}" />
+      <Setter Property="Background" Value="White" />
+      <Setter Property="CornerRadius" Value="6" />
+    </Style>
+    <Style Selector="Button.icon:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SvAccentLightBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SvAccentBrush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <Border Background="White" BorderBrush="{DynamicResource SvBorderBrush}" BorderThickness="1"
+          CornerRadius="8">
+    <Expander IsExpanded="True" MinHeight="44" MinWidth="0" CornerRadius="7" Background="White"
+              HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="12"
+              BorderBrush="{DynamicResource SvDividerBrush}" AutomationProperties.Name="连接设置">
+      <Expander.Resources>
+        <Thickness x:Key="ExpanderChevronMargin">8,0,10,0</Thickness>
+        <x:Double x:Key="ExpanderChevronButtonSize">20</x:Double>
+        <Thickness x:Key="ExpanderContentDownBorderThickness">0,1,0,0</Thickness>
+      </Expander.Resources>
+      <Expander.Header>
+        <Grid ColumnDefinitions="15,Auto,*" ColumnSpacing="8" VerticalAlignment="Center">
+          <Path Classes="glyph" Width="15" Height="15"
+                Data="M1,4 H3 M7,4 H14 M3,4 A2,2 0 1 0 7,4 A2,2 0 1 0 3,4 M1,11 H8 M12,11 H14 M8,11 A2,2 0 1 0 12,11 A2,2 0 1 0 8,11" />
+          <TextBlock Grid.Column="1" Text="连接设置" FontSize="13" FontWeight="Medium" VerticalAlignment="Center" />
+          <Grid Grid.Column="2" ColumnDefinitions="13,*" ColumnSpacing="5" HorizontalAlignment="Right"
+                VerticalAlignment="Center" ToolTip.Tip="{Binding StatusText}" Background="Transparent">
+            <Path Classes="glyph" Width="13" Height="13" IsVisible="{Binding !ConnectionVerified}"
+                  Data="M1,6.5 A5.5,5.5 0 1 0 12,6.5 A5.5,5.5 0 1 0 1,6.5 M4.5,6.5 H8.5" />
+            <Path Classes="glyph" Width="13" Height="13" IsVisible="{Binding ConnectionVerified}"
+                  Stroke="{DynamicResource SvAccentBrush}"
+                  Data="M1,6.5 A5.5,5.5 0 1 0 12,6.5 A5.5,5.5 0 1 0 1,6.5 M4,6.5 L5.7,8.2 9,4.9" />
+            <TextBlock Grid.Column="1" Classes="caption" Classes.verified="{Binding ConnectionVerified}"
+                       VerticalAlignment="Center" Text="{Binding ConnectionStatus}" TextTrimming="CharacterEllipsis" />
+          </Grid>
+        </Grid>
+      </Expander.Header>
+
+      <StackPanel Spacing="10">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Path Classes="glyph" Width="12" Height="12" StrokeThickness="1.2"
+                  Data="M1,1.5 H11 V8.5 H1 Z M6,8.5 V10.5 M4,10.5 H8" />
+            <TextBlock Classes="caption" Text="控制器" VerticalAlignment="Center" />
+          </StackPanel>
+          <ListBox Grid.Column="1" HorizontalAlignment="Right" Background="#F3F5F7" CornerRadius="7"
+                   BorderThickness="0" Padding="2" IsEnabled="{Binding CanChangePlatform}"
+                   ItemsSource="{Binding Platforms}" SelectedIndex="{Binding PlatformIndex, Mode=TwoWay}"
+                   ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                   AutomationProperties.Name="控制器">
+            <ListBox.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Orientation="Horizontal" Spacing="2" />
+              </ItemsPanelTemplate>
+            </ListBox.ItemsPanel>
+          </ListBox>
+        </Grid>
+        <Grid ColumnDefinitions="*,32,32" ColumnSpacing="6" IsEnabled="{Binding !IsBusy}">
+          <ComboBox IsVisible="{Binding !WindowsHd}" PlaceholderText="选择安卓设备" ItemsSource="{Binding Devices}"
+                    SelectedItem="{Binding SelectedDevice, Mode=TwoWay}" AutomationProperties.Name="安卓设备" />
+          <ComboBox IsVisible="{Binding WindowsHd}" PlaceholderText="选择高清版游戏窗口" ItemsSource="{Binding Windows}"
+                    SelectedItem="{Binding SelectedWindow, Mode=TwoWay}" AutomationProperties.Name="高清版游戏窗口">
+            <ComboBox.SelectionBoxItemTemplate>
+              <DataTemplate>
+                <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding}" />
+              </DataTemplate>
+            </ComboBox.SelectionBoxItemTemplate>
+          </ComboBox>
+          <Button Grid.Column="1" Classes="icon" Command="{Binding RefreshDevicesCommand}"
+                  ToolTip.Tip="{Binding RefreshLabel}" AutomationProperties.Name="{Binding RefreshLabel}">
+            <Path Classes="glyph" Width="16" Height="16"
+                  Data="M14,2 V6 H10 M14,6 A6.2,6.2 0 0 0 2,6 M2,14 V10 H6 M2,10 A6.2,6.2 0 0 0 14,10" />
+          </Button>
+          <Button Grid.Column="2" Classes="icon" Command="{Binding TestConnectionCommand}"
+                  ToolTip.Tip="测试连接" AutomationProperties.Name="测试连接">
+            <Path Classes="glyph" Width="16" Height="16" Stroke="{DynamicResource SvAccentBrush}"
+                  Data="M5.5,1 V5 M10.5,1 V5 M2.5,5 H13.5 M4,5 V8 A4,4 0 0 0 12,8 V5 M8,12 V15" />
+          </Button>
+        </Grid>
+      </StackPanel>
+    </Expander>
+  </Border>
+</UserControl>

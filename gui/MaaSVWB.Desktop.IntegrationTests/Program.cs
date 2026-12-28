@@ -31,6 +31,7 @@ internal static partial class Program
             ("Windows HD daily route selection without a running client", WindowsStartupRoutes),
             ("HD settings preserve the selected route and isolate title-only launches", WindowsTitleRoutes),
             ("daily queue, strategy, deduplication and partial outcome", Daily),
+            ("grouped daily options, legacy ordering and launch modes", DailyGroups),
             ("calendar trigger and one batch process", ScheduleAndBatch),
             ("disable by schedule ID with missing paths and retry after access denial", DisableSchedule),
             ("solution, dungeon and tracker CLI routing", CategoryRouting),
@@ -336,23 +337,23 @@ internal static partial class Program
         var view = new DailyViewModel(_source, queue => { started = queue; return Task.CompletedTask; },
             new RelayCommand(() => { }), fixture.Root);
         var defaults = view.Snapshot();
-        Check(defaults.Tasks.SequenceEqual(["login_rewards", "daily_free_pack", "park_key", "advance_solo_missions"])
+        Check(defaults.Tasks.SequenceEqual(["login_rewards", "daily_free_pack", "park_key", "advance_solo_missions",
+                "park_guild_emote", "park_spectate"])
             && defaults.RefreshStrategy == "random_only" && !defaults.AutoStart, "Default daily catalog");
-        Check(view.Items.Where(item => !item.Enabled).Select(item => item.Task.Id).SequenceEqual([
-            "dungeon_once", "park_scan", "park_guild_emote", "park_spectate", "park_oz",
-            "gift_box", "free_pass", "bingo_reminder", "event_reminder"
-        ]), "New activities must require explicit selection");
-        var oz = view.Items.Single(i => i.Task.Id == "park_oz");
-        oz.Enabled = true;
-        oz.Run.Execute(null);
-        Check(!oz.Enabled && !oz.Task.Available && !oz.Run.CanExecute(null) && started is null,
-            "Disabled plaza battle must not run or enter the queue");
+        Check(view.Items.Select(i => i.Id).SequenceEqual(["rewards", "advance_solo_missions", "dungeon_once", "park_weekly"])
+            && view.CountText == "已勾选 3 / 4", "Unexpected top-level tasks");
+        var park = view.Items.Single(i => i.Id == "park_weekly");
+        var oz = park.Options.Single(i => i.Task.Id == "park_oz");
+        oz.Selected = true;
+        Check(!oz.Selected && !oz.Task.Available && !view.Snapshot().Tasks.Contains("park_oz"),
+            "Disabled plaza battle entered the queue");
+        park.Enabled = false;
         var missions = view.Items.Single(i => i.IsMissions);
-        var dungeon = view.Items.Single(i => i.Task.Id == "dungeon_once");
+        var dungeon = view.Items.Single(i => i.Id == "dungeon_once");
         dungeon.Enabled = true;
         for (var i = 0; i < 3; i++) missions.MoveUp.Execute(null);
         Check(!missions.MoveUp.CanExecute(null), "First row cannot move up");
-        view.Items.Single(i => i.Task.Id == "daily_free_pack").Enabled = false;
+        view.Items.Single(i => i.Id == "rewards").Options.Single(o => o.Task.Id == "daily_free_pack").Selected = false;
         view.SelectedStrategy = view.RefreshStrategies.Single(s => s.Id == "never");
         view.MaxMatches = 2;
         view.RunMinutes = 18;
@@ -361,8 +362,6 @@ internal static partial class Program
         Check(started is { RefreshStrategy: "never", MaxMatches: 2, RunMinutes: 18 } &&
             started.Tasks.SequenceEqual(["advance_solo_missions", "login_rewards", "park_key", "dungeon_once"]),
             "Reordered queue or strategy lost");
-        dungeon.Run.Execute(null);
-        Check(started?.Tasks.SequenceEqual(["dungeon_once"]) == true, "Single run included unrelated tasks");
         var fresh = new DailyProgress();
         Check(fresh.Status(0, false).Contains("未确认"), "Missing run_finished treated as success");
         var accepted = new List<long>();
@@ -400,24 +399,19 @@ internal static partial class Program
         var empty = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }), fixture.Root);
         Check(!empty.HasSelection, "Empty queue unexpectedly restored defaults");
         var windows = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }), fixture.Root, true);
-        Check(windows.Snapshot().Tasks.SequenceEqual(["login_rewards"]), "Android choices leaked into Windows");
-        windows.Items.Single(i => i.Task.Id == "daily_free_pack").Enabled = true;
+        Check(windows.Snapshot().Tasks.SequenceEqual(["login_rewards", "park_guild_emote", "park_spectate"]),
+            "Android choices leaked into Windows");
+        windows.Items.Single(i => i.Id == "park_weekly").Enabled = false;
+        windows.Items.Single(i => i.Id == "rewards").Options.Single(i => i.Task.Id == "daily_free_pack").Selected = true;
         var saved = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }), fixture.Root, true);
         Check(saved.Snapshot().Tasks.SequenceEqual(["login_rewards", "daily_free_pack"]),
             "Windows defaults replaced the saved selection");
         await fixture.AssertStopped();
-        using var single = new Fixture("daily");
-        await single.Service.RunAsync((single.Root, _python), new(Serial: "test"),
-            new Execute("daily", DailyQueue: started), single.Output.Enqueue);
-        using var singleArgs = single.Arguments();
-        Check(singleArgs.RootElement.GetProperty("daily_tasks").GetString() == "dungeon_once"
-            && singleArgs.RootElement.GetProperty("preset").ValueKind == JsonValueKind.Null,
-            "Single daily task did not use the ordered selection");
-        await single.AssertStopped();
     }
 
     private static async Task ScheduleAndBatch()
     {
+        ScheduleTests.Run();
         var id = "schedule_" + Guid.NewGuid().ToString("N");
         var plan = new DailySchedule(id, "queue", "test-serial", "", 9, 5, [1, 7], 480, 60,
             Queue: new DailyQueue(["park_key", "advance_solo_missions"], "random_then_win", 4, 25, true),

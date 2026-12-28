@@ -3,12 +3,23 @@ using MaaSVWB.Desktop.Services;
 
 namespace MaaSVWB.Desktop.ViewModels;
 
-public sealed record WindowsStartupChoice(int Id, string Title, string Description);
+public sealed record WindowsStartupChoice(int Id, string Title, string Description)
+{
+    public override string ToString() => Id switch
+    {
+        2 => "官方高清版启动器",
+        4 => "MuMu 启动高清版",
+        5 => "第三方启动（SEVO）",
+        _ => Title
+    };
+}
 
 public sealed class WindowsStartupViewModel : ViewModelBase
 {
+    public static WindowsStartupChoice Emulator { get; } =
+        new(-1, "MuMu 模拟器（安卓）", "通过 ADB 在所选的安卓设备上启动游戏。请先打开模拟器。");
     // The ID is stored in settings.json. Display order must never change a saved route.
-    public IReadOnlyList<WindowsStartupChoice> Options { get; } =
+    private static readonly IReadOnlyList<WindowsStartupChoice> Routes =
     [
         new(2, "官方启动器", "接管已打开的启动器"),
         new(4, "MuMu", "通过指定实例启动"),
@@ -17,14 +28,23 @@ public sealed class WindowsStartupViewModel : ViewModelBase
         new(1, "已打开的游戏", "从标题页进入日常"),
         new(3, "本机入口", "快捷方式或程序"),
     ];
+    // Replacing the ComboBox source on a platform switch can feed the old selection
+    // back into the new view model and immediately switch to the previous platform.
+    public IReadOnlyList<WindowsStartupChoice> Options => Routes;
+    public static IReadOnlyList<WindowsStartupChoice> DailyOptions { get; } = [Emulator, .. Routes];
 
     private WindowsStartupChoice _selected;
+    private int _lastRoute = 2;
+    public void SetDailyEnabled(bool enabled) =>
+        Selected = Options.Single(o => o.Id == (enabled ? _lastRoute : 0));
+
     public WindowsStartupChoice Selected
     {
         get => _selected;
         set
         {
             if (value is null || !SetProperty(ref _selected, value)) return;
+            if (value.Id != 0) _lastRoute = value.Id;
             OnPropertyChanged(nameof(UsesLocalEntry));
             OnPropertyChanged(nameof(UsesMuMu));
             OnPropertyChanged(nameof(UsesSevo));
@@ -38,13 +58,20 @@ public sealed class WindowsStartupViewModel : ViewModelBase
     public bool UsesMuMu => Selected.Id == 4;
     public bool UsesSevo => Selected.Id == 5;
     public bool CanLaunchGame => Selected.Id >= 2;
-    public string WindowsEntry { get; set; }
-    public string SevoPath { get; set; }
-    public string MuMuCli { get; set; }
-    public string MuMuIndex { get; set; }
-    public bool LauncherForeground { get; set; }
-    public bool WindowsRestart { get; set; }
-    public bool WindowsClose { get; set; }
+    private string _windowsEntry = "";
+    public string WindowsEntry { get => _windowsEntry; set => SetProperty(ref _windowsEntry, value ?? ""); }
+    private string _sevoPath = "";
+    public string SevoPath { get => _sevoPath; set => SetProperty(ref _sevoPath, value ?? ""); }
+    private string _muMuCli = "";
+    public string MuMuCli { get => _muMuCli; set => SetProperty(ref _muMuCli, value ?? ""); }
+    private string _muMuIndex = "";
+    public string MuMuIndex { get => _muMuIndex; set => SetProperty(ref _muMuIndex, value ?? ""); }
+    private bool _launcherForeground;
+    public bool LauncherForeground { get => _launcherForeground; set => SetProperty(ref _launcherForeground, value); }
+    private bool _windowsRestart;
+    public bool WindowsRestart { get => _windowsRestart; set => SetProperty(ref _windowsRestart, value); }
+    private bool _windowsClose;
+    public bool WindowsClose { get => _windowsClose; set => SetProperty(ref _windowsClose, value); }
 
     public string TitleButton => UsesMuMu ? "通过 MuMu 启动到标题页"
         : UsesSevo ? "通过 SEVO 启动到标题页" : "只启动到标题页";
@@ -56,6 +83,7 @@ public sealed class WindowsStartupViewModel : ViewModelBase
     {
         _selected = Options.FirstOrDefault(option => option.Id == settings.WindowsStartupIndex)
             ?? Options.Single(option => option.Id == 0);
+        if (_selected.Id != 0) _lastRoute = _selected.Id;
         WindowsEntry = settings.WindowsEntry;
         SevoPath = settings.SevoPath;
         MuMuCli = settings.MuMuCli;
