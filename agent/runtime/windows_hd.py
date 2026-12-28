@@ -17,6 +17,7 @@ from maa.toolkit import Toolkit
 
 GAME_TITLE = "MuMu模拟器x影之诗高清版"
 GAME_CLASS = "UnityWndClass"
+GW_OWNER = 4
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,22 @@ def _owner(hwnd: int) -> int:
     pid = wintypes.DWORD()
     ctypes.windll.user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
     return pid.value
+
+
+def login_window(window: GameWindow) -> GameWindow | None:
+    """The NetEase account dialog is a separate owned window, absent from Unity frames."""
+    if sys.platform != "win32":
+        return None
+    user = ctypes.windll.user32
+    user.FindWindowExW.restype = wintypes.HWND
+    user.GetWindow.restype = wintypes.HWND
+    after = wintypes.HWND()
+    while hwnd := user.FindWindowExW(None, after, "MPAY_LOGIN", None):
+        after = wintypes.HWND(hwnd)
+        if (user.IsWindowVisible(after) and _owner(hwnd) == window.pid
+                and user.GetWindow(after, GW_OWNER) == window.hwnd):
+            return GameWindow(hwnd, window.pid)
+    return None
 
 
 def process_path(pid: int) -> str:

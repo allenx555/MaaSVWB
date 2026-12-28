@@ -105,6 +105,14 @@ class GameSessionTests(unittest.TestCase):
             session.complete(0, close=True)
         self.api.close_game.assert_not_called()
 
+    def test_hd_restore_failure_preserves_login_blocker(self):
+        self.run_info.plan = Plan("queue", ("login_rewards",), resolution="1600x900")
+        with patch("runtime.daily_session.windows_resolution") as display:
+            display.restore_resolution.side_effect = Blocked("窗口暂时不可用")
+            with self.assertRaisesRegex(Blocked, "网易登录.*未能恢复原分辨率"):
+                with DailyGameSession(self.run_info, self.device, windows=True):
+                    raise Blocked("等待网易登录超时")
+
     def test_unverified_exit_is_blocked(self):
         self.api.close_game.return_value = False
         with self.assertRaises(Blocked), self.session(close_game=True) as session:

@@ -25,6 +25,34 @@ WINDOW = hd.GameWindow(100, 456)
 
 
 class WindowsHdTests(unittest.TestCase):
+    def test_login_requires_visible_dialog_owned_by_the_selected_unity_window(self):
+        with (patch.object(sys, "platform", "win32"), patch.object(ctypes, "windll", create=True) as dll,
+              patch.object(hd, "_owner", side_effect=lambda hwnd: 999 if hwnd == 202 else WINDOW.pid)):
+            user = dll.user32
+            user.FindWindowExW.side_effect = [201, 202, 203, None, 203, 204]
+            user.IsWindowVisible.side_effect = lambda hwnd: hwnd.value != 201
+            user.GetWindow.side_effect = lambda hwnd, flag: 101 if hwnd.value == 203 else WINDOW.hwnd
+            self.assertIsNone(hd.login_window(WINDOW))
+            self.assertEqual(hd.login_window(WINDOW), hd.GameWindow(204, WINDOW.pid))
+            for call in user.FindWindowExW.call_args_list:
+                self.assertEqual(call.args[2:], ("MPAY_LOGIN", None))
+            self.assertEqual(user.GetWindow.call_args.args[1], 4)
+
+    def test_probe_never_reports_the_title_behind_a_login_window(self):
+        with (patch.object(runner, "login_window", return_value=hd.GameWindow(200, WINDOW.pid)),
+              patch.object(runner, "create_tasker") as create):
+            self.assertEqual(runner.probe_windows_ocr(Mock(), WINDOW), (0, ready.NETEASE_LOGIN))
+            create.assert_not_called()
+
+    def test_login_prevents_automatic_close(self):
+        with (patch.object(hd, "game_windows", return_value=[WINDOW]),
+              patch.object(hd, "input_allowed", return_value=True),
+              patch.object(hd, "login_window", return_value=hd.GameWindow(200, WINDOW.pid)),
+              patch.object(ctypes, "windll", create=True) as dll):
+            with self.assertRaisesRegex(Blocked, "网易登录"):
+                ready.close_started_game(WINDOW, lambda: False)
+            dll.user32.PostMessageW.assert_not_called()
+
     def test_integrity_check_fails_closed_without_elevation(self):
         for source, target, allowed in ((8192, 12288, False), (None, 8192, False), (12288, None, False),
                                         (8192, 8192, True), (12288, 8192, True), (12288, 12288, True)):
@@ -101,7 +129,7 @@ class WindowsHdTests(unittest.TestCase):
             self.assertEqual(emit.call_args.args[0], "game_window")
             self.assertEqual(run("--task", "daily", "--hwnd", "0x64", "--window-pid", "456"), 0)
             pick.assert_called_once_with(100, 456)
-            probe.assert_called_once_with(connect.return_value)
+            probe.assert_called_once_with(connect.return_value, WINDOW)
             self.assertIn("仅可读取", emit.call_args.args[1])
             self.assertIn("无法确认输入权限", emit.call_args.args[1])
             self.assertRaisesRegex(RuntimeError, "权限", run, "--execute")

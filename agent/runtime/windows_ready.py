@@ -21,6 +21,31 @@ from runtime.windows_launcher import check_stop, pause
 from runtime.windows_resolution import verify_input_area
 
 
+NETEASE_LOGIN = "网易登录窗口，请手动确认账号"
+LOGIN_TIMEOUT = 120
+
+
+def check_no_login(window: hd.GameWindow) -> None:
+    if hd.login_window(window):
+        raise Blocked(NETEASE_LOGIN)
+
+
+def wait_for_login(window: hd.GameWindow, stopped: Callable[[], bool], status: Callable[[str], None]) -> None:
+    """An already open account dialog can disable Unity before the requested resize."""
+    if not hd.login_window(window):
+        return
+    status(NETEASE_LOGIN)
+    deadline = time.monotonic() + LOGIN_TIMEOUT
+    while hd.login_window(window):
+        check_stop(stopped)
+        hd.check_window(window)
+        if time.monotonic() >= deadline:
+            raise Blocked(f"等待超时，{NETEASE_LOGIN}。")
+        pause(0.5, stopped)
+    check_stop(stopped)
+    hd.check_window(window)
+
+
 def words_on_screen(tasker, image: np.ndarray) -> list[Word]:
     result = tasker.post_recognition(
         JRecognitionType.OCR, JOCR(expected=[".+"], order_by="Vertical"), image
@@ -62,6 +87,8 @@ def wait_for_daily(observe: Callable[[], Scene], click: Callable[[Point], None],
     """Return True only after dispatching a validated restart confirmation."""
     previous = None
     sent_title = False
+    login_after_title = False
+    login_deadline = None
     reconnects = 0
     deadline = time.monotonic() + 120
     limit = time.monotonic() + 2700
@@ -72,11 +99,20 @@ def wait_for_daily(observe: Callable[[], Scene], click: Callable[[Point], None],
         check_stop(stopped)
         if previous is None or current.name != previous.name:
             status(current.name)
+            if current.name == NETEASE_LOGIN:
+                login_after_title = sent_title
+                if login_deadline is None:
+                    login_deadline = time.monotonic() + LOGIN_TIMEOUT
+                deadline = login_deadline
+            elif previous and previous.name == NETEASE_LOGIN:
+                # A user who confirmed just before timeout still needs time to load.
+                deadline = time.monotonic() + 120
         if current.name in (LOGIN, BLOCKED):
             raise Blocked(current.name)
         if current.name in (DOWNLOAD, OPTIMIZE):
             deadline = time.monotonic() + 120
-        if current.matches(previous):
+        # After manual confirmation Unity may still render the old title while loading.
+        if current.matches(previous) and not (current.name == TITLE and login_after_title):
             if current.name == READY:
                 return False
             if current.name in (TITLE, RESTART, RECONNECT):
@@ -124,6 +160,8 @@ def scene_reader(root: Path, window: hd.GameWindow, controller) -> Callable[[], 
 
     def observe() -> Scene:
         hd.check_window(window)
+        if hd.login_window(window):
+            return Scene(NETEASE_LOGIN)
         frame = controller.post_screencap().wait()
         if not frame.succeeded:
             raise Blocked("等待游戏时截图失败。")
@@ -132,7 +170,10 @@ def scene_reader(root: Path, window: hd.GameWindow, controller) -> Callable[[], 
             return Scene(UNKNOWN)
         if image.shape[:2] != (720, 1280):
             raise Blocked("游戏画面比例已变化，请将客户区设为 16:9。")
-        return classify(words_on_screen(tasker, image), image, reader)
+        words = words_on_screen(tasker, image)
+        if hd.login_window(window):
+            return Scene(NETEASE_LOGIN)
+        return classify(words, image, reader)
 
     return observe
 
@@ -147,7 +188,7 @@ def wait_for_title(observe: Callable[[], Scene], stopped: Callable[[], bool]) ->
         check_stop(stopped)
         if previous is None or current.name != previous.name:
             print(f"高清版画面 · {current.name}", flush=True)
-        if current.name in (LOGIN, BLOCKED):
+        if current.name in (NETEASE_LOGIN, LOGIN, BLOCKED):
             return current
         if current.name != UNKNOWN and current.matches(previous):
             return current
@@ -164,6 +205,7 @@ def prepare_game(root: Path, window: hd.GameWindow, controller, stopped: Callabl
 
     def click(point: Point) -> None:
         verify_input_area(window, controller, stopped)
+        check_no_login(window)
         check_stop(stopped)
         if not controller.post_click(*point).wait().succeeded:
             raise Blocked("高清版未能发送点击。")
@@ -184,6 +226,7 @@ def close_started_game(window: hd.GameWindow, stopped: Callable[[], bool]) -> bo
     check_stop(stopped)
     if window not in hd.game_windows() or not hd.input_allowed(window):
         return False
+    check_no_login(window)
     check_stop(stopped)
     if not ctypes.windll.user32.PostMessageW(wintypes.HWND(window.hwnd), 0x0010, 0, 0):  # WM_CLOSE
         return False

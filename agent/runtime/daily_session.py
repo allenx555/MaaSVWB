@@ -91,4 +91,5 @@ class DailyGameSession:
             self.run.event("window_state", f"未能恢复原分辨率，请手动核对。{error}")
             self.run.retryable = False
             if not isinstance(exc, (Cancelled, KeyboardInterrupt)):
-                raise Blocked("未能恢复原分辨率，请手动核对") from error
+                reason = f"{exc} · " if isinstance(exc, Blocked) else ""
+                raise Blocked(f"{reason}未能恢复原分辨率，请手动核对") from error

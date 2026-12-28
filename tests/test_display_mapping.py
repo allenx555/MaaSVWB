@@ -111,6 +111,7 @@ class WindowGeometryTests(unittest.TestCase):
         self.user.GetDpiForWindow.return_value = 96
         self.user.GetWindowLongW.return_value = 0x00C40000
         self.user.IsZoomed.return_value = False
+        self.user.FindWindowExW.return_value = None
         self.user.GetClientRect.side_effect = lambda hwnd, out: self.rect(out, (0, 0), self.client)
         self.user.GetWindowRect.side_effect = lambda hwnd, out: self.rect(out, self.origin,
             (self.client[0] + self.border[0], self.client[1] + self.border[1]))

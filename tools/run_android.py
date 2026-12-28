@@ -50,7 +50,8 @@ from runtime.session import choose_device, connect_controller, create_tasker, ma
 from runtime.windows_resolution import check_client_size, verify_input_area  # noqa: E402
 from runtime import windows_launcher, windows_ready  # noqa: E402
 from runtime.windows_hd import (  # noqa: E402
-    GameWindow, check_window, choose_window, connect_windows, game_windows, input_allowed, input_restriction, valid_frame,
+    GameWindow, check_window, choose_window, connect_windows, game_windows, input_allowed, input_restriction,
+    login_window, valid_frame,
 )
 
 
@@ -280,10 +281,14 @@ def save_screenshot(controller, *, save: bool = True, windows: bool = False,
     return width, height
 
 
-def probe_windows_ocr(controller) -> tuple[int, str]:
+def probe_windows_ocr(controller, window: GameWindow) -> tuple[int, str]:
+    if login_window(window):
+        return 0, windows_ready.NETEASE_LOGIN
     tasker = create_tasker(PROJECT_ROOT, controller, extra_actions={})
     image = controller.cached_image
     words = windows_ready.words_on_screen(tasker, image)
+    if login_window(window):
+        return 0, windows_ready.NETEASE_LOGIN
     reader = Reader(find_resource_root(PROJECT_ROOT) / "layouts" / "daily.json")
     scene = windows_ready.classify(words, image, reader)
     # Keep raw identifiers, account names and login text out of the event stream.
@@ -373,6 +378,9 @@ def wait_task_interruptibly(tasker: Tasker, task, poll_interval: float = 0.1,
                     if not request_task_stop(tasker, str(error), STOP_WAIT_TIMEOUT_SECONDS):
                         raise RuntimeError(f"{error}，未确认 Maa 停止") from error
                     raise
+                # Let run_device revoke the lease and stop Maa without recording a user cancellation.
+                if input_size is not None:
+                    windows_ready.check_no_login(window)
             time.sleep(poll_interval)
         return True
     except KeyboardInterrupt:
@@ -593,6 +601,7 @@ def run_windows_daily(args: argparse.Namespace, plan: Plan, folder: Path, stop_e
                         windows_launcher.check_stop(stopped)
                         if not input_allowed(window):
                             raise Blocked("高清版输入权限不足或未知，未操作游戏。请使用测试连接进行只读检查。")
+                        windows_ready.wait_for_login(window, stopped, status)
                         with DailyGameSession(run, window, windows=True) as session:
                             controller = windows_ready.connect_for_start(window, stopped)
                             if session.requested and controller.resolution != session.requested:
@@ -706,6 +715,8 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
     if args.platform == "windows" and not isinstance(window, GameWindow):
         raise RuntimeError("未选择有效的高清版窗口。")
     if window is not None:
+        if args.execute and args.task == "daily":
+            windows_ready.check_no_login(window)
         controller = prepared if prepared is not None else connect_windows(window)
         check_window(window)
         screenshot_size = save_screenshot(controller, save=run is None, windows=True)
@@ -721,12 +732,13 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
 
     if not args.execute:
         if window is not None:
-            count, scene = probe_windows_ocr(controller)
+            count, scene = probe_windows_ocr(controller, window)
             check_window(window)
             width, height = screenshot_size
             hint = "，请调整为 16:9" if screenshot_size != REFERENCE_RESOLUTION else ""
             hint += input_restriction(window)
-            emit_event("window_probe", f"{scene} · {width}×{height} · OCR {count} 处文字{hint}",
+            detail = "" if scene == windows_ready.NETEASE_LOGIN else f" · OCR {count} 处文字"
+            emit_event("window_probe", f"{scene} · {width}×{height}{detail}{hint}",
                        text_count=count, scene=scene)
         print("只读连接测试完成。")
         return 0
@@ -807,6 +819,8 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
                 return 130
             if window is not None:
                 check_window(window)
+                if args.task == "daily":
+                    windows_ready.check_no_login(window)
             task = tasker.post_task(entry, override)
         completed = wait_task_interruptibly(tasker, task, 0.1, stop_event, window, lease, input_size)
     except KeyboardInterrupt:

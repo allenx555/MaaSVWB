@@ -33,6 +33,71 @@ def running() -> bool:
 
 
 class WindowsStartupTests(unittest.TestCase):
+    def test_login_takes_priority_over_unity_even_if_it_appears_during_ocr(self):
+        controller = Mock()
+        image = np.zeros((720, 1280, 3), dtype=np.uint8)
+        image[360:] = 255
+        controller.post_screencap.return_value.wait.return_value.get.return_value = image
+        dialog = hd.GameWindow(4567, GAME.pid)
+        with (patch.object(hd, "check_window"), patch.object(ready, "create_tasker"),
+              patch.object(hd, "login_window", side_effect=[dialog, None, dialog]),
+              patch.object(ready, "words_on_screen", return_value=TITLE) as ocr):
+            observe = ready.scene_reader(runner.PROJECT_ROOT, GAME, controller)
+            self.assertEqual(observe(), ready.Scene(ready.NETEASE_LOGIN))
+            controller.post_screencap.assert_not_called()
+            self.assertEqual(observe(), ready.Scene(ready.NETEASE_LOGIN))
+            ocr.assert_called_once()
+
+    def test_login_interrupts_frame_pair_and_never_repeats_the_title_click(self):
+        title = ready.boot_scene(TITLE)
+        login = ready.Scene(ready.NETEASE_LOGIN)
+        home = ready.Scene(ready.READY, page="home")
+        frames = [title, login, login, title, title, login, title, title, home, home]
+        observe, status = Mock(side_effect=frames), Mock()
+        clicks = []
+        with patch.object(ready, "pause"):
+            self.assertFalse(ready.wait_for_daily(observe, lambda pt: clicks.append((observe.call_count, pt)),
+                                                  running, status, False))
+        self.assertEqual(clicks, [(5, (639, 643))])
+        self.assertEqual(observe.call_count, len(frames))
+        self.assertEqual([c.args[0] for c in status.call_args_list].count(ready.NETEASE_LOGIN), 2)
+
+    def test_late_login_prevents_click_after_geometry_check(self):
+        controller = Mock()
+        with (patch.object(ready, "scene_reader", return_value=Mock(return_value=ready.boot_scene(TITLE))),
+              patch.object(ready, "verify_input_area"), patch.object(ready, "pause"),
+              patch.object(hd, "login_window", return_value=hd.GameWindow(4567, GAME.pid))):
+            with self.assertRaisesRegex(Blocked, "网易登录"):
+                ready.prepare_game(Path(), GAME, controller, running, Mock(), False)
+        controller.post_click.assert_not_called()
+
+    def test_login_timeout_does_not_consume_loading_time_or_reset_on_flicker(self):
+        login = ready.Scene(ready.NETEASE_LOGIN)
+        home = ready.Scene(ready.READY, page="home")
+        with patch.object(ready.time, "monotonic", return_value=0) as clock:
+            def advance(*args):
+                clock.return_value += 119
+
+            with patch.object(ready, "pause", side_effect=advance):
+                frames = Mock(side_effect=[login, home, home])
+                self.assertFalse(ready.wait_for_daily(frames, Mock(), running, Mock(), False))
+                clock.return_value = 0
+                frames = Mock(side_effect=[login, home, login])
+                with self.assertRaisesRegex(Blocked, "超时.*网易登录"):
+                    ready.wait_for_daily(frames, Mock(), running, Mock(), False)
+
+    def test_existing_dialog_wait_is_bounded_and_cancellable(self):
+        dialog = hd.GameWindow(4567, GAME.pid)
+        with (patch.object(hd, "check_window"), patch.object(ready, "pause"),
+              patch.object(hd, "login_window", return_value=dialog) as popup):
+            self.assertRaises(Cancelled, ready.wait_for_login, GAME, lambda: True, Mock())
+            with patch.object(ready.time, "monotonic", side_effect=[0, 121]), self.assertRaisesRegex(Blocked, "超时"):
+                ready.wait_for_login(GAME, running, Mock())
+            popup.side_effect = [dialog, dialog, None]
+            status = Mock()
+            ready.wait_for_login(GAME, running, status)
+            status.assert_called_once_with(ready.NETEASE_LOGIN)
+
     @patch("runtime.windows_ready.pause")
     def test_receipts_reach_daily_recovery_without_a_startup_click(self, _pause):
         image = np.zeros((720, 1280, 3), dtype=np.uint8)
@@ -181,7 +246,7 @@ class WindowsStartupTests(unittest.TestCase):
             self.assertEqual(acquire.call_args.args[1], launcher.Startup("launcher", foreground=True))
             self.assertEqual(read.call_count, 4)
             self.assertEqual(emit.call_args.kwargs["scene"], ready.TITLE)
-            for scene in (ready.LOGIN, ready.RESTART, ready.DOWNLOAD, ready.BLOCKED, ready.READY):
+            for scene in (ready.LOGIN, ready.NETEASE_LOGIN, ready.RESTART, ready.DOWNLOAD, ready.BLOCKED, ready.READY):
                 read.side_effect = [ready.Scene(scene), ready.Scene(scene)]
                 self.assertEqual(runner.main(), 3)
                 self.assertEqual(emit.call_args.kwargs["scene"], scene)
@@ -482,6 +547,7 @@ class WindowsStartupTests(unittest.TestCase):
                 stub(launcher, "acquire", return_value=(GAME, started))
                 stub(launcher, "after_update", return_value=RELAUNCHED)
                 stub(runner, "input_allowed", return_value=True)
+                stub(hd, "login_window", return_value=None)
                 stub(ready, "connect_for_start", return_value=MagicMock())
                 prepare = stub(ready, "prepare_game", side_effect=[True] * restarts + [False])
                 stub(ready, "wait_closed", return_value=True)
@@ -500,6 +566,48 @@ class WindowsStartupTests(unittest.TestCase):
                     self.assertFalse(prepare.call_args.args[-1])
                 self.assertEqual(close.call_count, int(started and success))
                 adb.assert_not_called()
+
+    def test_daily_blocks_before_resize_submission_or_during_an_active_task(self):
+        dialog = hd.GameWindow(4567, GAME.pid)
+        for phase in ("resize", "manual", "submission", "running"):
+            with self.subTest(phase=phase), ExitStack() as stack:
+                directory = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+                output = stack.enter_context(redirect_stdout(io.StringIO()))
+                args = ["run", "--platform", "windows", "--task", "daily", "--execute"]
+                if phase == "resize":
+                    args.extend(["--windows-start", "running", "--resolution", "1920x1080"])
+                stack.enter_context(patch.object(sys, "argv", args))
+                def stub(module, name, **kw):
+                    return stack.enter_context(patch.object(module, name, **kw))
+                stub(runner, "configure_utf8_stdio")
+                stub(runner, "data_directory", return_value=directory)
+                stub(hd.Toolkit, "init_option")
+                stub(launcher, "prepare_dpi")
+                stub(launcher, "acquire", return_value=(GAME, False))
+                stub(runner, "choose_window", return_value=GAME)
+                stub(runner, "input_allowed", return_value=True)
+                stub(runner, "check_window")
+                stub(hd, "check_window")
+                stub(runner, "check_client_size")
+                stub(runner, "verify_input_area", return_value=(1920, 1080))
+                stub(runner, "save_screenshot", return_value=(1280, 720))
+                stub(runner, "connect_windows")
+                session = stub(runner, "DailyGameSession")
+                tasker = stub(runner, "create_tasker").return_value
+                tasker.post_task.return_value.done = False
+                stop = stub(runner, "request_task_stop", return_value=True)
+                if phase == "resize":
+                    stub(hd, "login_window", return_value=dialog)
+                    stub(ready, "pause", side_effect=Blocked("等待网易登录超时"))
+                else:
+                    before = {"manual": 0, "submission": 1, "running": 2}[phase]
+                    stub(hd, "login_window", side_effect=[None] * before + [dialog])
+                self.assertEqual(runner.main(), 3)
+                self.assertIn("网易登录", output.getvalue())
+                session.assert_not_called()
+                self.assertEqual(tasker.post_task.call_count, int(phase == "running"))
+                if phase == "running":
+                    stop.assert_called_once()
 
     def test_probe_works_on_optimisation_and_wrong_resolution(self):
         image = np.zeros((720, 1280, 3), dtype=np.uint8)
