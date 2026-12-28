@@ -23,6 +23,11 @@ class _Target:
     user: str
     display: int
     unique_id: str
+    rotated: bool
+
+    def wm_size(self, size: Size) -> Size:
+        # Android's wm uses natural orientation, dumpsys "real" follows rotation.
+        return (size[1], size[0]) if self.rotated else size
 
 
 @dataclass(frozen=True)
@@ -40,6 +45,12 @@ def _shell(device, stopped: Stop, *args: str) -> str:
         raise Blocked("未选择安卓设备")
     try:
         return _adb(device, "shell", *args).decode(errors="replace").strip()
+    except subprocess.CalledProcessError as error:
+        # Some Android builds print valid help and return -1. The caller still
+        # requires explicit per-display size support before issuing a write.
+        if args == ("wm", "help") and error.returncode == 255 and error.output:
+            return error.output.decode(errors="replace").strip()
+        raise Blocked("无法确认所选设备的安卓命令执行结果") from error
     except (OSError, subprocess.SubprocessError) as error:
         raise Blocked("无法确认所选设备的安卓命令执行结果") from error
 
@@ -83,7 +94,8 @@ def _game(device, stopped: Stop) -> tuple[_Target, Size | None]:
         raise Blocked("多个安卓显示屏指向同一物理屏幕，未操作")
     dimensions = re.search(r"\breal (\d+) x (\d+)\b", active[0])
     real = (int(dimensions[1]), int(dimensions[2])) if dimensions else None
-    return _Target(str(device.address), users.pop(), logical, identity[1]), real
+    rotated = bool(re.search(r"\brotation [13]\b", active[0]))
+    return _Target(str(device.address), users.pop(), logical, identity[1], rotated), real
 
 
 def _read_size(device, target: _Target, stopped: Stop) -> tuple[Size, Size | None]:
@@ -138,12 +150,12 @@ def apply_resolution(device, size: Size, stopped: Stop, *, expected: _Target | N
     if not re.search(r"(?m)^[ \t]*size\s+[^\n]*\[-d DISPLAY_ID\]", help_text):
         raise Blocked("模拟器不支持按显示屏指定分辨率，未修改默认屏幕")
     physical, override = _read_size(device, target, stopped)
-    if not real or real != (override or physical):
+    if not real or target.wm_size(real) != (override or physical):
         raise Blocked("游戏画面与安卓显示尺寸不一致，未修改分辨率")
     original = Resolution(target, physical, override, size)
     if _game(device, stopped) != (target, real):
         raise Blocked("游戏屏幕已变化，未修改分辨率")
-    desired = None if size == physical else size
+    desired = None if target.wm_size(size) == physical else target.wm_size(size)
     try:
         _write_size(device, target, desired, stopped)
         if _read_size(device, target, stopped) != (physical, desired):
@@ -166,15 +178,16 @@ def restore_resolution(device, original: Resolution | None, requested: Size, sto
     physical, override = _read_size(device, target, stopped)
     if (physical, override) == (original.physical, original.override):
         return
-    if physical != original.physical or (override or physical) != requested:
+    if physical != original.physical or (override or physical) != target.wm_size(requested):
         raise Blocked("分辨率已被另外修改，未覆盖当前设置")
     current, real = _game(device, stopped)
-    if current != target or real not in (requested, original.override or original.physical):
+    previous = target.wm_size(original.override or original.physical)
+    if current != target or real not in (requested, previous):
         raise Blocked("游戏显示屏已变化，未覆盖当前设置")
     _write_size(device, target, original.override, stopped)
     if _read_size(device, target, stopped) != (original.physical, original.override):
         raise Blocked("未能恢复本轮修改前的安卓分辨率，请手动核对")
-    _verify(device, target, original.override or original.physical, stopped)
+    _verify(device, target, previous, stopped)
 
 
 def close_game(device, stopped: Stop, *, expected: _Target) -> bool:

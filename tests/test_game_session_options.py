@@ -3,6 +3,7 @@ from __future__ import annotations
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import threading
@@ -154,6 +155,8 @@ class AndroidSessionTests(unittest.TestCase):
         self.device = Mock(adb_path="adb", address="selected")
         self.stopped = Mock(return_value=False)
         self.override = ""
+        self.rotation = 0
+        self.physical = "1280x720"
         self.identity = "1234"
         self.user = "10"
         self.writes = []
@@ -164,16 +167,19 @@ class AndroidSessionTests(unittest.TestCase):
         self.assertEqual(cmd[:4], ["adb", "-s", "selected", "shell"])
         args = cmd[4:]
         if args == ["dumpsys", "display"]:
-            size = (self.override or "1280x720").replace("x", " x ")
+            axes = (self.override or self.physical).split("x")
+            size = " x ".join(reversed(axes) if self.rotation % 2 else axes)
             return (f'mOverrideDisplayInfo=DisplayInfo{{displayId 18, uniqueId "local:{self.identity}", '
-                    f'real {size}}}').encode()
+                    f'real {size}, rotation {self.rotation}}}').encode()
         if args == ["dumpsys", "activity", "activities"]:
             return ("Display #0 (activities\n topResumedActivity=ActivityRecord{u0 other.app/Main}\n"
                     f"Display #18 (activities\n topResumedActivity=ActivityRecord{{u{self.user} com.netease.yzs/Main}}").encode()
         if args == ["wm", "help"]:
+            if self.rotation:
+                raise subprocess.CalledProcessError(255, cmd, output=b"size [reset|WxH|WdpxHdp] [-d DISPLAY_ID]")
             return b"size [reset|WxH] [-d DISPLAY_ID]"
         if args == ["wm", "size", "-d", "18"]:
-            return ("Physical size: 1280x720" + (f"\nOverride size: {self.override}" if self.override else "")).encode()
+            return (f"Physical size: {self.physical}" + (f"\nOverride size: {self.override}" if self.override else "")).encode()
         if args[:2] == ["wm", "size"] and args[3:] == ["-d", "18"]:
             self.writes.append(args[2])
             self.override = "" if args[2] == "reset" else args[2]
@@ -197,6 +203,16 @@ class AndroidSessionTests(unittest.TestCase):
                 self.assertEqual(self.writes, [write, previous or "reset"])
         with self.assertRaises(Blocked):
             android_session.apply_resolution(self.device, (2560, 1440), self.stopped)
+
+    def test_mumu_rotated_display_uses_natural_axes_only_for_wm(self):
+        self.physical = "720x1280"
+        for self.rotation, previous in ((1, ""), (3, "900x1600")):
+            self.override = previous
+            self.writes.clear()
+            before = android_session.apply_resolution(self.device, (1920, 1080), self.stopped)
+            self.assertIsNone(android_session.apply_resolution(self.device, (1920, 1080), self.stopped))
+            android_session.restore_resolution(self.device, before, (1920, 1080), self.stopped)
+            self.assertEqual(self.writes, ["1080x1920", previous or "reset"])
 
     def test_stop_after_resize_rolls_back(self):
         with self.assertRaises(Cancelled):
