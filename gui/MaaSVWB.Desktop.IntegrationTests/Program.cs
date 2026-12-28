@@ -75,6 +75,7 @@ internal static partial class Program
 
     private static Task ReleaseUpgrade()
     {
+        UpgradeTests.Run();
         using var fixture = new Fixture("normal");
         (string Root, string Runner) Package(string name)
         {
@@ -85,6 +86,8 @@ internal static partial class Program
             File.WriteAllText(runner, "fixture");
             File.Copy(Path.Combine(_source, "assets", "catalog", "puzzle_catalog.json"),
                 Path.Combine(root, "catalog", "puzzle_catalog.json"));
+            File.Copy(Path.Combine(_source, "assets", "catalog", "automation_tasks.json"),
+                Path.Combine(root, "catalog", "automation_tasks.json"));
             return (root, runner);
         }
 

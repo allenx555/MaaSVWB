@@ -1,7 +1,33 @@
+using System.Text.Json;
+using MaaSVWB.Desktop.Models;
+
 namespace MaaSVWB.Desktop.Services;
 
 public static class ProjectLocator
 {
+    private sealed record DailyCatalog(int SchemaVersion, DailyDefinition[] Tasks, DailyRefresh[] RefreshStrategies);
+
+    // Keep the upgrade check and DailyViewModel on the same catalog and schema.
+    public static (DailyDefinition[] Tasks, DailyRefresh[] Strategies) ReadDailyCatalog(string root)
+    {
+        var catalog = Path.Combine(root, "assets", "catalog");
+        if (!Directory.Exists(catalog)) catalog = Path.Combine(root, "catalog");
+        var data = JsonSerializer.Deserialize<DailyCatalog>(
+            File.ReadAllText(Path.Combine(catalog, "automation_tasks.json")), DailyEvent.Json);
+        if (data is not { SchemaVersion: 1, Tasks.Length: > 0, RefreshStrategies.Length: > 0 }
+            || data.Tasks.Any(t => t is null || string.IsNullOrWhiteSpace(t.Id) || string.IsNullOrWhiteSpace(t.Label))
+            || !data.Tasks.Any(t => t.Available)
+            || data.Tasks.DistinctBy(t => t.Id).Count() != data.Tasks.Length
+            || data.RefreshStrategies.Any(s => s is null || string.IsNullOrWhiteSpace(s.Id) || string.IsNullOrWhiteSpace(s.Label))
+            || data.RefreshStrategies.DistinctBy(s => s.Id).Count() != data.RefreshStrategies.Length)
+            throw new JsonException("日常任务目录或刷新策略不兼容。");
+        return (data.Tasks, data.RefreshStrategies);
+    }
+
+    private static bool SameDirectory(string first, string second) =>
+        string.Equals(Path.TrimEndingDirectorySeparator(first), Path.TrimEndingDirectorySeparator(second),
+            StringComparison.OrdinalIgnoreCase);
+
     public static string FindProjectRoot(bool useEnvironment = true)
     {
         var configured = Environment.GetEnvironmentVariable("MAASVWB_ROOT");
@@ -47,13 +73,14 @@ public static class ProjectLocator
             return (projectRoot, FindPython(projectRoot));
         }
         var validPython = string.Equals(pythonPath, "python", StringComparison.OrdinalIgnoreCase)
-            || File.Exists(pythonPath);
+            || (File.Exists(pythonPath) && !string.Equals(Path.GetFileNameWithoutExtension(pythonPath),
+                "MaaSVWB.Runner", StringComparison.OrdinalIgnoreCase));
         return (projectRoot, validPython ? pythonPath : FindPython(projectRoot));
     }
 
     public static (string Root, string Runner) ActiveRuntime(string catalogRoot, string projectRoot, string pythonPath)
     {
-        if (!string.Equals(catalogRoot, projectRoot, StringComparison.OrdinalIgnoreCase))
+        if (!SameDirectory(catalogRoot, projectRoot))
             throw new InvalidOperationException("项目目录已更改，请保存设置并重启助手后再运行或创建计划。");
         return (catalogRoot, pythonPath);
     }
@@ -62,13 +89,13 @@ public static class ProjectLocator
         string? catalogRoot = null)
     {
         // When moving a default installation, do not carry its old Runner into the new project.
-        if (catalogRoot is not null && !string.Equals(catalogRoot, projectRoot, StringComparison.OrdinalIgnoreCase)
+        if (string.IsNullOrWhiteSpace(projectRoot)) return ("", "");
+        if (catalogRoot is not null && !SameDirectory(catalogRoot, projectRoot)
             && string.Equals(pythonPath, FindPython(catalogRoot), StringComparison.OrdinalIgnoreCase))
             pythonPath = FindPython(projectRoot);
         // Empty paths follow the app when a new ZIP is extracted alongside the old one.
-        var bundled = Path.Combine(projectRoot, "runtime", "MaaSVWB.Runner.exe");
-        if (string.Equals(pythonPath, bundled, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(projectRoot, FindProjectRoot(), StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(pythonPath, FindPython(projectRoot), StringComparison.OrdinalIgnoreCase)
+            && SameDirectory(projectRoot, FindProjectRoot()))
             return ("", "");
         return (projectRoot, pythonPath);
     }
@@ -95,7 +122,18 @@ public static class ProjectLocator
         {
             return false;
         }
-        return File.Exists(Path.Combine(path, "assets", "catalog", "puzzle_catalog.json"))
-            || File.Exists(Path.Combine(path, "catalog", "puzzle_catalog.json"));
+        if (!File.Exists(Path.Combine(path, "assets", "catalog", "puzzle_catalog.json"))
+            && !File.Exists(Path.Combine(path, "catalog", "puzzle_catalog.json")))
+            return false;
+        try
+        {
+            ReadDailyCatalog(path);
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            // Older installs can have a valid Runner and puzzle catalog but no daily tasks.
+            return false;
+        }
     }
 }
