@@ -32,6 +32,12 @@ class Schedule:
     notify_result: bool = False
     retry_count: int = 0
     retry_delay_minutes: int = 3
+    name: str = ""
+    extra_times: list[int] | None = None
+
+    @property
+    def zone(self) -> timezone:
+        return timezone(timedelta(minutes=self.utc_offset_minutes))
 
     @classmethod
     def load(cls, folder: Path, key: str) -> Schedule:
@@ -43,6 +49,9 @@ class Schedule:
             schedule = cls(**raw)
         except TypeError as error:
             raise ValueError("定时计划字段无效") from error
+        # The desktop editor counts UTF-16 code units, including surrogate pairs.
+        if not isinstance(schedule.name, str) or len(schedule.name.encode("utf-16-le")) > 40 * 2:
+            raise ValueError("计划名称最多 40 个字符")
         if (schedule.id != key or type(schedule.enabled) is not bool or type(schedule.notify_result) is not bool
                 or not isinstance(schedule.serial, str) or not schedule.serial.strip()
                 or not isinstance(schedule.preset, str) or not isinstance(schedule.adb, str)
@@ -55,14 +64,26 @@ class Schedule:
                     (schedule.retry_count, 0, 2), (schedule.retry_delay_minutes, 1, 10),
                     (schedule.utc_offset_minutes, -720, 840), (schedule.catch_up_minutes, 0, 1439)))):
             raise ValueError("定时计划的时间、星期、设备或通知补跑选项无效")
+        extra = schedule.extra_times
+        if extra is not None and (not isinstance(extra, list) or len(extra) > 11
+                                  or any(type(t) is not int or not 0 <= t < 1440 for t in extra)
+                                  or len(set(extra)) != len(extra) or schedule.hour * 60 + schedule.minute in extra):
+            raise ValueError("计划最多设置 12 个不重复的有效时间")
         return schedule
 
     def trigger(self, now: datetime | None = None) -> Trigger:
-        zone = timezone(timedelta(minutes=self.utc_offset_minutes))
-        local = (now or datetime.now(timezone.utc)).astimezone(zone)
-        at = local.replace(hour=self.hour, minute=self.minute, second=0, microsecond=0)
-        while at > local or at.isoweekday() not in self.weekdays:
-            at -= timedelta(days=1)
+        local = (now or datetime.now(timezone.utc)).astimezone(self.zone)
+
+        def latest(minutes: int) -> datetime:
+            hour, minute = divmod(minutes, 60)
+            at = local.replace(hour=hour, minute=minute, second=0, microsecond=0)
+            while at > local or at.isoweekday() not in self.weekdays:
+                at -= timedelta(days=1)
+            return at
+
+        # Overlapping catch-up windows belong to the most recent occurrence.
+        times = [self.hour * 60 + self.minute, *(self.extra_times or [])]
+        at = max(latest(t) for t in times)
         reason = ""
         if not self.enabled:
             reason = "计划已停用"

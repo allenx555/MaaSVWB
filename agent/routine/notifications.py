@@ -9,7 +9,7 @@ from pathlib import Path
 import subprocess
 
 from routine.runner import LABELS, RoutineRunner
-from routine.schedule import Schedule
+from routine.schedule import Schedule, Trigger
 
 
 # Static script and an environment variable keep all runtime data out of code.
@@ -40,11 +40,24 @@ def notify_windows(message: str) -> None:
     )
 
 
+def _slot_time(schedule: Schedule, trigger: Trigger | None) -> str:
+    # Show the original slot even if a long run or a retry finishes much later.
+    if trigger is not None:
+        try:
+            at = datetime.fromisoformat(trigger.scheduled_for)
+            if at.tzinfo is not None:
+                return at.astimezone(schedule.zone).strftime("%H:%M")
+        except (ValueError, OverflowError):
+            pass
+    return f"{schedule.hour:02}:{schedule.minute:02}"
+
+
 def report(schedule: Schedule, run: RoutineRunner) -> None:
     """Best effort only. The full result has already been written atomically."""
     done = sum(item.state == "succeeded" for item in run.results.values())
     label = LABELS[run.state or "failed"]
-    summary = f"{schedule.hour:02}:{schedule.minute:02} 日常 · {label} · 已确认 {done}/{len(run.results)}"
+    slot = _slot_time(schedule, run.journal.trigger)
+    summary = f"{slot} 日常 · {label} · 已确认 {done}/{len(run.results)}"
     if run.state == "blocked":
         # Only use fixed descriptions on the lock screen, never raw error text.
         if run.retryable:

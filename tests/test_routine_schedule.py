@@ -53,6 +53,31 @@ class ScheduleTests(unittest.TestCase):
         self.assertTrue(replace(self.schedule, enabled=False).trigger(monday).reason)
         self.assertTrue(replace(self.schedule, weekdays=[2]).trigger(monday).reason)
 
+    def test_extra_times_use_latest_due_slot_across_midnight_and_weekdays(self):
+        plan = replace(self.schedule, extra_times=[1439, 0, 480])
+        # In UTC+8 these are Monday 23:50, Monday 23:59 and Tuesday 00:00.
+        primary = datetime(2026, 1, 5, 15, 50, tzinfo=timezone.utc)
+        late = primary.replace(minute=59)
+        midnight = primary.replace(hour=16, minute=0)
+        self.assertEqual(plan.trigger(primary.replace(minute=58)), Trigger(plan.id, primary.isoformat()))
+        self.assertEqual(plan.trigger(late), Trigger(plan.id, late.isoformat()))
+        self.assertEqual(plan.trigger(midnight.replace(minute=19)), Trigger(plan.id, late.isoformat()))
+        self.assertTrue(plan.trigger(midnight.replace(minute=20)).reason)
+        both = replace(plan, weekdays=[1, 2])
+        self.assertEqual(both.trigger(midnight), Trigger(plan.id, midnight.isoformat()))
+        self.assertTrue(replace(both, enabled=False).trigger(midnight).reason)
+        morning = datetime(2026, 1, 6, 0, 0, tzinfo=timezone.utc)
+        self.assertEqual(both.trigger(morning), Trigger(plan.id, morning.isoformat()))
+
+    def test_trigger_reservation_deduplicates_each_time_separately(self):
+        plan = replace(self.schedule, extra_times=[1439])
+        primary = datetime(2026, 1, 5, 15, 50, tzinfo=timezone.utc)
+        for when in [primary, primary.replace(minute=59)]:
+            with closing(Journal(self.folder, self.plan, plan.serial, plan.trigger(when))) as journal:
+                journal.reserve_trigger()
+            with closing(Journal(self.folder, self.plan, plan.serial, plan.trigger(when.replace(second=59)))) as again:
+                self.assertRaisesRegex(Blocked, "已触发", again.reserve_trigger)
+
     def test_schedule_must_have_fixed_device_and_valid_selection(self):
         folder = self.folder / "schedules"
         folder.mkdir()
@@ -63,14 +88,20 @@ class ScheduleTests(unittest.TestCase):
                     {"retry_count": -1}, {"retry_count": 3}, {"retry_count": False},
                     {"retry_delay_minutes": 0}, {"retry_delay_minutes": 11}, {"notify_result": 1},
                     {"enabled": "false"}, {"utc_offset_minutes": 880}, {"other": 1},
+                    {"name": None}, {"name": "a" * 41}, {"name": "⏰" * 39 + "📅"}, {"extra_times": "09:00"},
+                    {"extra_times": [True]}, {"extra_times": [42.5]}, {"extra_times": [-1]},
+                    {"extra_times": [1440]}, {"extra_times": [1430]}, {"extra_times": [1, 1]},
+                    {"extra_times": list(range(12))},
                     {"preset": "queue"}, {"queue": {"tasks": ["dungeon_once"]}}):
             path.write_text(json.dumps(dict(asdict(self.schedule), schema_version=1, **bad)), encoding="utf-8")
             with self.assertRaises(ValueError):
                 Schedule.load(self.folder, self.schedule.id)
-        path.write_text(json.dumps(dict(asdict(self.schedule), schema_version=1)), encoding="utf-8")
-        self.assertEqual(Schedule.load(self.folder, self.schedule.id), self.schedule)
+        for extra in (None, [], [1439, *range(10)]):
+            plan = replace(self.schedule, name="日" * 40, extra_times=extra)
+            path.write_text(json.dumps(dict(asdict(plan), schema_version=1)), encoding="utf-8")
+            self.assertEqual(Schedule.load(self.folder, plan.id), plan)
         legacy = asdict(self.schedule)
-        for key in ("notify_result", "retry_count", "retry_delay_minutes"):
+        for key in ("notify_result", "retry_count", "retry_delay_minutes", "name", "extra_times"):
             legacy.pop(key)
         path.write_text(json.dumps(dict(legacy, schema_version=1)), encoding="utf-8")
         self.assertEqual(Schedule.load(self.folder, self.schedule.id), self.schedule)
@@ -222,6 +253,18 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(result["retry_count"], 2)
         self.assertIn("通知请求失败", self.summary_file.read_text(encoding="utf-8"))
         self.notify.assert_called_once()
+
+    def test_notification_uses_actual_local_slot_without_exposing_name_or_raw_trigger(self):
+        self.schedule = replace(self.schedule, name="private-name", extra_times=[15])
+        self._prepare_retry()
+        self.choose.side_effect = RuntimeError("private-error")
+        for scheduled_for, label in [("2026-01-04T16:15:00+00:00", "00:15"), ("private-slot", "23:50")]:
+            self.slot.return_value = Trigger(self.schedule.id, scheduled_for)
+            self._execute()
+            message = self.notify.call_args.args[0]
+            self.assertTrue(message.startswith(label))
+            self.assertNotIn("private-", message)
+            self.assertEqual(json.loads(self.summary_file.read_text(encoding="utf-8"))["summary"], message)
 
     def test_busy_device_retries_without_stealing_lock(self):
         self._prepare_retry()
