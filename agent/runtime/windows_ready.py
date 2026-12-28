@@ -13,7 +13,9 @@ from maa.pipeline import JOCR, JRecognitionType
 import numpy as np
 
 from daily.observation import Point, Reader, Word
-from daily.session import BLOCKED, DOWNLOAD, LOGIN, OPTIMIZE, READY, RECONNECT, RESTART, TITLE, UNKNOWN, Scene, boot_scene
+from daily.session import (
+    ACCOUNT_LINK, BLOCKED, DOWNLOAD, LOGIN, OPTIMIZE, READY, RECONNECT, RESTART, TITLE, UNKNOWN, Scene, boot_scene,
+)
 from routine.device import Blocked
 from runtime import windows_hd as hd
 from runtime import windows_hdr
@@ -90,7 +92,8 @@ def classify(words: list[Word], image: np.ndarray, reader: Reader, login_platfor
         # The daily queue re-reads the receipt and checks the reservation before
         # any input. Startup has no authority to dismiss a reward dialog.
         return Scene(READY, page=page.page, account=page.account)
-    if page.page in {"home", "missions", "shop", "packs", "solo", "park", "login", "notice", "dungeon"}:
+    if page.page in {"home", "missions", "shop", "packs", "solo", "park", "login", "notice", "dungeon",
+                     "legacy_progress", "beginner_mission"}:
         return Scene(READY, page=page.page, account=page.account)
     return Scene(UNKNOWN)
 
@@ -102,6 +105,7 @@ def wait_for_daily(observe: Callable[[], Scene], click: Callable[[Point], bool |
     previous = None
     sent_title = False
     sent_platform = False
+    sent_link = False
     login_after_title = False
     reconnects = 0
     deadline = time.monotonic() + 120
@@ -129,9 +133,11 @@ def wait_for_daily(observe: Callable[[], Scene], click: Callable[[Point], bool |
         if current.matches(previous) and not (current.name == TITLE and login_after_title):
             if current.name == READY:
                 return False
-            if current.name in (TITLE, PLATFORM, RESTART, RECONNECT):
+            if current.name in (TITLE, PLATFORM, RESTART, RECONNECT, ACCOUNT_LINK):
                 if current.name == PLATFORM and sent_platform:
                     raise Blocked("平台选择窗口仍未关闭，未确认进入游戏，不重复点击。")
+                if current.name == ACCOUNT_LINK and sent_link:
+                    raise Blocked("账号关联提示仍未关闭，请手动处理后再运行。")
                 if current.name == RECONNECT and reconnects >= 2:
                     raise Blocked("游戏重连次数已用完，请检查网络。")
                 if current.name == RESTART and not can_restart:
@@ -152,10 +158,13 @@ def wait_for_daily(observe: Callable[[], Scene], click: Callable[[Point], bool |
                 elif current.name == PLATFORM:
                     sent_platform = True
                     status(f"已点击登录平台 · {current.page}")
+                elif current.name == ACCOUNT_LINK:
+                    sent_link = True
+                    status("已选择稍后设置，跳过账号关联")
                 else:
                     sent_title = True
                 previous = None
-                pause(3, stopped)
+                pause(1 if current.name == ACCOUNT_LINK else 3, stopped)
                 continue
         previous = current
         pause(2 if current.name in (DOWNLOAD, OPTIMIZE) else 0.2 if current.name == TITLE else 0.6, stopped)

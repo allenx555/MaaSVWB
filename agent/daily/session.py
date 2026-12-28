@@ -22,6 +22,7 @@ class Scene:
 
 
 TITLE = "标题页"
+ACCOUNT_LINK = "账号关联提示"
 DOWNLOAD = "资源下载"
 OPTIMIZE = "资源优化"
 RESTART = "更新后需重启"
@@ -42,6 +43,15 @@ def boot_scene(words: list[Word], *, steam: bool = False) -> Scene | None:
 
     labels = [w.text for w in words if w.score >= 0.60]
     if steam and any(re.search("账号关联|关联账号|数据继承|稍后设置", s) for s in labels):
+        # Only the complete, observed Steam first-run prompt may be postponed.
+        # A partial or unfamiliar association screen still requires the user.
+        prompt = "".join(labels)
+        heading = unique("推荐进行账号关联", 500, 110, 780, 180)
+        defer = unique("稍后设置", 420, 510, 580, 585)
+        link = unique("进行账号关联", 660, 510, 880, 585)
+        if (heading and defer and link and "关联账号后" in prompt
+                and "恢复" in prompt and "游戏数据" in prompt and "以继续游戏" in prompt):
+            return Scene(ACCOUNT_LINK, defer, page="稍后设置")
         return Scene(LOGIN)
     if any(re.search(r"账号登录|手机登录|验证码|扫码登录|重新登录|登录失效|实名认证|账号验证|安全验证|密码登录|其他设备登录|账号切换|退出账号|用户协议|隐私政策", s)
            or s in {"登录", "切换账号"} for s in labels):

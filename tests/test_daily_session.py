@@ -2,11 +2,13 @@ from __future__ import annotations
 
 from contextlib import closing
 import sys
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
+
+import numpy as np
 
 from test_daily import DailyReplayCase, step, word
 from daily.screen import Word
-from daily.session import BLOCKED, RECONNECT, boot_scene
+from daily.session import ACCOUNT_LINK, BLOCKED, READY, RECONNECT, TITLE, Scene, boot_scene
 from routine.device import Blocked, Cancelled, Transient
 from routine.journal import Journal
 from runtime import windows_ready
@@ -26,7 +28,89 @@ def reconnect():
             word(640, 524, "重新连接")]
 
 
+def legacy_popup(expect=None, *, button="稍后检测") -> dict:
+    return step("home", expect, [
+        word(640, 210, "是否检测怀旧服进度?"),
+        word(640, 310, "检测后，可以依据怀旧服进度和收藏内容获得奖励。"),
+        word(640, 350, "请问您是否希望立即检测?"),
+        word(520, 485, button), word(760, 485, "立即检测"),
+    ], lit=False)
+
+
+def beginner_popup(expect=None, *, button="好的") -> dict:
+    return step("home", expect, [
+        word(640, 300, "完成这些新手任务可以获得奖励，"),
+        word(640, 340, "最终还可获得卡牌预组，"),
+        word(640, 380, "不要忘了哦~"),
+        word(640, 520, button),
+    ], lit=False)
+
+
 class SessionTests(DailyReplayCase):
+    def test_safe_legacy_and_beginner_popups_are_dismissed_before_navigation(self):
+        legacy = legacy_popup("defer_legacy_progress")
+        beginner = beginner_popup("close_beginner_mission", button="下一页")
+        full = [word(x, 325, "完成") for x in (471, 779, 1088)]
+        _, io = self.play("scan_missions", [legacy, beginner, step("home", "missions"),
+                                            step("missions", "home", full), step("home")])
+        self.assertEqual(io.actions, ["defer_legacy_progress", "close_beginner_mission", "missions", "home"])
+        self.assertTrue(all(action in LiveScreen.VERIFIED_ACTIONS for action in io.actions))
+
+    def test_risky_or_ambiguous_popup_buttons_are_never_tapped(self):
+        reader = self.reader
+        legacy = legacy_popup("defer_legacy_progress")
+        words = [Word.from_ocr(*entry) for entry in legacy["ocr"]]
+        self.assertEqual(reader.read(words, 1, 0, False).page, "legacy_progress")
+        for button in ("立即检测", "确认进度"):
+            with self.subTest(button=button):
+                bad = legacy_popup(button=button)
+                parsed = reader.read([Word.from_ocr(*entry) for entry in bad["ocr"]], 1, 0, False)
+                self.assertEqual(parsed.page, "blocked")
+        both = legacy["ocr"] + [word(750, 485, "稍后再说")]
+        self.assertEqual(reader.read([Word.from_ocr(*entry) for entry in both], 1, 0, False).page, "blocked")
+        for action in ("前往", "立即检测"):
+            bad = beginner_popup(button=action)
+            self.assertEqual(reader.read([Word.from_ocr(*entry) for entry in bad["ocr"]], 1, 0, False).page,
+                             "blocked")
+
+    def test_reopened_safe_popup_is_not_clicked_again(self):
+        popup = legacy_popup("defer_legacy_progress")
+        _, io = self.play("scan_missions", [popup, legacy_popup()], code=3)
+        self.assertEqual(io.actions, ["defer_legacy_progress"])
+
+    def test_safe_popup_is_a_session_control_before_the_badge_is_readable(self):
+        popup = dict(ocr=[
+            word(640, 210, "是否检测怀旧服进度?"),
+            word(640, 310, "检测后，可以依据怀旧服进度和收藏内容获得奖励。"),
+            word(520, 485, "稍后检测"), word(760, 485, "立即检测"),
+        ], nav_lit=False, expect="defer_legacy_progress")
+        full = [word(x, 325, "完成") for x in (471, 779, 1088)]
+        _, io = self.play("scan_missions", [popup, step("home", "missions"),
+                                            step("missions", "home", full), step("home")])
+        self.assertEqual(io.actions, ["defer_legacy_progress", "missions", "home"])
+
+    def test_windows_startup_hands_safe_popups_to_daily_recovery(self):
+        image = np.zeros((720, 1280, 3), dtype=np.uint8)
+        for page, frame in (("legacy_progress", legacy_popup()),
+                            ("beginner_mission", beginner_popup())):
+            with self.subTest(page=page):
+                scene = windows_ready.classify([Word.from_ocr(*entry) for entry in frame["ocr"]], image, self.reader)
+                self.assertEqual((scene.name, scene.page), (windows_ready.READY, page))
+
+    @patch("runtime.windows_ready.pause")
+    def test_windows_startup_defers_steam_account_link_once_before_title(self, _pause):
+        link = Scene(ACCOUNT_LINK, (509, 556), page="稍后设置")
+        title = Scene(TITLE, (641, 647))
+        ready = Scene(READY, page="home", account="active")
+        tap = Mock(return_value=True)
+        observe = Mock(side_effect=[link, link, title, title, ready, ready])
+        self.assertFalse(windows_ready.wait_for_daily(observe, tap, lambda: False, Mock(), False))
+        self.assertEqual(tap.call_args_list, [call((509, 556)), call((641, 647))])
+        tap.reset_mock()
+        observe = Mock(side_effect=[link, link, link, link])
+        self.assertRaises(Blocked, windows_ready.wait_for_daily, observe, tap, lambda: False, Mock(), False)
+        self.assertEqual(tap.call_args_list, [call((509, 556))])
+
     def test_launch_is_restricted_to_one_device_and_client(self):
         other = b" mResumedActivity: ActivityRecord{u0 other.app/Main}"
         game = b" topResumedActivity=ActivityRecord{u0 com.netease.yzs/Main}"

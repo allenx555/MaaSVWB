@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import run_android as runner  # noqa: E402
 from daily.observation import Reader, Word  # noqa: E402
-from daily.session import BLOCKED, LOGIN, TITLE, Scene, boot_scene  # noqa: E402
+from daily.session import ACCOUNT_LINK, BLOCKED, LOGIN, TITLE, Scene, boot_scene  # noqa: E402
 from routine import digest  # noqa: E402
 from routine.config import Plan  # noqa: E402
 from routine.device import Blocked, DeviceLease  # noqa: E402
@@ -29,6 +29,16 @@ GAME = hd.GameWindow(11, 21, steam=True)
 EXE = r"D:\Games\steamapps\common\ShadowverseWB\ShadowverseWB.exe"
 WORDS = [Word("菜单", .99, (110, 38)), Word("关联数据", .99, (280, 39)),
          Word("点击开始游戏", .99, (641, 647)), Word("点击显示ID", .99, (1205, 660))]
+LINK_WORDS = [
+    *WORDS,
+    Word("推荐进行账号关联", .999, (639, 148)),
+    Word("关联账号后，", .996, (631, 303)),
+    Word("可以通过登录已关联的账号", .998, (640, 332)),
+    Word("恢复《影之诗：超凡世界》的游戏数据，", .999, (630, 360)),
+    Word("以继续游戏。", .999, (632, 388)),
+    Word("稍后设置", .999, (509, 556)),
+    Word("进行账号关联", .999, (767, 557)),
+]
 
 
 class SteamTests(unittest.TestCase):
@@ -87,6 +97,20 @@ class SteamTests(unittest.TestCase):
                                 ("领取", BLOCKED), ("平台选择", BLOCKED)):
             scene = boot_scene(WORDS + [Word(label, .99, (640, 150))], steam=True)
             self.assertEqual(scene, Scene(expected))
+        self.assertEqual(boot_scene(LINK_WORDS, steam=True),
+                         Scene(ACCOUNT_LINK, (509, 556), page="稍后设置"))
+        self.assertEqual(boot_scene([w for w in LINK_WORDS if w.text != "稍后设置"], steam=True), Scene(LOGIN))
+        ambiguous = [*LINK_WORDS, Word("稍后设置", .999, (520, 556))]
+        self.assertEqual(boot_scene(ambiguous, steam=True), Scene(LOGIN))
+
+    def test_reader_exposes_only_the_safe_defer_action_for_complete_link_prompt(self):
+        reader = Reader(ROOT / "assets/resource/layouts/daily.json", windows_hd=True, steam=True)
+        screen = reader.read(LINK_WORDS, 1, 0, False)
+        self.assertEqual((screen.page, screen.status, screen.button),
+                         ("account_link", "defer", (509, 556)))
+        self.assertIn("defer_account_link", LiveScreen.VERIFIED_ACTIONS)
+        self.assertEqual(reader.read(WORDS + [Word("稍后设置", .99, (509, 556))], 1, 0, False).page,
+                         "blocked")
 
     def test_hover_is_scoped_to_an_active_steam_input_lease_and_respects_stop(self):
         context, layout = Mock(), Mock()

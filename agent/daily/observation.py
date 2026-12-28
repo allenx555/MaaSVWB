@@ -9,11 +9,19 @@ from daily.park_board import read_board
 from daily.park_pages import read_activity
 from daily.reward_pages import read_rewards
 from daily.screen import Mission, Point, Screen, Word, unique_button
-from daily.session import DOWNLOAD, OPTIMIZE, RECONNECT, TITLE, boot_scene
+from daily.session import ACCOUNT_LINK, DOWNLOAD, OPTIMIZE, RECONNECT, TITLE, boot_scene
 from routine import digest
 from solution_engine.layout import BoardLayout
 
 COMPUTER_LABELS = {"电脑对战", "电脑對战"}
+LEGACY_DEFER_LABELS = {
+    "稍后", "稍後", "稍后检测", "稍後檢測", "稍后再说", "稍後再說", "稍后再试", "稍後再試",
+    "暂不检测", "暫不檢測", "以后再说", "以後再說", "晚点再说", "晚點再說",
+}
+BEGINNER_DISMISS_LABELS = {
+    "好的", "关闭", "關閉", "下一页", "下一頁", "下一步", "知道了", "我知道了",
+    "确定", "確定", "继续", "繼續",
+}
 
 
 def read_mission(words: list[Word]) -> Mission:
@@ -124,6 +132,8 @@ class Reader:
 
         session = boot_scene(all_words, steam=self.steam)
         if session:
+            if session.name == ACCOUNT_LINK:
+                return screen("account_link", "defer", session.button)
             if session.name == RECONNECT:
                 return screen("reconnect", session.page, session.button)
             if session.name == TITLE:
@@ -133,6 +143,24 @@ class Reader:
             return screen("blocked", session.name)
         middle = "".join(w.text for w in region("dialog_text", 0.5) + region("dialog_action", 0.5))
         danger = re.search("购买|消费|支付|钥匙|卡包券|钻石|消耗|匹配|阶位|房间|未开放|已结束|付费|金币|水晶|变更券", middle)
+        actions = region("dialog_action", 0.45)
+        overlay_actions = [w for w in all_words if w.score >= 0.45
+                           and 300 <= w.center[0] < 980 and 420 <= w.center[1] < 680]
+        heading = "".join(w.text for w in all_words if w.score >= 0.8
+                          and 60 <= w.center[1] < 250 and 300 <= w.center[0] < 980)
+        body = "".join(w.text for w in region("dialog_text", 0.6))
+        if (re.search(r"是否[检檢][测測][怀懷][旧舊]服[进進]度[?？]?", heading)
+                and re.search(r"[怀懷][旧舊]服", body) and re.search(r"[奖獎][励勵]", body)
+                and not danger):
+            button = unique_button(overlay_actions, LEGACY_DEFER_LABELS)
+            return screen("legacy_progress", "defer", button) if button else screen("blocked")
+        page_text = "".join(w.text for w in all_words if w.score >= 0.75)
+        if (any(phrase in page_text for phrase in ("完成这些新手任务", "完成這些新手任務"))
+                and any(word in page_text for word in ("奖励", "獎勵"))
+                and any(phrase in page_text for phrase in ("卡牌预组", "卡牌預組", "不要忘了"))
+                and not danger):
+            button = unique_button(overlay_actions, BEGINNER_DISMISS_LABELS)
+            return screen("beginner_mission", "dismiss", button) if button else screen("blocked")
         if re.search("账号验证|安全验证|重新登录|验证码|确认购买|是否|网络异常|连接失败|发生错误", middle):
             return screen("blocked")
         activity = read_activity(screen("unknown"), region, self.points, cues)
@@ -142,7 +170,6 @@ class Reader:
             if re.search("消费|支付|消耗|充值|确认购买|确定匹配|匹配中|开始匹配|加入房间", middle):
                 return screen("blocked")
             return activity
-        actions = region("dialog_action", 0.45)
         rewards = read_rewards(screen("unknown"), region, nav_lit, cues)
         if rewards:
             return rewards

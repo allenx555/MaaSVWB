@@ -35,6 +35,7 @@ class _DailyActions:
     # Only allow named actions. Configuration and OCR labels cannot create inputs.
     VERIFIED_ACTIONS = frozenset({
         "continue_session", "reconnect", "close_notice", "close_login",
+        "defer_legacy_progress", "close_beginner_mission", "defer_account_link",
         "home", "missions", "shop", "packs", "solo", "computer", "dungeon",
         "dungeon_first", "challenge_stage", "select_deck", "play_dungeon",
         "change_random", "confirm_free_change",
@@ -103,7 +104,7 @@ class LiveScreen(_DailyActions):
             # Use validated session evidence, never a number found in full-frame OCR.
             return replace(screen, account=account)
         if not screen.account and (screen.page.startswith("park") or screen.page in {
-                "gift_box", "free_pass", "reward_receipt"}):
+                "gift_box", "free_pass", "reward_receipt", "legacy_progress", "beginner_mission"}):
             # Light plaza backgrounds can truncate the ID detected by full-frame OCR.
             # Re-read the badge from this exact frame, never reuse a cached account.
             node = "识别_日常页面"
@@ -214,6 +215,11 @@ class Replay(_DailyActions):
 
 
 class Navigator:
+    DISMISSIBLE = {
+        "legacy_progress": ("defer_legacy_progress", 1),
+        "beginner_mission": ("close_beginner_mission", 3),
+        "account_link": ("defer_account_link", 1),
+    }
     ROUTES = {("home", "missions"), ("home", "shop"), ("shop", "packs"), ("home", "solo"),
               ("missions", "home"), ("packs", "home"), ("shop", "home"), ("solo", "home"),
               ("practice", "home"), ("quest", "home"), ("dungeon", "home"), ("computer", "home"),
@@ -282,6 +288,7 @@ class Navigator:
         remaining = 2 + self.retries * 2 + extra_reads
         wait_until = time.monotonic() + 120 if self.starting else 0
         read_failures = 0
+        dismissed: dict[str, int] = {}
         # Also cap the number of frames for offline replays with a virtual wait.
         while remaining > 0 or (remaining > -200 and time.monotonic() < wait_until):
             if previous:
@@ -304,6 +311,28 @@ class Navigator:
             if current.account and self.journal.account and current.account != self.journal.account:
                 raise Blocked("账号已变化，停止输入")
             stable = previous and previous.agrees_with(current) and current.frame > previous.frame
+            if stable and current.page in self.DISMISSIBLE:
+                action, limit = self.DISMISSIBLE[current.page]
+                used = dismissed.get(current.page, 0)
+                if used >= limit:
+                    raise Blocked("弹窗未关闭，未重复点击")
+                if (not current.button or time.monotonic() - current.captured > 4
+                        or not self.io.supports(action)):
+                    raise Blocked("弹窗按钮不明确或已过期，未操作")
+                if current.account:
+                    self.journal.bind_active(current.account)
+                self.check()
+                self.last_frame = 0
+                if not self.io.tap(action, current.button):
+                    self.check()
+                    raise Blocked("弹窗关闭输入结果未确认")
+                dismissed[current.page] = used + 1
+                previous = None
+                remaining = 2 + self.retries * 2 + extra_reads
+                if self.starting:
+                    wait_until = max(wait_until, time.monotonic() + 15)
+                self.pause(0.65)
+                continue
             if current.page in ("title", "reconnect"):
                 if stable:
                     self._resume(current)
