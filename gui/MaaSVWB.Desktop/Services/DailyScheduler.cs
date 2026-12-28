@@ -200,7 +200,7 @@ public static class DailyScheduler
             throw new InvalidOperationException("请在设置中选择 Python 或 Runner 的完整路径。");
         if (!string.IsNullOrEmpty(plan.Adb) && (!Path.IsPathFullyQualified(plan.Adb) || !File.Exists(plan.Adb)))
             throw new InvalidOperationException("请检查 ADB 路径。");
-        if (plan.Queue?.Emulator is { } emulator && !File.Exists(emulator.Cli))
+        if (plan.Queue?.Emulator is { AutoDetect: false } emulator && !File.Exists(emulator.Cli))
             throw new InvalidOperationException("请检查安卓 MuMu 启动程序 mumu-cli.exe 的完整路径。");
         var xml = TaskXml(plan, target);
         Directory.CreateDirectory(folder);

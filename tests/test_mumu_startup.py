@@ -5,6 +5,7 @@ from dataclasses import asdict
 from io import StringIO
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -25,8 +26,10 @@ class MuMuStartupTests(unittest.TestCase):
 
     def setUp(self):
         self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.adb = self.folder / "adb.exe"
-        self.cli = self.folder / "mumu-cli.exe"
+        main = self.folder / "nx_main"
+        main.mkdir()
+        self.adb = main / "adb.exe"
+        self.cli = main / "mumu-cli.exe"
         self.adb.touch()
         self.cli.touch()
         self.serial = "127.0.0.1:16416"
@@ -35,6 +38,7 @@ class MuMuStartupTests(unittest.TestCase):
         self.on = dict(self.off, is_process_started=True, is_android_started=True,
                        adb_host_ip="127.0.0.1", adb_port=16416, pid=44, headless_pid=77)
         self.info = self.off
+        self.disconnected = False
         self.commands = []
         self.now = 0
         self.booted = True
@@ -63,7 +67,11 @@ class MuMuStartupTests(unittest.TestCase):
             self.info = self.off
             return b'{"errcode":0}'
         if args == (str(self.adb), "connect", self.serial):
-            return b"connected"
+            return b"failed to connect" if self.info == self.off or self.disconnected else b"connected"
+        if args == (str(self.adb), "-s", self.serial, "get-state"):
+            if self.info == self.off or self.disconnected:
+                raise subprocess.CalledProcessError(1, args)
+            return b"device\n"
         if args == (str(self.adb), "-s", self.serial, "shell", "getprop", "sys.boot_completed"):
             return b"1\n" if self.booted else b""
         self.fail(f"Unexpected command {args}")
@@ -78,10 +86,14 @@ class MuMuStartupTests(unittest.TestCase):
                 return run_android.parse_args()
 
         valid = [*self.daily, *self.launch, "--close-game", "--close-emulator"]
+        detect = [*self.daily, "--auto-start", "--serial", self.serial, "--detect-mumu"]
+        self.assertEqual(parse(*detect).emulator, AndroidEmulator("", -1, auto_detect=True))
         self.assertEqual(parse(*valid).emulator, self.options)
         self.assertIsNone(parse(*self.daily, "--auto-start").emulator)
         for options in ([*self.daily, "--close-emulator"], [*self.daily, *self.launch, "--close-emulator"],
                         [*valid, "--platform", "windows"], [*valid, "--emulator-timeout", "0"],
+                        [*valid, "--detect-mumu"], [*detect, "--android-mumu-index", "0"],
+                        [*self.daily, "--detect-mumu"], [*self.daily, "--auto-start", "--detect-mumu"],
                         [*self.daily, *self.launch[:-2]], [*self.daily, *self.launch[1:]],
                         [*self.daily, "--auto-start", *self.launch[3:]], [*self.daily, "--finish", "battle"],
                         [*self.daily, "--recovery-attempts", "6"], [*self.launch, "--execute", "--task", "dungeon"],
@@ -89,6 +101,7 @@ class MuMuStartupTests(unittest.TestCase):
             with self.subTest(options=options), self.assertRaises(SystemExit):
                 parse(*options)
         for changes in ({"index": False}, {"index": -1}, {"close": 1}, {"unknown": 1}, {"timeout_seconds": 301},
+                        {"auto_detect": True}, {"auto_detect": 1},
                         {"cli": "mumu-cli.exe"}, {"cli": str(self.adb)}, {"cli": r"\\server\share\mumu-cli.exe"}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 AndroidEmulator.parse({**asdict(self.options), **changes}, self.serial,
@@ -100,6 +113,33 @@ class MuMuStartupTests(unittest.TestCase):
         self.session.acquire()
         self.session.verify()
         self.session.close_after_game()
+        self.assertFalse(self.controls)
+
+    def test_offline_adb_during_boot_only_waits_then_reuses_instance(self):
+        self.info = dict(self.on, is_android_started=False)
+        self.disconnected = True
+
+        def finish_boot(seconds):
+            self.advance(seconds)
+            self.info = self.on
+            self.disconnected = self.now < 2
+
+        with patch("runtime.mumu.time.sleep", side_effect=finish_boot):
+            self.session.acquire(detected=True)
+        self.session.close_after_game()
+        self.assertEqual(self.now, 2)
+        self.assertFalse(self.controls)
+
+    def test_no_launch_on_occupied_address_wrong_port_or_cancel(self):
+        with patch.object(self.session, "_connect", return_value=True):
+            self.assertRaises(Blocked, self.session.acquire, detected=True)
+        for info in (dict(self.off, adb_port=16384), dict(self.off, adb_host_ip="192.0.2.1", adb_port=16416)):
+            self.info = info
+            with patch.object(self.session, "_connect", return_value=False):
+                self.assertRaises(Blocked, self.session.acquire, detected=True)
+        self.info = self.off
+        with patch.object(self.session, "status", side_effect=lambda message: setattr(self, "stop", "正在启动" in message)):
+            self.assertRaises(Cancelled, self.session.acquire, detected=True)
         self.assertFalse(self.controls)
 
     def test_mismatch_cannot_reach_adb(self):
@@ -129,25 +169,29 @@ class MuMuStartupTests(unittest.TestCase):
         self.assertRaises(Cancelled, self.session.acquire)
         self.assertEqual(self.controls, ["launch"])
 
-    def run_daily(self, *, state="succeeded", scheduled=False, closed=True, code=0):
-        def execute(_args, _device, _solution, _stop, run, *, lease):
+    def run_daily(self, *, state="succeeded", scheduled=False, closed=True, code=0, detect=False):
+        def execute(_args, _device, _solution, _stop, run, *, lease, expected_size):
             self.assertTrue(lease.matches(self.serial))
+            self.assertEqual(expected_size, (1600, 900) if scheduled else None)
             self.assertEqual((run.plan.recovery_attempts, run.plan.finish), (0, "stay"))
             run.record("login_rewards", Outcome(state, "领取", "test"))
             run.state = state
             return code
 
         if scheduled:
-            queue = dict(tasks=["login_rewards"], auto_start=True, close_game=True, emulator=asdict(self.options),
-                         recovery_attempts=0, finish="stay")
-            schedule = Schedule("schedule_" + "b" * 32, "queue", self.serial, 2, 0, [1], queue=queue)
+            options = AndroidEmulator("", -1, close=True, auto_detect=True) if detect else self.options
+            queue = dict(tasks=["login_rewards"], auto_start=True, close_game=True, emulator=asdict(options),
+                         recovery_attempts=0, finish="stay", resolution="1280x720", restore_resolution=True)
+            schedule = Schedule("schedule_" + "b" * 32, "queue", self.serial, 2, 0, [1], queue=queue,
+                                adb=str(self.adb) if detect else "")
             folder = self.folder / "schedules"
             folder.mkdir(exist_ok=True)
             (folder / f"{schedule.id}.json").write_text(json.dumps(dict(asdict(schedule), schema_version=1)))
             self.enterContext(patch.object(Schedule, "trigger", return_value=Trigger(schedule.id, "now")))
             args = ["--execute", "--task", "daily", "--schedule", schedule.id]
         else:
-            args = [*self.daily, *self.launch, "--close-game", "--close-emulator",
+            launch = ["--auto-start", "--serial", self.serial, "--adb", str(self.adb), "--detect-mumu"] if detect else self.launch
+            args = [*self.daily, *launch, "--close-game", "--close-emulator",
                     "--recovery-attempts", "0", "--finish", "stay"]
         with (patch.object(sys, "argv", ["runner", *args]), patch("run_android.configure_utf8_stdio"),
               patch("run_android.data_directory", return_value=self.folder), patch("run_android.Toolkit.init_option"),
@@ -155,10 +199,12 @@ class MuMuStartupTests(unittest.TestCase):
               patch("run_android.choose_device", return_value=Mock(address=self.serial)) as choose,
               patch("routine.runner.emit_event") as events, patch("runtime.daily_session.android_session") as session):
             session.close_game.return_value = closed
+            session.apply_resolution.return_value = (1600, 900), None
             before = len(self.commands)
             result = run_android.main()
+            session.restore_resolution.assert_not_called()
             self.assertNotIn(self.cli.name, str(events.call_args_list))
-            if len(self.commands) > before:
+            if len(self.commands) > before or detect and result == 0:
                 choose.assert_called_once_with(self.adb, self.serial)
             else:
                 choose.assert_not_called()
@@ -166,6 +212,42 @@ class MuMuStartupTests(unittest.TestCase):
 
     def test_launch_and_close_only_after_confirmed_game_exit(self):
         self.assertEqual(self.run_daily(), 0)
+        self.assertEqual(self.controls, ["launch", "shutdown"])
+
+    def configure_vm(self, index=3):
+        config = self.folder / "vms" / f"MuMuPlayer-12.0-{index}" / "configs" / "vm_config.json"
+        config.parent.mkdir(parents=True)
+        config.write_text(json.dumps({"vm": {"nat": {"port_forward": {"adb": {"host_port": "16416"}}}}}))
+
+    def test_auto_detect_connects_before_launch_and_waits_for_boot(self):
+        self.configure_vm()
+        self.assertEqual(self.run_daily(detect=True), 0)
+        self.assertEqual(self.commands[:3], [[str(self.adb), "connect", self.serial],
+                                             [str(self.adb), "-s", self.serial, "get-state"],
+                                             [str(self.cli), "info", "-v", "3"]])
+        self.assertEqual(self.controls, ["launch", "shutdown"])
+        self.assertIn([str(self.adb), "-s", self.serial, "shell", "getprop", "sys.boot_completed"], self.commands)
+
+    def test_auto_detect_reuses_an_online_instance_and_honors_device_locks(self):
+        self.configure_vm()
+        self.info = self.on
+        for lock in (self.serial, "mumu:android:3"):
+            with device_lock(self.folder, lock):
+                self.assertEqual(self.run_daily(detect=True), 3)
+                self.assertFalse(self.commands)
+        self.assertEqual(self.run_daily(detect=True), 0)
+        self.assertEqual(self.commands[0], [str(self.adb), "connect", self.serial])
+        self.assertFalse(self.controls)
+
+    def test_ambiguous_vm_uses_normal_selected_device_path_without_launch(self):
+        self.configure_vm()
+        self.configure_vm(2)
+        self.assertEqual(self.run_daily(detect=True), 0)
+        self.assertFalse(self.commands)
+
+    def test_scheduled_detection_when_explicitly_selected(self):
+        self.configure_vm()
+        self.assertEqual(self.run_daily(scheduled=True, detect=True), 0)
         self.assertEqual(self.controls, ["launch", "shutdown"])
 
     def test_scheduled_snapshot_and_duplicate_slot(self):

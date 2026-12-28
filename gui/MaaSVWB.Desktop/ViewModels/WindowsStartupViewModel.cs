@@ -8,7 +8,6 @@ public sealed record WindowsStartupChoice(int Id, string Title, string Descripti
     public override string ToString() => Id switch
     {
         2 => "官方高清版启动器",
-        4 => "MuMu 启动高清版",
         5 => "第三方启动（SEVO）",
         _ => Title
     };
@@ -27,7 +26,7 @@ public sealed class WindowsStartupViewModel : ViewModelBase
     private static readonly IReadOnlyList<WindowsStartupChoice> Routes =
     [
         new(2, "官方启动器", "接管已打开的启动器"),
-        new(4, "MuMu", "通过指定实例启动"),
+        new(4, "MuMu 启动高清版", "自动检测或手动指定实例"),
         new(5, "SEVO", "第三方独立启动"),
         new(0, "只连接当前画面", "默认 · 手动进入游戏"),
         new(1, "已打开的游戏", "从标题页进入日常"),
@@ -86,9 +85,33 @@ public sealed class WindowsStartupViewModel : ViewModelBase
     private string _sevoPath = "";
     public string SevoPath { get => _sevoPath; set => SetProperty(ref _sevoPath, value ?? ""); }
     private string _muMuCli = "";
-    public string MuMuCli { get => _muMuCli; set => SetProperty(ref _muMuCli, value ?? ""); }
+    public string MuMuCli
+    {
+        get => _muMuCli;
+        set { if (SetProperty(ref _muMuCli, value ?? "")) MuMuChanged(); }
+    }
     private string _muMuIndex = "";
-    public string MuMuIndex { get => _muMuIndex; set => SetProperty(ref _muMuIndex, value ?? ""); }
+    public string MuMuIndex
+    {
+        get => _muMuIndex;
+        set { if (SetProperty(ref _muMuIndex, value ?? "")) MuMuChanged(); }
+    }
+    private bool _muMuOptionsExpanded;
+    public bool MuMuOptionsExpanded
+    {
+        get => _muMuOptionsExpanded;
+        set => SetProperty(ref _muMuOptionsExpanded, value);
+    }
+    public bool HasMuMuOverride => !string.IsNullOrWhiteSpace(MuMuCli) || !string.IsNullOrWhiteSpace(MuMuIndex);
+    public string MuMuSummary => !HasMuMuOverride ? "自动检测 MuMu 程序和高清版实例"
+        : string.IsNullOrWhiteSpace(MuMuCli) || string.IsNullOrWhiteSpace(MuMuIndex)
+            ? "请同时填写程序路径和实例编号。" : $"手动指定 MuMu 实例 {MuMuIndex.Trim()}";
+    public RelayCommand UseAutomaticMuMu { get; }
+    private void MuMuChanged()
+    {
+        OnPropertyChanged(nameof(HasMuMuOverride));
+        OnPropertyChanged(nameof(MuMuSummary));
+    }
     private bool _launcherForeground;
     public bool LauncherForeground { get => _launcherForeground; set => SetProperty(ref _launcherForeground, value); }
     private bool _windowsRestart;
@@ -98,7 +121,7 @@ public sealed class WindowsStartupViewModel : ViewModelBase
 
     public string TitleButton => UsesMuMu ? "通过 MuMu 启动到标题页"
         : UsesSevo ? "通过 SEVO 启动到标题页" : "只启动到标题页";
-    public string TitleHint => UsesMuMu ? "没有游戏和官方启动器时会调用指定的 MuMu 实例，可能切换该实例的安卓前台。"
+    public string TitleHint => UsesMuMu ? "优先复用已打开的游戏或官方启动器。两者都未打开时，使用上方的 MuMu 设置启动高清版。"
         : UsesSevo ? "没有游戏窗口时调用 SEVO，不操作官方启动器或 MuMu。"
         : "请先打开官方启动器。助手只接管已有游戏或官方启动器，不调用 MuMu 或本机快捷方式。";
 
@@ -113,6 +136,12 @@ public sealed class WindowsStartupViewModel : ViewModelBase
         SevoPath = settings.SevoPath;
         MuMuCli = settings.MuMuCli;
         MuMuIndex = settings.MuMuIndex;
+        MuMuOptionsExpanded = HasMuMuOverride;
+        UseAutomaticMuMu = new RelayCommand(() =>
+        {
+            MuMuCli = MuMuIndex = "";
+            MuMuOptionsExpanded = false;
+        });
         LauncherForeground = settings.LauncherForeground;
         WindowsRestart = settings.WindowsRestart;
         WindowsClose = settings.WindowsClose;
@@ -133,7 +162,7 @@ public sealed class WindowsStartupViewModel : ViewModelBase
 
     public WindowsStartup ForTitle() => Selected.Id switch
     {
-        4 => new("mumu", MuMuCli.Trim(), MuMuIndex, Foreground: LauncherForeground),
+        4 => new("mumu", MuMuCli.Trim(), MuMuIndex.Trim(), Foreground: LauncherForeground),
         5 => new("sevo", SevoPath.Trim()),
         _ => new("launcher", Foreground: LauncherForeground),
     };

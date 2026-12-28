@@ -33,7 +33,10 @@ public sealed record WindowsStartup(string Route, string Entry = "", string Inst
             args.Add("--windows-login-platform");
             args.Add(LoginPlatform);
         }
-        if (Route is "entry" or "mumu" or "sevo")
+        if (Route == "mumu" && string.IsNullOrWhiteSpace(Entry) != string.IsNullOrWhiteSpace(Instance))
+            throw new ArgumentException("请同时填写 MuMu 程序路径和实例编号，或清空两项以自动检测。");
+        var manualMuMu = Route == "mumu" && !string.IsNullOrWhiteSpace(Entry);
+        if (Route is "entry" or "sevo" || manualMuMu)
         {
             if (string.IsNullOrWhiteSpace(Entry) || !Path.IsPathFullyQualified(Entry) || Entry.StartsWith(@"\\"))
                 throw new ArgumentException("请在设置中指定启动入口的完整路径。");
@@ -44,7 +47,7 @@ public sealed record WindowsStartup(string Route, string Entry = "", string Inst
             args.Add("--windows-entry");
             args.Add(Entry);
         }
-        if (Route == "mumu")
+        if (manualMuMu)
         {
             if (!int.TryParse(Instance, out var index) || index < 0)
                 throw new ArgumentException("请在设置中明确指定 MuMu 实例编号。");

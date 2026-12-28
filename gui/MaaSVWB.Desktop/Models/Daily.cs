@@ -9,12 +9,14 @@ public sealed record DailyRefresh(string Id, string Label)
     public override string ToString() => Label;
 }
 
-public sealed record AndroidEmulator(string Cli, int Index = -1, int TimeoutSeconds = 120, bool Close = false)
+public sealed record AndroidEmulator(string Cli, int Index = -1, int TimeoutSeconds = 120, bool Close = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool AutoDetect = false)
 {
-    public bool Valid() => Index >= 0 && TimeoutSeconds is >= 10 and <= 300 &&
-        !string.IsNullOrWhiteSpace(Cli) && Path.IsPathFullyQualified(Cli) && !Cli.StartsWith(@"\\") &&
-        !Cli.StartsWith("//", StringComparison.Ordinal) &&
-        string.Equals(Path.GetFileName(Cli), "mumu-cli.exe", StringComparison.OrdinalIgnoreCase);
+    public bool Valid() => TimeoutSeconds is >= 10 and <= 300 && (AutoDetect
+        ? Cli == "" && Index == -1
+        : Index >= 0 && !string.IsNullOrWhiteSpace(Cli) && Path.IsPathFullyQualified(Cli) &&
+            !Cli.StartsWith(@"\\") && !Cli.StartsWith("//", StringComparison.Ordinal) &&
+            string.Equals(Path.GetFileName(Cli), "mumu-cli.exe", StringComparison.OrdinalIgnoreCase));
 
     public static bool ValidSerial(string serial) =>
         serial.StartsWith("127.0.0.1:", StringComparison.Ordinal) &&
@@ -47,7 +49,7 @@ public sealed record DailyListState(string[] Order, DailyQueue Queue, string[]? 
     bool ExitAssistant = false, string? PreferredResolution = null, bool? OnlyNewWindow = null,
     AndroidEmulator? EmulatorDraft = null, bool EditingEmulator = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool SpecifyOnStart = false,
-    bool PreferredRestoreResolution = true);
+    bool PreferredRestoreResolution = true, bool? PreferEmulator = null);
 
 public sealed record DailyGoal(string Label, string State, int? Current, int? Total, string Mode)
 {

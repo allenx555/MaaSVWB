@@ -60,6 +60,13 @@ def main() -> int:
         cwd_matches_project_root=project_root is not None and root.samefile(project_root),
     )
     (root / "arguments.json").write_text(json.dumps(data, default=str), encoding="utf-8")
+    if mode == "android-cold" and args.task == "daily" and args.execute and args.detect_mumu:
+        stream = dict(protocol=1, run_id="android-run", timestamp="2026-01-01T01:02:03+00:00")
+        emit_event("run_started", "开始日常", seq=1, **stream)
+        emit_event("window_state", "测试设备已连接", seq=2, state="android_connected", **stream)
+        items = {task: dict(state="succeeded", message="已完成") for task in args.daily_tasks.split(",")}
+        emit_event("run_finished", "所选项目已完成", seq=3, state="succeeded", items=items, **stream)
+        return 0
     if mode.startswith("windows-"):
         # The final discovery overwrites arguments.json. Keep the full call order too.
         calls = root / "windows-calls.jsonl"

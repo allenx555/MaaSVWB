@@ -1,4 +1,4 @@
-"""Opt-in MuMu Android lifecycle. Never infer a VM number from an ADB port."""
+"""MuMu Android lifecycle for a selected ADB address and a verified instance."""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -18,6 +18,7 @@ class AndroidEmulator:
     index: int
     timeout_seconds: int = 120
     close: bool = False
+    auto_detect: bool = False
 
     @classmethod
     def parse(cls, data: dict, serial: str, *, auto_start: bool, close_game: bool) -> AndroidEmulator:
@@ -27,11 +28,17 @@ class AndroidEmulator:
             option = cls(**data)
         except TypeError as error:
             raise ValueError("请填写 MuMu 模拟器程序和实例编号") from error
-        if (not isinstance(option.cli, str) or not Path(option.cli).is_absolute()
-                or option.cli.startswith(("\\\\", "//")) or Path(option.cli).name.lower() != "mumu-cli.exe"):
+        if type(option.auto_detect) is not bool or type(option.index) is not int:
+            raise ValueError("请检查 MuMu 自动检测选项和实例编号")
+        if option.auto_detect:
+            if option.cli != "" or option.index != -1:
+                raise ValueError("自动检测 MuMu 时不能同时指定程序和实例编号")
+        elif (not isinstance(option.cli, str) or not Path(option.cli).is_absolute()
+              or option.cli.startswith(("\\\\", "//")) or Path(option.cli).name.lower() != "mumu-cli.exe"):
             raise ValueError("请选择本机安装目录下的 mumu-cli.exe")
-        if (type(option.index) is not int or not 0 <= option.index <= 2147483647
-                or type(option.timeout_seconds) is not int or not 10 <= option.timeout_seconds <= 300
+        elif not 0 <= option.index <= 2147483647:
+            raise ValueError("请检查 MuMu 实例编号")
+        if (type(option.timeout_seconds) is not int or not 10 <= option.timeout_seconds <= 300
                 or type(option.close) is not bool):
             raise ValueError("请检查 MuMu 实例编号和等待时间（10–300 秒）")
         if (not isinstance(serial, str) or not re.fullmatch(r"127\.0\.0\.1:[1-9][0-9]{0,4}", serial)
@@ -49,7 +56,7 @@ class MuMuSession:
                  stopped: Callable[[], bool], status: Callable[[str], None]):
         self.config = config
         self.serial = serial
-        self.adb = adb or Path(config.cli).with_name("adb.exe")
+        self.adb = Path(config.cli).with_name("adb.exe") if adb is None or str(adb) == "adb" else adb
         self.stopped = stopped
         self.status = status
         self._started = False
@@ -94,6 +101,12 @@ class MuMuSession:
 
     def _bound(self, info: dict) -> bool:
         if not info["is_process_started"]:
+            if info.get("is_android_started") or info.get("pid") or info.get("headless_pid"):
+                raise Blocked("MuMu 实例状态不一致，未尝试启动")
+            port = info.get("adb_port")
+            if (info.get("adb_host_ip") not in (None, "", "127.0.0.1")
+                    or port not in (None, 0, "0", "") and f"127.0.0.1:{port}" != self.serial):
+                raise Blocked("MuMu 实例的 ADB 地址与所选设备不符，未尝试启动")
             return False
         if info.get("launch_err_code", 0) != 0:
             raise Blocked("MuMu 报告实例启动失败")
@@ -105,9 +118,18 @@ class MuMuSession:
             raise Blocked("无法核实 MuMu 实例进程")
         return True
 
-    def _online(self, deadline: float) -> bool:
+    def _connect(self, deadline: float) -> bool:
         try:
             self._run(deadline, str(self.adb), "connect", self.serial)
+            # 'adb connect' may return exit code 0 even when the connection was refused.
+            return self._run(deadline, str(self.adb), "-s", self.serial, "get-state").strip() == b"device"
+        except subprocess.SubprocessError:
+            return False
+        except OSError as error:
+            raise Blocked("无法运行 MuMu 使用的 ADB，请检查路径") from error
+
+    def _booted(self, deadline: float) -> bool:
+        try:
             boot = self._run(deadline, str(self.adb), "-s", self.serial, "shell", "getprop", "sys.boot_completed")
             return boot.strip() == b"1"
         except subprocess.SubprocessError:
@@ -115,18 +137,29 @@ class MuMuSession:
         except OSError as error:
             raise Blocked("无法运行 MuMu 使用的 ADB，请检查路径") from error
 
-    def acquire(self) -> None:
+    def acquire(self, *, detected: bool = False) -> None:
         if not Path(self.config.cli).is_file() or not self.adb.is_absolute() or not self.adb.is_file():
             raise Blocked("请检查本机 mumu-cli.exe 和 adb.exe 的完整路径")
         deadline = time.monotonic() + self.config.timeout_seconds
+        self.status("正在连接所选 ADB 设备")
+        # For a manually supplied index, validate its live address before contacting ADB.
+        initial = None if detected else self._cli(deadline)
+        if initial is not None:
+            self._bound(initial)
+        connected = self._connect(deadline)
         before = self._cli(deadline)
+        if initial is not None and (initial.get("created_timestamp") != before.get("created_timestamp")
+                                    or initial["is_process_started"] and not before["is_process_started"]):
+            raise Blocked("连接期间 MuMu 实例已变化，未尝试启动")
+        self._bound(before)
         if not before["is_process_started"]:
-            if before.get("is_android_started") or before.get("pid") or before.get("headless_pid"):
-                raise Blocked("MuMu 实例状态不一致，未尝试启动")
-            self.status(f"正在启动 MuMu 安卓实例 {self.config.index}")
+            if connected:
+                raise Blocked("所选 ADB 地址已在线，但 MuMu 实例未运行，未尝试启动")
+            self.status(f"ADB 未连接，正在启动 MuMu 安卓实例 {self.config.index}")
             self._cli(deadline, "launch")
             self._started = True
-        self.status("正在等待指定 MuMu 实例和 ADB 设备就绪")
+        else:
+            self.status(f"复用已打开的 MuMu 安卓实例 {self.config.index}，等待设备就绪")
         while True:
             info = self._cli(deadline)
             if before.get("created_timestamp") != info.get("created_timestamp"):
@@ -136,9 +169,10 @@ class MuMuSession:
                 if self._identity is not None and self._identity != process:
                     raise Blocked("MuMu 实例已重启，未操作游戏")
                 self._identity = process
-                if self._online(deadline):
+                if (connected or self._connect(deadline)) and self._booted(deadline):
                     self._remaining(deadline)
                     return
+                connected = False
             time.sleep(min(1, self._remaining(deadline)))
 
     def verify(self) -> None:

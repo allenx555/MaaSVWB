@@ -99,9 +99,10 @@ public sealed class ScheduleViewModel : ViewModelBase
     }
     public bool UseEmulator { get => _useEmulator; set => SetProperty(ref _useEmulator, value); }
     public bool CanAddEmulator => (!Existing || UseCurrent) && _owner.StartEmulator;
-    public string EmulatorHint => _owner.CloseEmulator
-        ? $"启动 MuMu 实例 {_owner.EmulatorIndex}，成功后仅关闭本轮启动的实例"
-        : $"允许本计划启动 MuMu 实例 {_owner.EmulatorIndex}";
+    public string EmulatorHint => (_owner.EmulatorIndex is { } index
+        ? $"允许本计划在连接失败时启动 MuMu 实例 {index}"
+        : "允许本计划在连接失败时自动检测并启动对应的 MuMu 实例")
+        + (_owner.CloseEmulator ? "，成功后仅关闭本轮启动的实例" : "");
     public string LastResult { get => _lastResult; private set => SetProperty(ref _lastResult, value); }
     public string Name { get => _name; set => SetProperty(ref _name, value); }
     public TimeSpan? Time { get => _time; set => SetProperty(ref _time, value); }
@@ -231,8 +232,9 @@ public sealed class ScheduleViewModel : ViewModelBase
 
     private static string Describe(DailySchedule plan) =>
         $"{TaskCount(plan.Queue)} · {plan.Serial}"
-        + (plan.Queue?.Emulator is { } vm ? $" · 启动 MuMu {vm.Index}" + (vm.Close ? " · 仅关新实例" : "") : "")
-        + (plan.Queue?.Resolution is { } size ? $" · {size}" : "")
+        + (plan.Queue?.Emulator is { } vm ? (vm.AutoDetect ? " · 自动检测 MuMu" : $" · 启动 MuMu {vm.Index}")
+            + (vm.Close ? " · 仅关新实例" : "") : "")
+        + (plan.Queue?.Resolution is { } size ? $" · 分辨率不支持时改为 {size}" : "")
         + (plan.Queue?.CloseGame == true ? " · 关闭游戏" : "")
         + (plan.Queue?.RestoreResolution == true ? " · 恢复分辨率" : "");
     private static string Repeat(int[] days) => days.Order().ToArray() switch
@@ -289,8 +291,11 @@ public sealed class ScheduleViewModel : ViewModelBase
             throw new InvalidOperationException("请先勾选日常任务。");
         if (replace && string.IsNullOrWhiteSpace(target.Serial))
             throw new InvalidOperationException("请先选择模拟器设备。");
+        var adb = replace ? target.Adb : prior!.Adb;
+        // A manually selected MuMu installation supplies its own adb.exe.
+        if (replace && adb == "adb" && queue?.Emulator is { AutoDetect: false }) adb = "";
         var plan = new DailySchedule(prior?.Id ?? $"schedule_{Guid.NewGuid():N}", replace ? "queue" : prior!.Preset,
-            replace ? target.Serial : prior!.Serial, replace ? target.Adb : prior!.Adb, times.Min / 60, times.Min % 60,
+            replace ? target.Serial : prior!.Serial, adb, times.Min / 60, times.Min % 60,
             days, offset, grace, Enabled: prior?.Enabled ?? true, Queue: queue, NotifyResult: NotifyResult,
             RetryCount: RetryCount, RetryDelayMinutes: RetryDelayMinutes, Name: Name?.Trim() ?? "",
             ExtraTimes: times.Count > 1 ? times.Skip(1).ToArray() : null);

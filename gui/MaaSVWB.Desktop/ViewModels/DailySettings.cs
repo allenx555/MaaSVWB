@@ -45,15 +45,16 @@ public sealed partial class DailyViewModel
 
     // These options are Android-only. In particular, never re-use the HD
     // shortcut's path, instance number or permission to switch applications.
-    private bool _startEmulator, _closeEmulator;
+    private bool _preferEmulator = true, _closeEmulator;
     private string _emulatorCli = "";
     private int? _emulatorIndex, _emulatorTimeout = 120;
     public bool StartEmulator
     {
-        get => Android && _startEmulator;
+        get => Android && AutoStart && _preferEmulator;
         set
         {
-            if (!Android || !SetProperty(ref _startEmulator, value)) return;
+            if (!Android || value == StartEmulator) return;
+            _preferEmulator = value;
             if (value) AutoStart = true;
             else CloseEmulator = false;
             LaunchChanged();
@@ -81,17 +82,20 @@ public sealed partial class DailyViewModel
         set { if (SetProperty(ref _closeEmulator, value && StartEmulator && CloseGame)) EndOptionsChanged(); }
     }
     private AndroidEmulator EmulatorOptions => new(EmulatorCli.Trim(), EmulatorIndex ?? -1,
-        EmulatorTimeout ?? 0, CloseEmulator);
+        EmulatorTimeout ?? 0, CloseEmulator, string.IsNullOrWhiteSpace(EmulatorCli) && EmulatorIndex is null);
     public bool InvalidEmulator => StartEmulator && !EmulatorOptions.Valid();
 
     private void LoadEmulator(AndroidEmulator? emulator, bool enabled)
     {
-        StartEmulator = enabled;
-        if (emulator is null) return;
-        EmulatorCli = emulator.Cli;
-        EmulatorIndex = emulator.Index >= 0 ? emulator.Index : null;
-        EmulatorTimeout = emulator.TimeoutSeconds is >= 10 and <= 300 ? emulator.TimeoutSeconds : null;
-        CloseEmulator = enabled && emulator.Close;
+        _preferEmulator = enabled;
+        if (emulator is not null)
+        {
+            EmulatorCli = emulator.Cli;
+            EmulatorIndex = emulator.Index >= 0 ? emulator.Index : null;
+            EmulatorTimeout = emulator.TimeoutSeconds is >= 10 and <= 300 ? emulator.TimeoutSeconds : null;
+        }
+        CloseEmulator = enabled && emulator?.Close == true;
+        LaunchChanged();
     }
     private bool _specifyResolution, _closeGame, _exitAssistant;
     private bool _restoreResolution = true;
@@ -198,7 +202,7 @@ public sealed partial class DailyViewModel
             if (Android)
             {
                 _autoStart = value;
-                if (!value) StartEmulator = false;
+                if (!value) CloseEmulator = false;
                 SelectionChanged();
             }
             else
@@ -210,21 +214,25 @@ public sealed partial class DailyViewModel
         }
     }
 
+    private string LaunchTarget => !StartEmulator ? LaunchMode.Title :
+        EmulatorIndex is null ? "自动检测 MuMu" : $"MuMu 实例 {EmulatorIndex}";
     public string LaunchSummary => !AutoStart ? "手动进入游戏主页" :
-        $"{(StartEmulator ? $"MuMu 实例 {EmulatorIndex}" : LaunchMode.Title)} · {(UseResolution ? $"不支持时改为 {Resolution}" : "继续当前账号登录")}";
+        $"{LaunchTarget} · " +
+        (UseResolution ? $"不支持时改为 {Resolution}" : "继续当前账号登录");
     public string LaunchHint => LaunchMode.Id switch
     {
-        -1 => StartEmulator ? "优先复用已启动的实例，确认所选设备就绪后启动游戏。" : Emulator.Description,
+        -1 => StartEmulator ? "先连接所选设备。连接失败时检查 MuMu，实例未运行才启动，正在启动时等待就绪。" : Emulator.Description,
         0 => "仅连接当前高清版画面。请先进入游戏主页。",
         1 => "在已打开的高清版游戏中，从标题页继续登录。",
         2 => "先打开官方高清版启动器，助手会接管启动器或复用已有游戏。",
         3 => "使用本机已验证的高清版快捷方式或程序。",
-        4 => "填写 mumu-cli.exe 路径和实例编号。启动高清版时可能切换该实例的前台应用。",
+        4 => "优先复用已打开的游戏或官方启动器。两者都未打开时，通过 MuMu 启动高清版。",
         _ => "填写第三方启动器 sevo.exe 的路径。请先在 SEVO 内安装和更新高清版，再退出 SEVO。"
     };
 
     internal void LaunchChanged()
     {
+        OnPropertyChanged(nameof(StartEmulator));
         OnPropertyChanged(nameof(LaunchMode));
         OnPropertyChanged(nameof(LaunchHint));
         OnPropertyChanged(nameof(AutoStart));

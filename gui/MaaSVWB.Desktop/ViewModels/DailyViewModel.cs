@@ -117,8 +117,13 @@ public sealed partial class DailyViewModel : ViewModelBase
                         Startup.WindowsClose = onlyNew;
                         CloseGame = state.Queue.CloseGame || onlyNew;
                     }
-                    if (Android && state.Queue.Emulator is null && state.EmulatorDraft is { } draft)
-                        LoadEmulator(draft, state.EditingEmulator && state.Queue.AutoStart && !draft.Valid());
+                    if (Android && state.Queue.Emulator is null)
+                    {
+                        var draft = state.EmulatorDraft;
+                        // Lists predating automatic detection saved an empty draft even when no VM was configured.
+                        LoadEmulator(draft, state.PreferEmulator ?? (state.EditingEmulator ||
+                            draft is null or { Cli: "", Index: -1 }));
+                    }
                     ExitAssistant = CloseGame && state.ExitAssistant;
                     // Older lists omitted false, including when the option was disabled.
                     RestoreResolution = state.PreferredRestoreResolution;
@@ -247,7 +252,7 @@ public sealed partial class DailyViewModel : ViewModelBase
         var state = new DailyListState(_order, queue, inactive, CloseGame && ExitAssistant, Resolution,
             Android ? null : OnlyNew, Android && queue.Emulator is null ? EmulatorOptions : null, InvalidEmulator,
             SpecifyOnStart: !Android && !AutoStart && SpecifyResolution,
-            PreferredRestoreResolution: RestoreResolution);
+            PreferredRestoreResolution: RestoreResolution, PreferEmulator: Android ? _preferEmulator : null);
         try
         {
             Directory.CreateDirectory(_folder);
@@ -276,7 +281,7 @@ public sealed partial class DailyViewModel : ViewModelBase
         if (!Idle) return;
         if (InvalidEmulator)
         {
-            Hint = "请在「自动启动」中填写本机 mumu-cli.exe 路径、实例编号和等待时间。";
+            Hint = "请将 MuMu 程序路径与实例编号同时留空或同时填写，等待时间为 10～300 秒。";
             return;
         }
         if (!queue.Valid(!Android) || queue.Tasks.Length == 0)

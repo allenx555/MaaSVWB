@@ -139,10 +139,7 @@
                              Watermark="sevo.exe 完整路径" />
                     <TextBox IsVisible="{Binding Startup.UsesLocalEntry}" Text="{Binding Startup.WindowsEntry, Mode=TwoWay}"
                              Watermark="高清版 .lnk 或 .exe 完整路径" />
-                    <Grid ColumnDefinitions="*,90" ColumnSpacing="6" IsVisible="{Binding Startup.UsesMuMu}">
-                      <TextBox Text="{Binding Startup.MuMuCli, Mode=TwoWay}" Watermark="mumu-cli.exe 完整路径" />
-                      <TextBox Grid.Column="1" Text="{Binding Startup.MuMuIndex, Mode=TwoWay}" Watermark="实例编号" />
-                    </Grid>
+                    <views:WindowsMuMuView DataContext="{Binding Startup}" IsVisible="{Binding UsesMuMu}" />
                     <StackPanel IsVisible="{Binding Startup.ShowLoginPlatform}" Spacing="4">
                       <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                         <TextBlock FontSize="13" VerticalAlignment="Center" Text="登录平台" />

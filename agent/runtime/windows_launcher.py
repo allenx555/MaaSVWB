@@ -1,11 +1,11 @@
-"""Explicit Windows HD launch routes. No ADB or emulator discovery."""
+"""Explicit Windows HD launch routes. Only the MuMu route may discover an instance."""
 from __future__ import annotations
 
 from collections.abc import Callable
 import _ctypes
 import ctypes
 from ctypes import wintypes
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from importlib import import_module
 import json
 import os
@@ -20,6 +20,7 @@ from maa.pipeline import JOCR, JRecognitionType
 
 from routine.device import Blocked, Cancelled
 from runtime import windows_hd as hd
+from runtime.mumu_discovery import HD_PACKAGE, detect_hd_mumu
 from runtime.session import create_tasker
 
 TITLE = "MuMu模拟器影之诗高清版启动器"
@@ -48,24 +49,26 @@ class Startup:
             raise ValueError("未知的高清版启动方式")
         if self.invoke_only and (self.route != "launcher" or self.foreground):
             raise ValueError("仅 Invoke 模式只支持已打开的官方启动器，不能使用前台鼠标。")
-        if (self.route in ("entry", "mumu", "sevo")) != (self.entry is not None):
-            raise ValueError("只有本机入口、MuMu 或 SEVO 方式需指定 --windows-entry")
+        if self.route == "mumu":
+            if (self.entry is None) != (self.instance is None):
+                raise ValueError("MuMu 自动检测需同时省略 --windows-entry 和 --mumu-index，手动指定时请同时填写。")
+            if self.instance is not None and not 0 <= self.instance <= 2147483647:
+                raise ValueError("请指定有效的 MuMu 实例编号。")
+        elif self.instance is not None:
+            raise ValueError("只有 MuMu 方式可指定 --mumu-index")
+        elif (self.route in ("entry", "sevo")) != (self.entry is not None):
+            raise ValueError("请检查本机入口或 SEVO 的 --windows-entry 设置。")
         if self.entry and (not self.entry.is_absolute() or str(self.entry).startswith("\\\\")):
             raise ValueError("请指定本机启动入口的完整路径。")
         if self.route == "entry" and self.entry and (
                 self.entry.suffix.lower() not in (".lnk", ".exe") or self.entry == LAUNCHER):
             raise ValueError("请选择本机快捷方式或程序。该网易启动器不支持直接运行。")
-        if self.route in ("mumu", "sevo"):
+        if self.entry and self.route in ("mumu", "sevo"):
             executable = "mumu-cli.exe" if self.route == "mumu" else "sevo.exe"
-            if not self.entry or self.entry.name.casefold() != executable:
+            if self.entry.name.casefold() != executable:
                 raise ValueError(f"请指定本机安装目录下的 {executable} 完整路径。")
         if self.route == "sevo" and self.foreground:
             raise ValueError("SEVO 独立启动不使用官方启动器的前台鼠标。")
-        if self.route == "mumu":
-            if self.instance is None or self.instance < 0:
-                raise ValueError("MuMu 方式必须明确指定非负的 --mumu-index")
-        elif self.instance is not None:
-            raise ValueError("只有 MuMu 方式可指定 --mumu-index")
         if self.route == "running" and self.foreground:
             raise ValueError("仅连接已运行游戏时不能操作启动器")
 
@@ -116,7 +119,7 @@ def open_entry(config: Startup) -> None:
             print("已请求 SEVO 独立启动，等待高清版游戏窗口。", flush=True)
         elif config.route == "mumu":
             result = subprocess.run(
-                [str(path), "control", "-v", str(config.instance), "app", "launch", "-pkg", "com.netease.yzs.hd"],
+                [str(path), "control", "-v", str(config.instance), "app", "launch", "-pkg", HD_PACKAGE],
                 timeout=15, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW,
             )
             if result.returncode or json.loads(result.stdout).get("errcode") != 0:
@@ -348,6 +351,19 @@ def acquire(root: Path, config: Startup, hwnd: int | None, pid: int | None,
     # An open official launcher must never intercept an explicit SEVO request.
     sevo = config.route == "sevo"
     existing_launcher = None if sevo else find_launcher()
+    if not existing_launcher and config.route == "mumu" and config.entry is None:
+        match = detect_hd_mumu()
+        check_stop(stopped)
+        # A game or launcher may have appeared while reading the instance files.
+        if hd.game_windows():
+            return hd.choose_window(), False
+        existing_launcher = find_launcher()
+        if not existing_launcher:
+            if match is None:
+                raise Blocked("无法唯一匹配 MuMu 高清版实例。请先打开官方启动器，或在启动设置中手动指定 MuMu。")
+            cli, index = match
+            config = replace(config, entry=cli, instance=index)
+            print(f"自动检测到 MuMu 实例 {index}，正在请求启动高清版。", flush=True)
     if not existing_launcher:
         if config.route == "launcher":
             raise Blocked("请先打开官方高清版启动器，或选择有效的本机入口。")

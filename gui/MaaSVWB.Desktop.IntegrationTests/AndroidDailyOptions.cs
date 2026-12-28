@@ -1,10 +1,59 @@
+using System.Diagnostics;
 using System.Text.Json;
+using Avalonia.Threading;
 using MaaSVWB.Desktop.Models;
 using MaaSVWB.Desktop.Services;
 using MaaSVWB.Desktop.ViewModels;
 
 internal static partial class Program
 {
+    private static Task AndroidColdStart()
+    {
+        using var fixture = new Fixture("android-cold");
+        var catalog = Directory.CreateDirectory(Path.Combine(fixture.Root, "catalog"));
+        foreach (var file in new[] { "automation_tasks.json", "puzzle_catalog.json" })
+            File.Copy(Path.Combine(_source, "assets", "catalog", file), Path.Combine(catalog.FullName, file));
+        var previous = SettingsStore.SettingsPath;
+        var context = SynchronizationContext.Current;
+        try
+        {
+            SynchronizationContext.SetSynchronizationContext(new AvaloniaSynchronizationContext());
+            var folder = Path.Combine(fixture.Root, "profile");
+            SettingsStore.SettingsPath = Path.Combine(folder, "settings.json");
+            const string serial = "127.0.0.1:16416";
+            SettingsStore.Save(new FrontendSettings
+            {
+                ProjectRoot = fixture.Root, PythonPath = _python, DeviceSerial = serial,
+                AdbPath = Path.Combine(fixture.Root, "missing-adb.exe"), Preferences = new() { RunDailyOnLaunch = true }
+            });
+            var queue = new DailyQueue(["login_rewards"], "never", 1, 10, AutoStart: true);
+            File.WriteAllText(Path.Combine(folder, "daily-queue.json"),
+                JsonSerializer.Serialize(new DailyListState(queue.Tasks, queue), DailyEvent.Json));
+            using var model = new MainWindowViewModel();
+            Check(model.ProjectRoot == fixture.Root && model.PythonPath == _python && model.SelectedDevice is null &&
+                !model.ConnectionVerified, "Expected an offline MuMu fixture");
+            var start = model.RunOnLaunchAsync();
+            var timer = Stopwatch.StartNew();
+            while (!start.IsCompleted || model.IsBusy)
+            {
+                Dispatcher.UIThread.RunJobs();
+                if (timer.ElapsedMilliseconds > 10000) throw new TimeoutException(model.StatusText);
+                Thread.Sleep(10);
+            }
+            start.GetAwaiter().GetResult();
+            using var arguments = fixture.Arguments();
+            Check(arguments.RootElement.GetProperty("detect_mumu").GetBoolean() &&
+                arguments.RootElement.GetProperty("serial").GetString() == serial && model.SelectedDevice == serial &&
+                model.ConnectionVerified && model.Daily.History.Single().State == "succeeded", model.LogText);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(context);
+            SettingsStore.SettingsPath = previous;
+        }
+        return Task.CompletedTask;
+    }
+
     private static async Task AndroidDailyOptions()
     {
         using var fixture = new Fixture("normal");
@@ -21,7 +70,37 @@ internal static partial class Program
         var missingIndex = JsonSerializer.Serialize(new { cli });
         Check(JsonSerializer.Deserialize<AndroidEmulator>(missingIndex, DailyEvent.Json) is { Index: -1 },
             "A missing emulator index silently selected instance 0");
+        var list = Path.Combine(fixture.Root, "daily-queue.json");
+        File.WriteAllText(list, JsonSerializer.Serialize(new DailyListState(original!.Tasks, original,
+            EmulatorDraft: new("")), DailyEvent.Json));
         var view = Open();
+        var automatic = view.Snapshot();
+        Check(view.StartEmulator && !view.InvalidEmulator &&
+            automatic.Emulator is { AutoDetect: true, Index: -1, Cli: "" }, "Missing automatic MuMu detection for an old list");
+        var autoRequest = new AutomationRequest.Execute("daily", DailyQueue: automatic);
+        Check(!autoRequest.BuildArguments(new(Serial: "phone"), "stop").Contains("--detect-mumu"),
+            "Non-loopback device received MuMu arguments");
+        var autoResult = await fixture.Service.RunAsync((fixture.Root, _python), new(Serial: target.Serial),
+            autoRequest, fixture.Output.Enqueue);
+        using (var autoArguments = fixture.Arguments())
+        {
+            var parsed = autoArguments.RootElement;
+            Check(autoResult == 0 && parsed.GetProperty("detect_mumu").GetBoolean() &&
+                parsed.GetProperty("android_mumu_cli").ValueKind == JsonValueKind.Null &&
+                parsed.GetProperty("android_mumu_index").ValueKind == JsonValueKind.Null,
+                "Auto-detection passed an explicit program or instance");
+        }
+        var autoSchedule = view.Schedule!;
+        autoSchedule.New.Execute(null);
+        Check(autoSchedule.BuildPlan(target).Queue?.Emulator is null, "Automatic detection leaked into a new plan");
+        autoSchedule.UseEmulator = true;
+        Check(autoSchedule.BuildPlan(target).Queue?.Emulator is { AutoDetect: true }, "Plan lost automatic detection");
+        view.StartEmulator = false;
+        view = Open();
+        Check(view.AutoStart && !view.StartEmulator && view.Snapshot().Emulator is null, "MuMu opt-out was lost");
+        view.AutoStart = false;
+        view.AutoStart = true;
+        Check(!view.StartEmulator, "Re-enabling automatic game startup overrode the MuMu opt-out");
         view.StartEmulator = true;
         view.EmulatorCli = cli;
         view.Start.Execute(null);
@@ -51,6 +130,7 @@ internal static partial class Program
             "An unselected emulator launch was serialized");
         schedule.UseEmulator = true;
         var plan = schedule.BuildPlan(target);
+        Check(schedule.BuildPlan(target with { Adb = "adb" }).Adb == "", "Bare ADB overrode the manual MuMu installation");
         Check(plan.Queue?.Emulator == queue.Emulator && plan.Valid() && !(plan with { Serial = "other" }).Valid(),
             "The emulator selection was not tied to a valid scheduled device");
         using var snapshot = JsonDocument.Parse(JsonSerializer.Serialize(plan, DailyEvent.Json));
@@ -68,6 +148,10 @@ internal static partial class Program
             && !view.CloseEmulator, "Disabling the manual route changed an existing schedule or kept shutdown enabled");
         schedule.UseCurrent = true;
         Check(schedule.BuildPlan(target).Queue?.Emulator is null, "Replacing a plan kept a previous launch permission");
+        Check(view.LoadQueue(queue) && view.CloseEmulator && view.LoadQueue(queue with { Emulator = null })
+            && !view.StartEmulator && !view.CloseEmulator, "Loading a game-only plan kept emulator shutdown enabled");
+        view.StartEmulator = true;
+        Check(view.Snapshot().Emulator is { Close: false }, "Re-enabling MuMu revived an old shutdown permission");
         var request = new AutomationRequest.Execute("daily", DailyQueue: queue);
         foreach (var rejected in new[] { new RunnerTarget(Serial: "other"),
                                          new RunnerTarget(WindowsHd: true, Startup: new("launcher")) })

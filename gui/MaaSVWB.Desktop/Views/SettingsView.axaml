@@ -96,15 +96,7 @@
                          AutomationProperties.Name="本机启动入口" />
                 <TextBlock Classes="hint" Text="请选择已验证可启动高清版的可信快捷方式或程序。助手不会添加启动凭据。" />
               </StackPanel>
-              <StackPanel IsVisible="{Binding Startup.UsesMuMu}" Spacing="6">
-                <Grid ColumnDefinitions="*,108" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="5">
-                  <TextBlock FontSize="13" Text="mumu-cli.exe 完整路径" />
-                  <TextBlock Grid.Column="1" FontSize="13" Text="MuMu 实例编号" />
-                  <TextBox Grid.Row="1" Text="{Binding Startup.MuMuCli, Mode=TwoWay}" AutomationProperties.Name="mumu-cli.exe 完整路径" />
-                  <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Startup.MuMuIndex, Mode=TwoWay}" AutomationProperties.Name="MuMu 实例编号" />
-                </Grid>
-                <TextBlock Classes="hint" Foreground="{DynamicResource SvWarningBrush}" Text="启动时可能切换该实例的安卓前台。其他会话正在使用时，请勿启动。" />
-              </StackPanel>
+              <views:WindowsMuMuView DataContext="{Binding Startup}" IsVisible="{Binding UsesMuMu}" />
               <StackPanel IsVisible="{Binding Startup.UsesSevo}" Spacing="6">
                 <TextBlock FontSize="13" Text="sevo.exe 完整路径" />
                 <TextBox Text="{Binding Startup.SevoPath, Mode=TwoWay}" Watermark="请填写可信安装目录中的 sevo.exe 路径"

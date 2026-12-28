@@ -17,8 +17,8 @@ internal static partial class Program
 
     public static async Task<int> Main(string[] args)
     {
-        if (args.Length != 2 && (args.Length != 3 || args[2] is not ("--tracker" or "--control" or "--windows")))
-            throw new ArgumentException("Expected source root and Python executable, optionally --tracker, --control or --windows");
+        if (args.Length != 2 && (args.Length != 3 || args[2] is not ("--tracker" or "--control" or "--windows" or "--android")))
+            throw new ArgumentException("Expected source root and Python executable, optionally --tracker, --control, --windows or --android");
         _source = Path.GetFullPath(args[0]);
         _python = Path.GetFullPath(args[1]);
         var control = new (string Name, Func<Task> Run)[]
@@ -32,8 +32,18 @@ internal static partial class Program
             ("Windows HD listing and read-only connection without ADB", WindowsHd),
             ("Windows HD admin flags and launch-only command", WindowsAdmin),
             ("Windows HD daily route selection without a running client", WindowsStartupRoutes),
+            ("Windows HD automatic MuMu detection for daily and title launches", WindowsAutomaticMuMu),
             ("HD and Android daily resolution, finish options and export", DailyResolutionOptions),
             ("HD settings preserve the selected route and isolate title-only launches", WindowsTitleRoutes),
+        };
+        var android = new (string Name, Func<Task> Run)[]
+        {
+            ("Android auto-run with a saved offline MuMu device", AndroidColdStart),
+            ("Android MuMu startup and daily advanced options", AndroidDailyOptions),
+            ("Android target selection and read-only probes", AndroidSelection),
+            ("daily queue, strategy, deduplication and partial outcome", Daily),
+            ("grouped daily options, legacy ordering and launch modes", DailyGroups),
+            ("calendar trigger and one batch process", ScheduleAndBatch),
         };
         var tests = new (string Name, Func<Task> Run)[]
         {
@@ -41,12 +51,7 @@ internal static partial class Program
             ("desktop themes, contrast and accent changes", Appearance),
             ("desktop settings, shortcuts and daily presets", DesktopOptions),
             ("settings maintenance and updates", MaintenanceTests.RunAsync),
-            ("Android MuMu startup and daily advanced options", AndroidDailyOptions),
             ("arguments and Python events", ArgumentsAndEvents),
-            ("Android target selection and read-only probes", AndroidSelection),
-            ("daily queue, strategy, deduplication and partial outcome", Daily),
-            ("grouped daily options, legacy ordering and launch modes", DailyGroups),
-            ("calendar trigger and one batch process", ScheduleAndBatch),
             ("disable by schedule ID with missing paths and retry after access denial", DisableSchedule),
             ("solution, dungeon and tracker CLI routing", CategoryRouting),
             ("stderr and nonzero exit", ErrorExit),
@@ -58,8 +63,8 @@ internal static partial class Program
             ("concurrent run is rejected", ConcurrentRun),
             ("failed start permits a later run", FailedStart),
         };
-        tests = args.Length == 2 ? [windows[0], .. control, .. tests, .. windows.Skip(1), .. TrackerTests]
-            : args[2] switch { "--control" => control, "--windows" => windows, _ => TrackerTests };
+        tests = args.Length == 2 ? [windows[0], .. control, .. tests, .. android, .. windows.Skip(1), .. TrackerTests]
+            : args[2] switch { "--control" => control, "--windows" => windows, "--android" => android, _ => TrackerTests };
         var failures = 0;
         foreach (var test in tests)
         {
@@ -273,7 +278,7 @@ internal static partial class Program
         catch (ArgumentException error) when (error.Message == "高清版启动配置仅用于执行 Windows 日常或启动到标题页。") { }
         foreach (var config in new WindowsStartup[] {
             new("running"), new("launcher", Foreground: true),
-            new("entry", local, Restart: true, Close: true), mumu,
+            new("entry", local, Restart: true, Close: true), mumu, new("mumu", Foreground: true),
             new("sevo", Path.Combine(_source, "游戏 目录", "sevo.exe"), Restart: true, Close: true)
         })
         {
@@ -289,6 +294,46 @@ internal static partial class Program
             Check(args.SequenceEqual(expected), $"Daily arguments changed for {config.Route}");
         }
         return Task.CompletedTask;
+    }
+
+    private static async Task WindowsAutomaticMuMu()
+    {
+        using var fixture = new Fixture("normal");
+        var saved = new FrontendSettings { WindowsStartupIndex = 4, LauncherForeground = true };
+        var automatic = new WindowsStartup("mumu", Foreground: true);
+        var view = new WindowsStartupViewModel(saved);
+        Check(!view.MuMuOptionsExpanded && !view.HasMuMuOverride && view.ForTitle() == automatic
+            && view.ForDaily() == automatic, "A new HD MuMu route must not require a path or index");
+        saved.MuMuCli = Path.Combine(fixture.Root, "MuMu", "mumu-cli.exe");
+        saved.MuMuIndex = "0";
+        view = new WindowsStartupViewModel(saved);
+        Check(view.MuMuOptionsExpanded && view.HasMuMuOverride && view.ForDaily() == view.ForTitle()
+            && view.ForTitle() == (automatic with { Entry = saved.MuMuCli, Instance = "0" }),
+            "A saved manual MuMu instance was hidden or replaced");
+        view.UseAutomaticMuMu.Execute(null);
+        view.SaveTo(saved);
+        view = new WindowsStartupViewModel(saved);
+        Check(!view.MuMuOptionsExpanded && !view.HasMuMuOverride && view.ForTitle() == automatic
+            && view.ForDaily() == automatic, "Restoring MuMu detection did not survive reload");
+        view.MuMuCli = "  ";
+        view.MuMuIndex = " ";
+        foreach (var request in new AutomationRequest[] {
+            new Launch(), new Execute("daily", DailyQueue: new(["login_rewards"], "never", 1, 1)) })
+        {
+            var route = request is Launch ? view.ForTitle() : view.ForDaily();
+            var target = new RunnerTarget("ignored.exe", "android", WindowsHd: true, Startup: route);
+            var result = await fixture.Service.RunAsync((fixture.Root, _python), target, request, fixture.Output.Enqueue);
+            Check(result == 0, $"HD MuMu arguments rejected: {string.Join(", ", fixture.Output)}");
+            using var received = fixture.Arguments();
+            var args = received.RootElement;
+            Check(args.GetProperty("windows_start").GetString() == "mumu"
+                && args.GetProperty("launcher_foreground").GetBoolean()
+                && args.GetProperty("windows_entry").ValueKind == JsonValueKind.Null
+                && args.GetProperty("mumu_index").ValueKind == JsonValueKind.Null
+                && args.GetProperty("adb").ValueKind == JsonValueKind.Null
+                && args.GetProperty("serial").ValueKind == JsonValueKind.Null
+                && !args.GetProperty("detect_mumu").GetBoolean(), "HD detection leaked manual or Android flags");
+        }
     }
 
     private static Task WindowsTitleRoutes()
@@ -357,6 +402,7 @@ internal static partial class Program
             sevo with { LoginPlatform = "ios" },
             sevo with { Instance = "0" }, sevo with { Foreground = true }, sevo with { Restart = true },
             sevo with { Close = true }, new WindowsStartup("mumu", cli), new WindowsStartup("mumu", path, "0"),
+            new WindowsStartup("mumu", Instance: "0"), new WindowsStartup("mumu", cli, "-1"),
             new WindowsStartup("entry", path) })
         {
             try

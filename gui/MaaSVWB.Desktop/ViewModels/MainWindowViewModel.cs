@@ -112,7 +112,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             SolutionCatalog.Load(_catalogRoot, "tutorial"));
 
         AppendLog($"MaaSVWB 前端已启动，项目目录：{ProjectRoot}");
-        _discovery = launchOnOpen ? Task.CompletedTask : RefreshDevicesAsync();
+        // The Runner checks this exact target under its device lock, even if ADB is initially offline.
+        var startMuMu = StandardProfile && Preferences.RunDailyOnLaunch && Daily.RestoredList &&
+            Daily.HasSelection && Daily.StartEmulator && !Daily.InvalidEmulator && AndroidEmulator.ValidSerial(DeviceSerial);
+        _discovery = launchOnOpen || startMuMu ? Task.CompletedTask : RefreshDevicesAsync();
     }
 
     public TaskTabViewModel Puzzle { get; }
@@ -391,7 +394,19 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     private void ApplyDailyEvent(DailyEvent update)
     {
-        if (!Daily.Apply(update) || !WindowsHd) return;
+        if (!Daily.Apply(update)) return;
+        if (!WindowsHd)
+        {
+            if (update is { Event: "window_state", State: "android_connected" })
+            {
+                if (!Devices.Contains(DeviceSerial)) Devices.Add(DeviceSerial);
+                OnPropertyChanged(nameof(SelectedDevice));
+                ConnectionVerified = true;
+                ConnectionStatus = "已连接";
+            }
+            else if (update.Event == "game_closed") ResetConnection("游戏已关闭");
+            return;
+        }
         if (update is { Event: "window_state", State: "connected", Hwnd: > 0, Pid: > 0 })
         {
             var connected = new GameWindow(update.Hwnd.Value, update.Pid.Value);
@@ -443,6 +458,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             ResetConnection(selected is not null ? null :
                 !string.IsNullOrWhiteSpace(DeviceSerial) ? "设备离线" : devices.Count == 0 ? "未发现设备" : "请选择设备");
             StatusText = selected is not null ? $"已选择 {selected}"
+                : Daily.StartEmulator && AndroidEmulator.ValidSerial(DeviceSerial) ? $"设备 {DeviceSerial} 离线，开始日常时将检查 MuMu"
                 : !string.IsNullOrWhiteSpace(DeviceSerial) ? $"原设备 {DeviceSerial} 已离线，请重新连接或选择设备"
                 : devices.Count == 0 ? "未发现设备" : $"发现 {devices.Count} 台设备，请选择";
             AppendLog(devices.Count == 0
@@ -567,6 +583,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _operation = category ?? "probe";
         IsBusy = true;
         if (!execute) ResetConnection("正在测试…");
+        else if (!WindowsHd && category == "daily") ResetConnection("正在连接…");
         StatusText = execute ? $"正在执行：{displayName}" : "正在测试连接";
         AppendLog(string.Empty);
         AppendLog($"[{DateTime.Now:HH:mm:ss}] {(execute ? "开始任务" : "连接测试")}：{displayName}");
@@ -594,7 +611,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             if (category == "daily")
             {
                 var stopped = _automation.WasStopped;
-                if (windowsDaily && !Daily.GameClosed && (!ConnectionVerified || stopped || exitCode == 130))
+                if (!Daily.GameClosed && (!ConnectionVerified || stopped || exitCode == 130))
                     ResetConnection(stopped || exitCode == 130 ? "连接已停止" : "未确认连接");
                 StatusText = Daily.End(exitCode, stopped);
                 Activity.LastRequest = null; // Daily.End records the verified outcome in history.
@@ -661,7 +678,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         {
             Activity.LastRequest = (category ?? "probe", "failed");
             AppendLog($"[错误] {exception.Message}");
-            if (!execute || windowsDaily) ResetConnection("连接失败");
+            if (!execute || category == "daily") ResetConnection("连接失败");
             StatusText = category == "daily" ? Daily.End(-1, false, exception.Message) : execute ? "执行失败" : ConnectionStatus;
             if (execute) NotifyTask(category, false);
         }

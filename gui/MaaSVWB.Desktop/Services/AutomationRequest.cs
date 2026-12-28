@@ -101,12 +101,17 @@ public abstract record AutomationRequest
                 if (queue.AutoStart && !target.WindowsHd) args.Add("--auto-start");
                 if (queue.Emulator is { } emulator)
                 {
-                    if (target.WindowsHd || !AndroidEmulator.ValidSerial(target.Serial))
+                    var local = AndroidEmulator.ValidSerial(target.Serial);
+                    if (target.WindowsHd || !local && !emulator.AutoDetect)
                         throw new ArgumentException("请指定安卓 MuMu 实例的设备序列号（127.0.0.1:端口）。");
-                    args.AddRange(["--android-mumu-cli", emulator.Cli,
-                        "--android-mumu-index", emulator.Index.ToString(CultureInfo.InvariantCulture),
-                        "--emulator-timeout", emulator.TimeoutSeconds.ToString(CultureInfo.InvariantCulture)]);
-                    if (emulator.Close) args.Add("--close-emulator");
+                    if (local)
+                    {
+                        if (emulator.AutoDetect) args.Add("--detect-mumu");
+                        else args.AddRange(["--android-mumu-cli", emulator.Cli,
+                            "--android-mumu-index", emulator.Index.ToString(CultureInfo.InvariantCulture)]);
+                        args.AddRange(["--emulator-timeout", emulator.TimeoutSeconds.ToString(CultureInfo.InvariantCulture)]);
+                        if (emulator.Close) args.Add("--close-emulator");
+                    }
                 }
                 if (queue.Resolution is not null)
                 {

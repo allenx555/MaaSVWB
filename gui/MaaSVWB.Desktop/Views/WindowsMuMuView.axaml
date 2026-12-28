@@ -1,0 +1,28 @@
+<UserControl
+    x:Class="MaaSVWB.Desktop.Views.WindowsMuMuView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <StackPanel Spacing="6">
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+      <TextBlock FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center" Text="{Binding MuMuSummary}" />
+      <Button Grid.Column="1" Classes="secondary compact" Content="恢复自动检测"
+              IsVisible="{Binding HasMuMuOverride}" Command="{Binding UseAutomaticMuMu}" />
+    </Grid>
+    <TextBlock Classes="hint" IsVisible="{Binding !HasMuMuOverride}"
+               Text="只有一个实例时直接使用。多个实例时，优先匹配唯一有高清版使用记录的实例，无法确定时请手动指定。" />
+    <TextBlock Classes="hint" Foreground="{DynamicResource SvWarningBrush}"
+               Text="启动高清版可能切换该实例的安卓前台。其他任务正在使用该实例时，请勿启动。" />
+    <Expander Classes="inline" Header="手动指定 MuMu（可选）" IsExpanded="{Binding MuMuOptionsExpanded, Mode=TwoWay}"
+              HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+      <StackPanel Spacing="6">
+        <TextBlock Classes="hint" Text="无法自动匹配时，可同时填写程序路径和实例编号。清空两项即可恢复自动检测。" />
+        <Grid ColumnDefinitions="*,85" ColumnSpacing="8">
+          <TextBox Text="{Binding MuMuCli, Mode=TwoWay}" Watermark="mumu-cli.exe 完整路径"
+                   AutomationProperties.Name="高清版 MuMu 程序完整路径" />
+          <TextBox Grid.Column="1" Text="{Binding MuMuIndex, Mode=TwoWay}" Watermark="实例编号"
+                   AutomationProperties.Name="高清版 MuMu 实例编号" />
+        </Grid>
+      </StackPanel>
+    </Expander>
+  </StackPanel>
+</UserControl>
