@@ -229,8 +229,8 @@
                         <Border IsVisible="{Binding IsMissions}">
                           <StackPanel Spacing="7" DataContext="{Binding Owner}">
                             <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding RefreshStrategies}" AutomationProperties.Name="任务刷新策略"
-                                      SelectedItem="{Binding SelectedStrategy, Mode=TwoWay}" />
-                            <TextBlock Classes="caption" TextWrapping="Wrap" Text="每天最多刷新一次。跳过随机对战，其他可推进的任务通过地城完成。" />
+                                      SelectedItem="{Binding SelectedStrategy, Mode=TwoWay}" PlaceholderText="{Binding StrategyLabel}" />
+                            <TextBlock Classes="caption" TextWrapping="Wrap" Text="只在地城内完成每日任务，无法自动完成阶位对战任务。" />
                             <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="4">
                               <TextBlock Text="地城局数上限" FontSize="13" />
                               <TextBlock Grid.Column="1" Text="整轮时限（分钟）" FontSize="13" />

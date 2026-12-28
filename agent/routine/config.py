@@ -8,7 +8,9 @@ from pathlib import Path
 
 SOLO_MODES = ("practice", "quest", "dungeon")
 DEFAULT_MODES = ("dungeon",)
-REFRESH_STRATEGIES = ("random_only", "never", "random_then_win", "random_then_low")
+REFRESH_OPTIONS = ("random_only", "low_coins", "never")
+# Saved queues and schedules keep their original behavior until explicitly edited.
+REFRESH_STRATEGIES = (*REFRESH_OPTIONS, "random_then_win", "random_then_low")
 RESOLUTIONS = ("1280x720", "1600x900", "1920x1080")
 WINDOWS_RESOLUTIONS = (*RESOLUTIONS, "2560x1440")
 RETIRED_TASKS = ("park_scan", "bingo_reminder", "event_reminder")
@@ -55,7 +57,7 @@ class Catalog:
         # schedules and diagnostics. It is not selectable in the new UI.
         if set(self.tasks) | {"scan_missions"} != handlers or len(self.tasks) != len(definitions):
             raise ValueError("日常任务目录和处理器不一致")
-        if tuple(option["id"] for option in catalog["refresh_strategies"]) != REFRESH_STRATEGIES:
+        if tuple(option["id"] for option in catalog["refresh_strategies"]) != REFRESH_OPTIONS:
             raise ValueError("刷新策略配置不一致")
         self.defaults = tuple(t["id"] for t in definitions if t["enabled"])
 

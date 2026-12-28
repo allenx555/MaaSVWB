@@ -1216,7 +1216,7 @@
             "cases": [
                 {
                     "name": "random_only",
-                    "label": "只变更强制随机对战任务",
+                    "label": "刷新阶位对战的任务",
                     "pipeline_override": {
                         "执行计划": {
                             "custom_action_param": {
@@ -1229,8 +1229,22 @@
                     }
                 },
                 {
+                    "name": "low_coins",
+                    "label": "刷新寻找高价值任务",
+                    "pipeline_override": {
+                        "执行计划": {
+                            "custom_action_param": {
+                                "tasks": [
+                                    "advance_solo_missions"
+                                ],
+                                "refresh_strategy": "low_coins"
+                            }
+                        }
+                    }
+                },
+                {
                     "name": "never",
-                    "label": "不变更任务",
+                    "label": "不进行刷新",
                     "pipeline_override": {
                         "执行计划": {
                             "custom_action_param": {
@@ -1238,34 +1252,6 @@
                                     "advance_solo_missions"
                                 ],
                                 "refresh_strategy": "never"
-                            }
-                        }
-                    }
-                },
-                {
-                    "name": "random_then_win",
-                    "label": "优先随机对战，其次未开始的胜场任务",
-                    "pipeline_override": {
-                        "执行计划": {
-                            "custom_action_param": {
-                                "tasks": [
-                                    "advance_solo_missions"
-                                ],
-                                "refresh_strategy": "random_then_win"
-                            }
-                        }
-                    }
-                },
-                {
-                    "name": "random_then_low",
-                    "label": "优先随机对战，其次未开始的 70 金币任务",
-                    "pipeline_override": {
-                        "执行计划": {
-                            "custom_action_param": {
-                                "tasks": [
-                                    "advance_solo_missions"
-                                ],
-                                "refresh_strategy": "random_then_low"
                             }
                         }
                     }

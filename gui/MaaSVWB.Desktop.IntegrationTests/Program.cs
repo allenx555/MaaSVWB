@@ -379,6 +379,8 @@ internal static partial class Program
         Check(defaults.Tasks.SequenceEqual(["login_rewards", "daily_free_pack", "park_key", "free_pass", "advance_solo_missions",
                 "park_guild_emote", "park_spectate"])
             && defaults.RunMinutes == 10 && defaults.RefreshStrategy == "random_only" && !defaults.AutoStart, "Default daily catalog");
+        Check(view.RefreshStrategies.Select(s => s.Label).SequenceEqual(["刷新阶位对战的任务", "刷新寻找高价值任务", "不进行刷新"])
+            && view.SelectedStrategy == view.RefreshStrategies[0], "Unexpected mission refresh options");
         var rewards = view.Items.Single(i => i.Id == "rewards");
         Check(rewards.Options.Select(o => o.Task.Id).SequenceEqual(
                 ["login_rewards", "daily_free_pack", "park_key", "gift_box", "free_pass"])
@@ -398,12 +400,12 @@ internal static partial class Program
         for (var i = 0; i < 3; i++) missions.MoveUp.Execute(null);
         Check(!missions.MoveUp.CanExecute(null), "First row cannot move up");
         rewards.Options.Single(o => o.Task.Id == "daily_free_pack").Selected = false;
-        view.SelectedStrategy = view.RefreshStrategies.Single(s => s.Id == "never");
+        view.SelectedStrategy = view.RefreshStrategies.Single(s => s.Id == "low_coins");
         view.MaxMatches = 2;
         view.RunMinutes = 18;
         view.AutoStart = true;
         view.Start.Execute(null);
-        Check(started is { RefreshStrategy: "never", MaxMatches: 2, RunMinutes: 18 } &&
+        Check(started is { RefreshStrategy: "low_coins", MaxMatches: 2, RunMinutes: 18 } &&
             started.Tasks.SequenceEqual(["advance_solo_missions", "login_rewards", "park_key", "free_pass", "dungeon_once"]),
             "Reordered queue or strategy lost");
         var fresh = new DailyProgress();
@@ -428,7 +430,7 @@ internal static partial class Program
         var root = args.RootElement;
         Check(root.GetProperty("preset").ValueKind == JsonValueKind.Null &&
               root.GetProperty("daily_tasks").GetString() == "advance_solo_missions,login_rewards,park_key,free_pass,dungeon_once" &&
-              root.GetProperty("refresh_strategy").GetString() == "never" && root.GetProperty("auto_start").GetBoolean() &&
+              root.GetProperty("refresh_strategy").GetString() == "low_coins" && root.GetProperty("auto_start").GetBoolean() &&
               root.GetProperty("max_matches").GetInt32() == 2 && root.GetProperty("run_minutes").GetInt32() == 18 &&
               root.GetProperty("solution").ValueKind == JsonValueKind.Null &&
               root.GetProperty("deck_code").ValueKind == JsonValueKind.Null &&
@@ -436,8 +438,12 @@ internal static partial class Program
         var restored = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }), fixture.Root);
         Check(restored.AutoStart && restored.Matches.Single().Details == match.Details, "Daily settings or history lost");
         Check(restored.Snapshot().Tasks.SequenceEqual(view.Snapshot().Tasks) && restored.MaxMatches == 2 &&
-            restored.RunMinutes == 18 && restored.SelectedStrategy?.Id == "never" && restored.Goals.Count == 3,
+            restored.RunMinutes == 18 && restored.SelectedStrategy?.Id == "low_coins" && restored.Goals.Count == 3,
             "Saved daily list, limits or previous results missing");
+        Check(restored.LoadQueue(defaults with { RefreshStrategy = "never" }) && restored.SelectedStrategy?.Label == "不进行刷新"
+            && restored.Snapshot().RefreshStrategy == "never", "An old opt-out enabled automatic refresh");
+        restored.SelectedStrategy = restored.RefreshStrategies[0];
+        Check(restored.Snapshot().RefreshStrategy == "random_only", "Legacy policy persisted after explicit selection");
         foreach (var item in restored.Items) item.Enabled = false;
         Check(!restored.HasSelection, "Empty queue was still enabled");
         var empty = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }), fixture.Root);
@@ -511,7 +517,8 @@ internal static partial class Program
         Check(schedule.LastResult.Contains("已确认 2/2 · 补跑 1 次"), "Missing scheduled result");
         Check(view.SelectedStrategy?.Id == "random_only", "Selecting a schedule changed the manual queue");
         schedule.Load.Execute(null);
-        Check(view.Snapshot().Tasks.SequenceEqual(plan.Queue!.Tasks) && view.SelectedStrategy?.Id == "random_then_win"
+        Check(view.Snapshot().Tasks.SequenceEqual(plan.Queue!.Tasks) && view.Snapshot().RefreshStrategy == "random_then_win"
+            && view.SelectedStrategy is null && view.StrategyLabel?.Contains("旧版") == true
             && view.MaxMatches == 4 && view.RunMinutes == 25 && view.AutoStart, "Scheduled order or options not restored");
         view.Items[0].Enabled = false;
         Check(schedule.Selected.Queue!.Tasks.Length == 2, "Manual changes altered the saved schedule");

@@ -22,15 +22,17 @@ def read_mission(words: list[Word]) -> Mission:
     # The live card puts progress above the title, then a reward preview
     # and two independent controls. Never use the challenge link for routing.
     controls = {"领取", "领取奖励", "已领取", "已领取奖励", "完成", "已完成", "变更", "更换"}
-    amounts = [int(m[1]) for w in words if w.score >= 0.95 and 340 <= w.center[1] <= 410
-               and (m := re.fullmatch(r"(\d{1,3})金币", w.text))]
-    coins = amounts[0] if len(amounts) == 1 else None
+    coins = None
     if any(w.text.startswith("进度") and w.center[1] < 190 for w in words):
+        amounts = [w for w in words if 340 <= w.center[1] <= 425 and re.fullmatch(r"\d{1,3}金币", w.text)]
+        if len(amounts) == 1 and amounts[0].score >= 0.95 and amounts[0].center[1] <= 410:
+            coins = int(amounts[0].text[:-2])
         # Only discard known reward previews. A qualifier or cost on a separate
         # line must not turn a conditional goal into an unconditional one.
         words = [w for w in words if not (
-            (248 <= w.center[1] <= 290 and w.text == "奖励")
-            or (340 <= w.center[1] <= 425 and re.fullmatch(r"\d{1,3}金币|乙太\d{1,4}个", w.text))
+            (248 <= w.center[1] <= 290 and w.text in {"奖励", "奖励一"})
+            or (335 <= w.center[1] <= 355 and coins is not None and w.text in {str(coins), f"×{coins}"})
+            or w in amounts or (340 <= w.center[1] <= 425 and re.fullmatch(r"乙太\d{1,4}个", w.text))
         )]
     confidence = min((w.score for w in words), default=0)
     text = [w.text for w in words]

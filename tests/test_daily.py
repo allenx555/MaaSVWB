@@ -56,9 +56,9 @@ def goal(x, title, status="领取", progress="2/2"):
     return [word(x, 180, title), word(x, 300, progress), word(x, 440, status)]
 
 
-def card(x, title, progress, score=1.0):
+def card(x, title, progress, score=1.0, *, coins=70):
     return [word(x-82, 159, "进度 " + progress, score), word(x, 214, title),
-            word(x, 259, "奖励"), word(x, 378, "70金币"), word(x, 403, "乙太50个"),
+            word(x, 259, "奖励"), word(x, 378, f"{coins}金币"), word(x, 403, "乙太50个"),
             word(x, 462, "挑战"), word(x, 531, "变更")]
 
 
@@ -375,7 +375,57 @@ class DailyTests(DailyReplayCase):
         self.assertEqual(io.actions, ["home"])
         self.assertEqual(run.missions["unknown"], 1)
 
-    def test_refresh_options_prioritize_random_and_only_fallback_on_unstarted_goals(self):
+    def test_ranked_and_low_coin_policies_choose_different_cards(self):
+        for mode in ("随机对战", "阶位对战"):
+            with self.subTest(mode=mode):
+                ranked = card(471, f"在{mode}中胜利1次", "0/1", coins=100) + [word(445, 346, "100")]
+                cards = ranked + card(779, "使用10次法术", "2/10") + card(1087, "抽取30张卡牌", "0/30")
+                missions = Replay(self.reader, [step("missions", extra=cards)]).read().missions
+                self.assertEqual(missions[0].label, f"在{mode}中胜利1次")
+                self.assertFalse(candidates(missions[0]))
+                self.assertEqual(choose_refresh(missions, "random_only"), missions[0])
+                self.assertEqual(choose_refresh(missions, "low_coins"), missions[1])
+
+    def test_low_coin_refresh_requires_a_verified_70_coin_reward_on_the_target(self):
+        def pick(items):
+            screen = Replay(self.reader, [step("missions", extra=items)]).read()
+            return choose_refresh(screen.missions, "low_coins")
+
+        high = card(471, "进化或超进化10次", "0/10", coins=100)
+        high[2] = word(471, 259, "奖励一", 0.92)
+        high.append(word(440, 346, "×100"))
+        others = card(779, "在阶位对战中胜利2次", "0/2", coins=200) + card(1087, "在对战中胜利4次", "0/4", coins=150)
+        self.assertIsNone(pick(high + others))
+        observed = Replay(self.reader, [step("missions", extra=high + others)]).read().missions
+        self.assertEqual((observed[0].label, observed[0].coins), ("进化或超进化10次", 100))
+
+        low = card(471, "使用20次随从", "0/20")
+        no_amount = low[:3] + low[4:]
+        for item in (no_amount, no_amount + [word(471, 378, "70金币", 0.94)],
+                     low + [word(471, 372, "100金币", 0.9)], low + [word(471, 346, "×100")],
+                     low + [word(471, 510, "消耗钻石")], low[:-1], card(471, "使用20次随从", "20/20"),
+                     card(471, "在阶位对战或练习中胜利1次", "0/1")):
+            with self.subTest(item=item):
+                self.assertIsNone(pick(item + others))
+        # The other card's missing reward cannot change the verified tier.
+        choice = pick(no_amount + card(779, "进化或超进化6次", "0/6") + [word(1087, 325, "完成")])
+        self.assertEqual(choice and choice.change, (779, 531))
+
+    def test_low_coin_refresh_rechecks_target_and_shares_daily_limit_with_ranked(self):
+        ranked = card(471, "在阶位对战中胜利1次", "0/1", coins=100)
+        other = ranked + [word(1087, 325, "完成")]
+        before = other + card(779, "使用10次法术", "1/10")
+        after = other + card(779, "使用15次法术", "0/15", coins=100)
+        done = other + [word(779, 325, "完成")]
+        _, io = self.simulate("advance_solo_missions", [
+            dict(step("missions", "change_random", before), point=[779, 531]), battle(after),
+            step("missions", "home", done), step("home")
+        ], refresh_strategy="low_coins")
+        self.assertEqual(io.actions, ["change_random", "play_dungeon", "home"])
+        _, again = self.play("advance_solo_missions", [step("missions", "home", done), step("home")])
+        self.assertEqual(again.actions, ["home"])
+
+    def test_legacy_refresh_options_prioritize_random_and_only_fallback_on_unstarted_goals(self):
         def pick(cards, strategy):
             page = Replay(self.reader, [step("missions", extra=cards)]).read()
             return choose_refresh(page.missions, strategy)
@@ -656,7 +706,7 @@ class DailyTests(DailyReplayCase):
                 mission = io.read().missions[0]
                 self.assertEqual(candidates(mission), ("dungeon",))
                 self.assertFalse(forced_random(mission))
-        for title in ("进行1次阶位对战", "随机对战或练习中胜利1次", "除随机对战以外进行对战",
+        for title in ("进行1次自由对战", "随机对战或练习中胜利1次", "除随机对战以外进行对战",
                       "进行随机对战（消耗钻石）", "购买1个卡包", "随机对战或地城试炼胜利1次"):
             with self.subTest(title=title):
                 io = Replay(self.reader, [step("missions", extra=card(471, title, "0/1"))])

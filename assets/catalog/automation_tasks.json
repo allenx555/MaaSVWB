@@ -13,9 +13,8 @@
         { "id": "park_oz", "label": "乐园欧丝对战", "enabled": false, "available": false, "description": "暂未开放。仅识别每周任务卡，不会开战" }
     ],
     "refresh_strategies": [
-        { "id": "random_only", "label": "只变更强制随机对战任务" },
-        { "id": "never", "label": "不变更任务" },
-        { "id": "random_then_win", "label": "优先随机对战，其次未开始的胜场任务" },
-        { "id": "random_then_low", "label": "优先随机对战，其次未开始的 70 金币任务" }
+        { "id": "random_only", "label": "刷新阶位对战的任务" },
+        { "id": "low_coins", "label": "刷新寻找高价值任务" },
+        { "id": "never", "label": "不进行刷新" }
     ]
 }

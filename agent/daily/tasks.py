@@ -192,10 +192,10 @@ class DailyTasks:
         outcome = refresh_result(evidence, screen.missions)
         if outcome == "unchanged":
             self.journal.mark_attempted(operation)
-            self.run.event("missions_rechecked", "任务未变，今日不再变更，跳过随机对战目标")
+            self.run.event("missions_rechecked", "任务未变，今日不再变更")
         elif outcome == "changed":
             self.journal.confirm(operation, f"replaced frame={screen.frame}")
-            self.run.event("missions_rechecked", "已确认目标替换，跳过剩余随机对战目标")
+            self.run.event("missions_rechecked", f"已确认替换「{goal.label}」")
         else:
             raise Blocked("无法核对被替换的任务，未重复变更")
         return screen

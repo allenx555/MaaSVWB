@@ -56,10 +56,11 @@ public sealed partial class DailyViewModel : ViewModelBase
     public bool HasEmptyGroup => Items.Any(i => i.Enabled && !i.HasOptions);
     public bool MixedOrder => !BuildQueue().Tasks.SequenceEqual(Items.Where(i => i.Enabled).SelectMany(SelectedIds));
     public string CountText => $"已勾选 {Items.Count(i => i.Enabled)} / {Items.Count(i => i.Available)}";
-    public string MissionOptions => $"{SelectedStrategy?.Label} · 最多 {MaxMatches} 局 · {RunMinutes} 分钟";
+    public string? StrategyLabel => _strategy?.Label;
+    public string MissionOptions => $"{StrategyLabel} · 最多 {MaxMatches} 局 · {RunMinutes} 分钟";
     public DailyRefresh? SelectedStrategy
     {
-        get => _strategy;
+        get => _strategy is not null && RefreshStrategies.Contains(_strategy) ? _strategy : null;
         set { if (value is not null && RefreshStrategies.Contains(value) && SetProperty(ref _strategy, value)) SelectionChanged(); }
     }
     public int MaxMatches
@@ -162,14 +163,20 @@ public sealed partial class DailyViewModel : ViewModelBase
         var selected = Items.Where(i => i.Enabled).Select(i => i.Id).ToHashSet();
         var tasks = _order.Where(id => selected.Contains(DailyItem.GroupId(id)) && _options[id].Selected).ToArray();
         var close = CloseGame && (!OnlyNew || Startup.CanLaunchGame);
-        return new(tasks, SelectedStrategy?.Id ?? "", MaxMatches, RunMinutes, Android && AutoStart,
+        return new(tasks, _strategy?.Id ?? "", MaxMatches, RunMinutes, Android && AutoStart,
             UseResolution ? Resolution : null, close, UseResolution && RestoreResolution,
             StartEmulator ? EmulatorOptions : null, RecoveryAttempts, ReturnHome ? "home" : "stay");
     }
 
     internal bool LoadQueue(DailyQueue queue, string[]? order = null, string[]? inactive = null, bool tasksOnly = false)
     {
-        var strategy = RefreshStrategies.FirstOrDefault(s => s.Id == queue.RefreshStrategy);
+        // Keep old policies as placeholders until the user explicitly chooses a current option.
+        var strategy = RefreshStrategies.FirstOrDefault(s => s.Id == queue.RefreshStrategy) ?? queue.RefreshStrategy switch
+        {
+            "random_then_win" => new DailyRefresh("random_then_win", "旧版 · 优先阶位对战，其次未开始的胜场任务"),
+            "random_then_low" => new DailyRefresh("random_then_low", "旧版 · 优先阶位对战，其次未开始的 70 金币任务"),
+            _ => null
+        };
         if (!queue.Valid(!Android)) return false;
         // Old lists and presets include every task in the order, even unchecked ones.
         order = (order ?? queue.Tasks).Where(id => !DailyItem.IsRetired(id)).ToArray();
@@ -197,7 +204,7 @@ public sealed partial class DailyViewModel : ViewModelBase
             item.Enabled = enabled;
             item.Refresh();
         }
-        SelectedStrategy = strategy;
+        SetProperty(ref _strategy, strategy, nameof(SelectedStrategy));
         MaxMatches = queue.MaxMatches;
         RunMinutes = queue.RunMinutes;
         RecoveryAttempts = queue.RecoveryAttempts;
@@ -222,6 +229,7 @@ public sealed partial class DailyViewModel : ViewModelBase
         if (_changing) return;
         OnPropertyChanged(nameof(HasSelection));
         OnPropertyChanged(nameof(CountText));
+        OnPropertyChanged(nameof(StrategyLabel));
         OnPropertyChanged(nameof(MissionOptions));
         OnPropertyChanged(nameof(HasEmptyGroup));
         OnPropertyChanged(nameof(MixedOrder));

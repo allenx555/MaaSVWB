@@ -88,6 +88,8 @@ _OBJECTIVES = {
 }
 
 _COUNT = r"\d{1,3}[场次局]"
+_RANKED = r"(?:随机|阶位)对战"
+_LOW_COINS = 70
 _WIN = rf"(?:累计)?(?:获得|取得|赢得)?(?:{_COUNT})?(?:胜利|获胜|胜场)(?:{_COUNT})?"
 _BATTLE = (rf"(?:(?:进行|完成|参加)(?:{_COUNT})?对战(?:{_COUNT})?|(?:(?:在|于)?对战中?)?{_WIN}|"
            rf"对战{_COUNT}|赢得{_COUNT}对战)")
@@ -103,9 +105,9 @@ def forced_random(goal: Mission) -> bool:
     # Positive wording only. An alternative, exclusion or unsupported qualifier
     # must never consume the daily change.
     return bool(re.fullmatch(
-        rf"(?:(?:进行|完成|参加)(?:{_COUNT})?随机对战(?:{_COUNT})?|随机对战{_COUNT}|"
-        rf"(?:在|于)?随机对战中?{_WIN}|赢得{_COUNT}随机对战|"
-        rf"(?:在|于)?随机对战中{_ACTION})(?:[（(]不可初期弃权[）)])?[。！]?", goal.label))
+        rf"(?:(?:进行|完成|参加)(?:{_COUNT})?{_RANKED}(?:{_COUNT})?|{_RANKED}{_COUNT}|"
+        rf"(?:在|于)?{_RANKED}中?{_WIN}|赢得{_COUNT}{_RANKED}|"
+        rf"(?:在|于)?{_RANKED}中{_ACTION})(?:[（(]不可初期弃权[）)])?[。！]?", goal.label))
 
 
 def candidates(goal: Mission) -> tuple[str, ...]:
@@ -122,20 +124,24 @@ def candidates(goal: Mission) -> tuple[str, ...]:
 
 
 def choose_refresh(missions: tuple[Mission, ...], strategy: str) -> Mission | None:
-    """Spend at most one change. Never exchange a fallback over a random goal."""
+    """Pick the first safe card matching the selected policy, in screen order."""
     if strategy == "never" or any(g.state == "unknown" for g in missions):
         return None
     eligible = [g for g in missions if g.state == "manual" and g.confidence >= 0.95 and g.change
                 and unique_target(missions, g.target_id)]
-    random = next((g for g in eligible if forced_random(g)), None)
-    if random or any(g.state == "manual" and "随机对战" in g.label for g in missions):
-        return random
+    if strategy == "low_coins":
+        return next((g for g in eligible if g.coins == _LOW_COINS
+                     and ("dungeon" in candidates(g) or forced_random(g))), None)
+    ranked = next((g for g in eligible if forced_random(g)), None)
+    if strategy == "random_only" or ranked or any(g.state == "manual" and re.search(_RANKED, g.label) for g in missions):
+        return ranked
+    # Only legacy schedules use a second criterion, and only before any progress.
     for goal in eligible:
         if goal.current != 0 or "dungeon" not in candidates(goal):
             continue
         if strategy == "random_then_win" and re.search("胜利|获胜|胜场|赢得", goal.label):
             return goal
-        if strategy == "random_then_low" and goal.coins == 70:
+        if strategy == "random_then_low" and goal.coins == _LOW_COINS:
             return goal
     return None
 
