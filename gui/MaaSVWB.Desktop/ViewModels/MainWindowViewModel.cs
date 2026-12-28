@@ -375,6 +375,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         if (IsBusy) return;
         using var discovery = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         _discovering = discovery;
+        _operation = "refresh";
         IsBusy = true;
         ResetConnection("正在查找…");
         try
@@ -450,6 +451,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public async Task LaunchWindowsAsync(WindowsStartup startup)
     {
         if (!WindowsHd || IsBusy) return;
+        _operation = "launch";
         IsBusy = true;
         Activity.LastRequest = ("launch", "failed");
         try
@@ -524,6 +526,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             Tracker.Begin(category == "tracker");
             _automation.TrackerUpdated += OnTrackerUpdated;
         }
+        _operation = category ?? "probe";
         IsBusy = true;
         if (!execute) ResetConnection("正在测试…");
         StatusText = execute ? $"正在执行：{displayName}" : "正在测试连接";
@@ -670,6 +673,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     public void Dispose()
     {
+        CloseControl();
         CancelDiscovery();
         Maintenance.Dispose();
         Tracker.End("应用关闭");

@@ -56,6 +56,7 @@ public partial class MainWindow : Window
         Closing += ClosingWindow;
         Closed += (_, _) =>
         {
+            _model.CloseControl();
             _keys?.Dispose();
             _tray?.Dispose();
             if (_normal is not null) model.SaveLayout(_normal with { Maximized = WindowState == WindowState.Maximized });
@@ -86,6 +87,7 @@ public partial class MainWindow : Window
     private void ApplyDesktopSettings()
     {
         if (_keys is null) return;
+        _model.ConfigureControl(() => _exiting || _prompting);
         try { _model.ShortcutStatus = _keys.Apply(_model.Preferences); }
         catch (FormatException e) { _model.ShortcutStatus = e.Message; }
         if (_model.Preferences.MinimizeToTray && _tray is null)

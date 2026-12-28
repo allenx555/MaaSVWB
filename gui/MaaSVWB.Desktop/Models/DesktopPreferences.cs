@@ -11,6 +11,7 @@ public sealed class DesktopPreferences : INotifyPropertyChanged
     public bool MinimizeToTray { get; set; }
     public bool ConfirmExit { get; set; } = true;
     public bool SingleInstance { get; set; } = true;
+    public bool LocalControl { get; set; } = true;
     public bool RememberWindow { get; set; } = true;
     public bool GlobalHotkeys { get; set; }
     public string StartKey { get; set; } = "F10";

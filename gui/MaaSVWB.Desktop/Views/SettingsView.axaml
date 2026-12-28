@@ -162,6 +162,13 @@
             </StackPanel>
           </Border>
           <Border Classes="panel">
+            <StackPanel Spacing="6">
+              <CheckBox Content="允许本机程序读取日志和控制任务" IsChecked="{Binding Preferences.LocalControl}" />
+              <TextBlock Classes="hint" Text="仅限同一 Windows 用户、登录会话和权限级别。保存设置后生效。关闭会断开日志订阅，正在执行的任务会继续运行。" />
+              <TextBlock Classes="hint" Text="{Binding ControlStatus}" />
+            </StackPanel>
+          </Border>
+          <Border Classes="panel">
             <Grid ColumnDefinitions="*,Auto">
               <CheckBox Content="记忆窗口大小和位置" IsChecked="{Binding Preferences.RememberWindow}" />
               <Button Grid.Column="1" Classes="secondary compact" Command="{Binding ResetLayout}" Content="重置窗口布局" />

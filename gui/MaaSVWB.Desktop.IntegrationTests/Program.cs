@@ -17,10 +17,15 @@ internal static partial class Program
 
     public static async Task<int> Main(string[] args)
     {
-        if (args.Length != 2 && (args.Length != 3 || args[2] != "--tracker"))
-            throw new ArgumentException("Expected source root and Python executable, optionally --tracker");
+        if (args.Length != 2 && (args.Length != 3 || args[2] is not ("--tracker" or "--control")))
+            throw new ArgumentException("Expected source root and Python executable, optionally --tracker or --control");
         _source = Path.GetFullPath(args[0]);
         _python = Path.GetFullPath(args[1]);
+        var control = new (string Name, Func<Task> Run)[]
+        {
+            ("desktop control script, task lifecycle and history", ControlDesktop),
+            ("local pipe commands, live logs and disconnects", LocalControl),
+        };
         var tests = new (string Name, Func<Task> Run)[]
         {
             ("release upgrades and custom runtime settings", ReleaseUpgrade),
@@ -48,7 +53,8 @@ internal static partial class Program
             ("concurrent run is rejected", ConcurrentRun),
             ("failed start permits a later run", FailedStart),
         };
-        tests = args.Length == 3 ? TrackerTests : [.. tests, .. TrackerTests];
+        tests = args.Length == 2 ? [.. control, .. tests, .. TrackerTests]
+            : args[2] == "--control" ? control : TrackerTests;
         var failures = 0;
         foreach (var test in tests)
         {

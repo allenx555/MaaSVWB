@@ -46,6 +46,42 @@ powershell -ExecutionPolicy Bypass -File .\tools\setup_gui.ps1
 从录制的解谜视频制作解法，见[视频转解法流程与工具](./video-to-solution.md)。
 制作候选稿、进行授权实机验收或恢复进度，可直接使用[单关提示词](./video-solution-start.md)。
 
+## 本机控制接口
+
+在 Windows 上启动开发版 GUI 后，可从项目根目录用 [control.ps1](../../../tools/control.ps1) 连接同一用户、登录会话和权限级别的窗口。接口默认开启，在“设置 → 通用”中可查看进程号或关闭接口。找不到实例时，先检查这项设置和 PowerShell 的管理员权限是否与 GUI 一致。
+
+```powershell
+.\tools\control.ps1 instances
+# 将 1234 换成目标窗口的进程号
+.\tools\control.ps1 status -InstanceId 1234 | ConvertFrom-Json
+.\tools\control.ps1 logs -InstanceId 1234 -Tail 50 -Follow
+```
+
+用 `status` 核对平台、设备、`busy` 和 `selection`。保持日志订阅，在另一个终端执行 `.\tools\control.ps1 start daily -InstanceId 1234` 可复现该窗口的日常任务。需要中止时执行 `.\tools\control.ps1 stop -InstanceId 1234`，也能停止从界面启动的任务。按 Ctrl+C 只结束订阅。
+
+`accepted` 和 `stopping` 分别表示已受理启动和停止请求。等 `status` 返回 `busy=false` 后，结合日志和 `history` 中的日常结果判断是否成功。请求超时先查状态，避免重复启动。解谜、教程、地城和记牌器的命令见[完整命令表](../../release/README.md#本机控制)。
+
+### 接入其他客户端
+
+[LocalControlServer](../../../gui/MaaSVWB.Desktop/Services/LocalControlServer.cs) 使用 Windows 命名管道。[LocalControl](../../../gui/MaaSVWB.Desktop/ViewModels/LocalControl.cs) 在 GUI 线程上读取状态，调用与界面按钮相同的命令。`instances` 由脚本在本机枚举，管道命名和进程号校验见脚本。
+
+每个连接发送一条以换行结束的 UTF-8 JSON 请求，含换行最多 1024 字节。以下各行分别使用独立连接。
+
+```jsonl
+{"command":"status"}
+{"command":"logs","tail":50,"follow":true}
+{"command":"start","task":"daily"}
+{"command":"stop"}
+```
+
+服务端每行返回一个 JSON 对象，命令失败时包含 `ok=false` 和 `error`。订阅日志时首行是快照，后续响应的 `lines` 包含新增日志。`reset=true` 表示窗口已清空日志或切换平台，客户端应清空旧记录。每个窗口最多允许 8 个并发订阅。
+
+仅回归本机控制时，在仓库根目录运行以下命令。测试使用临时配置和测试子进程，无需连接游戏。
+
+```powershell
+.\.dotnet\dotnet.exe run --project gui\MaaSVWB.Desktop.IntegrationTests -- . .\.venv\Scripts\python.exe --control
+```
+
 ## 本地发布
 
 ```powershell

@@ -10,7 +10,8 @@ public static class SettingsStore
         WriteIndented = true,
     };
 
-    public static string SettingsPath => Path.Combine(
+    // The integration host redirects all desktop stores to a temporary profile before creating a view model.
+    public static string SettingsPath { get; internal set; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "MaaSVWB",
         "settings.json");

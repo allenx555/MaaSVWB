@@ -20,6 +20,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="MaaSVWB.Desktop.IntegrationTests" />
+    <None Include="../../tools/control.ps1" Link="control.ps1" CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <None Include="..\..\LICENSE" Pack="true" PackagePath="" />
     <None Include="..\..\docs\release\THIRD_PARTY_NOTICES.md" Pack="true" PackagePath="licenses/" />
     <AvaloniaResource Include="Assets\**" />

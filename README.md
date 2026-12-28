@@ -54,6 +54,10 @@ MaaSVWB 通过 OCR 定位游戏内的教程、盘面解密条目和卡牌名称�
 
 进入“设置”首先显示“连接与启动”，可直接切换安卓模拟器与 Windows 高清版。其他分类包括通用、外观、快捷键、通知、更新、调试和关于。默认使用 F10 开始当前页任务、F11 停止，全局快捷键默认关闭。启动时会查询 GitHub 正式版更新，可在“更新”中关闭。详见[桌面设置](./docs/release/README.md#桌面设置)。
 
+### 控制已打开的桌面助手
+
+在项目根目录执行 `./tools/control.ps1 instances` 查找窗口，执行 `./tools/control.ps1 logs -Tail 30 -Follow` 订阅实时日志。发行包中的脚本与 `MaaSVWB.exe` 同级。支持查看状态、日常历史、设备和启停任务，见[本机控制说明](./docs/release/README.md#本机控制)。
+
 ### 日常任务
 
 在“日常”页右上方的“连接设置”中选择平台和设备。其他页面可点顶部的“设备连接”打开同一面板。
@@ -147,6 +151,22 @@ powershell -ExecutionPolicy Bypass -File .\tools\setup_gui.ps1
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\tools\run_gui.ps1
 ```
+
+### 调试已打开的 GUI
+
+保持 GUI 运行，在项目根目录另开一个 PowerShell。通过[本机控制脚本](./tools/control.ps1)可以直接查看窗口状态和实时日志，无需操作屏幕或另起一个 Runner。
+
+```powershell
+.\tools\control.ps1 instances
+.\tools\control.ps1 status
+.\tools\control.ps1 logs -Tail 30 -Follow
+```
+
+如果同时打开了多个窗口，给后续命令加上 `-InstanceId <进程号>`。按 Ctrl+C 结束日志订阅，任务会继续运行。
+核对 `status` 中的设备和 `selection` 后，可用 `.\tools\control.ps1 start daily` 按界面勾选启动日常，用 `.\tools\control.ps1 stop` 请求停止当前任务。
+详见[本机控制接口与测试](./docs/zh_cn/develop/how_to_develop.md#本机控制接口)和[完整命令表](./docs/release/README.md#本机控制)。
+
+### 直接运行 Android Runner
 
 只连接模拟器并截图，不执行点击：
 

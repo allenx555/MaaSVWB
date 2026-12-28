@@ -33,6 +33,14 @@
 参考 [OpenAI 的 GPT-6.3 Astra 说明](https://learn.chatgpt.com/docs/whats-new/gpt-63-astra)
 和 [Codex 工作建议](https://learn.chatgpt.com/guides/best-practices)。
 
+## 从已打开的桌面助手排查问题
+
+先执行 `./tools/control.ps1 instances`，按进程号核对平台和设备。用 `./tools/control.ps1 logs -InstanceId 1234 -Tail 50 -Follow` 订阅窗口的运行日志，将 1234 替换为目标进程号。查看状态、设备列表和日常历史可以直接用 `status`、`devices` 和 `history`。操作范围和命令见[本机控制](../../release/README.md#本机控制)。
+
+复现已获授权的任务时，先核对 `status` 中的 `selection`。通过同一个窗口执行 `start daily` 或 `stop`，可以沿用界面的设备、勾选、忙闲检查和历史记录。订阅断开不会停止任务。核对终态时结合 `busy`、日志和任务结果。
+
+命名管道协议、日志增量与重置处理、独立回归命令见[本机控制接口](./how_to_develop.md#本机控制接口)。
+
 ## MaaFramework Skill
 
 [maaframework-skills](https://github.com/Kutius/maaframework-skills) 将 MaaFramework v5
