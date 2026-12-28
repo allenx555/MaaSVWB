@@ -100,7 +100,9 @@
           </Button>
         </Grid>
 
-        <ScrollViewer Grid.Row="1" x:Name="TaskScroller" VerticalScrollBarVisibility="Auto" FontFamily="Segoe UI, Microsoft YaHei UI">
+        <!-- Put the overlay scrollbar in the workspace padding, keeping cards aligned with the header. -->
+        <ScrollViewer Grid.Row="1" x:Name="TaskScroller" Margin="0,0,-16,0" Padding="0,0,16,0"
+                      VerticalScrollBarVisibility="Auto" FontFamily="Segoe UI, Microsoft YaHei UI">
           <StackPanel IsEnabled="{Binding Idle}">
             <Border Classes="taskRow" Classes.expanded="{Binding StartupExpanded}">
               <StackPanel>
