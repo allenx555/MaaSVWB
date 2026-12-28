@@ -114,6 +114,7 @@ def connect_daily_controller(device, stopped: Callable[[], bool] | None = None) 
     controller = DisplayController(device, stopped)
     if controller.display is None:
         return connect_controller(device)
+    controller.set_screenshot_target_short_side(720)
     if not controller.post_connection().wait().succeeded:
         raise Blocked("无法连接影之诗所在显示屏")
     return controller

@@ -31,11 +31,12 @@ from daily.observation import Reader  # noqa: E402
 from routine.batch import batch_plan  # noqa: E402
 from routine.schedule import Schedule  # noqa: E402
 from routine.scheduled import execute_slot  # noqa: E402
-from routine.config import REFRESH_STRATEGIES, Catalog, Plan, data_directory  # noqa: E402
+from routine.config import REFRESH_STRATEGIES, RESOLUTIONS, Catalog, Plan, data_directory  # noqa: E402
 from routine.device import Blocked, Cancelled, DeviceLease, Transient, device_lock  # noqa: E402
 from routine.journal import Journal  # noqa: E402
 from routine.runner import RoutineRunner  # noqa: E402
 from runtime.game_display import connect_daily_controller, ensure_game  # noqa: E402
+from runtime.daily_session import DailyGameSession  # noqa: E402
 from runtime.navigation import Navigator, Replay  # noqa: E402
 from runtime.paths import find_resource_root  # noqa: E402
 from battle_engine.deck_tracker import DeckTracker  # noqa: E402
@@ -98,6 +99,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max-matches", type=int, choices=range(1, 11), help="本轮地城对局上限")
     parser.add_argument("--run-minutes", type=int, choices=range(1, 31), help="日常时限（分钟）")
     parser.add_argument("--auto-start", action="store_true", help="在已连接的安卓设备上启动影之诗并沿用当前登录")
+    parser.add_argument("--resolution", choices=RESOLUTIONS, help="自动启动时设置游戏显示尺寸")
+    parser.add_argument("--close-game", action="store_true", help="日常全部成功后关闭所选游戏")
+    parser.add_argument("--restore-resolution", action="store_true", help="关闭前恢复本轮调整的游戏尺寸")
     mode.add_argument("--plan-only", type=Path, help="使用现有 OCR 回放文件推演日常，不连接设备")
     parser.add_argument("--solution", help="解法 ID；盘面解密默认使用 puzzle_001")
     parser.add_argument("--profile", help="地城对战策略 ID")
@@ -178,6 +182,12 @@ def parse_args() -> argparse.Namespace:
             allowed.add("schedule")
         if args.schedule is None and args.preset is None:
             allowed.update(("refresh_strategy", "max_matches", "run_minutes"))
+            if args.execute:
+                allowed.add("close_game")
+                if (windows and args.windows_start) or (not windows and args.auto_start):
+                    allowed.add("resolution")
+                if args.resolution and (args.close_game or args.windows_close):
+                    allowed.add("restore_resolution")
             if not windows:
                 allowed.add("auto_start")
     if windows and args.execute and args.task in ("launch", "daily"):
@@ -189,6 +199,8 @@ def parse_args() -> argparse.Namespace:
             if args.task == "daily" and args.windows_start != "running":
                 allowed.update(("windows_restart", "windows_close"))
 
+    if args.close_game and args.windows_close:
+        parser.error("请选择一种关闭游戏的方式")
     if invalid := supplied - allowed:
         parser.error("当前模式不接受 " + " ".join("--" + key.replace("_", "-") for key in sorted(invalid)))
     if args.windows_start:
@@ -432,13 +444,16 @@ def main() -> int:
         if args.schedule is not None:
             schedule = Schedule.load(data_directory(), args.schedule)
             plan = catalog.queue(schedule.queue) if schedule.queue is not None else catalog.resolve(schedule.preset)
+            if plan.resolution and not plan.auto_start:
+                raise ValueError("安卓计划指定分辨率需要启用自动启动")
             return run_scheduled(args, schedule, plan)
         if args.preset is not None:
             plan = catalog.resolve(args.preset)
         else:
             tasks = args.daily_tasks.split(",") if args.daily_tasks is not None else catalog.manual_defaults(args.platform)
-            options = {k: v for k, v in vars(args).items()
-                       if k in {"refresh_strategy", "max_matches", "run_minutes", "auto_start"} and v is not None}
+            options = {k: v for k, v in vars(args).items() if v is not None and k in {
+                "refresh_strategy", "max_matches", "run_minutes", "auto_start", "resolution", "restore_resolution"}}
+            options["close_game"] = args.close_game or args.windows_close
             plan = catalog.queue({"tasks": tasks, **options})
         if args.plan_only:
             return replay_daily(plan, args.plan_only)
@@ -491,7 +506,7 @@ def main() -> int:
                 journal.recover_interrupted()
                 run = RoutineRunner(plan, journal, stopped)
                 try:
-                    code = run_device(args, device, solution_id, stop_event, run, lease=lease)
+                    code = run_daily_device(args, device, solution_id, stop_event, run, lease)
                     return run.finish(code == 0, cancelled=code == 130)
                 except Blocked as error:
                     run.state, run.reason = "blocked", str(error)
@@ -530,18 +545,20 @@ def run_windows_daily(args: argparse.Namespace, plan: Plan, folder: Path, stop_e
                         windows_launcher.check_stop(stopped)
                         if not input_allowed(window):
                             raise Blocked("高清版输入权限不足或未知，未操作游戏。请使用测试连接进行只读检查。")
-                        controller = windows_ready.connect_for_start(window, stopped)
-                        restarting = windows_ready.prepare_game(
-                            PROJECT_ROOT, window, controller, stopped, status, args.windows_restart and attempt == 0)
-                        if not restarting:
-                            windows_launcher.check_stop(stopped)
-                            code = run_device(args, window, None, stop_event, run, lease=lease, prepared=controller)
-                            if code == 0 and run.state == "succeeded" and args.windows_close and started and not stopped():
-                                closed = windows_ready.close_started_game(window, stopped)
-                                status("已关闭本次启动的游戏" if closed else "未确认游戏已退出，未强制关闭")
-                            return run.finish(code == 0, cancelled=code == 130)
-                        if attempt or not windows_ready.wait_closed(window, stopped):
-                            raise Blocked("无法确认已退出旧窗口，未再次启动。")
+                        with DailyGameSession(run, window, windows=True) as session:
+                            controller = windows_ready.connect_for_start(window, stopped)
+                            if session.requested and controller.resolution != session.requested:
+                                raise Blocked("高清版实际截图与指定分辨率不一致，未操作游戏。")
+                            restarting = windows_ready.prepare_game(
+                                PROJECT_ROOT, window, controller, stopped, status, args.windows_restart and attempt == 0)
+                            if not restarting:
+                                windows_launcher.check_stop(stopped)
+                                code = run_device(args, window, None, stop_event, run, lease=lease, prepared=controller)
+                                session.complete(code, close=started if args.windows_close else plan.close_game)
+                                return run.finish(code == 0, cancelled=code == 130)
+                            if attempt or not windows_ready.wait_closed(window, stopped):
+                                raise Blocked("无法确认已退出旧窗口，未再次启动。")
+                            session.restarting = True
                     status("更新后重新查找高清版窗口")
                     window = windows_launcher.after_update(PROJECT_ROOT, config, stopped)
                 raise Blocked("游戏更新后仍未就绪。")
@@ -570,9 +587,30 @@ def run_scheduled(args: argparse.Namespace, schedule: Schedule, plan: Plan) -> i
                 device = choose_device(Path(schedule.adb) if schedule.adb else None, schedule.serial)
             except RuntimeError as error:
                 raise Transient("找不到定时计划指定的设备") from error
-            return run_device(args, device, None, stop_event, run, lease=lease)
+            return run_daily_device(args, device, None, stop_event, run, lease)
 
         return execute_slot(schedule, run, attempt)
+
+
+def run_daily_device(args: argparse.Namespace, device, solution_id: str | None, stop_event: threading.Event,
+                     run: RoutineRunner, lease: DeviceLease) -> int:
+    # A batch of puzzles or tutorials can also have a RoutineRunner.
+    if args.task != "daily" or not (run.plan.auto_start or run.plan.resolution or run.plan.close_game):
+        return run_device(args, device, solution_id, stop_event, run, lease=lease)
+    if not lease.matches(str(device.address)):
+        raise Blocked("当前任务未持有目标设备锁")
+    windows = args.platform == "windows"
+    if not windows and run.plan.auto_start:
+        run.event("window_state", "正在确认安卓游戏前台和登录状态")
+        try:
+            if ensure_game(device, run.stopped):
+                run.event("window_state", "已请求启动影之诗，等待游戏就绪")
+        except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+            raise Transient("模拟器连接或启动失败") from error
+    with DailyGameSession(run, device, windows=windows) as session:
+        code = run_device(args, device, solution_id, stop_event, run, lease=lease)
+        session.complete(code, close=run.plan.close_game)
+        return code
 
 
 def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_event: threading.Event,
@@ -589,10 +627,6 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
         screenshot_size = save_screenshot(controller, save=run is None, windows=True)
     elif run and args.task == "daily":
         try:
-            if run.plan.auto_start:
-                run.event("window_state", "正在确认安卓游戏前台和登录状态")
-                if ensure_game(device, run.stopped):
-                    run.event("window_state", "已请求启动影之诗，等待游戏就绪")
             controller = connect_daily_controller(device, run.stopped)
             screenshot_size = save_screenshot(controller, save=False)
         except (RuntimeError, OSError, subprocess.SubprocessError) as error:
@@ -613,6 +647,8 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
         print("只读连接测试完成。")
         return 0
 
+    if run and run.plan.resolution and controller.resolution != tuple(map(int, run.plan.resolution.split("x"))):
+        raise Blocked("游戏实际截图与指定分辨率不一致，请核对设备或窗口设置。")
     if screenshot_size != REFERENCE_RESOLUTION:
         if window is not None:
             raise RuntimeError(f"高清版截图为 {screenshot_size}，请调整游戏客户区为 16:9，使截图为 1280×720")

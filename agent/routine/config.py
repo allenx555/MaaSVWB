@@ -3,12 +3,13 @@ from __future__ import annotations
 import json
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 SOLO_MODES = ("practice", "quest", "dungeon")
 DEFAULT_MODES = ("dungeon",)
 REFRESH_STRATEGIES = ("random_only", "never", "random_then_win", "random_then_low")
+RESOLUTIONS = ("1280x720", "1600x900", "1920x1080")
 
 
 def data_directory() -> Path:
@@ -35,6 +36,9 @@ class Plan:
     open_login_pack: bool = False
     refresh_strategy: str = "random_only"
     auto_start: bool = False
+    resolution: str | None = None
+    close_game: bool = False
+    restore_resolution: bool = False
 
 
 class Catalog:
@@ -89,9 +93,18 @@ class Catalog:
         return list(self.defaults) if platform == "android" else ["login_rewards"]
 
     def queue(self, raw: dict) -> Plan:
-        if not isinstance(raw, dict) or set(raw) - {"tasks", "refresh_strategy", "max_matches", "run_minutes", "auto_start"}:
+        if not isinstance(raw, dict) or set(raw) - {"tasks", "refresh_strategy", "max_matches", "run_minutes",
+                                                   "auto_start", "resolution", "close_game", "restore_resolution"}:
             raise ValueError("日常任务参数无效")
-        return self.parse({"id": "queue", **raw})
+        options = dict(raw)
+        size = options.pop("resolution", None)
+        close = options.pop("close_game", False)
+        restore = options.pop("restore_resolution", False)
+        if ((size is not None and size not in RESOLUTIONS) or type(close) is not bool or type(restore) is not bool
+                or (restore and (not close or size is None))):
+            raise ValueError("日常分辨率或关闭选项无效")
+        return replace(self.parse({"id": "queue", **options}), resolution=size, close_game=close,
+                       restore_resolution=restore)
 
     def resolve(self, preset: str, selected: str | None = None) -> Plan:
         if selected is not None:
