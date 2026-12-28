@@ -30,7 +30,8 @@ public abstract record AutomationRequest
         if (target.Startup is not null && (!target.WindowsHd || this is not (Launch or Execute { Category: "daily" })))
             throw new ArgumentException("高清版启动配置仅用于执行 Windows 日常或启动到标题页。");
         if (this is Launch && (!target.WindowsHd || target.Window is not null ||
-            target.Startup is not { Route: "launcher" or "sevo" or "mumu", Restart: false, Close: false }))
+            target.Startup is not { Route: "launcher" or "sevo" or "mumu", Restart: false, Close: false,
+                LoginPlatform: "current" }))
             throw new ArgumentException("仅启动游戏需要独立的高清版启动操作。");
         if (target.WindowsHd)
         {

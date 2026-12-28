@@ -141,12 +141,22 @@
                       <TextBox Text="{Binding Startup.MuMuCli, Mode=TwoWay}" Watermark="mumu-cli.exe 完整路径" />
                       <TextBox Grid.Column="1" Text="{Binding Startup.MuMuIndex, Mode=TwoWay}" Watermark="实例编号" />
                     </Grid>
+                    <StackPanel IsVisible="{Binding Startup.ShowLoginPlatform}" Spacing="4">
+                      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                        <TextBlock FontSize="13" VerticalAlignment="Center" Text="登录平台" />
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding Startup.LoginPlatforms}"
+                                  SelectedItem="{Binding Startup.LoginPlatform, Mode=TwoWay}"
+                                  HorizontalAlignment="Stretch" AutomationProperties.Name="登录平台" />
+                      </Grid>
+                      <TextBlock Classes="hint" Text="仅在日常自动启动遇到平台选择弹窗时生效。" />
+                    </StackPanel>
                     <StackPanel IsVisible="{Binding Startup.CanLaunchGame}" Spacing="3">
                       <CheckBox IsVisible="{Binding !Startup.UsesSevo}" Content="启动器使用前台鼠标"
                                 IsChecked="{Binding Startup.LauncherForeground, Mode=TwoWay}" />
                       <CheckBox Content="游戏更新后重启并重连一次" IsChecked="{Binding Startup.WindowsRestart, Mode=TwoWay}" />
-                      <Button Classes="secondary compact" Command="{Binding SaveStartup}" Content="保存启动设置" />
                     </StackPanel>
+                    <Button Classes="secondary compact" IsVisible="{Binding Startup.ShowLoginPlatform}"
+                            Command="{Binding SaveStartup}" Content="保存启动设置" />
                   </StackPanel>
                 </StackPanel>
               </StackPanel>
@@ -287,6 +297,8 @@
             <TextBlock Classes="hint" Foreground="{DynamicResource SvWarningBrush}" IsVisible="{Binding HasHint}" Text="{Binding Hint}" />
             <TextBlock Classes="hint" Foreground="{DynamicResource SvWarningBrush}" IsVisible="{Binding Schedule.HasPathWarning, FallbackValue=False}"
                        Text="定时计划需要检查，请打开「定时计划」核对运行路径。" />
+            <TextBlock Classes="hint" Foreground="{DynamicResource SvWarningBrush}" IsVisible="{Binding !Android}"
+                       Text="游戏操作会占用鼠标，请保持游戏窗口在前台且无遮挡。" />
             <Grid ColumnDefinitions="Auto,*,Auto">
               <Button Classes="secondary compact" IsVisible="{Binding CanSchedule}" IsEnabled="{Binding Idle}"
                       VerticalAlignment="Center" AutomationProperties.Name="定时计划">

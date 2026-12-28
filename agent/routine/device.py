@@ -1,7 +1,9 @@
 """One device lock per target, shared by the Runner and standalone Maa actions."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 import sqlite3
 from threading import Lock
@@ -25,6 +27,24 @@ class NotSubmitted(Cancelled):
     """The controller explicitly stopped before post_click was called."""
 
 
+class InputBlocked(Blocked):
+    """A pointer check failed before the action was submitted to Maa."""
+
+
+PointerGuard = Callable[..., None]
+_pointer_guard: ContextVar[PointerGuard | None] = ContextVar("pointer_guard", default=None)
+
+
+def check_pointer(*points: tuple[int, int]) -> None:
+    if guard := _pointer_guard.get():
+        try:
+            guard(*points)
+        except Cancelled as error:
+            raise NotSubmitted() from error
+        except (Blocked, RuntimeError) as error:
+            raise InputBlocked(str(error)) from error
+
+
 def device_key(device: str) -> str:
     if not isinstance(device, str) or not device.strip():
         raise Blocked("无法确定设备标识")
@@ -40,6 +60,7 @@ class DeviceLease:
 
     def __init__(self, device: str):
         self.device = device
+        self.pointer_guard: PointerGuard | None = None
         self._active = True
         self._using = Lock()
 
@@ -53,7 +74,12 @@ class DeviceLease:
         try:
             if not self._active:
                 raise Blocked("设备会话已结束")
-            yield self.device
+            # Nested backends (e.g. dungeon combat) share this callback's guard.
+            token = _pointer_guard.set(self.pointer_guard)
+            try:
+                yield self.device
+            finally:
+                _pointer_guard.reset(token)
         finally:
             self._using.release()
 

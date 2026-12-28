@@ -60,6 +60,30 @@ def main() -> int:
         cwd_matches_project_root=project_root is not None and root.samefile(project_root),
     )
     (root / "arguments.json").write_text(json.dumps(data, default=str), encoding="utf-8")
+    if mode.startswith("windows-"):
+        # The final discovery overwrites arguments.json. Keep the full call order too.
+        calls = root / "windows-calls.jsonl"
+        first = not calls.exists()
+        with calls.open("a", encoding="utf-8") as output:
+            print(json.dumps(data, default=str), file=output)
+        if args.list_windows:
+            if mode == "windows-stop" or (mode == "windows-stop-after" and not first):
+                emit_event("fixture", "等待停止窗口查找")
+                time.sleep(30)
+                return 99
+            if (mode == "windows-cold" and first) or (mode == "windows-manual" and not first):
+                return 0
+            if mode == "windows-many" and first:
+                emit_event("game_window", "另一个窗口", hwnd=0x12346, pid=235)
+            # Fall through to the standard single-window response below.
+        elif args.task == "daily" and args.execute:
+            stream = dict(protocol=1, run_id="windows-run", timestamp="2026-01-01T01:02:03+00:00")
+            emit_event("run_started", "开始日常", seq=1, **stream)
+            if mode != "windows-unverified":
+                emit_event("window_state", "测试窗口已连接", seq=2, state="connected", hwnd=0x12345, pid=234, **stream)
+            items = {task: dict(state="succeeded", message="已完成") for task in args.daily_tasks.split(",")}
+            emit_event("run_finished", "所选项目已完成", seq=3, state="succeeded", items=items, **stream)
+            return 0
     if mode in {"ignore-stop", "cancel", "dispose"}:
         # The parent must also clean up descendants when forcing termination.
         child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"],

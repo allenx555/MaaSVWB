@@ -83,7 +83,7 @@ public sealed record DailyMatch(int Number, string Outcome, double? DurationSeco
 public sealed record DailyResult(string State, string Message);
 public sealed record DailyEvent(int Protocol, string RunId, long Seq, string Event, string Message,
     string? State, string? ItemId, MissionSummary? MissionSummary, Dictionary<string, DailyResult>? Items,
-    DateTimeOffset Timestamp, DailyMatch[]? Matches = null)
+    DateTimeOffset Timestamp, DailyMatch[]? Matches = null, long? Hwnd = null, int? Pid = null)
 {
     public static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
 }

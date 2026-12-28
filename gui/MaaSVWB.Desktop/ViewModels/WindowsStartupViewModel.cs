@@ -14,6 +14,11 @@ public sealed record WindowsStartupChoice(int Id, string Title, string Descripti
     };
 }
 
+public sealed record WindowsLoginPlatformChoice(string Id, string Title)
+{
+    public override string ToString() => Title;
+}
+
 public sealed class WindowsStartupViewModel : ViewModelBase
 {
     public static WindowsStartupChoice Emulator { get; } =
@@ -32,6 +37,22 @@ public sealed class WindowsStartupViewModel : ViewModelBase
     // back into the new view model and immediately switch to the previous platform.
     public IReadOnlyList<WindowsStartupChoice> Options => Routes;
     public static IReadOnlyList<WindowsStartupChoice> DailyOptions { get; } = [Emulator, .. Routes];
+    public IReadOnlyList<WindowsLoginPlatformChoice> LoginPlatforms { get; } =
+    [
+        new("current", "沿用本次登录平台"),
+        new("android", "官网安卓区"),
+        new("ios", "官网 iOS 区"),
+    ];
+
+    private WindowsLoginPlatformChoice _loginPlatform;
+    public WindowsLoginPlatformChoice LoginPlatform
+    {
+        get => _loginPlatform;
+        set
+        {
+            if (value is not null && LoginPlatforms.Contains(value)) SetProperty(ref _loginPlatform, value);
+        }
+    }
 
     private WindowsStartupChoice _selected;
     private int _lastRoute = 2;
@@ -49,6 +70,7 @@ public sealed class WindowsStartupViewModel : ViewModelBase
             OnPropertyChanged(nameof(UsesMuMu));
             OnPropertyChanged(nameof(UsesSevo));
             OnPropertyChanged(nameof(CanLaunchGame));
+            OnPropertyChanged(nameof(ShowLoginPlatform));
             OnPropertyChanged(nameof(TitleButton));
             OnPropertyChanged(nameof(TitleHint));
         }
@@ -58,6 +80,7 @@ public sealed class WindowsStartupViewModel : ViewModelBase
     public bool UsesMuMu => Selected.Id == 4;
     public bool UsesSevo => Selected.Id == 5;
     public bool CanLaunchGame => Selected.Id >= 2;
+    public bool ShowLoginPlatform => Selected.Id > 0;
     private string _windowsEntry = "";
     public string WindowsEntry { get => _windowsEntry; set => SetProperty(ref _windowsEntry, value ?? ""); }
     private string _sevoPath = "";
@@ -83,6 +106,8 @@ public sealed class WindowsStartupViewModel : ViewModelBase
     {
         _selected = Options.FirstOrDefault(option => option.Id == settings.WindowsStartupIndex)
             ?? Options.Single(option => option.Id == 0);
+        _loginPlatform = LoginPlatforms.FirstOrDefault(option => option.Id == settings.WindowsLoginPlatform)
+            ?? LoginPlatforms.Single(option => option.Id == "current");
         if (_selected.Id != 0) _lastRoute = _selected.Id;
         WindowsEntry = settings.WindowsEntry;
         SevoPath = settings.SevoPath;
@@ -96,6 +121,7 @@ public sealed class WindowsStartupViewModel : ViewModelBase
     public void SaveTo(FrontendSettings settings)
     {
         settings.WindowsStartupIndex = Selected.Id;
+        settings.WindowsLoginPlatform = LoginPlatform.Id;
         settings.WindowsEntry = WindowsEntry;
         settings.SevoPath = SevoPath;
         settings.MuMuCli = MuMuCli;
@@ -115,8 +141,9 @@ public sealed class WindowsStartupViewModel : ViewModelBase
     public WindowsStartup? ForDaily() => Selected.Id switch
     {
         0 => null,
-        1 => new("running"),
-        3 => new("entry", WindowsEntry.Trim(), Foreground: LauncherForeground, Restart: WindowsRestart, Close: WindowsClose),
-        _ => ForTitle() with { Restart = WindowsRestart, Close = WindowsClose },
+        1 => new("running", LoginPlatform: LoginPlatform.Id),
+        3 => new("entry", WindowsEntry.Trim(), Foreground: LauncherForeground, Restart: WindowsRestart,
+                 Close: WindowsClose, LoginPlatform: LoginPlatform.Id),
+        _ => ForTitle() with { Restart = WindowsRestart, Close = WindowsClose, LoginPlatform = LoginPlatform.Id },
     };
 }

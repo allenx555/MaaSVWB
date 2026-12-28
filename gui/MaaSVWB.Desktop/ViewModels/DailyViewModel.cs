@@ -291,12 +291,13 @@ public sealed partial class DailyViewModel : ViewModelBase
     public bool CanExitAfterRun(int code, bool stopped) => !stopped && GameClosed && code == 0 &&
         _progress.MatchesExit(code) && _progress.Final?.State == "succeeded";
 
-    public void Apply(DailyEvent update)
+    public bool Apply(DailyEvent update)
     {
         var accepted = ValidDetails(update) && _progress.Accept(update);
         lock (_logGate) _capture?.AddEvent(update, accepted);
         if (accepted && update.Event == "game_closed") GameClosed = true;
         if (accepted) Show(update);
+        return accepted;
     }
 
     private string Label(string id) => _options.GetValueOrDefault(id)?.Task.Label ?? id;
@@ -339,9 +340,9 @@ public sealed partial class DailyViewModel : ViewModelBase
         }
     }
 
-    public string End(int code, bool stopped)
+    public string End(int code, bool stopped, string? startError = null)
     {
-        var status = _progress.Status(code, stopped);
+        var status = startError ?? _progress.Status(code, stopped);
         if (_progress.Final is not { } final || stopped || !_progress.MatchesExit(code))
         {
             Heading = status;

@@ -9,10 +9,14 @@ namespace MaaSVWB.Desktop.Services;
 public sealed record GameWindow(long Handle, int Pid)
 {
     public override string ToString() => $"PID {Pid} · 0x{Handle:X}";
+
+    public static GameWindow? Select(IReadOnlyList<GameWindow> windows, GameWindow? preferred) =>
+        preferred is null ? windows.Count == 1 ? windows[0] : null
+                          : windows.FirstOrDefault(window => window == preferred);
 }
 
 public sealed record WindowsStartup(string Route, string Entry = "", string Instance = "",
-    bool Foreground = false, bool Restart = false, bool Close = false)
+    bool Foreground = false, bool Restart = false, bool Close = false, string LoginPlatform = "current")
 {
     public void AddArguments(ICollection<string> args)
     {
@@ -22,6 +26,13 @@ public sealed record WindowsStartup(string Route, string Entry = "", string Inst
             throw new ArgumentException("SEVO 独立启动不能指定前台鼠标或 MuMu 实例。");
         args.Add("--windows-start");
         args.Add(Route);
+        if (LoginPlatform is not ("current" or "android" or "ios"))
+            throw new ArgumentException("高清版登录平台无效。");
+        if (LoginPlatform != "current")
+        {
+            args.Add("--windows-login-platform");
+            args.Add(LoginPlatform);
+        }
         if (Route is "entry" or "mumu" or "sevo")
         {
             if (string.IsNullOrWhiteSpace(Entry) || !Path.IsPathFullyQualified(Entry) || Entry.StartsWith(@"\\"))
@@ -82,6 +93,18 @@ public sealed class AutomationService : IDisposable
     }
 
     public event EventHandler<TrackerSnapshot>? TrackerUpdated;
+
+    public async Task<IReadOnlyList<GameWindow>> FindWindowsAsync(
+        (string Root, string Runner) runtime, Action<string> onOutput, CancellationToken cancellationToken)
+    {
+        var found = new List<GameWindow>();
+        var code = await RunAsync(runtime, new(WindowsHd: true), new AutomationRequest.ListWindows(),
+            onOutput, cancellationToken: cancellationToken, onWindow: found.Add);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (WasStopped) throw new OperationCanceledException();
+        if (code != 0) throw new InvalidOperationException("查找窗口失败，请检查 Runner 版本。");
+        return found;
+    }
 
     public async Task<int> RunAsync(
         (string Root, string Runner) runtime,
@@ -188,7 +211,8 @@ public sealed class AutomationService : IDisposable
                 _process = process;
                 // Give only this foreground-enabled child the right to ask for
                 // focus. Python still verifies the actual foreground and hit target.
-                if (target.WindowsHd && target.Startup?.Foreground == true)
+                if (target.WindowsHd && (target.Startup?.Foreground == true
+                    || request is AutomationRequest.Execute { Category: not "tracker" }))
                     AllowSetForegroundWindow(process.Id);
                 _stopFile = request.IsExecution ? stopFile : null;
                 _stopRequested = false;

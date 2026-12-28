@@ -153,10 +153,10 @@ def screen_point(window: hd.GameWindow, image, point: tuple[int, int]) -> tuple[
     hwnd = wintypes.HWND(window.hwnd)
     area = wintypes.RECT()
     if not user.GetClientRect(hwnd, ctypes.byref(area)):
-        raise Blocked("无法确认启动器客户区。")
+        raise Blocked("无法确认窗口客户区。")
     height, width = image.shape[:2]
     if area.right <= 0 or area.bottom <= 0 or not (0 <= point[0] < width and 0 <= point[1] < height):
-        raise Blocked("启动器客户区或按钮位置无效。")
+        raise Blocked("窗口客户区或按钮位置无效。")
     p = wintypes.POINT(round(point[0] * area.right / width), round(point[1] * area.bottom / height))
     if not user.ClientToScreen(hwnd, ctypes.byref(p)):
         raise Blocked("无法确认按钮屏幕位置。")

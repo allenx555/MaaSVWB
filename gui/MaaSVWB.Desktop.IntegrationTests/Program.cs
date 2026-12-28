@@ -17,14 +17,22 @@ internal static partial class Program
 
     public static async Task<int> Main(string[] args)
     {
-        if (args.Length != 2 && (args.Length != 3 || args[2] is not ("--tracker" or "--control")))
-            throw new ArgumentException("Expected source root and Python executable, optionally --tracker or --control");
+        if (args.Length != 2 && (args.Length != 3 || args[2] is not ("--tracker" or "--control" or "--windows")))
+            throw new ArgumentException("Expected source root and Python executable, optionally --tracker, --control or --windows");
         _source = Path.GetFullPath(args[0]);
         _python = Path.GetFullPath(args[1]);
         var control = new (string Name, Func<Task> Run)[]
         {
             ("desktop control script, task lifecycle and history", ControlDesktop),
             ("local pipe commands, live logs and disconnects", LocalControl),
+        };
+        var windows = new (string Name, Func<Task> Run)[]
+        {
+            ("Windows daily refresh, connection, cold start and cancellation", WindowsDailyConnection),
+            ("Windows HD listing and read-only connection without ADB", WindowsHd),
+            ("Windows HD admin flags and launch-only command", WindowsAdmin),
+            ("Windows HD daily route selection without a running client", WindowsStartupRoutes),
+            ("HD settings preserve the selected route and isolate title-only launches", WindowsTitleRoutes),
         };
         var tests = new (string Name, Func<Task> Run)[]
         {
@@ -35,10 +43,6 @@ internal static partial class Program
             ("Android MuMu startup and daily advanced options", AndroidDailyOptions),
             ("arguments and Python events", ArgumentsAndEvents),
             ("Android target selection and read-only probes", AndroidSelection),
-            ("Windows HD listing and read-only connection without ADB", WindowsHd),
-            ("Windows HD admin flags and launch-only command", WindowsAdmin),
-            ("Windows HD daily route selection without a running client", WindowsStartupRoutes),
-            ("HD settings preserve the selected route and isolate title-only launches", WindowsTitleRoutes),
             ("daily queue, strategy, deduplication and partial outcome", Daily),
             ("grouped daily options, legacy ordering and launch modes", DailyGroups),
             ("calendar trigger and one batch process", ScheduleAndBatch),
@@ -53,8 +57,8 @@ internal static partial class Program
             ("concurrent run is rejected", ConcurrentRun),
             ("failed start permits a later run", FailedStart),
         };
-        tests = args.Length == 2 ? [.. control, .. tests, .. TrackerTests]
-            : args[2] == "--control" ? control : TrackerTests;
+        tests = args.Length == 2 ? [windows[0], .. control, .. tests, .. windows.Skip(1), .. TrackerTests]
+            : args[2] switch { "--control" => control, "--windows" => windows, _ => TrackerTests };
         var failures = 0;
         foreach (var test in tests)
         {
@@ -291,6 +295,7 @@ internal static partial class Program
         var path = Path.Combine(_source, "游戏 目录", "sevo.exe");
         var cli = Path.Combine(_source, "MuMu Player", "mumu-cli.exe");
         var view = new WindowsStartupViewModel(new FrontendSettings { LauncherForeground = true,
+            WindowsEntry = Path.Combine(_source, "游戏入口.lnk"),
             SevoPath = path, MuMuCli = cli, MuMuIndex = "4", WindowsRestart = true, WindowsClose = true });
         Check(view.ForDaily() is null && view.ForTitle().Route == "launcher", "Default enabled an external entry");
         Check(view.Options.Take(3).Select(x => x.Id).SequenceEqual([2, 4, 5]), "Primary routes are not grouped");
@@ -325,7 +330,30 @@ internal static partial class Program
             Check(Title(title).SequenceEqual(expected), $"Title arguments changed for {title.Route}");
         }
         var sevo = new WindowsStartup("sevo", path);
+        foreach (var platform in new[] { "android", "ios", "current" })
+        {
+            view.LoginPlatform = view.LoginPlatforms.Single(x => x.Id == platform);
+            foreach (var choice in view.Options)
+            {
+                view.Selected = choice;
+                var saved = new FrontendSettings();
+                view.SaveTo(saved);
+                var restored = new WindowsStartupViewModel(saved);
+                Check(restored.LoginPlatform.Id == platform && restored.ShowLoginPlatform == (choice.Id != 0),
+                    "Login platform lost or shown for manual connection");
+                Check(!Title(restored.ForTitle()).Contains("--windows-login-platform"), "Title launch selected a server");
+                if (restored.ForDaily() is not { } config) continue;
+                var args = new Execute("daily", DailyQueue: new(["login_rewards"], "never", 1, 1))
+                    .BuildArguments(new(WindowsHd: true, Startup: config), "daily.stop");
+                var index = args.IndexOf("--windows-login-platform");
+                Check(platform == "current" ? index == -1 : index > 0 && args[index + 1] == platform,
+                    "Wrong login platform for " + config.Route);
+            }
+        }
+        Check(new WindowsStartupViewModel(new FrontendSettings { WindowsLoginPlatform = "unknown" })
+            .LoginPlatform.Id == "current", "Unknown setting changed server");
         foreach (var invalid in new[] { sevo with { Entry = "" }, sevo with { Entry = Path.ChangeExtension(path, ".lnk") },
+            sevo with { LoginPlatform = "ios" },
             sevo with { Instance = "0" }, sevo with { Foreground = true }, sevo with { Restart = true },
             sevo with { Close = true }, new WindowsStartup("mumu", cli), new WindowsStartup("mumu", path, "0"),
             new WindowsStartup("entry", path) })

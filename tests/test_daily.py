@@ -168,6 +168,31 @@ class DailyReplayCase(unittest.TestCase):
 
 
 class DailyTests(DailyReplayCase):
+    def test_hd_account_requires_a_labelled_same_frame_badge(self):
+        reader = Reader(ROOT / "assets/resource/layouts/daily.json", windows_hd=True)
+        image = np.full((720, 1280, 3), 255, dtype=np.uint8)
+        labels = [word(640, 680, "主界面"), word(887, 680, "商店"), word(134, 72, "收藏等级"),
+                  word(170, 216, "对战通行证 第2赛季"), word(1236, 4, "000000000001")]
+        badge = word(1236, 4, "ID 000000000001")
+        for rows, valid in (([badge], True), ([], False), ([badge, badge], False),
+                            ([word(1236, 4, "000000000001")], False),
+                            ([word(1236, 4, "ID 000000000002")], False),
+                            ([word(1236, 4, "ID 000000000001", .94)], False)):
+            with self.subTest(valid=valid, rows=rows):
+                backend = MagicMock()
+                backend.capture_frame.return_value = image
+                backend.recognize.side_effect = [
+                    MagicMock(hit=bool(items), all_results=[OCRResult(*r) for r in items])
+                    for items in (labels, rows)]
+                screen = LiveScreen(backend, reader).read()
+                self.assertEqual(screen.page, "home")
+                self.assertEqual(screen.account, digest("000000000001") if valid else "")
+                backend.capture_frame.assert_called_once()
+                self.assertIs(backend.recognize.call_args.kwargs["frame"], image)
+                self.assertEqual(backend.recognize.call_args.args[1]["识别_日常页面"],
+                                 {"roi": [1192, 0, 88, 10], "only_rec": True})
+                backend.tap.assert_not_called()
+
     def test_catalog_order_options_and_legacy_user_ids(self):
         self.assertEqual(self.catalog.defaults,
                          ("login_rewards", "daily_free_pack", "park_key", "free_pass", "advance_solo_missions"))
@@ -923,6 +948,41 @@ class DailyTests(DailyReplayCase):
                 enter_dungeon(Navigator(io, self.reader, journal, plan, lambda: False), callback)
             callback.assert_called_once()
             self.assertNotIn("challenge_stage", io.actions)
+
+    def test_hd_cleared_stage_at_left_never_clicks_the_center_stage_two(self):
+        reader = Reader(ROOT / "assets/resource/layouts/daily.json", windows_hd=True)
+        anchors = [word(149, 50, "地城试炼"), word(269, 678, "单人模式"), word(418, 209, "第1层")]
+        row = [word(45, 292, "完成"), word(45, 435, "关卡1", .971),
+               word(480, 434, "关卡2"), word(956, 434, "关卡3")]
+
+        def observe(labels, *, lit=True, layout=reader):
+            return Replay(layout, [step("home", extra=anchors + labels, lit=lit)]).read()
+
+        first = observe(row)
+        self.assertEqual((first.page, first.status, first.button), ("dungeon", "ready", (45, 435)))
+        Replay(reader, []).validate("dungeon_first", (45, 435))
+        with self.assertRaises(Blocked):
+            Replay(reader, []).validate("dungeon_first", (480, 434))
+        with self.assertRaises(Blocked):
+            Replay(self.reader, []).validate("dungeon_first", (45, 435))
+        for bad in (row[:-1], row[1:], row + [row[1]], row + [word(640, 288, "消耗钥匙")],
+                    row + [word(600, 345, "未解锁")], [row[0], word(45, 435, "关卡1", .89), *row[2:]]):
+            self.assertIsNone(observe(bad).button)
+        self.assertIsNone(observe(row, lit=False).button)
+        self.assertIsNone(observe(row, layout=self.reader).button)
+
+    def test_hd_solo_verifies_badge_before_rereading_computer_label(self):
+        reader = Reader(ROOT / "assets/resource/layouts/daily.json", windows_hd=True)
+        backend = MagicMock()
+        backend.capture_frame.return_value = np.full((720, 1280, 3), 255, dtype=np.uint8)
+        backend.recognize.side_effect = [
+            MagicMock(hit=True, all_results=[OCRResult(*r) for r in items]) for items in (
+                [word(95, 52, "单人模式"), word(270, 680, "单人模式"), word(639, 680, "主界面"),
+                 word(886, 680, "商店"), word(251, 495, "电脑對战", .87)],
+                [word(1236, 5, "ID 000000000001")], [word(247, 495, "电脑对战")])]
+        screen = LiveScreen(backend, reader).read()
+        self.assertEqual((screen.page, screen.account, screen.button), ("solo", digest("000000000001"), (251, 495)))
+        backend.capture_frame.assert_called_once()
 
     def test_host_keeps_partial_when_framework_signals_failure(self):
         with closing(Journal(self.folder, self.catalog.resolve("scan"), "test")) as journal:

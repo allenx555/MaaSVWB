@@ -52,6 +52,8 @@
         <StackPanel Spacing="12">
           <TextBlock Classes="sectionTitle" Text="连接与启动" />
           <views:ConnectionView />
+          <TextBlock Classes="hint" Foreground="{DynamicResource SvWarningBrush}" IsVisible="{Binding WindowsHd}"
+                     Text="游戏操作会占用鼠标，请保持游戏窗口在前台且无遮挡。" />
           <Expander Classes="inline" IsExpanded="True" IsVisible="{Binding !WindowsHd}">
             <Expander.Header>
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
@@ -110,10 +112,18 @@
                 <TextBlock Classes="hint"
                            Text="请先在 SEVO 内完成游戏安装和更新，再退出 SEVO。助手自动添加 --skip。建议与官方版分开安装。" />
               </StackPanel>
-              <StackPanel IsVisible="{Binding Startup.CanLaunchGame}" Spacing="2">
+              <StackPanel IsVisible="{Binding Startup.ShowLoginPlatform}" Spacing="6">
                 <Border Height="1" Margin="0,0,0,6" Background="{DynamicResource SvDividerBrush}" />
                 <TextBlock Classes="hint" Text="日常任务选项" />
-                <CheckBox FontSize="13" IsChecked="{Binding Startup.WindowsRestart, Mode=TwoWay}"
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                  <TextBlock FontSize="13" VerticalAlignment="Center" Text="登录平台" />
+                  <ComboBox Grid.Column="1" ItemsSource="{Binding Startup.LoginPlatforms}"
+                            SelectedItem="{Binding Startup.LoginPlatform, Mode=TwoWay}"
+                            HorizontalAlignment="Stretch" AutomationProperties.Name="登录平台" />
+                </Grid>
+                <TextBlock Classes="hint" Text="仅在日常自动启动遇到平台选择弹窗时生效。" />
+                <CheckBox IsVisible="{Binding Startup.CanLaunchGame}" FontSize="13"
+                          IsChecked="{Binding Startup.WindowsRestart, Mode=TwoWay}"
                           Content="确认“游戏有更新请重启”并重连一次" />
                 <TextBlock Classes="hint" Text="分辨率和关闭选项可在「日常」页的「自动启动」与「自动关闭游戏」中设置。" />
               </StackPanel>

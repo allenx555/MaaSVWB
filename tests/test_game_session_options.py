@@ -80,11 +80,14 @@ class GameSessionTests(unittest.TestCase):
         self.api.close_game.assert_not_called()
 
     def test_update_wait_failure_restores_the_still_open_hd_window(self):
+        self.device = run_android.GameWindow(1234, 2345)
         plan = Plan("queue", ("login_rewards",), resolution="1600x900")
         args = Mock(windows_start="launcher", windows_restart=True)
         with (tempfile.TemporaryDirectory() as root, redirect_stdout(StringIO()),
               patch.object(run_android, "windows_launcher") as launcher,
               patch.object(run_android, "windows_ready") as ready,
+              patch.object(run_android, "windows_login"),
+              patch.object(run_android, "restore_game"), patch.object(run_android, "GameMouse"),
               patch.object(run_android, "input_allowed", return_value=True),
               patch("runtime.daily_session.windows_resolution") as display):
             launcher.acquire.return_value = self.device, True

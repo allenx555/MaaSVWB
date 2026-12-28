@@ -19,6 +19,7 @@ from pipeline_nodes import (
     CURRENT_HAND_COUNT,
     TUTORIAL_ADVANCE,
 )
+from routine.device import check_pointer
 from solution_engine.layout import BoardLayout
 
 from .paths import find_resource_root
@@ -84,11 +85,13 @@ class MaaBackend:
             if on_stopped:
                 on_stopped()
             return False
+        check_pointer((x, y))
         return self._wait_success(self.controller.post_click(x, y))
 
     def swipe(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int) -> bool:
         if not self._ready_for_input():
             return False
+        check_pointer((x1, y1), (x2, y2))
         return self._wait_success(
             self.controller.post_swipe(x1, y1, x2, y2, duration_ms)
         )
@@ -96,6 +99,7 @@ class MaaBackend:
     def key(self, keycode: int) -> bool:
         if not self._ready_for_input():
             return False
+        check_pointer()
         return self._wait_success(self.controller.post_click_key(keycode))
 
     def probe(self, pipeline_node: str, frame=_FRAME_UNSET) -> bool | None:

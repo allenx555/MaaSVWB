@@ -29,11 +29,13 @@ class WindowsHdTests(unittest.TestCase):
         with (patch.object(sys, "platform", "win32"), patch.object(ctypes, "windll", create=True) as dll,
               patch.object(hd, "_owner", side_effect=lambda hwnd: 999 if hwnd == 202 else WINDOW.pid)):
             user = dll.user32
-            user.FindWindowExW.side_effect = [201, 202, 203, None, 203, 204]
+            user.FindWindowExW.side_effect = [201, 202, 203, None, 203, 204, None, 204, 205]
             user.IsWindowVisible.side_effect = lambda hwnd: hwnd.value != 201
             user.GetWindow.side_effect = lambda hwnd, flag: 101 if hwnd.value == 203 else WINDOW.hwnd
             self.assertIsNone(hd.login_window(WINDOW))
             self.assertEqual(hd.login_window(WINDOW), hd.GameWindow(204, WINDOW.pid))
+            with self.assertRaisesRegex(RuntimeError, "多个网易登录窗口"):
+                hd.login_window(WINDOW)
             for call in user.FindWindowExW.call_args_list:
                 self.assertEqual(call.args[2:], ("MPAY_LOGIN", None))
             self.assertEqual(user.GetWindow.call_args.args[1], 4)

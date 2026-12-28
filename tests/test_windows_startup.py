@@ -15,9 +15,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import run_android as runner  # noqa: E402
 import start_windows_hd as hd_tool  # noqa: E402
 from daily.observation import Word  # noqa: E402
-from routine.device import Blocked, Cancelled  # noqa: E402
+from routine.device import Blocked, Cancelled, DeviceLease, InputBlocked  # noqa: E402
 from routine.runner import Outcome  # noqa: E402
 from runtime import windows_hd as hd, windows_launcher as launcher, windows_ready as ready  # noqa: E402
+from runtime import windows_login  # noqa: E402
+from runtime import windows_foreground as foreground  # noqa: E402
+from runtime.backend import MaaBackend  # noqa: E402
 
 GAME = hd.GameWindow(1234, 2345)
 LAUNCHER = hd.GameWindow(2234, 3345)
@@ -33,6 +36,93 @@ def running() -> bool:
 
 
 class WindowsStartupTests(unittest.TestCase):
+    def test_game_mouse_is_independent_of_login_and_launcher(self):
+        with patch.object(hd, "check_window"), patch.object(hd, "connect_windows") as connect:
+            ready.connect_for_start(GAME, running, for_input=True)
+            connect.assert_called_once_with(GAME, mouse=hd.Input.Seize)
+            connect.reset_mock()
+            ready.connect_for_start(GAME, running)
+            connect.assert_called_once_with(GAME, mouse=hd.Input.PostMessage)
+
+    def test_restore_only_the_selected_game_once_before_input(self):
+        with (patch.object(hd.ctypes, "windll", create=True) as win, patch.object(foreground, "pause"),
+              patch.object(hd, "input_allowed", return_value=True), patch.object(hd, "check_window") as check,
+              patch.object(hd, "choose_window", return_value=RELAUNCHED) as choose):
+            win.user32.IsIconic.return_value = True
+            with self.assertRaises(Blocked):
+                foreground.restore_game(GAME, running)
+            win.user32.ShowWindowAsync.assert_not_called()
+            choose.return_value = GAME
+            win.user32.IsIconic.side_effect = [True, True, False]
+            foreground.restore_game(GAME, running)
+            win.user32.ShowWindowAsync.assert_called_once()
+            check.assert_called_once_with(GAME)
+
+    def test_game_mouse_checks_focus_before_startup_and_every_nested_input(self):
+        controller = Mock(cached_image=np.zeros((720, 1280, 3)), resolution=(1920, 1080))
+        context = Mock()
+        context.tasker.controller = controller
+        context.tasker.stopping = False
+        mouse = foreground.GameMouse(GAME, controller, running)
+        lease = DeviceLease(GAME.address)
+        lease.pointer_guard = mouse.check
+        with (patch.object(hd.ctypes, "windll", create=True) as win,
+              patch.object(hd, "check_window"), patch.object(hd, "login_window", return_value=None),
+              patch.object(hd, "choose_window", return_value=GAME), patch.object(hd, "input_allowed", return_value=True),
+              patch.object(foreground, "check_client_size"), patch.object(foreground, "pause"),
+              patch.object(foreground, "focus_window") as focus,
+              patch.object(foreground, "unobstructed", return_value=False) as visible,
+              patch.object(ready, "scene_reader", return_value=Mock(return_value=ready.boot_scene(TITLE))),
+              patch.object(ready, "verify_input_area"), patch.object(ready, "pause")):
+            win.user32.GetForegroundWindow.return_value = LAUNCHER.hwnd
+            with self.assertRaisesRegex(Blocked, "未取得前台"):
+                mouse.focus()
+            focus.assert_called_once_with(GAME)
+            win.user32.GetForegroundWindow.return_value = GAME.hwnd
+            with self.assertRaisesRegex(Blocked, "遮挡"):
+                ready.prepare_game(Path(), GAME, controller, running, Mock(), False, mouse=mouse)
+            controller.post_click.assert_not_called()
+            with lease.borrow():
+                backend = MaaBackend(context, Mock())
+                visible.side_effect = lambda window, image, point: point != (32, 0)
+                with self.assertRaisesRegex(InputBlocked, "遮挡"):
+                    backend.swipe(0, 0, 64, 0, 100)
+                controller.post_swipe.assert_not_called()
+                self.assertTrue(backend.tap(50, 50))
+                win.user32.GetForegroundWindow.return_value = LAUNCHER.hwnd
+                with self.assertRaisesRegex(InputBlocked, "失去前台"):
+                    backend.tap(100, 200)
+                controller.post_click.assert_called_once_with(50, 50)
+                focus.assert_called_once_with(GAME)
+            # An unrelated callback must not inherit the previous window's guard.
+            self.assertTrue(backend.tap(100, 200))
+
+    def test_platform_dialog_overrides_title_and_selects_only_the_requested_region(self):
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        panel = [Word("平台选择", .99, (639, 151)), Word("官网安卓区", .99, (444, 357)),
+                 Word("官网iOS区", .99, (827, 357)), Word("本次登录:安卓平台", .97, (638, 417))]
+        android = ready.Scene(ready.PLATFORM, (444, 357), page="官网安卓区")
+        ios = ready.Scene(ready.PLATFORM, (827, 357), page="官网iOS区")
+        for current, expected in (("安卓", android), ("iOS", ios)):
+            words = TITLE + panel[:-1] + [Word(f"本次登录：{current}平台", .98, (640, 417))]
+            self.assertEqual(ready.classify(words, frame, Mock()), expected)
+            self.assertEqual(ready.classify(words, frame, Mock(), "android"), android)
+            self.assertEqual(ready.classify(words, frame, Mock(), "ios"), ios)
+        for altered in (panel[:-1], panel[1:], panel + [panel[1]], panel + [Word("购买", 1, (620, 391))],
+                        panel[:-1] + [Word("本次登录:安卓平台", .8, (638, 417))],
+                        panel[:-1] + [Word("本次登录:安卓平台", .99, (300, 417))]):
+            self.assertIsNone(ready.classify(TITLE + altered, frame, Mock(), "android").button)
+        home = ready.Scene(ready.READY, page="home")
+        with patch.object(ready, "pause"):
+            tap = Mock()
+            self.assertFalse(ready.wait_for_daily(Mock(side_effect=[android, ios, ios, home, home]),
+                                                  tap, running, Mock(), False))
+            tap.assert_called_once_with(ios.button)
+            tap.reset_mock()
+            with self.assertRaisesRegex(Blocked, "不重复点击"):
+                ready.wait_for_daily(Mock(return_value=android), tap, running, Mock(), False)
+            tap.assert_called_once_with(android.button)
+
     def test_login_takes_priority_over_unity_even_if_it_appears_during_ocr(self):
         controller = Mock()
         image = np.zeros((720, 1280, 3), dtype=np.uint8)
@@ -52,15 +142,18 @@ class WindowsStartupTests(unittest.TestCase):
         title = ready.boot_scene(TITLE)
         login = ready.Scene(ready.NETEASE_LOGIN)
         home = ready.Scene(ready.READY, page="home")
-        frames = [title, login, login, title, title, login, title, title, home, home]
-        observe, status = Mock(side_effect=frames), Mock()
-        clicks = []
-        with patch.object(ready, "pause"):
-            self.assertFalse(ready.wait_for_daily(observe, lambda pt: clicks.append((observe.call_count, pt)),
-                                                  running, status, False))
-        self.assertEqual(clicks, [(5, (639, 643))])
-        self.assertEqual(observe.call_count, len(frames))
-        self.assertEqual([c.args[0] for c in status.call_args_list].count(ready.NETEASE_LOGIN), 2)
+        for first, frames in (
+            (4, [title, login, title, title, home, home]),
+            (2, [title, title, login, title, title, home, home]),
+        ):
+            observe, enter = Mock(side_effect=frames), Mock()
+            clicks = []
+            with self.subTest(first=first), patch.object(ready, "pause"):
+                self.assertFalse(ready.wait_for_daily(observe, lambda pt: clicks.append((observe.call_count, pt)),
+                                                      running, Mock(), False, enter))
+                self.assertEqual(clicks, [(first, (639, 643))])
+                self.assertEqual(observe.call_count, len(frames))
+                enter.assert_called_once_with()
 
     def test_late_login_prevents_click_after_geometry_check(self):
         controller = Mock()
@@ -68,35 +161,56 @@ class WindowsStartupTests(unittest.TestCase):
               patch.object(ready, "verify_input_area"), patch.object(ready, "pause"),
               patch.object(hd, "login_window", return_value=hd.GameWindow(4567, GAME.pid))):
             with self.assertRaisesRegex(Blocked, "网易登录"):
-                ready.prepare_game(Path(), GAME, controller, running, Mock(), False)
+                ready.prepare_game(Path(), GAME, controller, running, Mock(), False, mouse=Mock())
         controller.post_click.assert_not_called()
 
-    def test_login_timeout_does_not_consume_loading_time_or_reset_on_flicker(self):
-        login = ready.Scene(ready.NETEASE_LOGIN)
-        home = ready.Scene(ready.READY, page="home")
-        with patch.object(ready.time, "monotonic", return_value=0) as clock:
-            def advance(*args):
-                clock.return_value += 119
-
-            with patch.object(ready, "pause", side_effect=advance):
-                frames = Mock(side_effect=[login, home, home])
-                self.assertFalse(ready.wait_for_daily(frames, Mock(), running, Mock(), False))
-                clock.return_value = 0
-                frames = Mock(side_effect=[login, home, login])
-                with self.assertRaisesRegex(Blocked, "超时.*网易登录"):
-                    ready.wait_for_daily(frames, Mock(), running, Mock(), False)
-
-    def test_existing_dialog_wait_is_bounded_and_cancellable(self):
+    def test_only_the_verified_popup_receives_one_dispatch_per_run(self):
         dialog = hd.GameWindow(4567, GAME.pid)
-        with (patch.object(hd, "check_window"), patch.object(ready, "pause"),
-              patch.object(hd, "login_window", return_value=dialog) as popup):
-            self.assertRaises(Cancelled, ready.wait_for_login, GAME, lambda: True, Mock())
-            with patch.object(ready.time, "monotonic", side_effect=[0, 121]), self.assertRaisesRegex(Blocked, "超时"):
-                ready.wait_for_login(GAME, running, Mock())
-            popup.side_effect = [dialog, dialog, None]
-            status = Mock()
-            ready.wait_for_login(GAME, running, status)
-            status.assert_called_once_with(ready.NETEASE_LOGIN)
+        for phase in ("ok", "changed", "moved", "account", "cancel", "failed", "timeout"):
+            with self.subTest(phase=phase), ExitStack() as stack:
+                def stub(module, name, **kw):
+                    return stack.enter_context(patch.object(module, name, **kw))
+
+                stub(hd, "check_window")
+                stub(hd, "input_allowed", return_value=True)
+                stub(hd.ctypes, "windll", create=True).user32.IsWindowEnabled.return_value = True
+                popup = stub(hd, "login_window", return_value=dialog)
+                stub(windows_login, "pause")
+                stub(windows_login, "create_tasker")
+                stub(windows_login, "check_client_size")
+                connect = stub(hd, "connect_windows")
+                controller = connect.return_value
+                image = np.zeros((800, 720, 3), dtype=np.uint8)
+                controller.cached_image = image
+                second = image.copy()
+                if phase == "account":
+                    second[365, 233] = 255
+                controller.post_screencap.return_value.wait.return_value.get.return_value = second
+                controller.post_click.return_value.wait.return_value.succeeded = phase != "failed"
+                stub(windows_login, "entry_point",
+                     side_effect=[(360, 538), (380 if phase == "moved" else 358, 538)])
+                stopped = Mock(return_value=False)
+                session = windows_login.SavedLogin(Path(), stopped, Mock())
+                if phase == "changed":
+                    popup.side_effect = [dialog, dialog, dialog, hd.GameWindow(9876, GAME.pid)]
+                elif phase == "cancel":
+                    stopped.side_effect = [False, True]
+                elif phase == "timeout":
+                    stub(windows_login.time, "monotonic", side_effect=[0, 1, 2, 23])
+                elif phase == "ok":
+                    popup.side_effect = [dialog, dialog, dialog, dialog, None]
+                if phase == "ok":
+                    session.enter(GAME)
+                else:
+                    self.assertRaises(Cancelled if phase == "cancel" else Blocked, session.enter, GAME)
+                connect.assert_called_once_with(dialog, mouse=hd.Input.SendMessage)
+                if phase in ("ok", "failed", "timeout"):
+                    popup.side_effect = None
+                    with self.assertRaisesRegex(Blocked, "不重复点击"):
+                        session.enter(GAME)
+                    controller.post_click.assert_called_once_with(358, 538)
+                else:
+                    controller.post_click.assert_not_called()
 
     @patch("runtime.windows_ready.pause")
     def test_receipts_reach_daily_recovery_without_a_startup_click(self, _pause):
@@ -120,6 +234,7 @@ class WindowsStartupTests(unittest.TestCase):
     def test_launch_requires_explicit_windows_and_rejects_daily_or_incomplete_mumu_options(self):
         launch = ["--platform", "windows", "--task", "launch", "--execute"]
         for args in (launch[:-1], launch[2:], [*launch, "--windows-restart"], [*launch, "--windows-close"],
+                     [*launch, "--windows-start", "launcher", "--windows-login-platform", "ios"],
                      [*launch, "--serial", "other-session"], [*launch, "--daily-tasks", "scan_missions"],
                      [*launch, "--windows-start", "entry", "--windows-entry", "game.lnk"],
                      [*launch, "--windows-start", "mumu", "--windows-entry", str(Path.cwd() / "mumu-cli.exe")],
@@ -272,6 +387,7 @@ class WindowsStartupTests(unittest.TestCase):
     def test_automatic_launch_is_not_a_probe_or_android_option(self):
         base = ["--platform", "windows", "--task", "daily", "--execute"]
         for args in (["--windows-start", "launcher"], ["--platform", "windows", "--windows-start", "running"],
+                     [*base, "--windows-login-platform", "ios"],
                      ["--windows-entry", "game.lnk"], [*base, "--windows-start", "entry"],
                      [*base, "--windows-start", "mumu", "--windows-entry", "mumu-cli.exe"],
                      [*base, "--windows-start", "launcher", "--mumu-index", "0"],
@@ -536,7 +652,8 @@ class WindowsStartupTests(unittest.TestCase):
                 directory = Path(stack.enter_context(tempfile.TemporaryDirectory()))
                 stack.enter_context(redirect_stdout(io.StringIO()))
                 stack.enter_context(patch.object(sys, "argv", ["run", "--platform", "windows", "--task", "daily",
-                    "--execute", "--daily-tasks", "scan_missions", "--windows-start", "launcher", "--windows-restart", "--windows-close"]))
+                    "--execute", "--daily-tasks", "scan_missions", "--windows-start", "launcher", "--windows-restart",
+                    "--windows-close", "--windows-login-platform", "android"]))
                 def stub(module, name, **kw):
                     return stack.enter_context(patch.object(module, name, **kw))
                 stub(hd.Toolkit, "init_option")
@@ -548,7 +665,9 @@ class WindowsStartupTests(unittest.TestCase):
                 stub(launcher, "after_update", return_value=RELAUNCHED)
                 stub(runner, "input_allowed", return_value=True)
                 stub(hd, "login_window", return_value=None)
-                stub(ready, "connect_for_start", return_value=MagicMock())
+                connect = stub(ready, "connect_for_start", return_value=MagicMock())
+                mouse = stub(runner, "GameMouse")
+                stub(runner, "restore_game")
                 prepare = stub(ready, "prepare_game", side_effect=[True] * restarts + [False])
                 stub(ready, "wait_closed", return_value=True)
                 close = stub(ready, "close_started_game", return_value=True)
@@ -556,12 +675,16 @@ class WindowsStartupTests(unittest.TestCase):
                 def task(args, window, solution_id, event, run, **kwargs):
                     self.assertEqual(window, RELAUNCHED if restarts else GAME)
                     self.assertTrue(kwargs["lease"].matches(window.address))
+                    self.assertIs(kwargs["lease"].pointer_guard, mouse.return_value.check)
                     run.state = "succeeded" if success else "partial"
                     run.record("scan_missions", Outcome(run.state, "offline", "fixture"))
                     return 0
                 stub(runner, "run_device", side_effect=task)
                 self.assertEqual(runner.main(), 0 if success else 2)
                 self.assertEqual(prepare.call_count, restarts + 1)
+                self.assertTrue(all(call.kwargs["for_input"] for call in connect.call_args_list))
+                self.assertTrue(all(call.kwargs["login_platform"] == "android" for call in prepare.call_args_list))
+                self.assertEqual(mouse.call_count, restarts + 1)
                 if restarts:
                     self.assertFalse(prepare.call_args.args[-1])
                 self.assertEqual(close.call_count, int(started and success))
@@ -591,14 +714,16 @@ class WindowsStartupTests(unittest.TestCase):
                 stub(runner, "check_client_size")
                 stub(runner, "verify_input_area", return_value=(1920, 1080))
                 stub(runner, "save_screenshot", return_value=(1280, 720))
-                stub(runner, "connect_windows")
+                stub(runner, "restore_game")
+                stub(runner, "GameMouse")
+                connect = stub(runner, "connect_windows")
                 session = stub(runner, "DailyGameSession")
                 tasker = stub(runner, "create_tasker").return_value
                 tasker.post_task.return_value.done = False
                 stop = stub(runner, "request_task_stop", return_value=True)
                 if phase == "resize":
                     stub(hd, "login_window", return_value=dialog)
-                    stub(ready, "pause", side_effect=Blocked("等待网易登录超时"))
+                    stub(hd, "input_allowed", return_value=False)
                 else:
                     before = {"manual": 0, "submission": 1, "running": 2}[phase]
                     stub(hd, "login_window", side_effect=[None] * before + [dialog])
@@ -606,6 +731,8 @@ class WindowsStartupTests(unittest.TestCase):
                 self.assertIn("网易登录", output.getvalue())
                 session.assert_not_called()
                 self.assertEqual(tasker.post_task.call_count, int(phase == "running"))
+                if phase in ("submission", "running"):
+                    connect.assert_called_once_with(GAME, mouse=hd.Input.Seize)
                 if phase == "running":
                     stop.assert_called_once()
 

@@ -48,12 +48,15 @@ def login_window(window: GameWindow) -> GameWindow | None:
     user.FindWindowExW.restype = wintypes.HWND
     user.GetWindow.restype = wintypes.HWND
     after = wintypes.HWND()
+    dialog = None
     while hwnd := user.FindWindowExW(None, after, "MPAY_LOGIN", None):
         after = wintypes.HWND(hwnd)
         if (user.IsWindowVisible(after) and _owner(hwnd) == window.pid
                 and user.GetWindow(after, GW_OWNER) == window.hwnd):
-            return GameWindow(hwnd, window.pid)
-    return None
+            if dialog:
+                raise RuntimeError("所选游戏有多个网易登录窗口，无法确定目标。")
+            dialog = GameWindow(hwnd, window.pid)
+    return dialog
 
 
 def process_path(pid: int) -> str:

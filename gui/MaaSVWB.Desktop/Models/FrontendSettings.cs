@@ -16,6 +16,7 @@ public sealed class FrontendSettings
 
     public bool WindowsHd { get; set; }
     public int WindowsStartupIndex { get; set; }
+    public string WindowsLoginPlatform { get; set; } = "current";
     public string WindowsEntry { get; set; } = string.Empty;
     public string SevoPath { get; set; } = string.Empty;
     public string MuMuCli { get; set; } = string.Empty;

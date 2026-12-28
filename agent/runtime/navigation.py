@@ -1,8 +1,10 @@
 """Only edges in this file can change daily pages. No generic back or centre tap."""
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 from pathlib import Path
+import re
 import time
 from typing import Callable, Protocol
 
@@ -11,8 +13,9 @@ from maa.define import OCRResult
 
 from daily.observation import COMPUTER_LABELS, Point, Reader, Screen, Word
 from daily.visual import visual_cues
+from routine import digest
 from routine.config import Plan
-from routine.device import Blocked, Cancelled, NotSubmitted, Transient
+from routine.device import Blocked, Cancelled, InputBlocked, NotSubmitted, Transient
 from routine.journal import Journal
 from runtime.backend import MaaBackend
 
@@ -50,6 +53,10 @@ class _DailyActions:
         return action in self.VERIFIED_ACTIONS
 
     def validate(self, action: str, point: Point) -> None:
+        if action == "dungeon_first" and self.reader.windows_hd:
+            x, y, w, h = self.reader.regions["windows_first_stage"]
+            if x <= point[0] < x + w and y <= point[1] < y + h:
+                return
         if not self.supports(action) or (action in self.reader.points and self.reader.points[action] != point):
             raise Blocked("该操作尚未完成实机校准，未点击")
 
@@ -82,10 +89,15 @@ class LiveScreen(_DailyActions):
         nav_lit = any(lit(k) for k in ("nav_home", "nav_shop", "nav_solo", "nav_park"))
         cues = visual_cues(image, self.reader, words)
         screen = self.reader.read(words, self.frame, captured, nav_lit, active, cues)
-        if screen.page == "unknown" and screen.account and nav_lit and lit("nav_solo"):
+        account = self._windows_account(image, words, screen.account) if self.reader.windows_hd else screen.account
+        if screen.page == "unknown" and account and nav_lit and lit("nav_solo"):
             confirmed = self._confirm_computer_label(image, words)
             if confirmed:
                 screen = self.reader.read([*words, confirmed], self.frame, captured, nav_lit, active, cues)
+        if self.reader.windows_hd:
+            # The HD client prints a small ID at the top right. Full-frame OCR
+            # often drops the ID prefix. Never bind an unlabelled number.
+            return replace(screen, account=account)
         if not screen.account and (screen.page.startswith("park") or screen.page in {
                 "gift_box", "free_pass", "reward_receipt"}):
             # Light plaza backgrounds can truncate the ID detected by full-frame OCR.
@@ -99,6 +111,29 @@ class LiveScreen(_DailyActions):
                              for r in badge.all_results if isinstance(r, OCRResult))
                 screen = self.reader.read(words, self.frame, captured, nav_lit, active, cues)
         return screen
+
+    def _windows_account(self, image: np.ndarray, words: list[Word], existing: str) -> str:
+        node = "识别_日常页面"
+        x, y, w, h = self.reader.regions["windows_account_badge"]
+        badge = self.backend.recognize(node, {
+            node: {"roi": [x, y, w, h], "only_rec": True}
+        }, frame=image)
+        if not badge or not badge.hit or len(badge.all_results) != 1:
+            return ""
+        hit = badge.all_results[0]
+        if not isinstance(hit, OCRResult) or not 0.95 <= hit.score <= 1:
+            return ""
+        match = re.fullmatch(r"ID\s*([0-9]{12})", hit.text.strip())
+        if not match:
+            return ""
+        account = digest(match[1])
+        if existing and existing != account:
+            return ""
+        for word in words:
+            if (x <= word.center[0] < x + w and y <= word.center[1] < y + h and word.score >= 0.95
+                    and (other := re.search(r"([0-9]{12})$", word.text)) and other[1] != match[1]):
+                return ""
+        return account
 
     def _confirm_computer_label(self, image: np.ndarray, words: list[Word]) -> Word | None:
         # The animated solo tile often reads as 电脑對战 below the button threshold.
@@ -328,7 +363,7 @@ class Navigator:
             submitting = True
             sent = self.io.tap(action, point)
         except BaseException as error:
-            if not submitting or isinstance(error, NotSubmitted):
+            if not submitting or isinstance(error, (NotSubmitted, InputBlocked)):
                 self.journal.finish_dispatch(operation, attempt, sent=False)
                 self.journal.action_started = previous
             raise

@@ -228,7 +228,7 @@ class WindowGeometryTests(unittest.TestCase):
                     image[:, :80] = image[:, -80:] = 0
                 controller.cached_image = image
                 with self.subTest(padding=padding), self.assertRaises(Blocked):
-                    windows_ready.prepare_game(ROOT, self.window, controller, self.stopped, Mock(), False)
+                        windows_ready.prepare_game(ROOT, self.window, controller, self.stopped, Mock(), False, mouse=Mock())
         controller.post_click.assert_not_called()
 
     def test_empty_launcher_client_has_no_screen_point(self):

@@ -48,9 +48,10 @@ from battle_engine.repository import BattleProfileRepository, CardCatalogReposit
 from runtime.events import JsonContextEventSink, JsonTaskEventSink, emit_event  # noqa: E402
 from runtime.session import choose_device, connect_controller, create_tasker, matches_input_area  # noqa: E402
 from runtime.windows_resolution import check_client_size, verify_input_area  # noqa: E402
-from runtime import windows_launcher, windows_ready  # noqa: E402
+from runtime.windows_foreground import GameMouse, restore_game  # noqa: E402
+from runtime import windows_launcher, windows_login, windows_ready  # noqa: E402
 from runtime.windows_hd import (  # noqa: E402
-    GameWindow, check_window, choose_window, connect_windows, game_windows, input_allowed, input_restriction,
+    GameWindow, Input, check_window, choose_window, connect_windows, game_windows, input_allowed, input_restriction,
     login_window, valid_frame,
 )
 
@@ -87,6 +88,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--mumu-index", type=int, help="仅用于明确选择的 MuMu 高清版入口")
     parser.add_argument("--launcher-foreground", action="store_true", help="允许官方启动器短暂使用前台鼠标")
     parser.add_argument("--windows-restart", action="store_true", help="允许确认游戏更新并重新连接一次")
+    parser.add_argument("--windows-login-platform", choices=("current", "android", "ios"),
+                        help="高清版自动日常遇到平台选择时使用的区服，默认沿用本次登录平台")
     parser.add_argument("--windows-close", action="store_true", help="日常全部成功后正常关闭本次启动的游戏")
     parser.add_argument("--adb", type=file_path, help="模拟器 adb.exe 的完整路径")
     parser.add_argument("--serial", help="设备地址/序列号；仅发现一台设备时可以省略")
@@ -212,6 +215,8 @@ def parse_args() -> argparse.Namespace:
             allowed.add("launcher_foreground")
         if args.windows_start:
             allowed.update(("windows_entry", "mumu_index"))
+            if args.task == "daily":
+                allowed.add("windows_login_platform")
             if args.task == "daily" and args.windows_start != "running":
                 allowed.update(("windows_restart", "windows_close"))
 
@@ -381,6 +386,8 @@ def wait_task_interruptibly(tasker: Tasker, task, poll_interval: float = 0.1,
                 # Let run_device revoke the lease and stop Maa without recording a user cancellation.
                 if input_size is not None:
                     windows_ready.check_no_login(window)
+                    if lease and lease.pointer_guard:
+                        lease.pointer_guard()
             time.sleep(poll_interval)
         return True
     except KeyboardInterrupt:
@@ -507,7 +514,7 @@ def main() -> int:
             return replay_daily(plan, args.plan_only)
 
     windows = args.platform == "windows"
-    if args.windows_start:
+    if windows and args.execute and args.task != "tracker":
         windows_launcher.prepare_dpi()
     Toolkit.init_option(str(PROJECT_ROOT / "debug" / "windows" if windows else PROJECT_ROOT))
     if args.probe_launcher:
@@ -596,18 +603,27 @@ def run_windows_daily(args: argparse.Namespace, plan: Plan, folder: Path, stop_e
                 journal.recover_interrupted()
                 status("正在查找高清版游戏窗口")
                 window, started = windows_launcher.acquire(PROJECT_ROOT, config, args.hwnd, args.window_pid, stopped)
+                login = windows_login.SavedLogin(PROJECT_ROOT, stopped, status)
                 for attempt in range(2):
                     with device_lock(folder, window.address) as lease:
                         windows_launcher.check_stop(stopped)
                         if not input_allowed(window):
-                            raise Blocked("高清版输入权限不足或未知，未操作游戏。请使用测试连接进行只读检查。")
-                        windows_ready.wait_for_login(window, stopped, status)
+                            raise Blocked("高清版输入权限不足或未知，未操作游戏。请在设置中以管理员身份打开高清版助手。")
+                        restore_game(window, stopped)
+                        # The owned dialog can disable Unity and prevent a resize.
+                        login.enter(window)
                         with DailyGameSession(run, window, windows=True) as session:
-                            controller = windows_ready.connect_for_start(window, stopped)
+                            controller = windows_ready.connect_for_start(window, stopped, for_input=True)
                             if session.requested and controller.resolution != session.requested:
                                 raise Blocked("高清版实际截图与指定分辨率不一致，未操作游戏。")
+                            run.event("window_state", "已连接高清版游戏窗口", state="connected",
+                                      hwnd=window.hwnd, pid=window.pid)
+                            mouse = GameMouse(window, controller, stopped)
+                            lease.pointer_guard = mouse.check
                             restarting = windows_ready.prepare_game(
-                                PROJECT_ROOT, window, controller, stopped, status, args.windows_restart and attempt == 0)
+                                PROJECT_ROOT, window, controller, stopped, status, args.windows_restart and attempt == 0,
+                                on_login=lambda: login.enter(window), mouse=mouse,
+                                login_platform=args.windows_login_platform or "current")
                             if not restarting:
                                 windows_launcher.check_stop(stopped)
                                 code = run_device(args, window, None, stop_event, run, lease=lease, prepared=controller)
@@ -616,7 +632,7 @@ def run_windows_daily(args: argparse.Namespace, plan: Plan, folder: Path, stop_e
                             if attempt or not windows_ready.wait_closed(window, stopped):
                                 raise Blocked("无法确认已退出旧窗口，未再次启动。")
                             session.restarting = True
-                    status("更新后重新查找高清版窗口")
+                    run.event("window_state", "更新后重新查找高清版窗口", state="restarting")
                     window = windows_launcher.after_update(PROJECT_ROOT, config, stopped)
                 raise Blocked("游戏更新后仍未就绪。")
         except (Cancelled, KeyboardInterrupt):
@@ -715,9 +731,16 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
     if args.platform == "windows" and not isinstance(window, GameWindow):
         raise RuntimeError("未选择有效的高清版窗口。")
     if window is not None:
+        for_input = args.execute and args.task != "tracker"
+        def stopped() -> bool:
+            return stop_event.is_set() or (args.stop_file is not None and args.stop_file.is_file())
+
         if args.execute and args.task == "daily":
             windows_ready.check_no_login(window)
-        controller = prepared if prepared is not None else connect_windows(window)
+        if for_input and prepared is None and input_allowed(window):
+            restore_game(window, stopped)
+        controller = prepared if prepared is not None else connect_windows(
+            window, mouse=Input.Seize if for_input else Input.PostMessage)
         check_window(window)
         screenshot_size = save_screenshot(controller, save=run is None, windows=True)
     elif run and args.task == "daily":
@@ -757,6 +780,13 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
 
     if window is not None and args.task != "tracker" and not input_allowed(window):
         raise RuntimeError("无法确认高清版窗口输入权限，请检查 Runner 和游戏进程的权限级别。")
+    if window is not None and args.task != "tracker" and prepared is None:
+        assert lease is not None
+        mouse = GameMouse(window, controller, stopped)
+        mouse.focus()
+        lease.pointer_guard = mouse.check
+    if window is not None and run and args.task == "daily" and prepared is None:
+        run.event("window_state", "已连接高清版游戏窗口", state="connected", hwnd=window.hwnd, pid=window.pid)
     from actions.registry import instances
 
     tasker = create_tasker(PROJECT_ROOT, controller, extra_actions=instances(run, lease=lease))
@@ -821,6 +851,8 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
                 check_window(window)
                 if args.task == "daily":
                     windows_ready.check_no_login(window)
+                if lease.pointer_guard:
+                    lease.pointer_guard()
             task = tasker.post_task(entry, override)
         completed = wait_task_interruptibly(tasker, task, 0.1, stop_event, window, lease, input_size)
     except KeyboardInterrupt:

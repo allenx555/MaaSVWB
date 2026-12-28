@@ -12,6 +12,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private readonly bool _windowsProfile;
     private int _platformIndex;
     private GameWindow? _selectedWindow;
+    private GameWindow? _missingWindow;
     private readonly string _catalogRoot;
     private string _projectRoot;
     private string _pythonPath;
@@ -185,6 +186,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         get => _selectedWindow;
         set
         {
+            if (value is not null) _missingWindow = null;
             if (SetProperty(ref _selectedWindow, value) && WindowsHd) ResetConnection();
         }
     }
@@ -359,15 +361,51 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     private async Task RefreshWindowsAsync(CancellationToken cancellationToken = default)
     {
-        var previous = SelectedWindow;
-        SelectedWindow = null;
-        Windows.Clear();
-        var found = new List<GameWindow>();
-        var code = await _automation.RunAsync(Runtime, new(WindowsHd: true),
-            new AutomationRequest.ListWindows(), AppendLog, cancellationToken: cancellationToken, onWindow: found.Add);
-        if (code != 0) throw new InvalidOperationException("查找窗口失败，请检查 Runner 版本。");
-        foreach (var window in found) Windows.Add(window);
-        SelectedWindow = found.Count == 1 ? found[0] : found.FirstOrDefault(w => w == previous);
+        var found = await _automation.FindWindowsAsync(Runtime, AppendLog, cancellationToken);
+        UpdateGameWindows(found);
+    }
+
+    private void UpdateGameWindows(IReadOnlyList<GameWindow> found)
+    {
+        // A lone client can reopen with a new PID. If a selection disappears among
+        // several clients, subsequent refreshes must not switch to the survivor.
+        var preferred = _missingWindow ?? (found.Count == 1 && Windows.Count <= 1 ? null : SelectedWindow);
+        foreach (var removed in Windows.Except(found).ToArray()) Windows.Remove(removed);
+        foreach (var added in found.Except(Windows).ToArray()) Windows.Add(added);
+        SelectedWindow = GameWindow.Select(Windows, preferred);
+        _missingWindow = Windows.Count > 0 && SelectedWindow is null ? preferred : null;
+    }
+
+    private async Task RefreshDailyWindowsAsync()
+    {
+        using var discovery = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        _discovering = discovery;
+        _cancelStartup = false;
+        try
+        {
+            await RefreshWindowsAsync(discovery.Token);
+            discovery.Token.ThrowIfCancellationRequested();
+        }
+        finally { _discovering = null; }
+    }
+
+    private void ApplyDailyEvent(DailyEvent update)
+    {
+        if (!Daily.Apply(update) || !WindowsHd) return;
+        if (update is { Event: "window_state", State: "connected", Hwnd: > 0, Pid: > 0 })
+        {
+            var connected = new GameWindow(update.Hwnd.Value, update.Pid.Value);
+            if (!Windows.Contains(connected)) Windows.Add(connected);
+            SelectedWindow = connected;
+            ConnectionVerified = true;
+            ConnectionStatus = "已连接";
+        }
+        else if (update.Event == "game_closed" || update is { Event: "window_state", State: "restarting" })
+        {
+            if (SelectedWindow is { } old)
+                UpdateGameWindows(Windows.Where(window => window != old).ToArray());
+            ResetConnection(Daily.GameClosed ? "游戏已关闭" : "正在重新连接…");
+        }
     }
 
     private async Task RefreshDevicesAsync()
@@ -384,7 +422,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             {
                 StatusText = "正在查找高清版…";
                 await RefreshWindowsAsync(discovery.Token);
-                ResetConnection(Windows.Count > 1 && SelectedWindow is null ? "请选择窗口" : null);
+                ResetConnection(Windows.Count > 0 && SelectedWindow is null ? "请选择窗口" : null);
                 StatusText = Windows.Count == 0 ? (Startup.CanLaunchGame ? "等待启动高清版" : "未发现高清版")
                     : $"已发现 {Windows.Count} 个高清版窗口";
                 AppendLog(Windows.Count == 0
@@ -498,7 +536,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         Activity.LastRequest = (category ?? "probe", "blocked");
         var exitAfterClose = request is AutomationRequest.Execute { Category: "daily", DailyQueue.CloseGame: true }
             && Daily.ExitAssistant;
-        var startup = WindowsHd && category == "daily" ? Startup.ForDaily() : null;
+        var windowsDaily = WindowsHd && category == "daily";
+        var startup = windowsDaily ? Startup.ForDaily() : null;
         if (startup is { Close: true } && request is AutomationRequest.Execute { DailyQueue.CloseGame: false })
             startup = startup with { Close = false };
         if (!WindowsHd && execute && string.IsNullOrWhiteSpace(DeviceSerial))
@@ -509,11 +548,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             NotifyTask(category, false);
             return;
         }
-        if (WindowsHd && SelectedWindow is null && ((execute && startup is null) || Windows.Count != 0))
+        if (WindowsHd && !windowsDaily && SelectedWindow is null && (execute || Windows.Count != 0))
         {
             StatusText = Windows.Count == 0 ? "请刷新窗口" : "请选择高清版窗口";
             AppendLog(StatusText);
-            if (category == "daily") Daily.End(-1, false);
             if (execute) NotifyTask(category, false);
             return;
         }
@@ -534,15 +572,30 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         AppendLog($"[{DateTime.Now:HH:mm:ss}] {(execute ? "开始任务" : "连接测试")}：{displayName}");
         try
         {
+            if (windowsDaily)
+            {
+                ResetConnection("正在刷新窗口…");
+                AppendLog("正在刷新高清版游戏窗口");
+                await RefreshDailyWindowsAsync();
+                if (SelectedWindow is null && Windows.Count != 0)
+                    throw new InvalidOperationException("请在连接设置中选择高清版游戏窗口。");
+                if (SelectedWindow is null && startup is null or { Route: "running" })
+                    throw new InvalidOperationException("未发现高清版游戏窗口，请打开游戏或选择自动启动方式。");
+                ResetConnection(SelectedWindow is null ? "正在启动游戏…" : "正在连接…");
+                AppendLog(SelectedWindow is null ? "未发现游戏窗口，按日常启动设置启动游戏。"
+                    : $"正在连接高清版游戏窗口 {SelectedWindow}");
+            }
             string? probe = null;
             var target = WindowsHd ? new RunnerTarget(WindowsHd: true, Window: SelectedWindow, Startup: startup)
                                    : new RunnerTarget(AdbPath, DeviceSerial);
             var exitCode = await _automation.RunAsync(Runtime, target, request, AppendLog, SaveDraw,
-                onDaily: update => Dispatcher.UIThread.Invoke(() => Daily.Apply(update)),
+                onDaily: update => Dispatcher.UIThread.Invoke(() => ApplyDailyEvent(update)),
                 onProbe: summary => probe = summary, trackerPack: Tracker.ActivePack);
             if (category == "daily")
             {
                 var stopped = _automation.WasStopped;
+                if (windowsDaily && !Daily.GameClosed && (!ConnectionVerified || stopped || exitCode == 130))
+                    ResetConnection(stopped || exitCode == 130 ? "连接已停止" : "未确认连接");
                 StatusText = Daily.End(exitCode, stopped);
                 Activity.LastRequest = null; // Daily.End records the verified outcome in history.
                 AppendLog(StatusText);
@@ -557,10 +610,20 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                         else if (!IsBusy) ExitRequested?.Invoke();
                     });
                 }
-                else if (WindowsHd && (startup is not null || Daily.GameClosed) && !stopped)
+                else if (windowsDaily && !stopped && exitCode != 130)
                 {
-                    try { await RefreshWindowsAsync(); }
-                    catch (Exception error) { AppendLog($"刷新高清版窗口失败：{error.Message}"); }
+                    // A client can exit outside the Runner, including in connect-only mode.
+                    // Cancelling this last check must not change the completed daily result.
+                    var result = StatusText;
+                    try { await RefreshDailyWindowsAsync(); }
+                    catch (Exception error)
+                    {
+                        if (!Daily.GameClosed) ResetConnection("未确认连接");
+                        AppendLog(error is OperationCanceledException
+                            ? _cancelStartup ? "已停止刷新高清版窗口" : "刷新高清版窗口超时"
+                            : $"刷新高清版窗口失败：{error.Message}");
+                    }
+                    finally { StatusText = result; }
                 }
                 return;
             }
@@ -586,12 +649,20 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             NotifyTask(category, exitCode == 0);
             AppendLog(exitCode == 0 ? "任务正常结束。" : $"[错误] 进程退出码：{exitCode}");
         }
+        catch (OperationCanceledException) when (windowsDaily)
+        {
+            var reason = _cancelStartup ? "已停止刷新高清版窗口" : "刷新高清版窗口超时";
+            Activity.LastRequest = ("daily", _cancelStartup ? "cancelled" : "failed");
+            ResetConnection(reason);
+            AppendLog(reason);
+            StatusText = Daily.End(_cancelStartup ? 130 : -1, _cancelStartup, reason);
+        }
         catch (Exception exception)
         {
             Activity.LastRequest = (category ?? "probe", "failed");
             AppendLog($"[错误] {exception.Message}");
-            if (!execute) ResetConnection("连接失败");
-            StatusText = category == "daily" ? Daily.End(-1, false) : execute ? "执行失败" : ConnectionStatus;
+            if (!execute || windowsDaily) ResetConnection("连接失败");
+            StatusText = category == "daily" ? Daily.End(-1, false, exception.Message) : execute ? "执行失败" : ConnectionStatus;
             if (execute) NotifyTask(category, false);
         }
         finally

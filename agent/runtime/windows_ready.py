@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable
 import ctypes
 from ctypes import wintypes
+from math import dist
 from pathlib import Path
 import time
 
@@ -17,33 +18,18 @@ from routine.device import Blocked
 from runtime import windows_hd as hd
 from runtime.paths import find_resource_root
 from runtime.session import create_tasker
+from runtime.windows_foreground import GameMouse
 from runtime.windows_launcher import check_stop, pause
 from runtime.windows_resolution import verify_input_area
 
 
-NETEASE_LOGIN = "网易登录窗口，请手动确认账号"
-LOGIN_TIMEOUT = 120
+NETEASE_LOGIN = "网易登录窗口"
+PLATFORM = "平台选择"
 
 
 def check_no_login(window: hd.GameWindow) -> None:
     if hd.login_window(window):
-        raise Blocked(NETEASE_LOGIN)
-
-
-def wait_for_login(window: hd.GameWindow, stopped: Callable[[], bool], status: Callable[[str], None]) -> None:
-    """An already open account dialog can disable Unity before the requested resize."""
-    if not hd.login_window(window):
-        return
-    status(NETEASE_LOGIN)
-    deadline = time.monotonic() + LOGIN_TIMEOUT
-    while hd.login_window(window):
-        check_stop(stopped)
-        hd.check_window(window)
-        if time.monotonic() >= deadline:
-            raise Blocked(f"等待超时，{NETEASE_LOGIN}。")
-        pause(0.5, stopped)
-    check_stop(stopped)
-    hd.check_window(window)
+        raise Blocked("检测到网易登录窗口，已停止当前操作。")
 
 
 def words_on_screen(tasker, image: np.ndarray) -> list[Word]:
@@ -57,10 +43,37 @@ def words_on_screen(tasker, image: np.ndarray) -> list[Word]:
             for hit in node.recognition.all_results if isinstance(hit, OCRResult)]
 
 
-def classify(words: list[Word], image: np.ndarray, reader: Reader) -> Scene:
+def platform_scene(words: list[Word], login_platform: str = "current") -> Scene | None:
+    """Match the complete HD platform dialog, including the current server."""
+    panel = [w for w in words if 250 <= w.center[0] <= 1010 and 100 <= w.center[1] <= 560]
+    if not any(w.text == PLATFORM or w.text.startswith(("本次登录", "官网安卓", "官网iOS")) for w in panel):
+        return None
+    # The title menu and the start prompt remain visible behind the dialog.
+    expected = {PLATFORM: (639, 151), "官网安卓区": (444, 357), "官网iOS区": (827, 357)}
+    current = {"本次登录:安卓平台": "官网安卓区", "本次登录:iOS平台": "官网iOS区"}
+    labels = {w.text.replace("：", ":"): w for w in panel}
+    matches = current.keys() & labels.keys()
+    if len(matches) != 1:
+        return Scene(UNKNOWN)
+    selected = matches.pop()
+    expected[selected] = (638, 417)
+    if (len(panel) != len(expected) or labels.keys() != expected.keys()
+            or any(not 0.95 <= labels[key].score <= 1 or dist(labels[key].center, pt) > 25
+                   for key, pt in expected.items())):
+        return Scene(UNKNOWN)
+    target = {"current": current[selected], "android": "官网安卓区", "ios": "官网iOS区"}.get(login_platform)
+    if target is None:
+        raise Blocked("高清版登录平台设置无效。")
+    return Scene(PLATFORM, labels[target].center, page=target)
+
+
+def classify(words: list[Word], image: np.ndarray, reader: Reader, login_platform: str = "current") -> Scene:
     if image.shape[:2] != (720, 1280):
         return Scene(UNKNOWN)
     boot = boot_scene(words)
+    if not boot or boot.name == TITLE:
+        if platform := platform_scene(words, login_platform):
+            return platform
     if boot:
         return boot
 
@@ -76,19 +89,19 @@ def classify(words: list[Word], image: np.ndarray, reader: Reader) -> Scene:
         # The daily queue re-reads the receipt and checks the reservation before
         # any input. Startup has no authority to dismiss a reward dialog.
         return Scene(READY, page=page.page, account=page.account)
-    if page.page in {"home", "missions", "shop", "packs", "solo", "park", "login", "notice"}:
+    if page.page in {"home", "missions", "shop", "packs", "solo", "park", "login", "notice", "dungeon"}:
         return Scene(READY, page=page.page, account=page.account)
     return Scene(UNKNOWN)
 
 
-def wait_for_daily(observe: Callable[[], Scene], click: Callable[[Point], None],
+def wait_for_daily(observe: Callable[[], Scene], click: Callable[[Point], bool | None],
                    stopped: Callable[[], bool], status: Callable[[str], None],
-                   can_restart: bool) -> bool:
+                   can_restart: bool, on_login: Callable[[], None] | None = None) -> bool:
     """Return True only after dispatching a validated restart confirmation."""
     previous = None
     sent_title = False
+    sent_platform = False
     login_after_title = False
-    login_deadline = None
     reconnects = 0
     deadline = time.monotonic() + 120
     limit = time.monotonic() + 2700
@@ -99,23 +112,25 @@ def wait_for_daily(observe: Callable[[], Scene], click: Callable[[Point], None],
         check_stop(stopped)
         if previous is None or current.name != previous.name:
             status(current.name)
-            if current.name == NETEASE_LOGIN:
-                login_after_title = sent_title
-                if login_deadline is None:
-                    login_deadline = time.monotonic() + LOGIN_TIMEOUT
-                deadline = login_deadline
-            elif previous and previous.name == NETEASE_LOGIN:
-                # A user who confirmed just before timeout still needs time to load.
-                deadline = time.monotonic() + 120
+        if current.name == NETEASE_LOGIN:
+            if not on_login:
+                raise Blocked(NETEASE_LOGIN)
+            on_login()
+            login_after_title = sent_title
+            previous = None
+            deadline = time.monotonic() + 120
+            continue
         if current.name in (LOGIN, BLOCKED):
             raise Blocked(current.name)
         if current.name in (DOWNLOAD, OPTIMIZE):
             deadline = time.monotonic() + 120
-        # After manual confirmation Unity may still render the old title while loading.
+        # The old title can remain visible while the account is loading.
         if current.matches(previous) and not (current.name == TITLE and login_after_title):
             if current.name == READY:
                 return False
-            if current.name in (TITLE, RESTART, RECONNECT):
+            if current.name in (TITLE, PLATFORM, RESTART, RECONNECT):
+                if current.name == PLATFORM and sent_platform:
+                    raise Blocked("平台选择窗口仍未关闭，未确认进入游戏，不重复点击。")
                 if current.name == RECONNECT and reconnects >= 2:
                     raise Blocked("游戏重连次数已用完，请检查网络。")
                 if current.name == RESTART and not can_restart:
@@ -125,11 +140,17 @@ def wait_for_daily(observe: Callable[[], Scene], click: Callable[[Point], None],
                 if not current.button or time.monotonic() - captured > 4:
                     raise Blocked("按钮不唯一或画面已过期，未发送输入。")
                 check_stop(stopped)
-                click(current.button)
+                if click(current.button) is False:
+                    # A dialog opened during the final geometry check. Discard both frames.
+                    previous = None
+                    continue
                 if current.name == RESTART:
                     return True
                 if current.name == RECONNECT:
                     reconnects += 1
+                elif current.name == PLATFORM:
+                    sent_platform = True
+                    status(f"已点击登录平台 · {current.page}")
                 else:
                     sent_title = True
                 previous = None
@@ -140,23 +161,23 @@ def wait_for_daily(observe: Callable[[], Scene], click: Callable[[Point], None],
     raise Blocked(f"等待高清版就绪超时，当前状态为{previous.name if previous else UNKNOWN}。")
 
 
-def connect_for_start(window: hd.GameWindow, stopped: Callable[[], bool]):
+def connect_for_start(window: hd.GameWindow, stopped: Callable[[], bool], *, for_input: bool = False):
     """Unity can expose the HWND before rendering its first frame."""
     deadline = time.monotonic() + 30
     while True:
         check_stop(stopped)
         hd.check_window(window)
         try:
-            return hd.connect_windows(window)
+            return hd.connect_windows(window, mouse=hd.Input.Seize if for_input else hd.Input.PostMessage)
         except RuntimeError:
             if time.monotonic() >= deadline:
                 raise
             pause(1, stopped)
 
 
-def scene_reader(root: Path, window: hd.GameWindow, controller) -> Callable[[], Scene]:
+def scene_reader(root: Path, window: hd.GameWindow, controller, login_platform: str = "current") -> Callable[[], Scene]:
     tasker = create_tasker(root, controller, extra_actions={})
-    reader = Reader(find_resource_root(root) / "layouts" / "daily.json")
+    reader = Reader(find_resource_root(root) / "layouts" / "daily.json", windows_hd=True)
 
     def observe() -> Scene:
         hd.check_window(window)
@@ -173,7 +194,7 @@ def scene_reader(root: Path, window: hd.GameWindow, controller) -> Callable[[], 
         words = words_on_screen(tasker, image)
         if hd.login_window(window):
             return Scene(NETEASE_LOGIN)
-        return classify(words, image, reader)
+        return classify(words, image, reader, login_platform)
 
     return observe
 
@@ -200,17 +221,33 @@ def wait_for_title(observe: Callable[[], Scene], stopped: Callable[[], bool]) ->
 
 
 def prepare_game(root: Path, window: hd.GameWindow, controller, stopped: Callable[[], bool],
-                 status: Callable[[str], None], can_restart: bool) -> bool:
-    observe = scene_reader(root, window, controller)
+                 status: Callable[[str], None], can_restart: bool, *,
+                 on_login: Callable[[], None] | None = None, login_platform: str = "current",
+                 mouse: GameMouse) -> bool:
+    observe = scene_reader(root, window, controller, login_platform)
 
-    def click(point: Point) -> None:
-        verify_input_area(window, controller, stopped)
-        check_no_login(window)
+    def login() -> None:
+        assert on_login is not None
+        on_login()
+        mouse.focus()
+
+    def click(point: Point) -> bool:
+        try:
+            verify_input_area(window, controller, stopped)
+            check_no_login(window)
+            mouse.check(point)
+        except Blocked:
+            if on_login and hd.login_window(window):
+                return False
+            raise
         check_stop(stopped)
         if not controller.post_click(*point).wait().succeeded:
             raise Blocked("高清版未能发送点击。")
+        return True
 
-    return wait_for_daily(observe, click, stopped, status, can_restart)
+    status("游戏将使用前台鼠标，请保持窗口无遮挡")
+    mouse.focus()
+    return wait_for_daily(observe, click, stopped, status, can_restart, login if on_login else None)
 
 
 def wait_closed(window: hd.GameWindow, stopped: Callable[[], bool]) -> bool:

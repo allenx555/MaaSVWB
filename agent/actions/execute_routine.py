@@ -29,7 +29,7 @@ def run_callback(root: Path, context: Context, argv: CustomAction.RunArg, run: R
     if run.plan.category != "daily":
         return execute_batch(context, run, stopped)
     layouts = find_resource_root(root) / "layouts"
-    reader = Reader(layouts / "daily.json")
+    reader = Reader(layouts / "daily.json", windows_hd=bool(lease and lease.device.startswith("win32:")))
 
     def before_input() -> None:
         # The host may have stopped even if Maa did not accept post_stop.
