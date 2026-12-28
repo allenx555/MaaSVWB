@@ -51,7 +51,10 @@ public static class ProjectLocator
     internal static bool CanLocateBundledRuntime()
     {
         var root = FindProjectRoot(useEnvironment: false);
-        return SameDirectory(root, AppContext.BaseDirectory) && IsProjectRoot(root)
+        // A Windows TEMP path can contain 8.3 names. FindProjectRoot expands them
+        // through DirectoryInfo, while AppContext may keep the original spelling.
+        var application = new DirectoryInfo(AppContext.BaseDirectory).FullName;
+        return SameDirectory(root, application) && IsProjectRoot(root)
             && FindPython(root) == Path.Combine(root, "runtime", "MaaSVWB.Runner.exe");
     }
 
