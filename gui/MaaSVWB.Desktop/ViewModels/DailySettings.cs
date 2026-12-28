@@ -151,8 +151,9 @@ public sealed partial class DailyViewModel
         get => _exitAssistant;
         set { if (SetProperty(ref _exitAssistant, value)) EndOptionsChanged(); }
     }
-    public string CloseSummary => !CloseGame ? "运行结束后保留游戏" :
-        (OnlyNew ? "仅关闭新启动的高清版" : "全部成功后关闭游戏") +
+    public string CloseSummary => (!CloseGame ? "运行结束后保留游戏" :
+        OnlyNew ? "仅关闭新启动的高清版" : "全部成功后关闭游戏") +
+        (UseResolution && RestoreResolution ? " · 恢复分辨率" : "") +
         (CloseEmulator ? " · 关闭新启动的模拟器" : "") +
         (ExitAssistant ? " · 退出助手" : "");
     public string CloseHint => Android
@@ -210,8 +211,7 @@ public sealed partial class DailyViewModel
     }
 
     public string LaunchSummary => !AutoStart ? "手动进入游戏主页" :
-        $"{(StartEmulator ? $"MuMu 实例 {EmulatorIndex}" : LaunchMode.Title)} · {(UseResolution ? Resolution : "继续当前账号登录")}" +
-        (UseResolution && RestoreResolution ? " · 结束后恢复分辨率" : "");
+        $"{(StartEmulator ? $"MuMu 实例 {EmulatorIndex}" : LaunchMode.Title)} · {(UseResolution ? Resolution : "继续当前账号登录")}";
     public string LaunchHint => LaunchMode.Id switch
     {
         -1 => StartEmulator ? "优先复用已启动的实例，确认所选设备就绪后启动游戏。" : Emulator.Description,

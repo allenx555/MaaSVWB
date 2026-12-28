@@ -131,11 +131,7 @@
                     <ComboBox Grid.Column="1" ItemsSource="{Binding Resolutions}" SelectedItem="{Binding Resolution, Mode=TwoWay}"
                               IsEnabled="{Binding SpecifyResolution}" HorizontalAlignment="Stretch" AutomationProperties.Name="启动分辨率" />
                   </Grid>
-                  <StackPanel IsVisible="{Binding UseResolution}" Spacing="4">
-                    <TextBlock Classes="hint" Text="{Binding ResolutionHint}" />
-                    <CheckBox FontSize="13" Content="恢复分辨率" IsChecked="{Binding RestoreResolution, Mode=TwoWay}" />
-                    <TextBlock Classes="hint" Text="日常结束、停止或失败时恢复原尺寸。取消勾选可保留指定尺寸。" />
-                  </StackPanel>
+                  <TextBlock Classes="hint" IsVisible="{Binding UseResolution}" Text="{Binding ResolutionHint}" />
                   <TextBlock Classes="caption" TextWrapping="Wrap" IsVisible="{Binding Android}"
                              Text="选择高清版将载入独立的日常列表。定时计划仅在安卓端可用。" />
                   <StackPanel IsVisible="{Binding !Android}" Spacing="8">
@@ -270,6 +266,8 @@
                             IsEnabled="{Binding CloseGame}" IsChecked="{Binding OnlyNew, Mode=TwoWay}" />
                   <CheckBox FontSize="13" Content="仅关闭本轮启动的 MuMu 模拟器" IsVisible="{Binding StartEmulator}"
                             IsEnabled="{Binding CloseGame}" IsChecked="{Binding CloseEmulator, Mode=TwoWay}" />
+                  <CheckBox FontSize="13" Content="恢复分辨率" IsChecked="{Binding RestoreResolution, Mode=TwoWay}" />
+                  <TextBlock Classes="hint" Text="仅当本轮调整过分辨率时，才会在日常结束、停止或失败后恢复。无需勾选自动关闭游戏。" />
                   <CheckBox FontSize="13" Content="自动关闭 MaaSVWB" IsEnabled="{Binding CloseGame}"
                             IsChecked="{Binding ExitAssistant, Mode=TwoWay}" />
                   <TextBlock Classes="hint" Text="全部任务成功且确认游戏已关闭后，退出当前助手。定时计划不会关闭桌面助手。" />

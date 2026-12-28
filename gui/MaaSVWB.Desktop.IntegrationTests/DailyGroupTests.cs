@@ -120,7 +120,7 @@ internal static partial class Program
         DailyViewModel Open(bool hd = true) => new(_source, _ => Task.CompletedTask,
             new RelayCommand(() => { }), fixture.Root, windowsHd: hd, startup: startup);
         var view = Open();
-        Check(!view.AutoStart && view.SpecifyResolution && view.Resolution == "1920x1080" && view.RestoreResolution
+        Check(!view.AutoStart && view.SpecifyResolution && view.Resolution == "1920x1080" && view.RestoreResolution && !view.ExitAssistant
             && view.Snapshot() is { Resolution: null, RestoreResolution: false },
             "Manual HD connection must leave the window alone");
         view.MaxMatches = 4;
@@ -158,7 +158,8 @@ internal static partial class Program
         var legacy = new { Order = queue.Tasks, Queue = queue with { RestoreResolution = false, CloseGame = true } };
         File.WriteAllText(Path.Combine(fixture.Root, "windows", "daily-queue.json"),
             JsonSerializer.Serialize(legacy, DailyEvent.Json));
-        Check(Open().Snapshot() is { Resolution: "2560x1440", RestoreResolution: true, CloseGame: true },
+        var upgraded = Open();
+        Check(!upgraded.ExitAssistant && upgraded.Snapshot() is { Resolution: "2560x1440", RestoreResolution: true, CloseGame: true },
             "Existing HD lists did not receive the checked default");
         var android = Open(false);
         Check(!android.SpecifyResolution && android.Resolution == "1280x720"
@@ -176,7 +177,8 @@ internal static partial class Program
         view.SpecifyResolution = true;
         view.Resolution = "1600x900";
         view.CloseGame = true;
-        Check(view.RestoreResolution, "Android resize did not default to restoring the original display");
+        Check(view.RestoreResolution && !view.ExitAssistant && view.CloseSummary.Contains("恢复分辨率"),
+            "Closing the game must default to restoring the display and leaving the assistant open");
         view.ExitAssistant = true;
         view = Open();
         view.Start.Execute(null);
