@@ -349,6 +349,8 @@ class BattleRunnerTests(unittest.TestCase):
                 SimpleNamespace(
                     text="怨恨的栽培者", box=[803, 624, 45, 10]
                 ),
+                # A folded card border at the bottom of the title strip, from a 720p frame.
+                SimpleNamespace(text="2E05", box=[999, 610, 58, 17], score=0.395),
             ),
         )
         expanded = SimpleNamespace(

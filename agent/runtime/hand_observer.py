@@ -13,10 +13,14 @@ from .tracker_sight import TrackerSight
 
 
 def hand_is_expanded(texts: tuple[HandText, ...]) -> bool:
+    # A folded card can produce a faint OCR box just touching the title strip.
+    # Require a reliable read if the box's center is below that strip.
+    bottom = 610
     return any(
         len(normalize_card_name(t.text)) >= 2
         and not normalize_card_name(t.text).isdigit()
-        and 560 <= t.y <= 610 and t.height >= 14
+        and 560 <= t.y <= bottom and t.height >= 14
+        and (t.y + t.height // 2 <= bottom or t.confidence >= 0.8)
         for t in texts
     )
 
