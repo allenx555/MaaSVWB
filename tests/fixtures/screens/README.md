@@ -19,3 +19,16 @@
 没有本地 OCR 模型时仍通过这两份识别结果验证手牌状态，跳过需要模型的端到端识别。
 
 仍缺真实胜负与网络错误对照、10/10 换回合与动画遮挡、同费换位或折叠的连续帧，以及日常领取和异常弹窗的对照。
+
+## 回合切换的合成时序
+
+`tests/test_game_screens.py` 中的 `test_turn_sequence_requires_consecutive_frames` 复用
+`fight3`（己方）和 `fight6`（对手）的原始局部。两者不相邻，顺序、重复、缺帧和牌组均为合成。
+从 0 ms 起每步代表 500 ms，无真实等待。第 1～2 帧确认己方，第 3～7 帧依次为对手、缺帧、
+对手、己方、对手，均不能确认换边。第 8 帧对手才确认换边，第 9～11 帧己方只在第 10 帧增加一次回合。
+非空帧经过只读控制器、MaaBackend 截图和正式识别，再交给 TrackerRunner.tick。缺帧直接传入 None。
+测试禁止所有控制器输入，不读写账号记录，不验证真实动画时长、出牌或结算。
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p test_game_screens.py -k turn_sequence -v
+```

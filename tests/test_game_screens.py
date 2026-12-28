@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 from maa.controller import CustomController
@@ -29,8 +30,10 @@ from runtime.hand_observer import HandObserver, hand_is_expanded
 from runtime.paths import load_layout
 from runtime.puzzle_identity import PuzzleIdentity
 from runtime.session import create_tasker
+from runtime.tracker_runner import TrackerRunner
 from solution_engine.models import SolutionError
 from solution_engine.repository import SolutionRepository
+from test_deck_tracker import _make_catalog
 
 
 def screen(name: str) -> np.ndarray:
@@ -40,6 +43,7 @@ def screen(name: str) -> np.ndarray:
 
 class ReadOnlyController(CustomController):
     inputs = 0
+    frame_name = "fight3"
 
     def connect(self):
         return True
@@ -48,7 +52,7 @@ class ReadOnlyController(CustomController):
         return "offline"
 
     def screencap(self):
-        return screen("fight3")
+        return screen(self.frame_name)
 
     def reject(self, *args, **kwargs):
         self.inputs += 1
@@ -66,9 +70,9 @@ class GameScreenTests(unittest.TestCase):
                 texts = recognition_results_to_hand_texts(SimpleNamespace(**item) for item in results)
                 self.assertIs(hand_is_expanded(texts), expected)
 
-    @unittest.skipUnless((ROOT / "assets/resource/model/ocr/det.onnx").is_file(), "需本地 Maa OCR 模型")
-    def test_maa_recognition_on_original_regions(self):
-        check = self.check_regions
+    def run_probe(self, check):
+        if not (ROOT / "assets/resource/model/ocr/det.onnx").is_file():
+            self.skipTest("需本地 Maa OCR 模型")
 
         class Probe(CustomAction):
             completed = False
@@ -77,7 +81,7 @@ class GameScreenTests(unittest.TestCase):
             def run(self, context, argv):
                 # Propagate assertions across Maa's native callback boundary.
                 try:
-                    check(MaaBackend(context, load_layout(ROOT)))
+                    check(MaaBackend(context, load_layout(ROOT)), controller)
                 except Exception as error:
                     self.failure = error
                     return False
@@ -96,6 +100,37 @@ class GameScreenTests(unittest.TestCase):
                 raise probe.failure
             self.assertTrue(probe.completed)
             self.assertTrue(job.succeeded)
+
+    def test_turn_sequence_requires_consecutive_frames(self):
+        # Non-adjacent original ROIs, synthetic order at the observer's 500 ms cadence.
+        # None simulates a failed capture at the tick boundary, never a cached image.
+        sequence = [
+            ("fight3", "waiting", 1), ("fight3", "playing", 1),
+            ("fight6", "playing", 1), (None, "playing", 1),
+            ("fight6", "playing", 1), ("fight3", "playing", 1),
+            ("fight6", "playing", 1), ("fight6", "opponent", 1),
+            ("fight3", "opponent", 1), ("fight3", "playing", 2),
+            ("fight3", "playing", 2),
+        ]
+
+        def replay(backend: MaaBackend, controller: ReadOnlyController):
+            # A synthetic deck satisfies the parser. Only phase and turn are under test.
+            runner = TrackerRunner(backend, _make_catalog(("alpha", "aaa")), "2.5." + ".".join(["aaa"] * 40))
+            with patch("runtime.tracker_session.emit_deck_update"):
+                for i, (name, phase, turn) in enumerate(sequence):
+                    frame = None
+                    if name is not None:
+                        controller.frame_name = name
+                        frame = backend.capture_frame()
+                        self.assertIsNotNone(frame)
+                    runner.tick(frame)
+                    self.assertEqual((runner.phase, runner.session.turn), (phase, turn),
+                                     f"frame {i + 1} at {i * 500}ms: {name}")
+
+        self.run_probe(replay)
+
+    def test_maa_recognition_on_original_regions(self):
+        self.run_probe(lambda backend, _: self.check_regions(backend))
 
     def check_regions(self, backend: MaaBackend):
         mine, theirs = screen("fight3"), screen("fight6")
