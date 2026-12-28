@@ -19,19 +19,6 @@
     <Style Selector="TextBlock.verified">
       <Setter Property="Foreground" Value="{DynamicResource SvAccentStrongBrush}" />
     </Style>
-    <Style Selector="ListBoxItem">
-      <Setter Property="Padding" Value="10,5" />
-      <Setter Property="CornerRadius" Value="5" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
-      <Setter Property="FontSize" Value="12" />
-      <Setter Property="FontWeight" Value="Medium" />
-      <Setter Property="Foreground" Value="{DynamicResource SvMutedBrush}" />
-    </Style>
-    <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource SvAccentBrush}" />
-      <Setter Property="Foreground" Value="{DynamicResource SvOnAccentBrush}" />
-    </Style>
     <Style Selector="ComboBox">
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="FontSize" Value="12" />
@@ -92,23 +79,15 @@
                   Data="M1,1.5 H11 V8.5 H1 Z M6,8.5 V10.5 M4,10.5 H8" />
             <TextBlock Classes="caption" Text="控制器" VerticalAlignment="Center" />
           </StackPanel>
-          <ListBox Grid.Column="1" HorizontalAlignment="Right" Background="{DynamicResource SvWindowBrush}" CornerRadius="7"
-                   BorderThickness="0" Padding="2" IsEnabled="{Binding CanChangePlatform}"
-                   ItemsSource="{Binding Platforms}" SelectedIndex="{Binding PlatformIndex, Mode=TwoWay}"
-                   ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
-                   AutomationProperties.Name="控制器">
-            <ListBox.ItemsPanel>
-              <ItemsPanelTemplate>
-                <StackPanel Orientation="Horizontal" Spacing="2" />
-              </ItemsPanelTemplate>
-            </ListBox.ItemsPanel>
-          </ListBox>
+          <ComboBox Grid.Column="1" IsEnabled="{Binding CanChangePlatform}"
+                    ItemsSource="{Binding Platforms}" SelectedIndex="{Binding PlatformIndex, Mode=TwoWay}"
+                    AutomationProperties.Name="控制器" />
         </Grid>
         <Grid ColumnDefinitions="*,32,32" ColumnSpacing="6" IsEnabled="{Binding !IsBusy}">
           <ComboBox IsVisible="{Binding !WindowsHd}" PlaceholderText="选择安卓设备" ItemsSource="{Binding Devices}"
                     SelectedItem="{Binding SelectedDevice, Mode=TwoWay}" AutomationProperties.Name="安卓设备" />
-          <ComboBox IsVisible="{Binding WindowsHd}" PlaceholderText="选择高清版游戏窗口" ItemsSource="{Binding Windows}"
-                    SelectedItem="{Binding SelectedWindow, Mode=TwoWay}" AutomationProperties.Name="高清版游戏窗口">
+          <ComboBox IsVisible="{Binding WindowsHd}" PlaceholderText="选择游戏窗口" ItemsSource="{Binding Windows}"
+                    SelectedItem="{Binding SelectedWindow, Mode=TwoWay}" AutomationProperties.Name="游戏窗口">
             <ComboBox.SelectionBoxItemTemplate>
               <DataTemplate>
                 <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding}" />

@@ -91,9 +91,9 @@ public static class WindowsHdAdmin
         return (root, runner);
     }
 
-    public static StreamWriter CreateLaunchLog(string root)
+    public static StreamWriter CreateLaunchLog(string root, bool steam = false)
     {
-        var folder = Directory.CreateDirectory(Path.Combine(root, "debug", "windows"));
+        var folder = Directory.CreateDirectory(Path.Combine(root, "debug", steam ? "steam" : "windows"));
         var path = Path.Combine(folder.FullName, $"startup-{DateTime.Now:yyyyMMdd-HHmmssfff}-{Environment.ProcessId}.log");
         return new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
             { AutoFlush = true };

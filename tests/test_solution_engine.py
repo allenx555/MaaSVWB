@@ -36,6 +36,8 @@ class FakeBackend:
         self.calls.append(("tap", x, y))
         return True
 
+    open_card_details = tap
+
     def swipe(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int) -> bool:
         self.calls.append(("swipe", x1, y1, x2, y2, duration_ms))
         return True

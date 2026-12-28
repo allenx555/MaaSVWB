@@ -167,7 +167,7 @@ internal static partial class Program
         Check(result == 0 && data.GetProperty("android_mumu_cli").GetString() == cli
             && data.GetProperty("android_mumu_index").GetInt32() == 3 && data.GetProperty("emulator_timeout").GetInt32() == 90
             && data.GetProperty("close_emulator").GetBoolean() && data.GetProperty("recovery_attempts").GetInt32() == 0
-            && data.GetProperty("finish").GetString() == "stay" && data.GetProperty("mumu_index").ValueKind == JsonValueKind.Null,
+            && data.GetProperty("finish").GetString() == "stay" && !data.TryGetProperty("mumu_index", out _),
             "Desktop to Python routing confused Android and HD MuMu");
     }
 }

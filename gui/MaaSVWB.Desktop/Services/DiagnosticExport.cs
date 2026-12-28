@@ -4,7 +4,7 @@ using System.Text;
 namespace MaaSVWB.Desktop.Services;
 
 public sealed record DiagnosticExport(string? ProjectRoot, bool Android, DateTimeOffset Started,
-    DateTimeOffset Finished, string Text, DateTimeOffset? ProbeSaved = null)
+    DateTimeOffset Finished, string Text, DateTimeOffset? ProbeSaved = null, bool Steam = false)
 {
     public string WriteZip(Stream output)
     {
@@ -45,7 +45,7 @@ public sealed record DiagnosticExport(string? ProjectRoot, bool Android, DateTim
         if (drawings == 0)
             summary += "此时段未找到识别调试图。可在设置中开启「保存识别调试图」后重新运行。";
         if (skipped > 0) summary += "部分图片无效或无法读取，已跳过。";
-        WriteText("说明.txt", $"{(Android ? "安卓模拟器" : "Windows 高清版")}\n" +
+        WriteText("说明.txt", $"{(Android ? "国服-安卓（后台）" : Steam ? "国际服-Steam（前台）" : "国服-高清客户端（前台）")}\n" +
             $"{Started.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz} – {Finished.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}\n" +
             $"{summary}\n按文件修改时间筛选，同期其他任务的图片也可能入选。日志与截图可能含账号信息，请检查后再分享。");
         return summary;
@@ -57,7 +57,7 @@ public sealed record DiagnosticExport(string? ProjectRoot, bool Android, DateTim
             || Started == default || Finished <= Started) yield break;
         var debug = Path.Combine(ProjectRoot, "debug");
         // The HD runner calls Toolkit.init_option with debug/windows as its project root.
-        var platform = Android ? debug : Path.Combine(debug, "windows");
+        var platform = Android ? debug : Path.Combine(debug, Steam ? "steam" : "windows");
         var framework = Android ? platform : Path.Combine(platform, "debug");
         var options = new EnumerationOptions
         {

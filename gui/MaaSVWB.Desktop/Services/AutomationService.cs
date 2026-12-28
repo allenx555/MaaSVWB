@@ -20,10 +20,10 @@ public sealed record WindowsStartup(string Route, string Entry = "", string Inst
 {
     public void AddArguments(ICollection<string> args)
     {
-        if (Route is not ("running" or "launcher" or "entry" or "mumu" or "sevo"))
-            throw new ArgumentException("高清版启动方式无效。");
-        if (Route == "sevo" && (Foreground || Instance != ""))
-            throw new ArgumentException("SEVO 独立启动不能指定前台鼠标或 MuMu 实例。");
+        if (Route is not ("running" or "launcher" or "steam") || Entry != "" || Instance != "")
+            throw new ArgumentException("不支持该 Windows 启动方式。");
+        if (Route == "steam" && (Foreground || LoginPlatform != "current"))
+            throw new ArgumentException("Steam 不使用国服启动器和登录平台。");
         args.Add("--windows-start");
         args.Add(Route);
         if (LoginPlatform is not ("current" or "android" or "ios"))
@@ -32,27 +32,6 @@ public sealed record WindowsStartup(string Route, string Entry = "", string Inst
         {
             args.Add("--windows-login-platform");
             args.Add(LoginPlatform);
-        }
-        if (Route == "mumu" && string.IsNullOrWhiteSpace(Entry) != string.IsNullOrWhiteSpace(Instance))
-            throw new ArgumentException("请同时填写 MuMu 程序路径和实例编号，或清空两项以自动检测。");
-        var manualMuMu = Route == "mumu" && !string.IsNullOrWhiteSpace(Entry);
-        if (Route is "entry" or "sevo" || manualMuMu)
-        {
-            if (string.IsNullOrWhiteSpace(Entry) || !Path.IsPathFullyQualified(Entry) || Entry.StartsWith(@"\\"))
-                throw new ArgumentException("请在设置中指定启动入口的完整路径。");
-            if (Route == "mumu" && !string.Equals(Path.GetFileName(Entry), "mumu-cli.exe", StringComparison.OrdinalIgnoreCase))
-                throw new ArgumentException("请选择 MuMu 安装目录下的 mumu-cli.exe。");
-            if (Route == "sevo" && !string.Equals(Path.GetFileName(Entry), "sevo.exe", StringComparison.OrdinalIgnoreCase))
-                throw new ArgumentException("请选择 SEVO 安装目录下的 sevo.exe。");
-            args.Add("--windows-entry");
-            args.Add(Entry);
-        }
-        if (manualMuMu)
-        {
-            if (!int.TryParse(Instance, out var index) || index < 0)
-                throw new ArgumentException("请在设置中明确指定 MuMu 实例编号。");
-            args.Add("--mumu-index");
-            args.Add(index.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
         if (Route == "running") return;
         if (Foreground) args.Add("--launcher-foreground");
@@ -98,10 +77,11 @@ public sealed class AutomationService : IDisposable
     public event EventHandler<TrackerSnapshot>? TrackerUpdated;
 
     public async Task<IReadOnlyList<GameWindow>> FindWindowsAsync(
-        (string Root, string Runner) runtime, Action<string> onOutput, CancellationToken cancellationToken)
+        (string Root, string Runner) runtime, Action<string> onOutput, CancellationToken cancellationToken,
+        bool steam = false)
     {
         var found = new List<GameWindow>();
-        var code = await RunAsync(runtime, new(WindowsHd: true), new AutomationRequest.ListWindows(),
+        var code = await RunAsync(runtime, new(WindowsHd: true, Steam: steam), new AutomationRequest.ListWindows(),
             onOutput, cancellationToken: cancellationToken, onWindow: found.Add);
         cancellationToken.ThrowIfCancellationRequested();
         if (WasStopped) throw new OperationCanceledException();
@@ -119,7 +99,7 @@ public sealed class AutomationService : IDisposable
         Action<DailyEvent>? onDaily = null,
         Action<GameWindow>? onWindow = null,
         Action<string>? onProbe = null,
-        CardResourcePack? trackerPack = null)
+        CardResourcePack? trackerPack = null, Action<HdrCheck>? onHdr = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var (projectRoot, pythonPath) = runtime;
@@ -179,7 +159,7 @@ public sealed class AutomationService : IDisposable
             if (args.Data is not null)
             {
                 var formatted = FormatOutputLine(args.Data, out var snapshot, daily ? onDaily : null, onWindow, onProbe,
-                    (request as AutomationRequest.SelfCheck)?.Passed);
+                    (request as AutomationRequest.SelfCheck)?.Passed, onHdr);
                 if (snapshot is not null)
                 {
                     TrackerUpdated?.Invoke(this, snapshot);
@@ -320,7 +300,8 @@ public sealed class AutomationService : IDisposable
     }
 
     private static string? FormatOutputLine(string line, out TrackerSnapshot? snapshot,
-        Action<DailyEvent>? onDaily, Action<GameWindow>? onWindow, Action<string>? onProbe, Action<string>? onChecked)
+        Action<DailyEvent>? onDaily, Action<GameWindow>? onWindow, Action<string>? onProbe, Action<string>? onChecked,
+        Action<HdrCheck>? onHdr)
     {
         snapshot = null;
         const string prefix = "@maasvwb-event ";
@@ -335,6 +316,12 @@ public sealed class AutomationService : IDisposable
             if (root.TryGetProperty("event", out var eventProp))
             {
                 var eventType = eventProp.GetString();
+                if (eventType == "windows_hdr" && root.TryGetProperty("state", out var hdr))
+                    onHdr?.Invoke(hdr.GetString() switch
+                    {
+                        "enabled" => HdrCheck.Enabled, "auto_off" => HdrCheck.AutoOff,
+                        "display_off" => HdrCheck.DisplayOff, _ => HdrCheck.Unknown
+                    });
                 if (eventType == "self_check" && onChecked is not null
                     && root.TryGetProperty("state", out var state) && state.GetString() == "succeeded"
                     && root.TryGetProperty("role", out var role) && role.GetString() == "runner"

@@ -61,6 +61,8 @@ class Journal:
                 schedule_id TEXT, scheduled_for TEXT, run_id TEXT,
                 PRIMARY KEY(schedule_id, scheduled_for));
         """)
+        # Only the two NetEase clients share account identities and legacy imports.
+        self.region = "global" if folder.name.lower() == "steam" else "cn"
         self._account_root = folder.parent if folder.name.lower() == "windows" else folder
         self._accounts: sqlite3.Connection | None = None
         self._account_lock: sqlite3.Connection | None = None
@@ -111,7 +113,7 @@ class Journal:
             raise Blocked("已有操作记录或待核对结果，未补跑")
         account = self._retry_account or self.account
         if account:
-            scope = f"cn/{account}/{self.day}"
+            scope = f"{self.region}/{account}/{self.day}"
             operations = self._operations(scope)
             if "pending" in operations.values() or self._pending_match(scope):
                 raise Blocked("已有操作记录或待核对结果，未补跑")
@@ -127,11 +129,11 @@ class Journal:
     def bind(self, account: str) -> None:
         self._check_account(account)
         if not self.account and not self._retry_account:
-            scope = f"cn/{account}/{self.day}"
+            scope = f"{self.region}/{account}/{self.day}"
             first = date.fromisoformat(self.day) - timedelta(days=6)
             if self.accounts.execute("""SELECT 1 FROM import_conflicts WHERE scope=? OR
                     (name='park_guild_emote' AND scope BETWEEN ? AND ?) LIMIT 1""",
-                    (scope, f"cn/{account}/{first}", scope)).fetchone():
+                    (scope, f"{self.region}/{account}/{first}", scope)).fetchone():
                 raise Blocked("旧版账号记录冲突，请先核对两端日常记录")
             self._other_matches = self._completed_elsewhere(scope)
             with self.db:
@@ -149,7 +151,7 @@ class Journal:
         self._check_account(account)
         if self._account_lock is not None:
             return
-        path = self._account_root / f"account-{digest('cn/' + account)}.lock"
+        path = self._account_root / f"account-{digest(self.region + '/' + account)}.lock"
         lock = sqlite3.connect(path, timeout=0, check_same_thread=False)
         try:
             lock.execute("BEGIN EXCLUSIVE")
@@ -187,7 +189,7 @@ class Journal:
     def scope(self) -> str:
         if not self.account:
             raise Blocked("账号尚未核对")
-        return f"cn/{self.account}/{self.day}"
+        return f"{self.region}/{self.account}/{self.day}"
 
     def operations(self) -> dict[str, str]:
         return self._operations(self.scope)
@@ -201,7 +203,7 @@ class Journal:
         first = today - timedelta(days=6)
         row = self.accounts.execute("""SELECT scope,state,evidence FROM operations
             WHERE scope BETWEEN ? AND ? AND name='park_guild_emote'
-            ORDER BY scope DESC LIMIT 1""", (f"cn/{self.account}/{first}", self.scope)).fetchone()
+            ORDER BY scope DESC LIMIT 1""", (f"{self.region}/{self.account}/{first}", self.scope)).fetchone()
         if not row:
             return None
         scope, state, raw = row
@@ -222,7 +224,7 @@ class Journal:
         # only requests a read. Recovery checks the bound account and evidence.
         pending = self.accounts.execute("""SELECT o.name FROM operations o
             WHERE o.state='pending' AND o.name IN ('free_pack','park_key','gift_box','free_pass')
-            AND o.scope LIKE ?""", (f"cn/%/{self.day}",))
+            AND o.scope LIKE ?""", (f"{self.region}/%/{self.day}",))
         return any(("daily_free_pack" if name == "free_pack" else name) in self.plan.tasks
                    for name, in pending)
 

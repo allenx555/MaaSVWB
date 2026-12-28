@@ -152,6 +152,8 @@ class _EvolutionBackend:
         self.taps.append((x, y))
         return True
 
+    open_card_details = tap
+
     def tap_recognition(
         self, pipeline_node: str, timeout_ms: int, interval_ms: int = 250
     ) -> bool:

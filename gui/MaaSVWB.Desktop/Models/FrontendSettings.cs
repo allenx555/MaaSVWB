@@ -15,6 +15,10 @@ public sealed class FrontendSettings
     public string DeviceSerial { get; set; } = string.Empty;
 
     public bool WindowsHd { get; set; }
+    public bool Steam { get; set; }
+    public bool SteamAutoStart { get; set; }
+    public bool SteamRestart { get; set; }
+    public bool SteamClose { get; set; }
     public int WindowsStartupIndex { get; set; }
     public string WindowsLoginPlatform { get; set; } = "current";
     public string WindowsEntry { get; set; } = string.Empty;
@@ -30,4 +34,5 @@ public sealed class FrontendSettings
     public int DungeonBattleCount { get; set; } = 1;
 
     public string TrackerDeckCode { get; set; } = string.Empty;
+    public string SteamTrackerDeckCode { get; set; } = string.Empty;
 }

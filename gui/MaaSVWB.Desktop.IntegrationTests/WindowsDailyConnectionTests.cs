@@ -15,7 +15,7 @@ internal static partial class Program
         {
             SynchronizationContext.SetSynchronizationContext(new AvaloniaSynchronizationContext());
             foreach (var mode in new[] { "windows-single", "windows-cold", "windows-many", "windows-stop",
-                "windows-manual", "windows-stop-after", "windows-unverified" })
+                "windows-manual", "windows-stop-after", "windows-unverified", "windows-steam-hdr" })
                 Run(mode);
         }
         finally
@@ -36,7 +36,8 @@ internal static partial class Program
             SettingsStore.Save(new FrontendSettings
             {
                 ProjectRoot = fixture.Root, PythonPath = _python, AdbPath = Path.Combine(fixture.Root, "unused.exe"),
-                WindowsHd = true, WindowsStartupIndex = mode == "windows-manual" ? 0 : 2, WindowsLoginPlatform = "ios"
+                WindowsHd = mode != "windows-steam-hdr", Steam = mode == "windows-steam-hdr",
+                WindowsStartupIndex = mode == "windows-manual" ? 0 : 2, WindowsLoginPlatform = "ios"
             });
             using var model = new MainWindowViewModel(launchOnOpen: true);
             Check(model.ProjectRoot == fixture.Root && model.PythonPath == _python && model.WindowsHd &&
@@ -55,6 +56,23 @@ internal static partial class Program
             }
 
             var window = new GameWindow(0x12345, 234);
+            if (mode == "windows-steam-hdr")
+            {
+                Check(model.Steam && model.Daily.Steam && !model.NetEaseHd && !model.Daily.HasSelection
+                    && model.Startup.ForDaily() is null, "Steam did not restore its own client policy");
+                model.Windows.Add(window);
+                model.SelectedWindow = window;
+                var probe = model.TestConnectionCommand.ExecuteAsync(null);
+                PumpUntil(() => probe.IsCompleted);
+                probe.GetAwaiter().GetResult();
+                Dispatcher.UIThread.RunJobs();
+                Check(!model.ConnectionVerified && !model.IsBusy && model.Activity.LastHdr == HdrCheck.Enabled
+                    && model.Activity.LastRequest == ("probe", "blocked") && model.StatusText.Contains("关闭游戏的自动 HDR")
+                    && model.LogText.Contains("[警告]") && model.LogText.Contains("已停止任务"),
+                    $"Steam HDR did not block the connection: {model.StatusText} {model.LogText}");
+                Check(SettingsStore.Load().Steam && !SettingsStore.Load().WindowsHd, "Probe changed the Steam selection");
+                return;
+            }
             if (mode == "windows-manual")
             {
                 // The only client reopened before Start and will disappear again before the last refresh.

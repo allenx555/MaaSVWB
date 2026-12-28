@@ -98,6 +98,8 @@ class Catalog:
 
     def manual_defaults(self, platform: str) -> list[str]:
         """Only used when a manual run or replay omits its task list."""
+        if platform == "steam":
+            return ["scan_missions"]
         return list(self.defaults) if platform == "android" else ["login_rewards", "free_pass"]
 
     def queue(self, raw: dict, *, platform: str = "android") -> Plan:
@@ -109,7 +111,7 @@ class Catalog:
         size = options.pop("resolution", None)
         close = options.pop("close_game", False)
         restore = options.pop("restore_resolution", False)
-        sizes = WINDOWS_RESOLUTIONS if platform == "windows" else RESOLUTIONS
+        sizes = WINDOWS_RESOLUTIONS if platform in ("windows", "steam") else RESOLUTIONS
         if ((size is not None and size not in sizes) or type(close) is not bool or type(restore) is not bool
                 or (restore and size is None)):
             raise ValueError("日常分辨率或关闭选项无效")

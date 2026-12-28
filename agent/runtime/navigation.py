@@ -62,9 +62,10 @@ class _DailyActions:
 
 
 class LiveScreen(_DailyActions):
-    def __init__(self, backend: MaaBackend, reader: Reader):
+    def __init__(self, backend: MaaBackend, reader: Reader, *, steam_account: Callable[[], str] | None = None):
         self.backend = backend
         self.reader = reader
+        self.steam_account = steam_account
         self.frame = 0
 
     def read(self) -> Screen:
@@ -89,14 +90,17 @@ class LiveScreen(_DailyActions):
         nav_lit = any(lit(k) for k in ("nav_home", "nav_shop", "nav_solo", "nav_park"))
         cues = visual_cues(image, self.reader, words)
         screen = self.reader.read(words, self.frame, captured, nav_lit, active, cues)
-        account = self._windows_account(image, words, screen.account) if self.reader.windows_hd else screen.account
+        if self.reader.steam:
+            if self.steam_account is None or not (account := self.steam_account()):
+                raise Blocked("缺少有效的 Steam 登录会话，停止输入。")
+        else:
+            account = self._windows_account(image, words, screen.account) if self.reader.windows_hd else screen.account
         if screen.page == "unknown" and account and nav_lit and lit("nav_solo"):
             confirmed = self._confirm_computer_label(image, words)
             if confirmed:
                 screen = self.reader.read([*words, confirmed], self.frame, captured, nav_lit, active, cues)
         if self.reader.windows_hd:
-            # The HD client prints a small ID at the top right. Full-frame OCR
-            # often drops the ID prefix. Never bind an unlabelled number.
+            # Use validated session evidence, never a number found in full-frame OCR.
             return replace(screen, account=account)
         if not screen.account and (screen.page.startswith("park") or screen.page in {
                 "gift_box", "free_pass", "reward_receipt"}):

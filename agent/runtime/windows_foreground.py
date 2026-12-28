@@ -12,6 +12,7 @@ import numpy as np
 
 from routine.device import Blocked
 from runtime import windows_hd as hd
+from runtime import windows_hdr
 from runtime.session import matches_input_area
 from runtime.windows_launcher import check_stop, focus_window, pause, unobstructed
 from runtime.windows_resolution import check_client_size
@@ -27,8 +28,8 @@ def restore_game(window: hd.GameWindow, stopped: Callable[[], bool]) -> None:
     hwnd = wintypes.HWND(window.hwnd)
     if not user.IsIconic(hwnd):
         return
-    if hd.choose_window(window.hwnd, window.pid) != window or not hd.input_allowed(window):
-        raise Blocked("未能核对最小化的高清版游戏窗口。")
+    if hd.choose_window(window.hwnd, window.pid, steam=window.steam) != window or not hd.input_allowed(window):
+        raise Blocked("未能核对最小化的游戏窗口。")
     check_stop(stopped)
     user.ShowWindowAsync(hwnd, 9)  # SW_RESTORE
     for _ in range(30):
@@ -36,7 +37,7 @@ def restore_game(window: hd.GameWindow, stopped: Callable[[], bool]) -> None:
         if not user.IsIconic(hwnd):
             hd.check_window(window)
             return
-    raise Blocked("未能还原高清版游戏窗口。")
+    raise Blocked("未能还原游戏窗口。")
 
 
 def _raise_window(hwnd: wintypes.HWND) -> None:
@@ -72,25 +73,26 @@ class GameMouse:
         self.window = window
         self.stopped = stopped
         self.controller = controller
+        self.steam_account: Callable[[], str] | None = None
         self._lock = Lock()
         self._needs_review = False
         self.size = controller.resolution
         self.frame = controller.cached_image
         if self.frame is None or self.frame.shape[:2] != (720, 1280):
-            raise Blocked("高清版前台鼠标需要 16:9 游戏画面。")
+            raise Blocked("前台鼠标需要 16:9 游戏画面。")
 
     def _verify_target(self) -> None:
         check_stop(self.stopped)
-        if (hd.choose_window(self.window.hwnd, self.window.pid) != self.window
+        if (hd.choose_window(self.window.hwnd, self.window.pid, steam=self.window.steam) != self.window
                 or not hd.input_allowed(self.window)):
-            raise Blocked("无法确认高清版游戏窗口或操作权限。")
+            raise Blocked("无法确认游戏窗口或操作权限。")
         check_stop(self.stopped)
 
     def focus(self) -> None:
         self._verify_target()
         user = ctypes.windll.user32
         hwnd = wintypes.HWND(self.window.hwnd)
-        if user.IsIconic(hwnd) and not hd.login_window(self.window):
+        if not self.window.steam and user.IsIconic(hwnd) and not hd.login_window(self.window):
             restore_game(self.window, self.stopped)
         for attempt in range(40):
             check_stop(self.stopped)
@@ -98,29 +100,31 @@ class GameMouse:
                 return  # The separate MPAY dialog must be handled first.
             hd.check_window(self.window)
             if not user.IsWindowVisible(hwnd) or not user.IsWindowEnabled(hwnd):
-                raise Blocked("高清版游戏窗口不可见或暂时无法操作。")
+                raise Blocked("游戏窗口不可见或暂时无法操作。")
             if user.GetForegroundWindow() == self.window.hwnd:
                 return
-            if attempt in (0, 20):  # Retry normal activation after five seconds.
-                if attempt:
-                    self._verify_target()
-                user.SetWindowPos(hwnd, None, 0, 0, 0, 0, _Z_ORDER_ONLY)
-                check_stop(self.stopped)
+            if attempt == 0 or (attempt == 20 and not self.window.steam):
+                if not self.window.steam:
+                    if attempt:
+                        self._verify_target()
+                    user.SetWindowPos(hwnd, None, 0, 0, 0, 0, _Z_ORDER_ONLY)
+                    check_stop(self.stopped)
                 user.SetForegroundWindow(hwnd)
-            elif attempt == 1:
+            elif attempt == 1 and not self.window.steam:
                 _raise_window(hwnd)
                 check_stop(self.stopped)
                 user.SetForegroundWindow(hwnd)
             elif attempt == 2:
                 focus_window(self.window)
             pause(0.25, self.stopped)
-        raise Blocked("高清版游戏未取得前台，未发送鼠标操作。")
+        raise Blocked("游戏未取得前台，未发送鼠标操作。")
 
     def recover(self) -> bool:
         """At startup the caller can discard the old OCR pair and read the scene again."""
         check_stop(self.stopped)
         user = ctypes.windll.user32
-        if user.GetForegroundWindow() == self.window.hwnd and not user.IsIconic(wintypes.HWND(self.window.hwnd)):
+        if self.window.steam or (user.GetForegroundWindow() == self.window.hwnd
+                                 and not user.IsIconic(wintypes.HWND(self.window.hwnd))):
             return False
         if hd.login_window(self.window):
             return False
@@ -136,7 +140,7 @@ class GameMouse:
         hwnd = wintypes.HWND(self.window.hwnd)
         if (user.GetForegroundWindow() != self.window.hwnd or not user.IsWindowVisible(hwnd)
                 or not user.IsWindowEnabled(hwnd) or hd.login_window(self.window)):
-            raise Blocked("高清版游戏已失去前台或不可用，已停止鼠标操作。")
+            raise Blocked("游戏已失去前台或不可用，已停止鼠标操作。")
 
     def _visible(self, points: tuple[tuple[int, int], ...]) -> bool:
         if len(points) == 2:
@@ -162,6 +166,7 @@ class GameMouse:
             raise Blocked("高清版恢复前台后画面或操作目标已变化，未发送鼠标操作。")
         self._check_active()
         check_client_size(self.window, self.size)
+        windows_hdr.require_sdr(self.window)
 
     def check(self, *points: tuple[int, int]) -> None:
         # The Runner polls while a custom action can be about to tap or drag.
@@ -171,9 +176,12 @@ class GameMouse:
             self._check_active()
             if not points:
                 return
+            if self.steam_account:
+                self.steam_account()
+            windows_hdr.require_sdr(self.window)
             check_client_size(self.window, self.size)
             visible = self._visible(points)
-            if not visible:
+            if not visible and not self.window.steam:
                 self._verify_target()
                 self._check_active()
                 _raise_window(wintypes.HWND(self.window.hwnd))
@@ -182,11 +190,11 @@ class GameMouse:
                 visible = self._visible(points)
                 self._needs_review = visible
             if not visible:
-                raise Blocked("高清版游戏鼠标目标被遮挡或不在屏幕内，已停止操作。")
+                raise Blocked("游戏鼠标目标被遮挡或不在屏幕内，已停止操作。")
             if self._needs_review:
                 self._review(points)
                 if not self._visible(points):
-                    raise Blocked("高清版游戏鼠标目标被遮挡或不在屏幕内，已停止操作。")
+                    raise Blocked("游戏鼠标目标被遮挡或不在屏幕内，已停止操作。")
                 if time.monotonic() - started > 4:
                     raise Blocked("恢复前台用时过长，操作画面已过期。")
                 self._needs_review = False

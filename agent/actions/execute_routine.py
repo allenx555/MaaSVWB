@@ -29,7 +29,8 @@ def run_callback(root: Path, context: Context, argv: CustomAction.RunArg, run: R
     if run.plan.category != "daily":
         return execute_batch(context, run, stopped)
     layouts = find_resource_root(root) / "layouts"
-    reader = Reader(layouts / "daily.json", windows_hd=bool(lease and lease.device.startswith("win32:")))
+    reader = Reader(layouts / "daily.json", windows_hd=bool(lease and lease.device.startswith("win32:")),
+                    steam=run.journal.region == "global")
 
     def before_input() -> None:
         # The host may have stopped even if Maa did not accept post_stop.
@@ -37,7 +38,8 @@ def run_callback(root: Path, context: Context, argv: CustomAction.RunArg, run: R
             raise NotSubmitted()
 
     backend = MaaBackend(context, reader.layout, checkpoint=before_input)
-    nav = Navigator(LiveScreen(backend, reader), reader, run.journal, run.plan, stopped)
+    screen = LiveScreen(backend, reader, steam_account=lease.steam_account if lease else None)
+    nav = Navigator(screen, reader, run.journal, run.plan, stopped)
     return execute_daily(run, nav)
 
 

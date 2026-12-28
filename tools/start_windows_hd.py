@@ -13,7 +13,7 @@ if __name__ == "__main__":
 
 import run_android as runner  # noqa: E402
 from routine.device import Blocked  # noqa: E402
-from runtime import windows_hd as hd, windows_launcher as launcher, windows_ready  # noqa: E402
+from runtime import windows_hd as hd, windows_hdr, windows_launcher as launcher, windows_ready  # noqa: E402
 
 
 def main() -> int:
@@ -21,14 +21,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--start-game", action="store_true", help="只启动到标题页，不在游戏中点击")
     methods = parser.add_mutually_exclusive_group()
-    methods.add_argument("--sevo", type=Path, metavar="PATH", help="用指定的 sevo.exe 独立启动")
     methods.add_argument("--launcher-foreground", action="store_true", help="改用核对前台遮挡后的鼠标点击")
     methods.add_argument("--invoke-only", action="store_true", help="只调用 UI Automation Invoke，禁用鼠标和消息回退")
     args = parser.parse_args()
-    if (args.launcher_foreground or args.invoke_only or args.sevo) and not args.start_game:
+    if (args.launcher_foreground or args.invoke_only) and not args.start_game:
         parser.error("指定启动方式需要 --start-game")
     if args.start_game:
-        config = launcher.Startup("sevo" if args.sevo else "launcher", args.sevo,
+        config = launcher.Startup("launcher",
                                   foreground=args.launcher_foreground, invoke_only=args.invoke_only)
         try:
             config.validate()
@@ -51,6 +50,7 @@ def main() -> int:
         print(f"官方启动器{hd.input_restriction(target)}")
         return 0
     print(f"已找到 {window.name}{hd.input_restriction(window)}")
+    windows_hdr.require_sdr(window, report=True)
     controller = windows_ready.connect_for_start(window, stopped)
     runner.save_screenshot(controller, save=False, windows=True)
     count, scene = runner.probe_windows_ocr(controller, window)

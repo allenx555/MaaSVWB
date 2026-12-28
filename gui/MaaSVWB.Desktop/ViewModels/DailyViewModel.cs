@@ -76,7 +76,7 @@ public sealed partial class DailyViewModel : ViewModelBase
 
     public DailyViewModel(string root, Func<DailyQueue, Task> start, RelayCommand stop,
         string? folder = null, bool windowsHd = false, Func<ScheduleTarget>? target = null,
-        WindowsStartupViewModel? startup = null, Action<bool>? switchPlatform = null, Action? saveStartup = null)
+        WindowsStartupViewModel? startup = null, Action<int>? switchPlatform = null, Action? saveStartup = null)
     {
         _start = start;
         Android = !windowsHd;
@@ -90,7 +90,7 @@ public sealed partial class DailyViewModel : ViewModelBase
         ConfigureClose = new RelayCommand(() => Configure(null, close: !CloseExpanded));
         SaveStartup = new RelayCommand(SaveLaunchSettings);
         var baseFolder = folder ?? Path.GetDirectoryName(SettingsStore.SettingsPath)!;
-        _folder = windowsHd ? Path.Combine(baseFolder, "windows") : baseFolder;
+        _folder = windowsHd ? Path.Combine(baseFolder, Steam ? "steam" : "windows") : baseFolder;
         Stop = stop;
         Start = new AsyncCommand(() => Begin(Snapshot()));
         try

@@ -32,7 +32,7 @@ RECONNECT = "网络连接中断"
 UNKNOWN = "尚未识别页面"
 
 
-def boot_scene(words: list[Word]) -> Scene | None:
+def boot_scene(words: list[Word], *, steam: bool = False) -> Scene | None:
     def unique(text: str, x1: int, y1: int, x2: int, y2: int) -> Point | None:
         matches = [w for w in words if w.text == text and w.score >= 0.65]
         if len(matches) != 1 or matches[0].score < 0.90:
@@ -41,6 +41,8 @@ def boot_scene(words: list[Word]) -> Scene | None:
         return (x, y) if x1 <= x <= x2 and y1 <= y <= y2 else None
 
     labels = [w.text for w in words if w.score >= 0.60]
+    if steam and any(re.search("账号关联|关联账号|数据继承|稍后设置", s) for s in labels):
+        return Scene(LOGIN)
     if any(re.search(r"账号登录|手机登录|验证码|扫码登录|重新登录|登录失效|实名认证|账号验证|安全验证|密码登录|其他设备登录|账号切换|退出账号|用户协议|隐私政策", s)
            or s in {"登录", "切换账号"} for s in labels):
         return Scene(LOGIN)
@@ -74,7 +76,16 @@ def boot_scene(words: list[Word]) -> Scene | None:
     button = unique("点击开始游戏", 460, 595, 820, 690)
     if not button:
         return None
-    if "扫一扫" in labels:
+    if steam:
+        # The Steam title page has data linking beside Menu. Never touch either button.
+        menu = unique("菜单", 90, 20, 130, 54)
+        # Seasonal artwork can wash out individual characters in the small ID label.
+        if not (unique("关联数据", 260, 20, 315, 54)
+                and (unique("点击显示ID", 1150, 630, 1255, 680) or unique("CRIWARE", 30, 630, 80, 680))):
+            return None
+        if any(re.search("用户中心|平台选择|扫一扫", s) for s in labels):
+            return Scene(BLOCKED)
+    elif "扫一扫" in labels:
         # Android inserts a row below the menu. Require all four aligned labels.
         menu = unique("菜单", 96, 26, 122, 50)
         if not menu:

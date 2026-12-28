@@ -70,6 +70,7 @@ class WindowsStartupTests(unittest.TestCase):
         lease.pointer_guard = mouse.check
         with (patch.object(hd.ctypes, "windll", create=True) as win,
               patch.object(hd, "check_window"), patch.object(hd, "login_window", return_value=None),
+              patch.object(foreground.windows_hdr, "require_sdr"),
               patch.object(hd, "choose_window", return_value=GAME), patch.object(hd, "input_allowed", return_value=True),
               patch.object(foreground, "check_client_size"), patch.object(foreground, "pause"),
               patch.object(foreground, "focus_window") as focus,
@@ -104,19 +105,20 @@ class WindowsStartupTests(unittest.TestCase):
 
     def test_platform_dialog_overrides_title_and_selects_only_the_requested_region(self):
         frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        reader = Mock(steam=False)
         panel = [Word("平台选择", .99, (639, 151)), Word("官网安卓区", .99, (444, 357)),
                  Word("官网iOS区", .99, (827, 357)), Word("本次登录:安卓平台", .97, (638, 417))]
         android = ready.Scene(ready.PLATFORM, (444, 357), page="官网安卓区")
         ios = ready.Scene(ready.PLATFORM, (827, 357), page="官网iOS区")
         for current, expected in (("安卓", android), ("iOS", ios)):
             words = TITLE + panel[:-1] + [Word(f"本次登录：{current}平台", .98, (640, 417))]
-            self.assertEqual(ready.classify(words, frame, Mock()), expected)
-            self.assertEqual(ready.classify(words, frame, Mock(), "android"), android)
-            self.assertEqual(ready.classify(words, frame, Mock(), "ios"), ios)
+            self.assertEqual(ready.classify(words, frame, reader), expected)
+            self.assertEqual(ready.classify(words, frame, reader, "android"), android)
+            self.assertEqual(ready.classify(words, frame, reader, "ios"), ios)
         for altered in (panel[:-1], panel[1:], panel + [panel[1]], panel + [Word("购买", 1, (620, 391))],
                         panel[:-1] + [Word("本次登录:安卓平台", .8, (638, 417))],
                         panel[:-1] + [Word("本次登录:安卓平台", .99, (300, 417))]):
-            self.assertIsNone(ready.classify(TITLE + altered, frame, Mock(), "android").button)
+            self.assertIsNone(ready.classify(TITLE + altered, frame, reader, "android").button)
         home = ready.Scene(ready.READY, page="home")
         with patch.object(ready, "pause"):
             tap = Mock()
@@ -248,50 +250,35 @@ class WindowsStartupTests(unittest.TestCase):
             with self.subTest(args=args), patch.object(sys, "argv", ["run", *args]), redirect_stderr(io.StringIO()):
                 self.assertRaises(SystemExit, runner.parse_args)
 
-    def test_title_routes_only_use_the_selected_entry_and_instance(self):
-        cli = Path.cwd() / "MuMu Player" / "mumu-cli.exe"
-        with patch.object(runner, "launch_windows_game", return_value=0) as start, \
-                patch.object(runner, "configure_utf8_stdio"):
-            for flags, config in (
-                ([], launcher.Startup("launcher")),
-                (["--windows-start", "launcher"], launcher.Startup("launcher")),
-                (["--windows-start", "mumu"], launcher.Startup("mumu")),
-                (["--windows-start", "mumu", "--windows-entry", str(cli), "--mumu-index", "4",
-                  "--launcher-foreground"], launcher.Startup("mumu", cli, 4, foreground=True)),
+    def test_only_official_or_steam_can_be_selected_for_launch(self):
+        with (patch.object(runner, "launch_windows_game", return_value=0) as start,
+              patch.object(runner, "configure_utf8_stdio")):
+            for platform, flags, config in (
+                ("windows", [], launcher.Startup("launcher")),
+                ("windows", ["--windows-start", "launcher"], launcher.Startup("launcher")),
+                ("windows", ["--launcher-foreground"], launcher.Startup("launcher", foreground=True)),
+                ("steam", [], launcher.Startup("steam")),
+                ("steam", ["--windows-start", "steam"], launcher.Startup("steam")),
             ):
-                argv = ["run", "--platform", "windows", "--task", "launch", "--execute", *flags]
-                with self.subTest(flags=flags), patch.object(sys, "argv", argv):
+                argv = ["run", "--platform", platform, "--task", "launch", "--execute", *flags]
+                with self.subTest(argv=argv), patch.object(sys, "argv", argv):
                     self.assertEqual(runner.main(), 0)
                     start.assert_called_once_with(config, None)
                     start.reset_mock()
 
-    def test_sevo_cli_is_opt_in_and_separate_from_official_launcher_options(self):
-        sevo = Path.cwd() / "sevo.exe"
-        choices = ["--windows-start", "sevo", "--windows-entry", str(sevo)]
-        launch = ["--platform", "windows", "--task", "launch", "--execute"]
-        daily = ["--platform", "windows", "--task", "daily", "--execute"]
-        for args in (launch, daily):
-            with patch.object(sys, "argv", ["run", *args, *choices]):
-                self.assertEqual(runner.parse_args().windows_start, "sevo")
-        for args in (launch[:-1] + choices, launch[2:] + choices, daily + choices[:2],
-                     launch + choices[:-1] + ["launcher.exe"], daily + choices + ["--launcher-foreground"],
-                     launch + choices + ["--mumu-index", "0"], launch + choices + ["--windows-restart"],
-                     launch + choices + ["--windows-close"], ["--platform", "windows", "--list-windows", *choices]):
-            with self.subTest(args=args), patch.object(sys, "argv", ["run", *args]), redirect_stderr(io.StringIO()):
-                self.assertRaises(SystemExit, runner.parse_args)
-        with patch.object(runner, "launch_windows_game", return_value=0) as start, \
-                patch.object(runner, "configure_utf8_stdio"), redirect_stderr(io.StringIO()):
-            with patch.object(sys, "argv", ["run", *launch, *choices]):
-                self.assertEqual(runner.main(), 0)
-                start.assert_called_once_with(launcher.Startup("sevo", sevo), None)
-            start.reset_mock()
-            for flags in ([], ["--start-game", "--invoke-only"], ["--start-game", "--launcher-foreground"]):
-                with patch.object(sys, "argv", ["tool", *flags, "--sevo", str(sevo)]):
-                    self.assertRaises(SystemExit, hd_tool.main)
+    def test_retired_windows_routes_are_inaccessible_from_both_clis(self):
+        with (patch.object(runner, "launch_windows_game") as start, redirect_stderr(io.StringIO()),
+              patch.object(runner, "configure_utf8_stdio")):
+            for task in ("launch", "daily"):
+                for flags in (["--windows-start", "mumu"], ["--windows-start", "entry"],
+                              ["--windows-start", "sevo"], ["--windows-entry", str(Path.cwd() / "sevo.exe")],
+                              ["--mumu-index", "0"]):
+                    argv = ["run", "--platform", "windows", "--task", task, "--execute", *flags]
+                    with self.subTest(argv=argv), patch.object(sys, "argv", argv):
+                        self.assertRaises(SystemExit, runner.parse_args)
+            with patch.object(sys, "argv", ["tool", "--start-game", "--sevo", str(Path.cwd() / "sevo.exe")]):
+                self.assertRaises(SystemExit, hd_tool.main)
             start.assert_not_called()
-            with patch.object(sys, "argv", ["tool", "--start-game", "--sevo", str(sevo)]):
-                self.assertEqual(hd_tool.main(), 0)
-                start.assert_called_once_with(launcher.Startup("sevo", sevo))
 
     def test_sevo_waits_for_unity_without_touching_the_official_launcher_or_mumu(self):
         with tempfile.TemporaryDirectory() as temp, ExitStack() as stack:
@@ -799,7 +786,7 @@ class WindowsStartupTests(unittest.TestCase):
 
     def test_probe_works_on_optimisation_and_wrong_resolution(self):
         image = np.zeros((720, 1280, 3), dtype=np.uint8)
-        reader = Mock()
+        reader = Mock(steam=False)
         self.assertEqual(ready.classify(TITLE, image, reader).name, ready.TITLE)
         self.assertEqual(ready.classify(TITLE, image[:, :1100], reader).name, ready.UNKNOWN)
         reader.read.assert_not_called()

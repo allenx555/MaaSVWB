@@ -10,7 +10,7 @@ internal static partial class Program
     {
         using var fixture = new Fixture("normal");
         DailyQueue? ran = null;
-        var switches = new List<bool>();
+        var switches = new List<int>();
         var startup = new WindowsStartupViewModel(new FrontendSettings());
         DailyViewModel Open(bool hd = false) => new(_source, queue => { ran = queue; return Task.CompletedTask; },
             new RelayCommand(() => { }), fixture.Root, windowsHd: hd, startup: startup, switchPlatform: switches.Add);
@@ -88,27 +88,30 @@ internal static partial class Program
         Check(empty.Snapshot().Tasks.SequenceEqual(kept) && !inactive.Enabled &&
             inactive.Options.Single(o => o.Selected).Task.Id == "park_spectate",
             "A legacy preset lost selected or inactive tasks");
-        again.LaunchMode = again.LaunchModes.Single(o => o.Id == 5);
-        Check(switches.SequenceEqual([true]) && startup.ForDaily()?.Route == "sevo",
-            "SEVO selection must use the HD controller");
+        Check(again.LaunchModes.Select(x => x.Title).SequenceEqual(
+            ["国服-安卓（后台）", "国服-高清客户端（前台）", "国际服-Steam（前台）"]), "Wrong client choices");
+        again.LaunchMode = again.LaunchModes[1];
         var hd = Open(true);
-        Check(ReferenceEquals(hd.LaunchModes, again.LaunchModes) && ReferenceEquals(hd.LaunchModes, hd.LaunchModes),
-            "Switching platforms must not rebind the source of the launch selector");
+        Check(ReferenceEquals(hd.LaunchModes, again.LaunchModes) && hd.LaunchMode == hd.LaunchModes[1],
+            "Platform switch rebound or changed the client selector");
+        hd.AutoStart = true;
+        Check(startup.ForDaily()?.Route == "launcher" && !hd.Snapshot().AutoStart, "HD route leaked Android flags");
         hd.AutoStart = false;
         Check(startup.ForDaily() is null && !hd.AutoStart, "Disabling HD startup still launched the game");
-        hd.AutoStart = true;
-        Check(startup.ForDaily()?.Route == "sevo", "Re-enabling startup changed the route");
-        foreach (var (id, route) in new[] { (2, "launcher"), (4, "mumu"), (5, "sevo") })
-        {
-            hd.LaunchMode = hd.LaunchModes.Single(o => o.Id == id);
-            Check(hd.AutoStart && !hd.Snapshot().AutoStart && startup.ForDaily()?.Route == route,
-                "HD launch mode leaked Android flags or selected the wrong client");
-        }
-        hd.LaunchMode = hd.LaunchModes.Single(o => o.Id == -1);
-        Check(switches.SequenceEqual([true, false]), "Emulator selection did not switch back to Android");
+        hd.LaunchMode = hd.LaunchModes[2];
+        var steam = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }),
+            fixture.Root, windowsHd: true, startup: new WindowsStartupViewModel(new FrontendSettings(), steam: true),
+            switchPlatform: switches.Add);
+        Check(steam.Steam && steam.LaunchMode == steam.LaunchModes[2] && !steam.HasSelection &&
+            steam.Snapshot().Tasks.Length == 0 && !steam.RestoredList, "Steam imported a CN daily queue");
+        steam.AutoStart = true;
+        Check(steam.Startup.ForDaily()?.Route == "steam" && !steam.Snapshot().AutoStart && startup.ForDaily() is null,
+            "Switching startup changed HD or Android");
+        steam.LaunchMode = steam.LaunchModes[0];
+        Check(switches.SequenceEqual([1, 2, 0]), "Wrong client switch order");
         var dedicated = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }),
             fixture.Root, windowsHd: true);
-        Check(dedicated.LaunchModes.All(o => o.Id != -1), "Dedicated HD windows must not switch to ADB");
+        Check(dedicated.LaunchModes.Single().Id == 1, "Dedicated HD switched clients");
         return Task.CompletedTask;
     }
 

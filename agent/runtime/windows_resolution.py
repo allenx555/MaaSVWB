@@ -31,7 +31,7 @@ def _check_stop(stopped: Stop) -> None:
 @contextmanager
 def _physical_pixels() -> Iterator[ctypes.WinDLL]:
     if sys.platform != "win32":
-        raise Blocked("仅 Windows 可调整高清版游戏窗口。")
+        raise Blocked("调整游戏窗口需要 Windows。")
     try:
         user = ctypes.WinDLL("user32")
         # Do not change the DPI mode of MaaFramework or other threads. A DPI
@@ -41,14 +41,14 @@ def _physical_pixels() -> Iterator[ctypes.WinDLL]:
         switch.restype = wintypes.HANDLE
         previous = switch(ctypes.c_void_p(-4))  # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
         if not previous:
-            raise Blocked("无法确认高清版客户区的实际像素尺寸。")
+            raise Blocked("无法确认游戏客户区的实际像素尺寸。")
         try:
             yield user
         finally:
             if not switch(previous):
                 logging.warning("未能恢复原线程的 DPI 感知模式。")
     except (OSError, AttributeError, ctypes.ArgumentError) as exc:
-        raise Blocked("无法读取或调整高清版窗口，请检查窗口状态和权限。") from exc
+        raise Blocked("无法读取或调整游戏窗口，请检查窗口状态和权限。") from exc
 
 
 @dataclass(frozen=True)
@@ -66,7 +66,7 @@ class _Geometry:
 def _client_size(user: ctypes.WinDLL, window: hd.GameWindow) -> Size:
     client = wintypes.RECT()
     if not user.GetClientRect(wintypes.HWND(window.hwnd), ctypes.byref(client)):
-        raise Blocked("无法读取高清版客户区尺寸。")
+        raise Blocked("无法读取游戏客户区尺寸。")
     return client.right - client.left, client.bottom - client.top
 
 
@@ -74,28 +74,28 @@ def check_client_size(window: hd.GameWindow, expected: Size) -> None:
     # Poll only the client rectangle, without enumerating windows on every tick.
     with _physical_pixels() as user:
         if _client_size(user, window) != expected:
-            raise Blocked("高清版客户区尺寸已变化，请重新连接。")
+            raise Blocked("游戏客户区尺寸已变化，请重新连接。")
 
 
 def _measure(user: ctypes.WinDLL, window: hd.GameWindow, stopped: Stop) -> _Geometry:
     _check_stop(stopped)
     try:
-        if hd.choose_window(window.hwnd, window.pid) != window or not hd.input_allowed(window):
-            raise Blocked("无法确认高清版窗口身份或操作权限。")
+        if hd.choose_window(window.hwnd, window.pid, steam=window.steam) != window or not hd.input_allowed(window):
+            raise Blocked("无法确认游戏窗口身份或操作权限。")
         hd.check_window(window)
     except RuntimeError as exc:
         raise Blocked(str(exc)) from exc
     hwnd = wintypes.HWND(window.hwnd)
     if not user.IsWindowVisible(hwnd) or not user.IsWindowEnabled(hwnd):
-        raise Blocked("高清版游戏窗口不可见或暂时无法操作。")
+        raise Blocked("游戏窗口不可见或暂时无法操作。")
     outer = wintypes.RECT()
     dpi = user.GetDpiForWindow(hwnd)
     if not dpi or not user.GetWindowRect(hwnd, ctypes.byref(outer)):
-        raise Blocked("无法读取高清版窗口和客户区尺寸。")
+        raise Blocked("无法读取游戏窗口和客户区尺寸。")
     width, height = _client_size(user, window)
     full = outer.right - outer.left, outer.bottom - outer.top
     if not (0 < width <= full[0] and 0 < height <= full[1]):
-        raise Blocked("高清版窗口尺寸异常，请等待游戏画面稳定。")
+        raise Blocked("游戏窗口尺寸异常，请等待游戏画面稳定。")
     _check_stop(stopped)
     return _Geometry((width, height), full, dpi)
 
@@ -105,25 +105,25 @@ def verify_input_area(window: hd.GameWindow, controller, stopped: Stop) -> Size:
     image = controller.cached_image
     size = controller.resolution
     if image is None or image.shape[:2] != (720, 1280) or not matches_input_area(image, size):
-        raise Blocked("无法确认高清版输入区域，请检查游戏比例和黑边。")
+        raise Blocked("无法确认游戏输入区域，请检查游戏比例和黑边。")
     with _physical_pixels() as user:
         if _measure(user, window, stopped).client != size:
-            raise Blocked("高清版客户区与截图尺寸不一致，未发送输入。")
+            raise Blocked("游戏客户区与截图尺寸不一致，未发送输入。")
     return size
 
 
 def _request(user: ctypes.WinDLL, window: hd.GameWindow, before: _Geometry, size: Size, stopped: Stop) -> None:
     hwnd = wintypes.HWND(window.hwnd)
     if _measure(user, window, stopped) != before:
-        raise Blocked("高清版窗口尺寸或缩放比例已变化，未调整窗口。")
+        raise Blocked("游戏窗口尺寸或缩放比例已变化，未调整窗口。")
     style = user.GetWindowLongW(hwnd, -16)  # GWL_STYLE
     # Exclude child windows, maximized windows and unframed fullscreen surfaces.
     if user.IsZoomed(hwnd) or style & 0x40000000 or not (style & 0x00C40000):  # WS_CHILD, WS_CAPTION | WS_THICKFRAME
-        raise Blocked("请将高清版切换为普通窗口模式后再调整分辨率。")
+        raise Blocked("请将游戏切换为普通窗口模式后再调整分辨率。")
     width, height = before.target(size)
     _check_stop(stopped)
     if not user.SetWindowPos(hwnd, None, 0, 0, width, height, _RESIZE_ONLY):
-        raise Blocked("高清版窗口未接受尺寸调整请求。")
+        raise Blocked("游戏窗口未接受尺寸调整请求。")
 
 
 def _confirm(user: ctypes.WinDLL, window: hd.GameWindow, size: Size, stopped: Stop) -> None:
@@ -136,7 +136,7 @@ def _confirm(user: ctypes.WinDLL, window: hd.GameWindow, size: Size, stopped: St
         if current.client == size and current == last:
             return
         if time.monotonic() >= deadline:
-            raise Blocked(f"高清版客户区未稳定在 {size[0]}×{size[1]}，实际为 {current.client[0]}×{current.client[1]}。")
+            raise Blocked(f"游戏客户区未稳定在 {size[0]}×{size[1]}，实际为 {current.client[0]}×{current.client[1]}。")
         last = current
         time.sleep(0.1)
 
@@ -151,7 +151,7 @@ def _rollback(user: ctypes.WinDLL, window: hd.GameWindow, before: _Geometry, req
         current = _measure(user, window, cleanup)
         if current.client != before.client:
             if current.client != requested:
-                raise Blocked("高清版窗口已另行调整，跳过回滚。")
+                raise Blocked("游戏窗口已另行调整，跳过回滚。")
             _request(user, window, current, before.client, cleanup)
             _confirm(user, window, before.client, cleanup)
             return
@@ -162,7 +162,7 @@ def apply_resolution(window: hd.GameWindow, size: Size, stopped: Stop) -> tuple[
     """Return the effective size and, only for a confirmed change, the original size."""
     _check_stop(stopped)
     if size not in SUPPORTED or any(type(n) is not int for n in size):
-        raise Blocked("高清版仅支持 1280×720、1920×1080 或 2560×1440。")
+        raise Blocked("Windows 客户端仅支持 1280×720、1920×1080 或 2560×1440。")
     with _physical_pixels() as user:
         before = _measure(user, window, stopped)
         if before.client in SUPPORTED:
@@ -175,7 +175,7 @@ def apply_resolution(window: hd.GameWindow, size: Size, stopped: Stop) -> tuple[
             try:
                 _rollback(user, window, before, size)
             except Exception as exc:
-                logging.warning("未能确认高清版原始窗口尺寸已恢复：%s", exc)
+                logging.warning("未能确认游戏原始窗口尺寸已恢复：%s", exc)
             raise
         return size, before.client
 
@@ -186,10 +186,10 @@ def restore_resolution(window: hd.GameWindow, original: Size | None, requested: 
         return
     _check_stop(stopped)
     if requested not in SUPPORTED or len(original) != 2 or any(type(n) is not int or n <= 0 for n in original):
-        raise Blocked("高清版窗口恢复参数无效。")
+        raise Blocked("游戏窗口恢复参数无效。")
     with _physical_pixels() as user:
         current = _measure(user, window, stopped)
         if current.client != requested:
-            raise Blocked("高清版客户区已另行调整，未覆盖当前尺寸。")
+            raise Blocked("游戏客户区已另行调整，未覆盖当前尺寸。")
         _request(user, window, current, original, stopped)
         _confirm(user, window, original, stopped)

@@ -29,10 +29,11 @@ from pipeline_nodes import (  # noqa: E402
     PUZZLE_REWARD_CLAIMED,
     PUZZLE_TIPS,
 )
+from routine.device import DeviceLease  # noqa: E402
 from runtime.backend import MaaBackend  # noqa: E402
 from runtime.puzzle_identity import PuzzleIdentity, puzzle_catalog  # noqa: E402
 from runtime.puzzle_navigator import PuzzleNavigator, _ListMatch  # noqa: E402
-from runtime.runner import dismiss_puzzle_tutorial  # noqa: E402
+from runtime.runner import dismiss_puzzle_tutorial, wait_for_puzzle_list  # noqa: E402
 from solution_engine.executor import SolutionExecutor  # noqa: E402
 from solution_engine.layout import BoardLayout  # noqa: E402
 from solution_engine.models import Solution, SolutionError  # noqa: E402
@@ -91,6 +92,28 @@ class PuzzleCatalogTests(unittest.TestCase):
             call(*self.layout.fixed_point("puzzle_tips_close")),
         ])
         self.assertEqual(self.backend.capture_frame.call_count, 6)
+
+    @patch("runtime.runner.time.sleep")
+    def test_foreground_dialog_avoids_leader_and_follower_tooltips(self, _sleep):
+        self.backend.capture_frame.side_effect = [{PUZZLE_DIALOG, PUZZLE_DIALOG_NEXT},
+                                                  {PUZZLE_OPERABLE}, {PUZZLE_OPERABLE}]
+        self.backend.verify.side_effect = lambda node, frame: node in frame
+        self.backend.probe.side_effect = self.backend.verify
+        lease = DeviceLease("win32:42:43")
+        lease.steam = True
+        lease.pointer_guard = MagicMock()
+        with lease.borrow():
+            dismiss_puzzle_tutorial(self.backend, self.layout)
+        self.backend.tap.assert_called_once_with(*self.layout.fixed_point("puzzle_prompt_blank"))
+        self.assertLess(self.layout.fixed_point("puzzle_prompt_blank")[0], self.layout.region("battle_board")[0])
+
+    @patch("runtime.runner.time.sleep")
+    def test_standalone_return_cannot_click_a_reward(self, _sleep):
+        self.backend.probe.side_effect = [False, True]
+        self.backend.verify.return_value = True
+        self.assertTrue(wait_for_puzzle_list(self.backend, None))
+        self.backend.verify.assert_not_called()
+        self.backend.tap.assert_not_called()
 
     def test_stop_during_teaching_never_taps_or_starts_play(self):
         self.backend.is_stopping.return_value = True

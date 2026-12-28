@@ -16,6 +16,7 @@ from daily.observation import Point, Reader, Word
 from daily.session import BLOCKED, DOWNLOAD, LOGIN, OPTIMIZE, READY, RECONNECT, RESTART, TITLE, UNKNOWN, Scene, boot_scene
 from routine.device import Blocked
 from runtime import windows_hd as hd
+from runtime import windows_hdr
 from runtime.paths import find_resource_root
 from runtime.session import create_tasker
 from runtime.windows_foreground import GameMouse, restore_game
@@ -37,7 +38,7 @@ def words_on_screen(tasker, image: np.ndarray) -> list[Word]:
         JRecognitionType.OCR, JOCR(expected=[".+"], order_by="Vertical"), image
     ).wait().get()
     if not result:
-        raise RuntimeError("高清版 OCR 未返回结果")
+        raise RuntimeError("游戏窗口 OCR 未返回结果")
     return [Word.from_ocr(hit.box, hit.score, hit.text)
             for node in result.nodes if node.recognition
             for hit in node.recognition.all_results if isinstance(hit, OCRResult)]
@@ -70,8 +71,8 @@ def platform_scene(words: list[Word], login_platform: str = "current") -> Scene 
 def classify(words: list[Word], image: np.ndarray, reader: Reader, login_platform: str = "current") -> Scene:
     if image.shape[:2] != (720, 1280):
         return Scene(UNKNOWN)
-    boot = boot_scene(words)
-    if not boot or boot.name == TITLE:
+    boot = boot_scene(words, steam=reader.steam)
+    if not reader.steam and (not boot or boot.name == TITLE):
         if platform := platform_scene(words, login_platform):
             return platform
     if boot:
@@ -158,7 +159,7 @@ def wait_for_daily(observe: Callable[[], Scene], click: Callable[[Point], bool |
                 continue
         previous = current
         pause(2 if current.name in (DOWNLOAD, OPTIMIZE) else 0.2 if current.name == TITLE else 0.6, stopped)
-    raise Blocked(f"等待高清版就绪超时，当前状态为{previous.name if previous else UNKNOWN}。")
+    raise Blocked(f"等待游戏就绪超时，当前状态为{previous.name if previous else UNKNOWN}。")
 
 
 def connect_for_start(window: hd.GameWindow, stopped: Callable[[], bool], *, for_input: bool = False):
@@ -166,7 +167,7 @@ def connect_for_start(window: hd.GameWindow, stopped: Callable[[], bool], *, for
     deadline = time.monotonic() + 30
     while True:
         check_stop(stopped)
-        if for_input:
+        if for_input and not window.steam:
             restore_game(window, stopped)
         hd.check_window(window)
         try:
@@ -179,10 +180,11 @@ def connect_for_start(window: hd.GameWindow, stopped: Callable[[], bool], *, for
 
 def scene_reader(root: Path, window: hd.GameWindow, controller, login_platform: str = "current") -> Callable[[], Scene]:
     tasker = create_tasker(root, controller, extra_actions={})
-    reader = Reader(find_resource_root(root) / "layouts" / "daily.json", windows_hd=True)
+    reader = Reader(find_resource_root(root) / "layouts" / "daily.json", windows_hd=True, steam=window.steam)
 
     def observe() -> Scene:
         hd.check_window(window)
+        windows_hdr.require_sdr(window)
         if hd.login_window(window):
             return Scene(NETEASE_LOGIN)
         frame = controller.post_screencap().wait()
@@ -210,7 +212,7 @@ def wait_for_title(observe: Callable[[], Scene], stopped: Callable[[], bool]) ->
         current = observe()
         check_stop(stopped)
         if previous is None or current.name != previous.name:
-            print(f"高清版画面 · {current.name}", flush=True)
+            print(f"游戏画面 · {current.name}", flush=True)
         if current.name in (NETEASE_LOGIN, LOGIN, BLOCKED):
             return current
         if current.name != UNKNOWN and current.matches(previous):
@@ -251,10 +253,10 @@ def prepare_game(root: Path, window: hd.GameWindow, controller, stopped: Callabl
             raise
         check_stop(stopped)
         if not controller.post_click(*point).wait().succeeded:
-            raise Blocked("高清版未能发送点击。")
+            raise Blocked("未能向游戏窗口发送点击。")
         return True
 
-    status("游戏会自动切回前台并占用鼠标，请暂停操作")
+    status("游戏将使用前台鼠标，请保持窗口无遮挡" if window.steam else "游戏会自动切回前台并占用鼠标，请暂停操作")
     mouse.focus()
     return wait_for_daily(observe, click, stopped, status, can_restart, login if on_login else None)
 
@@ -270,7 +272,7 @@ def wait_closed(window: hd.GameWindow, stopped: Callable[[], bool]) -> bool:
 def close_started_game(window: hd.GameWindow, stopped: Callable[[], bool]) -> bool:
     """Request a normal exit, never kill the game, launcher or emulator."""
     check_stop(stopped)
-    if window not in hd.game_windows() or not hd.input_allowed(window):
+    if window not in hd.game_windows(steam=window.steam) or not hd.input_allowed(window):
         return False
     check_no_login(window)
     check_stop(stopped)

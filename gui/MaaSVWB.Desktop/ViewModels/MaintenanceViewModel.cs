@@ -251,7 +251,8 @@ public sealed class MaintenanceViewModel : ViewModelBase, IDisposable
             catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException)
             { check = RuntimeCheck.NotRun; }
             var text = DiagnosticReport.Format(now, CurrentVersion, _activity.Daily.Android, category, state,
-                check, check == RuntimeCheck.NotRun ? null : _checkedAt);
+                check, check == RuntimeCheck.NotRun ? null : _checkedAt, _activity.Daily.Steam,
+                _activity.BrowsingHistory ? HdrCheck.Unknown : _activity.LastHdr);
             var stream = await open($"MaaSVWB-diagnostic-{now:yyyyMMdd-HHmmss}.txt");
             if (stream is null) { Diagnostics = "已取消导出。"; return; }
             await using (stream)

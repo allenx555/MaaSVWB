@@ -19,7 +19,7 @@ from pipeline_nodes import (
     CURRENT_HAND_COUNT,
     TUTORIAL_ADVANCE,
 )
-from routine.device import check_pointer
+from routine.device import check_pointer, uses_steam_mouse
 from solution_engine.layout import BoardLayout
 
 from .paths import find_resource_root
@@ -87,6 +87,16 @@ class MaaBackend:
             return False
         check_pointer((x, y))
         return self._wait_success(self.controller.post_click(x, y))
+
+    def open_card_details(self, x: int, y: int) -> bool:
+        """Steam opens details on hover. A click can immediately dismiss the panel."""
+        if not uses_steam_mouse():
+            return self.tap(x, y)
+        if not self._ready_for_input():
+            return False
+        center = (x, self.layout.fixed_point("puzzle_attack_row")[1])
+        check_pointer(center)
+        return self._wait_success(self.controller.post_touch_move(*center))
 
     def swipe(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int) -> bool:
         if not self._ready_for_input():

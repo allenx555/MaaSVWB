@@ -11,6 +11,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private readonly AutomationService _automation = new();
     private readonly bool _windowsProfile;
     private int _platformIndex;
+    private readonly WindowsStartupViewModel _hdStartup;
+    private readonly WindowsStartupViewModel _steamStartup;
+    private readonly Lazy<TrackerViewModel> _cnTracker;
+    private readonly Lazy<TrackerViewModel> _steamTracker;
     private GameWindow? _selectedWindow;
     private GameWindow? _missingWindow;
     private readonly string _catalogRoot;
@@ -29,8 +33,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _windowsProfile = windowsProfile;
         ElevatedHd = windowsProfile && WindowsHdAdmin.IsElevated();
         var settings = SettingsStore.Load(windowsProfile);
-        _platformIndex = windowsProfile || settings.WindowsHd ? 1 : 0;
-        Startup = new WindowsStartupViewModel(settings);
+        _platformIndex = windowsProfile ? 1 : settings.Steam ? 2 : settings.WindowsHd ? 1 : 0;
+        _hdStartup = new WindowsStartupViewModel(settings);
+        _steamStartup = new WindowsStartupViewModel(settings, steam: true);
         _projectRoot = settings.ProjectRoot;
         _pythonPath = settings.PythonPath;
         if (ElevatedHd) (_projectRoot, _pythonPath) = WindowsHdAdmin.LocalRuntime();
@@ -50,7 +55,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         Preferences = settings.Preferences;
         Layout = settings.Layout;
         _initialSerial = DeviceSerial;
-        _initialWindows = WindowsHd;
+        _initialPlatform = PlatformIndex;
         if (StandardProfile)
         {
             try
@@ -71,14 +76,18 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         {
             if (args.PropertyName == nameof(Maintenance.LogLimit)) Activity.LogLimit = Maintenance.LogLimit;
         };
-        Startup.PropertyChanged += (_, change) =>
-        {
-            if (change.PropertyName == nameof(Startup.Selected) && WindowsHd) Daily.LaunchChanged();
-        };
+        foreach (var startup in new[] { _hdStartup, _steamStartup })
+            startup.PropertyChanged += (_, change) =>
+            {
+                if (WindowsHd && Startup == startup && change.PropertyName == nameof(Startup.Selected))
+                    Daily.LaunchChanged();
+            };
         SaveSettingsCommand = new RelayCommand(ApplySettings);
         ClearLogCommand = new RelayCommand(() => { _logLines.Clear(); LogText = string.Empty; });
-        Tracker = new TrackerViewModel(_catalogRoot, settings.TrackerDeckCode,
-            TrackerStore.ForProfile(windowsProfile), RunTrackerAsync, Stop, _automation.SendTrackerEdit);
+        _cnTracker = new(() => new TrackerViewModel(_catalogRoot, settings.TrackerDeckCode,
+            TrackerStore.ForProfile(windowsProfile), RunTrackerAsync, Stop, _automation.SendTrackerEdit));
+        _steamTracker = new(() => new TrackerViewModel(_catalogRoot, settings.SteamTrackerDeckCode,
+            TrackerStore.ForProfile(false, steam: true), RunTrackerAsync, Stop, _automation.SendTrackerEdit));
 
         Puzzle = new TaskTabViewModel(
             this,
@@ -134,11 +143,20 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         }, startup: Startup, switchPlatform: _windowsProfile ? null : SwitchDailyPlatform,
             saveStartup: SaveDailyStartup);
 
-    private void SwitchDailyPlatform(bool windows)
+    private void SwitchDailyPlatform(int index)
     {
-        PlatformIndex = windows ? 1 : 0;
+        PlatformIndex = index;
+        if (PlatformIndex != index) return;
         Daily.Configure(null, startup: true);
-        if (!windows) Daily.AutoStart = true;
+        Daily.AutoStart = true;
+    }
+
+    private void SaveClients(FrontendSettings settings)
+    {
+        settings.WindowsHd = NetEaseHd;
+        settings.Steam = Steam;
+        _hdStartup.SaveTo(settings);
+        _steamStartup.SaveTo(settings);
     }
 
     private void SaveDailyStartup()
@@ -146,8 +164,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         var settings = SettingsStore.Load(_windowsProfile);
         (settings.ProjectRoot, settings.PythonPath) =
             ProjectLocator.RuntimeForSettings(settings.ProjectRoot, settings.PythonPath);
-        settings.WindowsHd = WindowsHd;
-        Startup.SaveTo(settings);
+        SaveClients(settings);
         SettingsStore.Save(settings, _windowsProfile);
         StatusText = "启动设置已保存";
     }
@@ -156,14 +173,17 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     public ObservableCollection<string> Devices { get; } = [];
 
-    public IReadOnlyList<string> Platforms { get; } = ["安卓模拟器", "Windows 高清版"];
+    public IReadOnlyList<WindowsStartupChoice> Platforms => WindowsStartupViewModel.Clients;
     public ObservableCollection<GameWindow> Windows { get; } = [];
-    public bool WindowsHd => PlatformIndex == 1;
-    public WindowsStartupViewModel Startup { get; }
+    public bool WindowsHd => PlatformIndex is 1 or 2;
+    public bool NetEaseHd => PlatformIndex == 1;
+    public bool Steam => PlatformIndex == 2;
+    private string ClientName => Platforms[PlatformIndex].Title;
+    public WindowsStartupViewModel Startup => Steam ? _steamStartup : _hdStartup;
     public bool CanChangePlatform => !_windowsProfile && !IsBusy;
     public bool ElevatedHd { get; }
     public string WindowTitle => ElevatedHd ? WindowsHdAdmin.WindowTitle
-        : WindowsHd ? "MaaSVWB · Windows 高清版" : "MaaSVWB";
+        : WindowsHd ? $"MaaSVWB · {ClientName}" : "MaaSVWB";
     public string RefreshLabel => WindowsHd ? "刷新窗口" : "刷新设备";
     public string SettingsHint => _windowsProfile
         ? "本次使用独立的 settings.windows.json，不会改动安卓版设置。"
@@ -173,11 +193,27 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         get => _platformIndex;
         set
         {
-            if (!CanChangePlatform || value is not (0 or 1) || !SetProperty(ref _platformIndex, value)) return;
+            var wasSteam = Steam;
+            if (!CanChangePlatform || value < 0 || value >= Platforms.Count || !SetProperty(ref _platformIndex, value)) return;
+            SelectedWindow = null;
+            _missingWindow = null;
+            Windows.Clear();
+            ResetConnection();
+            if (Steam != wasSteam)
+            {
+                var old = wasSteam ? _steamTracker : _cnTracker;
+                if (old.IsValueCreated) old.Value.SavePreferences();
+                var next = Steam ? _steamTracker : _cnTracker;
+                if (!next.IsValueCreated) _ = next.Value.StartResourcesAsync();
+                OnPropertyChanged(nameof(Tracker));
+            }
             Daily = CreateDailyView();
             Activity.ChangePlatform(Daily);
             OnPropertyChanged(nameof(Daily));
             OnPropertyChanged(nameof(WindowsHd));
+            OnPropertyChanged(nameof(Steam));
+            OnPropertyChanged(nameof(NetEaseHd));
+            OnPropertyChanged(nameof(Startup));
             OnPropertyChanged(nameof(WindowTitle));
             OnPropertyChanged(nameof(RefreshLabel));
             _ = RefreshDevicesAsync();
@@ -215,7 +251,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             ? "已选择 · 未测试" : "未连接");
     }
 
-    public TrackerViewModel Tracker { get; }
+    public TrackerViewModel Tracker => (Steam ? _steamTracker : _cnTracker).Value;
 
     public string ProjectRoot
     {
@@ -364,7 +400,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     private async Task RefreshWindowsAsync(CancellationToken cancellationToken = default)
     {
-        var found = await _automation.FindWindowsAsync(Runtime, AppendLog, cancellationToken);
+        var found = await _automation.FindWindowsAsync(Runtime, AppendLog, cancellationToken, Steam);
         UpdateGameWindows(found);
     }
 
@@ -435,14 +471,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         {
             if (WindowsHd)
             {
-                StatusText = "正在查找高清版…";
+                StatusText = $"正在查找{ClientName}…";
                 await RefreshWindowsAsync(discovery.Token);
                 ResetConnection(Windows.Count > 0 && SelectedWindow is null ? "请选择窗口" : null);
-                StatusText = Windows.Count == 0 ? (Startup.CanLaunchGame ? "等待启动高清版" : "未发现高清版")
-                    : $"已发现 {Windows.Count} 个高清版窗口";
+                StatusText = Windows.Count == 0 ? (Startup.CanLaunchGame ? $"等待启动{ClientName}" : $"未发现{ClientName}")
+                    : $"已发现 {Windows.Count} 个{ClientName}窗口";
                 AppendLog(Windows.Count == 0
-                    ? "未发现游戏本体。测试连接将只读检查已打开的官方启动器。"
-                    : $"高清版窗口：{string.Join("，", Windows)}");
+                    ? Steam ? "未发现国际服-Steam 窗口，请登录 Steam 并启动简体中文版游戏。"
+                            : "未发现游戏本体。测试连接将只读检查已打开的官方启动器。"
+                    : $"{ClientName}窗口 {string.Join("，", Windows)}");
                 return;
             }
             StatusText = "正在查找模拟器…";
@@ -488,7 +525,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     private void OpenWindowsAdmin()
     {
-        if (!WindowsHd || IsBusy || ElevatedHd) return;
+        if (!NetEaseHd || IsBusy || ElevatedHd) return;
         try
         {
             StatusText = WindowsHdAdmin.ShowExisting() ? "高清版管理员窗口已打开，请在该窗口中操作"
@@ -508,34 +545,48 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _operation = "launch";
         IsBusy = true;
         Activity.LastRequest = ("launch", "failed");
+        Activity.LastHdr = HdrCheck.Unknown;
         try
         {
-            StatusText = "正在启动并检查高清版标题页…";
+            StatusText = $"正在启动并检查{ClientName}标题页…";
             string? scene = null;
             var runtime = Runtime;
-            using var log = WindowsHdAdmin.CreateLaunchLog(runtime.Root);
+            using var log = WindowsHdAdmin.CreateLaunchLog(runtime.Root, Steam);
             void Write(string message)
             {
                 lock (log) log.WriteLine($"[{DateTime.Now:HH:mm:ss}] {message}");
                 AppendLog(message);
             }
-            Write($"Windows HD elevated={ElevatedHd} foreground={startup.Foreground} route={startup.Route}");
-            var code = await _automation.RunAsync(runtime, new(WindowsHd: true, Startup: startup),
-                new AutomationRequest.Launch(), Write, onProbe: message => scene = message);
+            Write($"{ClientName} elevated={ElevatedHd} foreground={startup.Foreground} route={startup.Route}");
+            var code = await _automation.RunAsync(runtime, new(WindowsHd: true, Startup: startup, Steam: Steam),
+                new AutomationRequest.Launch(), Write, onProbe: message => scene = message,
+                onHdr: state => Activity.LastHdr = state);
             Write($"exit={code}");
             var stopped = _automation.WasStopped;
-            Activity.LastRequest = ("launch", stopped || code == 130 ? "cancelled"
-                : code != 0 ? "failed" : scene is null ? "unknown" : "succeeded");
-            StatusText = stopped || code == 130 ? "已停止启动" : scene ?? "未确认游戏已就绪，请查看日志";
+            if (!ShowHdrWarning(stopped))
+            {
+                Activity.LastRequest = ("launch", stopped || code == 130 ? "cancelled"
+                    : code != 0 ? "failed" : scene is null ? "unknown" : "succeeded");
+                StatusText = stopped || code == 130 ? "已停止启动" : scene ?? "未确认游戏已就绪，请查看日志";
+            }
+            else Activity.LastRequest = ("launch", "blocked");
             AppendLog(StatusText);
             if (!stopped) await RefreshWindowsAsync();
         }
         catch (Exception e)
         {
-            StatusText = $"高清版启动检查失败，{e.Message}";
+            StatusText = $"{ClientName}启动检查失败，{e.Message}";
             AppendLog(StatusText);
         }
         finally { IsBusy = false; }
+    }
+
+    private bool ShowHdrWarning(bool stopped)
+    {
+        if (stopped || Activity.LastHdr != HdrCheck.Enabled) return false;
+        ResetConnection("自动 HDR 已开启");
+        StatusText = "请关闭游戏的自动 HDR，重启游戏后再运行。";
+        return true;
     }
 
     private async Task TestConnectionAsync()
@@ -550,6 +601,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         var execute = request.IsExecution;
         var category = (request as AutomationRequest.Execute)?.Category;
         Activity.LastRequest = (category ?? "probe", "blocked");
+        Activity.LastHdr = HdrCheck.Unknown;
         var exitAfterClose = request is AutomationRequest.Execute { Category: "daily", DailyQueue.CloseGame: true }
             && Daily.ExitAssistant;
         var windowsDaily = WindowsHd && category == "daily";
@@ -564,9 +616,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             NotifyTask(category, false);
             return;
         }
-        if (WindowsHd && !windowsDaily && SelectedWindow is null && (execute || Windows.Count != 0))
+        if (WindowsHd && !windowsDaily && SelectedWindow is null && (execute || Steam || Windows.Count != 0))
         {
-            StatusText = Windows.Count == 0 ? "请刷新窗口" : "请选择高清版窗口";
+            StatusText = Windows.Count == 0 ? "请刷新窗口" : "请选择游戏窗口";
             AppendLog(StatusText);
             if (execute) NotifyTask(category, false);
             return;
@@ -592,28 +644,30 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             if (windowsDaily)
             {
                 ResetConnection("正在刷新窗口…");
-                AppendLog("正在刷新高清版游戏窗口");
+                AppendLog("正在刷新游戏窗口");
                 await RefreshDailyWindowsAsync();
                 if (SelectedWindow is null && Windows.Count != 0)
-                    throw new InvalidOperationException("请在连接设置中选择高清版游戏窗口。");
+                    throw new InvalidOperationException("请在连接设置中选择游戏窗口。");
                 if (SelectedWindow is null && startup is null or { Route: "running" })
-                    throw new InvalidOperationException("未发现高清版游戏窗口，请打开游戏或选择自动启动方式。");
+                    throw new InvalidOperationException("未发现游戏窗口，请打开游戏或选择自动启动方式。");
                 ResetConnection(SelectedWindow is null ? "正在启动游戏…" : "正在连接…");
                 AppendLog(SelectedWindow is null ? "未发现游戏窗口，按日常启动设置启动游戏。"
-                    : $"正在连接高清版游戏窗口 {SelectedWindow}");
+                    : $"正在连接游戏窗口 {SelectedWindow}");
             }
             string? probe = null;
-            var target = WindowsHd ? new RunnerTarget(WindowsHd: true, Window: SelectedWindow, Startup: startup)
+            var target = WindowsHd ? new RunnerTarget(WindowsHd: true, Window: SelectedWindow, Startup: startup, Steam: Steam)
                                    : new RunnerTarget(AdbPath, DeviceSerial);
             var exitCode = await _automation.RunAsync(Runtime, target, request, AppendLog, SaveDraw,
                 onDaily: update => Dispatcher.UIThread.Invoke(() => ApplyDailyEvent(update)),
-                onProbe: summary => probe = summary, trackerPack: Tracker.ActivePack);
+                onProbe: summary => probe = summary, trackerPack: Tracker.ActivePack,
+                onHdr: state => Activity.LastHdr = state);
             if (category == "daily")
             {
                 var stopped = _automation.WasStopped;
                 if (!Daily.GameClosed && (!ConnectionVerified || stopped || exitCode == 130))
                     ResetConnection(stopped || exitCode == 130 ? "连接已停止" : "未确认连接");
                 StatusText = Daily.End(exitCode, stopped);
+                ShowHdrWarning(stopped);
                 Activity.LastRequest = null; // Daily.End records the verified outcome in history.
                 AppendLog(StatusText);
                 if (!stopped && exitCode != 130)
@@ -637,11 +691,17 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                     {
                         if (!Daily.GameClosed) ResetConnection("未确认连接");
                         AppendLog(error is OperationCanceledException
-                            ? _cancelStartup ? "已停止刷新高清版窗口" : "刷新高清版窗口超时"
-                            : $"刷新高清版窗口失败：{error.Message}");
+                            ? _cancelStartup ? "已停止刷新游戏窗口" : "刷新游戏窗口超时"
+                            : $"刷新游戏窗口失败：{error.Message}");
                     }
                     finally { StatusText = result; }
                 }
+                return;
+            }
+            if (ShowHdrWarning(_automation.WasStopped))
+            {
+                Activity.LastRequest = (category ?? "probe", "blocked");
+                if (execute) NotifyTask(category, false);
                 return;
             }
             Activity.LastRequest = (category ?? "probe", _automation.WasStopped || exitCode == 130
@@ -668,7 +728,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
         catch (OperationCanceledException) when (windowsDaily)
         {
-            var reason = _cancelStartup ? "已停止刷新高清版窗口" : "刷新高清版窗口超时";
+            var reason = _cancelStartup ? "已停止刷新游戏窗口" : "刷新游戏窗口超时";
             Activity.LastRequest = ("daily", _cancelStartup ? "cancelled" : "failed");
             ResetConnection(reason);
             AppendLog(reason);
@@ -723,22 +783,22 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private void SaveSettings(bool savePreferences = false)
     {
         var (root, runner) = ProjectLocator.RuntimeForSettings(ProjectRoot, PythonPath, _catalogRoot);
-        var previous = SettingsStore.Load(_windowsProfile);
-        var settings = new FrontendSettings
+        var settings = SettingsStore.Load(_windowsProfile);
+        if (savePreferences)
         {
-            Preferences = savePreferences ? Preferences : previous.Preferences,
-            Maintenance = savePreferences ? Maintenance.Settings : previous.Maintenance,
-            Layout = savePreferences && !Preferences.RememberWindow ? null : previous.Layout,
-            ProjectRoot = root,
-            PythonPath = runner,
-            AdbPath = AdbPath,
-            DeviceSerial = DeviceSerial,
-            WindowsHd = WindowsHd,
-            SaveDraw = SaveDraw,
-            DungeonBattleCount = DungeonBattleCount,
-            TrackerDeckCode = Tracker.DeckCode,
-        };
-        Startup.SaveTo(settings);
+            settings.Preferences = Preferences;
+            settings.Maintenance = Maintenance.Settings;
+            if (!Preferences.RememberWindow) settings.Layout = null;
+        }
+        settings.ProjectRoot = root;
+        settings.PythonPath = runner;
+        settings.AdbPath = AdbPath;
+        settings.DeviceSerial = DeviceSerial;
+        settings.SaveDraw = SaveDraw;
+        settings.DungeonBattleCount = DungeonBattleCount;
+        if (_cnTracker.IsValueCreated) settings.TrackerDeckCode = _cnTracker.Value.DeckCode;
+        if (_steamTracker.IsValueCreated) settings.SteamTrackerDeckCode = _steamTracker.Value.DeckCode;
+        SaveClients(settings);
         SettingsStore.Save(settings, _windowsProfile);
         Tracker.SavePreferences();
         StatusText = string.Equals(ProjectRoot, _catalogRoot, StringComparison.OrdinalIgnoreCase)
@@ -764,9 +824,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         CloseControl();
         CancelDiscovery();
         Maintenance.Dispose();
-        Tracker.End("应用关闭");
-        Tracker.StopResourceUpdates();
-        Tracker.SavePreferences();
+        foreach (var tracker in new[] { _cnTracker, _steamTracker })
+        {
+            if (!tracker.IsValueCreated) continue;
+            tracker.Value.End("应用关闭");
+            tracker.Value.StopResourceUpdates();
+            tracker.Value.SavePreferences();
+        }
         _automation.Dispose();
     }
 }

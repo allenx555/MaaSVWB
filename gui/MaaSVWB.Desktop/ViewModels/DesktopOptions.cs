@@ -11,7 +11,7 @@ public sealed partial class MainWindowViewModel
     private CancellationTokenSource? _discovering;
     private bool _cancelStartup, _startupHandled;
     private readonly string _initialSerial;
-    private readonly bool _initialWindows;
+    private readonly int _initialPlatform;
     private bool _loginStartup, _loginChanged, _oldLoginPath;
     private string _loginHint = "";
     public string LoginHint { get => _loginHint; private set => SetProperty(ref _loginHint, value); }
@@ -85,7 +85,7 @@ public sealed partial class MainWindowViewModel
         await _discovery;
         if (_cancelStartup || IsBusy || original != Daily || _windowsProfile || !Preferences.RunDailyOnLaunch) return;
         // Startup must never acquire a different device via the interactive single-device fallback.
-        if (_initialWindows != WindowsHd || !WindowsHd && (string.IsNullOrWhiteSpace(_initialSerial)
+        if (_initialPlatform != PlatformIndex || !WindowsHd && (string.IsNullOrWhiteSpace(_initialSerial)
                 || DeviceSerial != _initialSerial) || !Daily.RestoredList || !Daily.HasSelection || Daily.InvalidEmulator)
         {
             StatusText = "启动后未执行日常，请核对已保存的设备和任务列表。";

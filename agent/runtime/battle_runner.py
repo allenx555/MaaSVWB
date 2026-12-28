@@ -860,7 +860,7 @@ class BattleRunner:
         }
         for index, card_id in candidates:
             point = self.layout.indexed_point("ally_followers", ally_count, index)
-            if not self.backend.tap(*point):
+            if not self.backend.open_card_details(*point):
                 raise SolutionError("选择进化随从失败")
             time.sleep(0.35)
             for evolution_type in self.policy.profile.evolution.type_order:

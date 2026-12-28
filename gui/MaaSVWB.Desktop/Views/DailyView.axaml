@@ -133,13 +133,8 @@
                   </Grid>
                   <TextBlock Classes="hint" IsVisible="{Binding UseResolution}" Text="{Binding ResolutionHint}" />
                   <TextBlock Classes="caption" TextWrapping="Wrap" IsVisible="{Binding Android}"
-                             Text="选择高清版将载入独立的日常列表。定时计划仅在安卓端可用。" />
+                             Text="切换客户端将载入对应的日常列表。定时计划仅在安卓端可用。" />
                   <StackPanel IsVisible="{Binding !Android}" Spacing="8">
-                    <TextBox IsVisible="{Binding Startup.UsesSevo}" Text="{Binding Startup.SevoPath, Mode=TwoWay}"
-                             Watermark="sevo.exe 完整路径" />
-                    <TextBox IsVisible="{Binding Startup.UsesLocalEntry}" Text="{Binding Startup.WindowsEntry, Mode=TwoWay}"
-                             Watermark="高清版 .lnk 或 .exe 完整路径" />
-                    <views:WindowsMuMuView DataContext="{Binding Startup}" IsVisible="{Binding UsesMuMu}" />
                     <StackPanel IsVisible="{Binding Startup.ShowLoginPlatform}" Spacing="4">
                       <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                         <TextBlock FontSize="13" VerticalAlignment="Center" Text="登录平台" />
@@ -150,11 +145,11 @@
                       <TextBlock Classes="hint" Text="仅在日常自动启动遇到平台选择弹窗时生效。" />
                     </StackPanel>
                     <StackPanel IsVisible="{Binding Startup.CanLaunchGame}" Spacing="3">
-                      <CheckBox IsVisible="{Binding !Startup.UsesSevo}" Content="启动器使用前台鼠标"
+                      <CheckBox IsVisible="{Binding !Steam}" Content="启动器使用前台鼠标"
                                 IsChecked="{Binding Startup.LauncherForeground, Mode=TwoWay}" />
                       <CheckBox Content="游戏更新后重启并重连一次" IsChecked="{Binding Startup.WindowsRestart, Mode=TwoWay}" />
                     </StackPanel>
-                    <Button Classes="secondary compact" IsVisible="{Binding Startup.ShowLoginPlatform}"
+                    <Button Classes="secondary compact" IsVisible="{Binding AutoStart}"
                             Command="{Binding SaveStartup}" Content="保存启动设置" />
                   </StackPanel>
                 </StackPanel>
@@ -259,7 +254,7 @@
                 </Border>
                 <StackPanel IsVisible="{Binding CloseExpanded}" Spacing="5" Margin="65,10,12,12">
                   <TextBlock Classes="hint" Text="{Binding CloseHint}" />
-                  <CheckBox FontSize="13" Content="仅关闭本轮启动的高清版游戏" IsVisible="{Binding ShowOnlyNew}"
+                  <CheckBox FontSize="13" Content="仅关闭本轮启动的游戏窗口" IsVisible="{Binding ShowOnlyNew}"
                             IsEnabled="{Binding CloseGame}" IsChecked="{Binding OnlyNew, Mode=TwoWay}" />
                   <CheckBox FontSize="13" Content="仅关闭本轮启动的 MuMu 模拟器" IsVisible="{Binding StartEmulator}"
                             IsEnabled="{Binding CloseGame}" IsChecked="{Binding CloseEmulator, Mode=TwoWay}" />

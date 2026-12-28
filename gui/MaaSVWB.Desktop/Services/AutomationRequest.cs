@@ -4,7 +4,7 @@ using MaaSVWB.Desktop.Models;
 namespace MaaSVWB.Desktop.Services;
 
 public sealed record RunnerTarget(string AdbPath = "", string Serial = "", bool WindowsHd = false,
-    GameWindow? Window = null, WindowsStartup? Startup = null);
+    GameWindow? Window = null, WindowsStartup? Startup = null, bool Steam = false);
 
 public abstract record AutomationRequest
 {
@@ -27,15 +27,18 @@ public abstract record AutomationRequest
                 throw new ArgumentException("环境自检不能包含设备、启动或截图选项。");
             return ["--self-check"];
         }
-        if (target.Startup is not null && (!target.WindowsHd || this is not (Launch or Execute { Category: "daily" })))
-            throw new ArgumentException("高清版启动配置仅用于执行 Windows 日常或启动到标题页。");
+        if (target.Steam && (!target.WindowsHd || target.AdbPath != "" || target.Serial != ""))
+            throw new ArgumentException("国际服-Steam 只能连接 Windows 游戏窗口。");
+        if (target.Startup is { } startup && (!target.WindowsHd || target.Steam != (startup.Route == "steam")
+            || this is not (Launch or Execute { Category: "daily" })))
+            throw new ArgumentException("启动方式与当前客户端或任务不匹配。");
         if (this is Launch && (!target.WindowsHd || target.Window is not null ||
-            target.Startup is not { Route: "launcher" or "sevo" or "mumu", Restart: false, Close: false,
+            target.Startup is not { Route: "launcher" or "steam", Restart: false, Close: false,
                 LoginPlatform: "current" }))
-            throw new ArgumentException("仅启动游戏需要独立的高清版启动操作。");
+            throw new ArgumentException("仅启动游戏需要独立的客户端启动操作。");
         if (target.WindowsHd)
         {
-            args.AddRange(["--platform", "windows"]);
+            args.AddRange(["--platform", target.Steam ? "steam" : "windows"]);
             target.Startup?.AddArguments(args);
             if (this is ListWindows)
             {
@@ -47,13 +50,13 @@ public abstract record AutomationRequest
                 args.AddRange(["--hwnd", window.Handle.ToString(CultureInfo.InvariantCulture),
                     "--window-pid", window.Pid.ToString(CultureInfo.InvariantCulture)]);
             }
-            else if (this is Probe) args.Add("--probe-launcher");
-            else if (target.Startup is null) throw new ArgumentException("请先选择高清版游戏窗口。");
+            else if (this is Probe && !target.Steam) args.Add("--probe-launcher");
+            else if (target.Startup is null) throw new ArgumentException("请先选择游戏窗口。");
         }
         else
         {
             if (this is ListWindows || target.Window is not null)
-                throw new ArgumentException("只有高清版模式可以选择或查询游戏窗口。");
+                throw new ArgumentException("只有 Windows 客户端可以选择或查询游戏窗口。");
             if (IsExecution && string.IsNullOrWhiteSpace(target.Serial))
                 throw new ArgumentException("请先选择安卓设备。");
             if (!string.IsNullOrWhiteSpace(target.AdbPath)) args.AddRange(["--adb", target.AdbPath]);

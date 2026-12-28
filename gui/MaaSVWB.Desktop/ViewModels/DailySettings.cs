@@ -4,10 +4,10 @@ namespace MaaSVWB.Desktop.ViewModels;
 
 public sealed partial class DailyViewModel
 {
-    private readonly Action<bool>? _switchPlatform;
+    private readonly Action<int>? _switchPlatform;
     private readonly Action? _saveStartup;
     private bool _autoStart;
-    private static WindowsStartupChoice Emulator => WindowsStartupViewModel.Emulator;
+    public bool Steam => !Android && Startup.Steam;
 
     public RelayCommand ConfigureStartup { get; }
     public RelayCommand ConfigureClose { get; }
@@ -156,13 +156,13 @@ public sealed partial class DailyViewModel
         set { if (SetProperty(ref _exitAssistant, value)) EndOptionsChanged(); }
     }
     public string CloseSummary => (!CloseGame ? "运行结束后保留游戏" :
-        OnlyNew ? "仅关闭新启动的高清版" : "全部成功后关闭游戏") +
+        OnlyNew ? "仅关闭新启动的游戏" : "全部成功后关闭游戏") +
         (UseResolution && RestoreResolution ? " · 恢复分辨率" : "") +
         (CloseEmulator ? " · 关闭新启动的模拟器" : "") +
         (ExitAssistant ? " · 退出助手" : "");
     public string CloseHint => Android
         ? "全部成功后关闭所选设备上的影之诗。停止或任务未完成时保留游戏和模拟器。"
-        : "全部成功后请求所选高清版窗口正常退出。停止、任务未完成或需手动确认时保留游戏。";
+        : "全部成功后请求所选游戏窗口正常退出。停止、任务未完成或需手动确认时保留游戏。";
 
     private void EndOptionsChanged()
     {
@@ -177,18 +177,14 @@ public sealed partial class DailyViewModel
         OnPropertyChanged(nameof(CloseSummary));
     }
     public IReadOnlyList<WindowsStartupChoice> LaunchModes => _switchPlatform is null
-        ? Android ? [Emulator] : Startup.Options
-        : WindowsStartupViewModel.DailyOptions;
+        ? [LaunchMode] : WindowsStartupViewModel.Clients;
     public WindowsStartupChoice LaunchMode
     {
-        get => Android ? Emulator : Startup.Selected;
+        get => WindowsStartupViewModel.Clients[Android ? 0 : Steam ? 2 : 1];
         set
         {
             if (!Idle || value is null || value == LaunchMode || !LaunchModes.Contains(value)) return;
-            var useEmulator = value == Emulator;
-            if (!useEmulator) Startup.Selected = value;
-            if (useEmulator != Android) _switchPlatform?.Invoke(!useEmulator);
-            else LaunchChanged();
+            _switchPlatform?.Invoke(value.Id);
             SaveLaunchSettings();
         }
     }
@@ -219,16 +215,10 @@ public sealed partial class DailyViewModel
     public string LaunchSummary => !AutoStart ? "手动进入游戏主页" :
         $"{LaunchTarget} · " +
         (UseResolution ? $"不支持时改为 {Resolution}" : "继续当前账号登录");
-    public string LaunchHint => LaunchMode.Id switch
-    {
-        -1 => StartEmulator ? "先连接所选设备。连接失败时检查 MuMu，实例未运行才启动，正在启动时等待就绪。" : Emulator.Description,
-        0 => "仅连接当前高清版画面。请先进入游戏主页。",
-        1 => "在已打开的高清版游戏中，从标题页继续登录。",
-        2 => "先打开官方高清版启动器，助手会接管启动器或复用已有游戏。",
-        3 => "使用本机已验证的高清版快捷方式或程序。",
-        4 => "优先复用已打开的游戏或官方启动器。两者都未打开时，通过 MuMu 启动高清版。",
-        _ => "填写第三方启动器 sevo.exe 的路径。请先在 SEVO 内安装和更新高清版，再退出 SEVO。"
-    };
+    public string LaunchHint => StartEmulator ? "先连接所选设备。连接失败时检查 MuMu，实例未运行才启动，正在启动时等待就绪。"
+        : !Android && !AutoStart ? "仅连接当前游戏画面。请先进入游戏主页。"
+        : !Android && Startup.Selected.Id == 1 ? "在已打开的高清版游戏中，从标题页继续登录。"
+        : LaunchMode.Description;
 
     internal void LaunchChanged()
     {

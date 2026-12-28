@@ -3,6 +3,7 @@
     "description": "占位布局。进入真实战斗盘面后统一校准一次。",
     "fixed": {
         "puzzle_goal_dismiss": [640, 370],
+        "puzzle_prompt_blank": [210, 465],
         "puzzle_tips_close": [1175, 72],
         "puzzle_attack_row": [640, 405],
         "play_area": [640, 430],

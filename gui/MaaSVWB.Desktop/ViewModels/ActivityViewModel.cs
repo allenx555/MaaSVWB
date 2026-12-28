@@ -20,7 +20,7 @@ public sealed record ActivityLine(string Time, string Message, string Tone)
         var state = line.StartsWith("[状态] ", StringComparison.Ordinal);
         if (state) line = line[5..];
         var tone = line.StartsWith("[错误]") || line.Contains("失败") ? "error"
-            : line.Contains("未确认") || line.Contains("未知") || line.Contains("跳过") || line.Contains("需要人工") ? "warning"
+            : line.StartsWith("[警告]") || line.Contains("未确认") || line.Contains("未知") || line.Contains("跳过") || line.Contains("需要人工") ? "warning"
             : line.Contains("已完成") || line.Contains("正常结束") || line.Contains("测试通过") ? "success"
             : state || line.StartsWith("开始任务") ? "accent" : "normal";
         return new(clock, line, tone) { Timestamp = time };
@@ -53,6 +53,7 @@ public sealed class ActivityViewModel : ViewModelBase
     private readonly string? _projectRoot;
     public DailyViewModel Daily { get; private set; }
     internal (string Category, string State)? LastRequest { get; set; }
+    internal HdrCheck LastHdr { get; set; }
     public ObservableCollection<ActivityLine> Lines { get; } = [];
     private int _logLimit = 2000;
     public int LogLimit
@@ -83,6 +84,7 @@ public sealed class ActivityViewModel : ViewModelBase
     {
         Daily.History.CollectionChanged -= HistoryChanged;
         LastRequest = null;
+        LastHdr = HdrCheck.Unknown;
         Daily = daily;
         Daily.History.CollectionChanged += HistoryChanged;
         Lines.Clear();
@@ -163,7 +165,7 @@ public sealed class ActivityViewModel : ViewModelBase
             var text = string.Join(Environment.NewLine, Lines.Select(line => $"[{line.Time}] {line.Message}"));
             var probe = Lines.LastOrDefault(line => line.Message.StartsWith("截图已保存: ", StringComparison.Ordinal));
             return new(_projectRoot, Daily.Android, Lines[0].Timestamp,
-                Daily.Idle ? Lines[^1].Timestamp : DateTimeOffset.Now, text, probe?.Timestamp);
+                Daily.Idle ? Lines[^1].Timestamp : DateTimeOffset.Now, text, probe?.Timestamp, Daily.Steam);
         }
         var entry = Selected!.Entry;
         var report = new StringBuilder()
@@ -174,6 +176,6 @@ public sealed class ActivityViewModel : ViewModelBase
         foreach (var match in entry.Matches) report.AppendLine(match.Title).AppendLine(match.Details);
         report.AppendLine().AppendLine("运行日志")
             .AppendLine(string.IsNullOrWhiteSpace(entry.LogText) ? "该次运行仅保存了结果，没有逐行日志。" : entry.LogText);
-        return new(_projectRoot, Daily.Android, entry.Started, entry.Finished, report.ToString());
+        return new(_projectRoot, Daily.Android, entry.Started, entry.Finished, report.ToString(), Steam: Daily.Steam);
     }
 }

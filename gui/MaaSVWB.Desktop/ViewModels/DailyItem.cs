@@ -67,7 +67,7 @@ public sealed class DailyItem : ViewModelBase
         Owner = owner;
         Id = id;
         Label = id switch { "rewards" => "领取奖励", "park_weekly" => "乐园周常", _ => tasks[0].Label };
-        bool IsDefault(DailyDefinition task) => task.Available &&
+        bool IsDefault(DailyDefinition task) => !owner.Steam && task.Available &&
             (task.Id is "park_guild_emote" or "park_spectate" ||
              (owner.Android ? task.Enabled : task.Id is "login_rewards" or "free_pass"));
         Options = tasks.Select(t => new DailyOption(this, t, !IsGroup || IsDefault(t))).ToArray();

@@ -52,7 +52,7 @@
                 <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource SvAccentStrongBrush}" Text="开始前请停在地城试炼关卡列表" />
                 <TextBlock Classes="hint" Text="助手会使用游戏中已选定的无限制牌组，不会核对名称或切换牌组。" />
                 <TextBlock Classes="hint" IsVisible="{Binding !WindowsHd}" Text="请将模拟器设为 1280 × 720 横屏。" />
-                <TextBlock Classes="hint" IsVisible="{Binding WindowsHd}" Text="请保持高清版游戏画面为 16:9，运行期间不要最小化窗口。" />
+                <TextBlock Classes="hint" IsVisible="{Binding WindowsHd}" Text="请保持游戏画面为 16:9，运行期间不要最小化窗口。" />
               </StackPanel>
             </Border>
           </StackPanel>

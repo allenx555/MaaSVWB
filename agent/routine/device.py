@@ -36,11 +36,18 @@ class InputBlocked(Blocked):
 
 
 PointerGuard = Callable[..., None]
-_pointer_guard: ContextVar[PointerGuard | None] = ContextVar("pointer_guard", default=None)
+_pointer_guard: ContextVar[tuple[PointerGuard | None, bool]] = ContextVar("pointer_guard", default=(None, False))
+
+
+def uses_steam_mouse() -> bool:
+    """Keep Steam's hover behavior local to the borrowed input session."""
+    guard, steam = _pointer_guard.get()
+    return steam and guard is not None
 
 
 def check_pointer(*points: tuple[int, int]) -> None:
-    if guard := _pointer_guard.get():
+    guard, _ = _pointer_guard.get()
+    if guard:
         try:
             guard(*points)
         except Cancelled as error:
@@ -65,6 +72,8 @@ class DeviceLease:
     def __init__(self, device: str):
         self.device = device
         self.pointer_guard: PointerGuard | None = None
+        self.steam = False
+        self.steam_account: Callable[[], str] | None = None
         self._active = True
         self._using = Lock()
 
@@ -79,7 +88,7 @@ class DeviceLease:
             if not self._active:
                 raise Blocked("设备会话已结束")
             # Nested backends (e.g. dungeon combat) share this callback's guard.
-            token = _pointer_guard.set(self.pointer_guard)
+            token = _pointer_guard.set((self.pointer_guard, self.steam))
             try:
                 yield self.device
             finally:

@@ -76,6 +76,7 @@ class WindowsLoginTests(unittest.TestCase):
             return popup if geometry.called and not panel.post_click.called else None
 
         with (patch.object(ready, "verify_input_area", geometry),
+              patch.object(ready.windows_hdr, "require_sdr"),
               patch.object(hd, "login_window", side_effect=visible_dialog),
               patch.object(hd, "check_window"), patch.object(hd, "input_allowed", return_value=True),
               patch.object(hd.ctypes, "windll", create=True) as dll,

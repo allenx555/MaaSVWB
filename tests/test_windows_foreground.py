@@ -34,6 +34,7 @@ class WindowsForegroundTests(unittest.TestCase):
         self.login = self.enterContext(patch.object(hd, "login_window", return_value=None))
         self.enterContext(patch.object(fg, "focus_window"))
         self.enterContext(patch.object(fg, "pause", side_effect=lambda _, stopped: fg.check_stop(stopped)))
+        self.enterContext(patch.object(fg.windows_hdr, "require_sdr"))
         self.enterContext(patch.object(fg, "check_client_size"))
         self.visible = self.enterContext(patch.object(fg, "unobstructed", return_value=True))
         frame = np.full((720, 1280, 3), 60, dtype=np.uint8)

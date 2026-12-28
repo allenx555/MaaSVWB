@@ -96,8 +96,9 @@ def park_key_status(words: list[Word], card: Point, active: bool) -> tuple[str, 
 
 
 class Reader:
-    def __init__(self, layout: Path, *, windows_hd: bool = False) -> None:
+    def __init__(self, layout: Path, *, windows_hd: bool = False, steam: bool = False) -> None:
         self.windows_hd = windows_hd
+        self.steam = steam
         self.layout = BoardLayout.load(layout)
         self.regions = self.layout.regions
         self.points = self.layout.fixed
@@ -121,7 +122,7 @@ class Reader:
                    missions: tuple[Mission, ...] = ()) -> Screen:
             return Screen(page, frame, captured, account, missions, status, button)
 
-        session = boot_scene(all_words)
+        session = boot_scene(all_words, steam=self.steam)
         if session:
             if session.name == RECONNECT:
                 return screen("reconnect", session.page, session.button)

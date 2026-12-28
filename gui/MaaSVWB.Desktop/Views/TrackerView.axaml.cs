@@ -9,7 +9,14 @@ public partial class TrackerView : UserControl
 {
     private TrackerOverlayWindow? _overlay;
 
-    public TrackerView() => InitializeComponent();
+    public TrackerView()
+    {
+        InitializeComponent();
+        DataContextChanged += (_, _) =>
+        {
+            if (_overlay is { } overlay && overlay.DataContext != DataContext) overlay.Close();
+        };
+    }
 
     private async void ChooseArtDirectory(object? sender, RoutedEventArgs args)
     {

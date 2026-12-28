@@ -32,7 +32,7 @@ internal static partial class Program
             ("Windows HD listing and read-only connection without ADB", WindowsHd),
             ("Windows HD admin flags and launch-only command", WindowsAdmin),
             ("Windows HD daily route selection without a running client", WindowsStartupRoutes),
-            ("Windows HD automatic MuMu detection for daily and title launches", WindowsAutomaticMuMu),
+            ("Steam listing, read-only probe, title, puzzle and daily requests", SteamRequests),
             ("HD and Android daily resolution, finish options and export", DailyResolutionOptions),
             ("HD settings preserve the selected route and isolate title-only launches", WindowsTitleRoutes),
         };
@@ -264,10 +264,7 @@ internal static partial class Program
 
     private static Task WindowsStartupRoutes()
     {
-        var local = Path.Combine(_source, "游戏 入口.lnk");
-        var cli = Path.Combine(_source, "mumu-cli.exe");
-        var mumu = new WindowsStartup("mumu", cli, "4");
-        var target = new RunnerTarget("ignore.exe", "other-session", WindowsHd: true, Startup: mumu);
+        var target = new RunnerTarget(WindowsHd: true, Startup: new("launcher"));
         var queue = new DailyQueue(["scan_missions"], "random_only", 1, 15, AutoStart: true);
         var daily = new Execute("daily", DailyQueue: queue);
         try
@@ -275,17 +272,13 @@ internal static partial class Program
             new Probe().BuildArguments(target, "ignored");
             throw new InvalidOperationException("Read-only probe accepted launch flags");
         }
-        catch (ArgumentException error) when (error.Message == "高清版启动配置仅用于执行 Windows 日常或启动到标题页。") { }
+        catch (ArgumentException) { }
         foreach (var config in new WindowsStartup[] {
-            new("running"), new("launcher", Foreground: true),
-            new("entry", local, Restart: true, Close: true), mumu, new("mumu", Foreground: true),
-            new("sevo", Path.Combine(_source, "游戏 目录", "sevo.exe"), Restart: true, Close: true)
+            new("running"), new("launcher", Foreground: true), new("launcher", Restart: true, Close: true)
         })
         {
             var args = daily.BuildArguments(target with { Startup = config }, "daily.stop");
             var expected = new List<string> { "--platform", "windows", "--windows-start", config.Route };
-            if (config.Entry != "") expected.AddRange(["--windows-entry", config.Entry]);
-            if (config.Instance != "") expected.AddRange(["--mumu-index", config.Instance]);
             if (config.Foreground) expected.Add("--launcher-foreground");
             if (config.Restart) expected.Add("--windows-restart");
             if (config.Close) expected.Add("--windows-close");
@@ -296,43 +289,67 @@ internal static partial class Program
         return Task.CompletedTask;
     }
 
-    private static async Task WindowsAutomaticMuMu()
+    private static async Task SteamRequests()
     {
         using var fixture = new Fixture("normal");
-        var saved = new FrontendSettings { WindowsStartupIndex = 4, LauncherForeground = true };
-        var automatic = new WindowsStartup("mumu", Foreground: true);
-        var view = new WindowsStartupViewModel(saved);
-        Check(!view.MuMuOptionsExpanded && !view.HasMuMuOverride && view.ForTitle() == automatic
-            && view.ForDaily() == automatic, "A new HD MuMu route must not require a path or index");
-        saved.MuMuCli = Path.Combine(fixture.Root, "MuMu", "mumu-cli.exe");
-        saved.MuMuIndex = "0";
-        view = new WindowsStartupViewModel(saved);
-        Check(view.MuMuOptionsExpanded && view.HasMuMuOverride && view.ForDaily() == view.ForTitle()
-            && view.ForTitle() == (automatic with { Entry = saved.MuMuCli, Instance = "0" }),
-            "A saved manual MuMu instance was hidden or replaced");
-        view.UseAutomaticMuMu.Execute(null);
-        view.SaveTo(saved);
-        view = new WindowsStartupViewModel(saved);
-        Check(!view.MuMuOptionsExpanded && !view.HasMuMuOverride && view.ForTitle() == automatic
-            && view.ForDaily() == automatic, "Restoring MuMu detection did not survive reload");
-        view.MuMuCli = "  ";
-        view.MuMuIndex = " ";
-        foreach (var request in new AutomationRequest[] {
-            new Launch(), new Execute("daily", DailyQueue: new(["login_rewards"], "never", 1, 1)) })
+        var selected = new GameWindow(0x12345, 234);
+        var steam = new RunnerTarget(WindowsHd: true, Steam: true);
+        var view = new WindowsStartupViewModel(new FrontendSettings
         {
-            var route = request is Launch ? view.ForTitle() : view.ForDaily();
-            var target = new RunnerTarget("ignored.exe", "android", WindowsHd: true, Startup: route);
-            var result = await fixture.Service.RunAsync((fixture.Root, _python), target, request, fixture.Output.Enqueue);
-            Check(result == 0, $"HD MuMu arguments rejected: {string.Join(", ", fixture.Output)}");
+            WindowsStartupIndex = 2, WindowsLoginPlatform = "ios", LauncherForeground = true,
+            WindowsRestart = true, WindowsClose = true
+        }, steam: true);
+        Check(view.ForDaily() is null && !view.ShowLoginPlatform && view.ForTitle() == new WindowsStartup("steam"),
+            "Steam picked up a NetEase launch policy");
+        view.SetDailyEnabled(true);
+        foreach (var request in new AutomationRequest[] { new ListWindows(), new Probe(), new Launch(),
+            new Execute("puzzle", SolutionId: "puzzle_047"), new Execute("daily", DailyQueue: new(["scan_missions"], "never", 1, 1)) })
+        {
+            var route = request switch
+            {
+                Launch => steam with { Startup = view.ForTitle() },
+                Execute { Category: "daily" } => steam with { Startup = view.ForDaily() },
+                ListWindows => steam,
+                _ => steam with { Window = selected },
+            };
+            var hdr = HdrCheck.Unknown;
+            var result = await fixture.Service.RunAsync((fixture.Root, _python), route, request, fixture.Output.Enqueue,
+                onHdr: value => hdr = value);
+            Check(result == 0, $"Steam arguments rejected: {string.Join(", ", fixture.Output)}");
+            Check(hdr == (request is ListWindows ? HdrCheck.Unknown : HdrCheck.AutoOff),
+                "Steam HDR event was not received for the selected request");
             using var received = fixture.Arguments();
             var args = received.RootElement;
-            Check(args.GetProperty("windows_start").GetString() == "mumu"
-                && args.GetProperty("launcher_foreground").GetBoolean()
-                && args.GetProperty("windows_entry").ValueKind == JsonValueKind.Null
-                && args.GetProperty("mumu_index").ValueKind == JsonValueKind.Null
+            Check(args.GetProperty("platform").GetString() == "steam"
+                && args.GetProperty("windows_start").GetString() == route.Startup?.Route
+                && args.GetProperty("windows_login_platform").ValueKind == JsonValueKind.Null
+                && !args.GetProperty("probe_launcher").GetBoolean()
+                && !args.GetProperty("launcher_foreground").GetBoolean()
+                && !args.TryGetProperty("windows_entry", out _)
+                && !args.TryGetProperty("mumu_index", out _)
                 && args.GetProperty("adb").ValueKind == JsonValueKind.Null
                 && args.GetProperty("serial").ValueKind == JsonValueKind.Null
-                && !args.GetProperty("detect_mumu").GetBoolean(), "HD detection leaked manual or Android flags");
+                && !args.GetProperty("detect_mumu").GetBoolean(), "Steam got Android or HD flags");
+        }
+        var report = DiagnosticReport.Format(DateTimeOffset.Now, "开发版", false, "puzzle", "blocked",
+            RuntimeCheck.NotRun, null, steam: true, hdr: HdrCheck.Enabled);
+        Check(report.Contains("国际服-Steam（前台）") && report.Contains("请关闭自动 HDR 后重启游戏")
+            && !report.Contains(fixture.Root), "Incorrect or unsafe Steam HDR report");
+        Check(ActivityLine.Parse("[警告] 检测到自动 HDR 已开启，已停止任务。", DateTimeOffset.Now).Tone == "warning",
+            "HDR warning was not highlighted");
+        foreach (var invalid in new (AutomationRequest request, RunnerTarget target)[] {
+            (new Probe(), steam), (new ListWindows(), steam with { Serial = "127.0.0.1:16384" }),
+            (new Launch(), steam with { Startup = new("launcher") }),
+            (new Launch(), steam with { Steam = false, Startup = new("steam") }),
+            (new Launch(), steam with { Startup = new("steam", Foreground: true) }),
+            (new Launch(), steam with { Startup = new("steam", LoginPlatform: "ios") }) })
+        {
+            try
+            {
+                invalid.request.BuildArguments(invalid.target, "title.stop");
+                throw new InvalidOperationException("Cross-client option accepted");
+            }
+            catch (ArgumentException) { }
         }
     }
 
@@ -341,39 +358,30 @@ internal static partial class Program
         var path = Path.Combine(_source, "游戏 目录", "sevo.exe");
         var cli = Path.Combine(_source, "MuMu Player", "mumu-cli.exe");
         var view = new WindowsStartupViewModel(new FrontendSettings { LauncherForeground = true,
-            WindowsEntry = Path.Combine(_source, "游戏入口.lnk"),
-            SevoPath = path, MuMuCli = cli, MuMuIndex = "4", WindowsRestart = true, WindowsClose = true });
+            WindowsRestart = true, WindowsClose = true });
         Check(view.ForDaily() is null && view.ForTitle().Route == "launcher", "Default enabled an external entry");
-        Check(view.Options.Take(3).Select(x => x.Id).SequenceEqual([2, 4, 5]), "Primary routes are not grouped");
-        Check(new WindowsStartupViewModel(new FrontendSettings { WindowsStartupIndex = 99 }).ForDaily() is null,
-            "Unknown mode enabled a launch");
+        Check(view.Options.Select(x => x.Id).SequenceEqual([0, 1, 2]), "Unexpected HD launch route");
+        foreach (var id in new[] { 3, 4, 5, 6, 99 })
+        {
+            var saved = new FrontendSettings { WindowsStartupIndex = id, SevoPath = path,
+                MuMuCli = cli, MuMuIndex = "4", SteamAutoStart = true };
+            var legacy = new WindowsStartupViewModel(saved);
+            Check(legacy.ForDaily() is null && legacy.Selected.Id == 0, "Hidden legacy entry enabled a launch");
+            legacy.SaveTo(saved);
+            Check(saved.WindowsStartupIndex == 0 && saved.SteamAutoStart && saved.SevoPath == path
+                && saved.MuMuCli == cli, "Retiring a route erased unrelated settings");
+        }
         static List<string> Title(WindowsStartup startup) =>
             new Launch().BuildArguments(new(WindowsHd: true, Startup: startup), "title.stop");
-
         foreach (var choice in view.Options)
         {
             view.Selected = choice;
             var saved = new FrontendSettings();
             view.SaveTo(saved);
             var restored = new WindowsStartupViewModel(saved);
-            Check(restored.Selected == choice && saved.MuMuCli == cli && saved.SevoPath == path,
-                "The saved selection or independent paths changed");
-            var daily = restored.ForDaily();
-            var title = restored.ForTitle();
-            string?[] expectedRoutes = [null, "running", "launcher", "entry", "mumu", "sevo"];
-            Check(daily?.Route == expectedRoutes[choice.Id], "Legacy settings changed meaning");
-            if (choice.Id is not (2 or 4 or 5))
-            {
-                Check(title.Route == "launcher" && title.Entry == "", "Unexpected external title launch");
-                continue;
-            }
-            Check(daily == (title with { Restart = true, Close = true }), "Daily options leaked or were lost");
-            var expected = new List<string> { "--platform", "windows", "--windows-start", title.Route };
-            if (choice.Id == 4) expected.AddRange(["--windows-entry", cli, "--mumu-index", "4"]);
-            if (choice.Id == 5) expected.AddRange(["--windows-entry", path]);
-            else expected.Add("--launcher-foreground");
-            expected.AddRange(["--task", "launch", "--execute", "--stop-file", "title.stop"]);
-            Check(Title(title).SequenceEqual(expected), $"Title arguments changed for {title.Route}");
+            Check(restored.Selected == choice && Title(restored.ForTitle()).SequenceEqual(
+                ["--platform", "windows", "--windows-start", "launcher", "--launcher-foreground",
+                 "--task", "launch", "--execute", "--stop-file", "title.stop"]), "Title route changed with daily settings");
         }
         var sevo = new WindowsStartup("sevo", path);
         foreach (var platform in new[] { "android", "ios", "current" })

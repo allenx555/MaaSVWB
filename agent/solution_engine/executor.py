@@ -24,6 +24,8 @@ from .models import Solution, SolutionError
 class ActionBackend(Protocol):
     def tap(self, x: int, y: int) -> bool: ...
 
+    def open_card_details(self, x: int, y: int) -> bool: ...
+
     def swipe(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int) -> bool: ...
 
     def key(self, keycode: int) -> bool: ...
@@ -442,7 +444,8 @@ class SolutionExecutor:
             raise SolutionError(
                 f"第 {index} 步 evolution_type 必须是 normal 或 super"
             )
-        self._tap_target(layout, step.get("target"), index)
+        point = self._target_point(layout, step.get("target"), index)
+        self._require_success(self.backend.open_card_details(*point), index, "evolve")
         detail_delay = self._milliseconds(
             step.get("detail_delay_ms", 500), "detail_delay_ms", index
         )
@@ -473,7 +476,7 @@ class SolutionExecutor:
             step.get("ally_count"), "ally_count", index
         )
         self._require_success(
-            self.backend.tap(
+            self.backend.open_card_details(
                 *layout.indexed_point(
                     "ally_followers", ally_count, amulet_index
                 )

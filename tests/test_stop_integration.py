@@ -101,7 +101,8 @@ class StopIntegrationTests(unittest.TestCase):
               patch("routine.runner.emit_event", side_effect=lambda name, *a, **kw: events.append(name)),
               patch.object(DeviceLease, "close", drain),
               patch("actions.execute_routine.LiveScreen",
-                    side_effect=lambda _, reader: PausedReplay(reader, [park_card("park_key", "领取")]))):
+                    side_effect=lambda _, reader, *, steam_account=None: PausedReplay(
+                        reader, [park_card("park_key", "领取")]))):
             folder = Path(root)
             self.assertEqual(runner.main(), exit_code)
             self.assertEqual(borrowed, [(False, "exclusive")])
