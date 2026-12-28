@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import json
 import logging
+from functools import partial
 
 from maa.context import Context
 from maa.custom_action import CustomAction
 
 from actions.device_action import DeviceAction
+from routine.journal import interrupt_scheduled_retry
 from runtime.runner import run_solution
 
 
@@ -27,7 +29,7 @@ class ExecuteSolution(DeviceAction):
                 raise ValueError("单关类别无效")
             solution_id = params["solution"]
             print(f"自定义动作开始: {solution_id}", flush=True)
-            with self.device(context):
+            with self.device(context) as device:
                 run_solution(
                     context,
                     solution_id,
@@ -36,6 +38,7 @@ class ExecuteSolution(DeviceAction):
                     reset_before_execute=params.get("reset_before_execute", False),
                     start_step=params.get("start_step", 1),
                     checkpoint=self.lease.checkpoint if self.lease else None,
+                    before_first_input=partial(interrupt_scheduled_retry, device),
                 )
             print(f"自定义动作结束: {solution_id}", flush=True)
             return True

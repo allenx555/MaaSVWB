@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+from functools import partial
 
 from maa.context import Context
 from maa.custom_action import CustomAction
@@ -9,6 +10,7 @@ from maa.custom_action import CustomAction
 from actions.device_action import DeviceAction
 from battle_engine.deck_tracker import DeckTracker
 from battle_engine.repository import CardCatalogRepository
+from routine.journal import interrupt_scheduled_retry
 from runtime.dungeon_runner import run_dungeon
 from runtime.paths import resolve_project_root
 
@@ -34,9 +36,10 @@ class ExecuteDungeon(DeviceAction):
                 f"自定义动作开始: dungeon / {profile_id} / {battle_count}",
                 flush=True,
             )
-            with self.device(context):
+            with self.device(context) as device:
                 run_dungeon(context, profile_id, battle_count, deck_code=deck_code,
-                            checkpoint=self.lease.checkpoint if self.lease else None)
+                            checkpoint=self.lease.checkpoint if self.lease else None,
+                            before_first_input=partial(interrupt_scheduled_retry, device))
             print("自定义动作结束: dungeon", flush=True)
             return True
         except Exception:

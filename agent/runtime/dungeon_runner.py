@@ -170,12 +170,13 @@ def run_dungeon(
     battle_count: int,
     deck_code: str | None = None,
     *, checkpoint: Callable[[], None] | None = None,
+    before_first_input: Callable[[], None] | None = None,
 ) -> None:
     project_root = resolve_project_root()
     catalog = CardCatalogRepository.for_project(project_root).load()
     profile = BattleProfileRepository.for_project(project_root, catalog).load(profile_id)
     layout = load_layout(project_root)
-    backend = MaaBackend(context, layout, checkpoint=checkpoint)
+    backend = MaaBackend(context, layout, checkpoint=checkpoint, before_first_input=before_first_input)
     battle_runner = BattleRunner(
         backend,
         layout,

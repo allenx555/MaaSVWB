@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from argparse import Namespace
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -19,7 +20,10 @@ import run_android  # noqa: E402
 import inspect_puzzle_catalog  # noqa: E402
 from actions.registry import instances  # noqa: E402
 from runtime.session import choose_device  # noqa: E402
+from routine.config import Plan  # noqa: E402
 from routine.device import Blocked, device_lock  # noqa: E402
+from routine.journal import Journal  # noqa: E402
+from routine.schedule import Trigger  # noqa: E402
 
 
 class DeviceSafetyTests(unittest.TestCase):
@@ -144,6 +148,53 @@ with device_lock(data_directory(), 'localhost:5555'):
         with patch("actions.execute_solution.run_solution") as solve, self.assertLogs(level="ERROR"):
             self.assertFalse(instances()["ExecuteSolution"].run(self.context, self.argv))
             solve.assert_not_called()
+
+    def test_manual_first_input_interrupts_only_the_same_devices_scheduled_retry(self):
+        plan = Plan("queue", ("login_rewards", "park_key"))
+        self.context.tasker.stopping = False
+        controller = self.context.tasker.controller
+        for kind in ("ExecuteSolution", "ExecuteDungeon"):
+            with (self.subTest(kind=kind),
+                  closing(Journal(self.folder, plan, "localhost:5555", Trigger(kind, "slot"))) as pending,
+                  closing(Journal(self.folder, plan, "other", Trigger(kind, "other"))) as other):
+                pending.reserve_trigger()
+                other.reserve_trigger()
+                pending.item("login_rewards", "succeeded", {})
+
+                def manual(owner, *_args):
+                    backend = owner.backend
+                    pending.check_retry()
+                    self.context.tasker.stopping = True
+                    self.assertFalse(backend.tap(1, 1))
+                    self.context.tasker.stopping = False
+                    pending.check_retry()
+                    self.assertTrue(backend.tap(1, 1))
+                    return "completed"
+
+                def input_started(*_args):
+                    with self.assertRaisesRegex(Blocked, "接管"):
+                        pending.check_retry()
+                    other.check_retry()
+                    return MagicMock(succeeded=True)
+
+                controller.post_click.side_effect = input_started
+                if kind == "ExecuteSolution":
+                    with (device_lock(self.folder, "127.0.0.1:5555") as lease,
+                          patch("runtime.runner.MaaBackend.capture_frame"),
+                          patch("runtime.runner.MaaBackend.verify", return_value=True),
+                          patch("runtime.runner.PuzzleNavigator.confirm_categories", return_value=True),
+                          patch("runtime.runner._select_puzzle", side_effect=manual)):
+                        self.argv.custom_action_param = '{"solution":"puzzle_001","skip_completed":true}'
+                        self.assertTrue(instances(lease=lease)[kind].run(self.context, self.argv))
+                else:
+                    with (patch("runtime.dungeon_runner.DungeonRunner.run", autospec=True, side_effect=manual),
+                          patch("runtime.dungeon_runner.emit_event")):
+                        self.argv.custom_action_param = "{}"
+                        self.assertTrue(instances()[kind].run(self.context, self.argv))
+                controller.post_click.assert_called_once_with(1, 1)
+                controller.post_click.reset_mock()
+                states = dict(pending.db.execute("SELECT item_id,state FROM items WHERE run_id=?", (pending.run_id,)))
+                self.assertEqual(states, {"login_rewards": "succeeded", "park_key": "interrupted"})
 
     def test_invalid_single_request_never_discovers_or_submits(self):
         for flags in (["--task", "tutorial", "--solution", "puzzle_001"],

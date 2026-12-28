@@ -282,6 +282,7 @@ class SolutionRuntimeTests(unittest.TestCase):
             reset_before_execute=False,
             start_step=1,
             checkpoint=None,
+            before_first_input=ANY,
         )
 
     @patch("runtime.runner.time.sleep")

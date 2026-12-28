@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from contextlib import contextmanager, nullcontext
+from contextlib import closing, contextmanager, nullcontext
 from dataclasses import asdict
 from datetime import date, datetime, timedelta, timezone
 import json
@@ -10,9 +10,30 @@ from uuid import uuid4
 
 from routine import digest, game_day
 from routine.accounts import open_accounts
-from routine.config import Plan
+from routine.config import Plan, data_directory
 from routine.device import Blocked, device_key
 from routine.schedule import Trigger
+
+
+def interrupt_scheduled_retry(device: str) -> None:
+    """A standalone action owns the device lock but has no journal of its own."""
+    path = data_directory() / "daily.sqlite3"
+    if device.startswith("win32:") or not path.is_file():
+        return
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=rw", uri=True, timeout=0)) as db, db:
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='triggers'").fetchone():
+                return
+            # Avoid a write lock when only other devices are active.
+            candidates = db.execute("""SELECT runs.id FROM runs JOIN triggers ON runs.id=triggers.run_id
+                WHERE device=? AND state='running'""", (digest(device_key(device)),)).fetchall()
+            for run in candidates:
+                updated = db.execute("UPDATE runs SET state='interrupted' WHERE id=? AND state='running'", run)
+                if updated.rowcount:
+                    db.execute("""UPDATE items SET state='interrupted'
+                        WHERE run_id=? AND state IN ('waiting','running')""", run)
+    except sqlite3.Error as error:
+        raise Blocked("无法核对同一设备的定时补跑，未发送操作") from error
 
 
 class Journal:

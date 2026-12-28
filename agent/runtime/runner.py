@@ -186,6 +186,7 @@ def run_solution(
     start_step: int = 1,
     require_list: bool = False,
     checkpoint: Callable[[], None] | None = None,
+    before_first_input: Callable[[], None] | None = None,
 ) -> bool:
     project_root = resolve_project_root()
     solution = validate_solution(
@@ -194,7 +195,7 @@ def run_solution(
         start_step=start_step, require_list=require_list,
     )
     layout = load_layout(project_root)
-    backend = MaaBackend(context, layout, checkpoint=checkpoint)
+    backend = MaaBackend(context, layout, checkpoint=checkpoint, before_first_input=before_first_input)
     list_node = PUZZLE_LIST
     list_label = "盘面解密"
     identity = PuzzleIdentity.for_solution(solution) if solution.category == "puzzle" else None

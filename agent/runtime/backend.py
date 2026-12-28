@@ -57,33 +57,44 @@ class MaaBackend:
     """把通用解法动作适配到 MaaFramework Controller。"""
 
     def __init__(self, context: Context, layout: BoardLayout, *,
-                 checkpoint: Callable[[], None] | None = None) -> None:
+                 checkpoint: Callable[[], None] | None = None,
+                 before_first_input: Callable[[], None] | None = None) -> None:
         self.context = context
         self.controller = context.tasker.controller
         self.layout = layout
         self.checkpoint = checkpoint
+        self._before_first_input = before_first_input
 
     @staticmethod
     def _wait_success(job) -> bool:
         job.wait()
         return bool(job.succeeded)
 
-    def tap(self, x: int, y: int, *, on_stopped: Callable[[], None] | None = None) -> bool:
+    def _ready_for_input(self) -> bool:
         if self.is_stopping():
+            return False
+        if self._before_first_input is not None:
+            self._before_first_input()
+            self._before_first_input = None
+            return not self.is_stopping()
+        return True
+
+    def tap(self, x: int, y: int, *, on_stopped: Callable[[], None] | None = None) -> bool:
+        if not self._ready_for_input():
             if on_stopped:
                 on_stopped()
             return False
         return self._wait_success(self.controller.post_click(x, y))
 
     def swipe(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int) -> bool:
-        if self.is_stopping():
+        if not self._ready_for_input():
             return False
         return self._wait_success(
             self.controller.post_swipe(x1, y1, x2, y2, duration_ms)
         )
 
     def key(self, keycode: int) -> bool:
-        if self.is_stopping():
+        if not self._ready_for_input():
             return False
         return self._wait_success(self.controller.post_click_key(keycode))
 
@@ -477,15 +488,13 @@ class MaaBackend:
             dx = gesture.end[0] - gesture.start[0]
             dy = gesture.end[1] - gesture.start[1]
             if dx * dx + dy * dy <= 15 * 15:
-                job = self.controller.post_click(*gesture.end)
+                ok = self.tap(*gesture.end)
                 timeline_ms = gesture.start_ms
             else:
                 duration_ms = max(100, gesture.end_ms - gesture.start_ms)
-                job = self.controller.post_swipe(
-                    *gesture.start, *gesture.end, duration_ms
-                )
+                ok = self.swipe(*gesture.start, *gesture.end, duration_ms)
                 timeline_ms = gesture.end_ms
-            if not self._wait_success(job):
+            if not ok:
                 return False
 
         if total_ms > timeline_ms:
