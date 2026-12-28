@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import run_android as runner  # noqa: E402
 from daily.observation import Reader, Word  # noqa: E402
-from daily.session import BLOCKED, LOGIN, TITLE, boot_scene  # noqa: E402
+from daily.session import BLOCKED, LOGIN, TITLE, Scene, boot_scene  # noqa: E402
 from routine import digest  # noqa: E402
 from routine.config import Plan  # noqa: E402
 from routine.device import Blocked, DeviceLease  # noqa: E402
@@ -77,16 +77,16 @@ class SteamTests(unittest.TestCase):
                 self.assertRaises(SystemExit, runner.parse_args)
 
     def test_simplified_title_requires_menu_link_prompt_and_client_cue(self):
-        self.assertEqual(boot_scene(WORDS, steam=True).name, TITLE)
+        title = Scene(TITLE, (641, 647))
+        self.assertEqual(boot_scene(WORDS, steam=True), title)
         self.assertIsNone(boot_scene(WORDS))
-        self.assertEqual(boot_scene(WORDS[:-1] + [Word("CRIWARE", .99, (55, 650))], steam=True).name, TITLE)
+        self.assertEqual(boot_scene(WORDS[:-1] + [Word("CRIWARE", .99, (55, 650))], steam=True), title)
         self.assertIsNone(boot_scene(WORDS[:-1], steam=True))
         self.assertIsNone(boot_scene(WORDS[:2] + [Word("Tap to Start", .99, (641, 647)), WORDS[-1]], steam=True))
         for label, expected in (("推荐进行账号关联", LOGIN), ("稍后设置", LOGIN), ("购买", BLOCKED),
                                 ("领取", BLOCKED), ("平台选择", BLOCKED)):
             scene = boot_scene(WORDS + [Word(label, .99, (640, 150))], steam=True)
-            self.assertEqual(scene.name, expected)
-            self.assertIsNone(scene.button)
+            self.assertEqual(scene, Scene(expected))
 
     def test_hover_is_scoped_to_an_active_steam_input_lease_and_respects_stop(self):
         context, layout = Mock(), Mock()
@@ -95,7 +95,6 @@ class SteamTests(unittest.TestCase):
         controller = context.tasker.controller
         backend = MaaBackend(context, layout)
         lease = DeviceLease(GAME.address)
-        lease.steam = True
         guard = Mock()
         lease.pointer_guard = guard
         with lease.borrow():

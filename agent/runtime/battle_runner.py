@@ -872,9 +872,8 @@ class BattleRunner:
                     time.sleep(1.0)
                     return True
 
-        # 没有任何候选随从出现可用进化按钮，点击盘面空白关闭详情。
-        if candidates:
-            self.backend.tap(*self.layout.fixed_point("play_area"))
+        if candidates and not self.backend.dismiss_card_details():
+            raise SolutionError("关闭随从详情失败")
         return False
 
     def _read_mulligan(self, texts: tuple[HandText, ...], source_y: int) -> tuple[ObservedHandCard, ...]:

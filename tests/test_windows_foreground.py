@@ -14,9 +14,10 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import run_android as runner  # noqa: E402
-from routine.device import DeviceLease, InputBlocked, NotSubmitted  # noqa: E402
+from routine.device import Blocked, DeviceLease, InputBlocked, NotSubmitted  # noqa: E402
 from runtime import windows_foreground as fg, windows_hd as hd, windows_ready as ready  # noqa: E402
 from runtime.backend import MaaBackend  # noqa: E402
+from runtime.paths import load_layout  # noqa: E402
 
 
 class WindowsForegroundTests(unittest.TestCase):
@@ -47,11 +48,47 @@ class WindowsForegroundTests(unittest.TestCase):
         context = Mock()
         context.tasker.controller = self.controller
         context.tasker.stopping = False
-        self.backend = MaaBackend(context, Mock())
+        self.backend = MaaBackend(context, load_layout(Path(__file__).resolve().parents[1]))
 
     def activate(self, hwnd):
         self.assertEqual(hwnd.value, self.game.hwnd)
         self.user.GetForegroundWindow.return_value = hwnd.value
+
+    def test_hd_hovers_but_nested_android_lease_taps_and_restores_mouse_on_exit(self):
+        self.user.GetForegroundWindow.return_value = self.game.hwnd
+        layout = self.backend.layout
+        point = layout.indexed_point("ally_followers", 2, 2)
+        android = DeviceLease("127.0.0.1:16384")
+        with self.lease.borrow():
+            self.assertTrue(self.backend.open_card_details(*point))
+            self.controller.post_touch_move.assert_called_once_with(730, 405)
+            self.controller.post_click.assert_not_called()
+            with self.assertRaises(InterruptedError), android.borrow():
+                self.assertTrue(self.backend.open_card_details(*point))
+                self.controller.post_click.assert_called_once_with(*point)
+                self.assertTrue(self.backend.dismiss_card_details())
+                self.controller.post_click.assert_called_with(*layout.fixed_point("play_area"))
+                raise InterruptedError
+            self.assertTrue(self.backend.dismiss_card_details())
+            self.controller.post_touch_move.assert_called_with(*layout.fixed_point("puzzle_prompt_blank"))
+        self.assertEqual(self.controller.post_touch_move.call_count, 2)
+        self.assertEqual(self.controller.post_click.call_count, 2)
+
+    def test_blocked_hd_hover_never_falls_back_to_click(self):
+        self.user.GetForegroundWindow.return_value = self.game.hwnd
+        self.visible.return_value = False
+        with self.lease.borrow(), self.assertRaises(InputBlocked):
+            self.backend.open_card_details(730, 465)
+        self.controller.post_click.assert_not_called()
+        self.controller.post_touch_move.assert_not_called()
+
+    def test_prepared_pc_input_cannot_run_as_touch_without_mouse_guard(self):
+        args = Mock(execute=True, platform="windows", task="daily", stop_file=None)
+        self.lease.pointer_guard = None
+        with patch.object(ready, "check_no_login"), self.assertRaisesRegex(Blocked, "前台鼠标"):
+            runner.run_device(args, self.game, None, threading.Event(), None,
+                              lease=self.lease, prepared=self.controller)
+        self.controller.post_click.assert_not_called()
 
     def test_poll_restores_before_minimized_check_and_action_revalidates_once(self):
         def restore(hwnd, command):

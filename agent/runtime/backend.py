@@ -19,7 +19,7 @@ from pipeline_nodes import (
     CURRENT_HAND_COUNT,
     TUTORIAL_ADVANCE,
 )
-from routine.device import check_pointer, uses_steam_mouse
+from routine.device import check_pointer, uses_pc_mouse
 from solution_engine.layout import BoardLayout
 
 from .paths import find_resource_root
@@ -88,15 +88,22 @@ class MaaBackend:
         check_pointer((x, y))
         return self._wait_success(self.controller.post_click(x, y))
 
-    def open_card_details(self, x: int, y: int) -> bool:
-        """Steam opens details on hover. A click can immediately dismiss the panel."""
-        if not uses_steam_mouse():
-            return self.tap(x, y)
+    def _hover(self, point: tuple[int, int]) -> bool:
         if not self._ready_for_input():
             return False
-        center = (x, self.layout.fixed_point("puzzle_attack_row")[1])
-        check_pointer(center)
-        return self._wait_success(self.controller.post_touch_move(*center))
+        check_pointer(point)
+        return self._wait_success(self.controller.post_touch_move(*point))
+
+    def open_card_details(self, x: int, y: int) -> bool:
+        """A mouse click can dismiss the panel that just opened on hover."""
+        if uses_pc_mouse():
+            return self._hover((x, self.layout.fixed_point("puzzle_attack_row")[1]))
+        return self.tap(x, y)
+
+    def dismiss_card_details(self) -> bool:
+        if uses_pc_mouse():
+            return self._hover(self.layout.fixed_point("puzzle_prompt_blank"))
+        return self.tap(*self.layout.fixed_point("play_area"))
 
     def swipe(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int) -> bool:
         if not self._ready_for_input():
@@ -760,6 +767,8 @@ class MaaBackend:
         ready_grace_ms: int = 0,
     ) -> bool:
         """在安全点推进遮罩，直到连续识别到可操作状态。"""
+        if uses_pc_mouse():
+            click_x, click_y = self.layout.fixed_point("puzzle_prompt_blank")
         hits = 0
         clicks = 0
         misses = 0

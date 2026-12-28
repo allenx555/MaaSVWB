@@ -802,8 +802,6 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
         raise RuntimeError("游戏窗口与所选客户端不符，请重新连接。")
     if window is not None:
         for_input = args.execute and args.task != "tracker"
-        if lease is not None:
-            lease.steam = window.steam
         windows_hdr.require_sdr(window, report=prepared is None)
         if args.execute and window.steam and args.task == "daily" and lease is not None:
             if lease.steam_account is None:
@@ -816,7 +814,9 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
 
         if args.execute and args.task == "daily":
             windows_ready.check_no_login(window)
-        if for_input and prepared is not None and lease and lease.pointer_guard:
+        if for_input and prepared is not None:
+            if lease is None or lease.pointer_guard is None:
+                raise Blocked("未绑定前台鼠标检查，已停止操作。")
             lease.pointer_guard()
         if for_input and prepared is None and input_allowed(window):
             restore_game(window, stopped)
@@ -921,6 +921,9 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
             if lease.pointer_guard:
                 lease.pointer_guard()
             input_size = verify_input_area(window, controller, stop_event.is_set)
+            print("PC 鼠标模式 · 悬停显示卡牌信息，拖动选择。请保持游戏内对应设置。", flush=True)
+        elif args.task != "tracker":
+            print("安卓触屏模式 · 点按显示卡牌信息，滑动出牌。", flush=True)
         print(f"即将执行: {args.task} / {display_target}")
         emit_event("run", f"即将执行：{args.task} / {display_target}", state="starting")
         # Do not let a stop be consumed before submission and then start a new

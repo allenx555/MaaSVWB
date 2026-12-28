@@ -23,7 +23,7 @@ from pipeline_nodes import (
     TUTORIAL_NAME,
     TUTORIAL_TAB,
 )
-from routine.device import uses_steam_mouse
+from routine.device import uses_pc_mouse
 from solution_engine.executor import SolutionExecutor
 from solution_engine.layout import BoardLayout
 from solution_engine.models import SolutionError
@@ -95,10 +95,10 @@ def reset_puzzle_for_debug(backend: MaaBackend, layout: BoardLayout, identity: P
     time.sleep(1_200 / 1000)
 
 
-def _puzzle_prompt(default: str) -> str:
+def _prompt(default: str) -> str:
     # On desktop the target beneath a dismissed overlay can open its details
     # and hide the board title. Keep the pointer away from leaders and followers.
-    return "puzzle_prompt_blank" if uses_steam_mouse() else default
+    return "puzzle_prompt_blank" if uses_pc_mouse() else default
 
 
 def dismiss_puzzle_goal(backend: MaaBackend, layout: BoardLayout, identity: PuzzleIdentity) -> None:
@@ -116,7 +116,7 @@ def dismiss_puzzle_goal(backend: MaaBackend, layout: BoardLayout, identity: Puzz
         raise SolutionError("未能确认盘面解谜目标提示状态")
     identity.require_title(backend, frame, goal=True)
     LOGGER.info("[开场] 关闭盘面解谜目标提示")
-    if not backend.tap(*layout.fixed_point(_puzzle_prompt("puzzle_goal_dismiss"))):
+    if not backend.tap(*layout.fixed_point(_prompt("puzzle_goal_dismiss"))):
         raise SolutionError("关闭盘面解谜目标提示失败")
     if not backend.wait_recognition_gone(PUZZLE_GOAL, 5_000, 250):
         raise SolutionError("未能确认盘面解谜目标提示消失")
@@ -137,7 +137,7 @@ def dismiss_puzzle_tutorial(backend: MaaBackend, layout: BoardLayout) -> None:
             point = "puzzle_tips_close"
         elif dialog:
             if backend.verify(PUZZLE_DIALOG_NEXT, frame):
-                point = _puzzle_prompt("dialog_advance")
+                point = _prompt("dialog_advance")
         elif dialog is False and backend.verify(PUZZLE_OPERABLE, frame):
             clear_frames += 1
             if clear_frames >= 2:
@@ -294,7 +294,7 @@ def run_solution(
             LOGGER.info("[开场] 正在跳过教程提示并等待可操作盘面")
         if should_sync_opening and not backend.skip_dialogue(
             PUZZLE_OPENING,
-            *layout.fixed_point(_puzzle_prompt("dialog_advance")),
+            *layout.fixed_point("dialog_advance"),
             60,
             350,
             2,
@@ -336,7 +336,7 @@ def run_solution(
     elif solution.navigation is not None and solution.category == "tutorial":
         LOGGER.info("[完成] 教程动作已执行，推进结束对白并等待返回教程列表")
         if not wait_for_tutorial_list(
-            backend, layout.fixed_point("dialog_advance")
+            backend, layout.fixed_point(_prompt("dialog_advance"))
         ):
             raise SolutionError("教程完成后 60 秒内未返回对战教程列表")
     emit_event("solution", f"解法动作完成：{solution.name}", state="succeeded", name=solution.id)

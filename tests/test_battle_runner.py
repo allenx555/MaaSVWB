@@ -474,6 +474,20 @@ class BattleRunnerTests(unittest.TestCase):
             ],
         )
 
+    @patch("runtime.battle_runner.time.sleep")
+    def test_exhausted_evolution_candidates_dismiss_details_using_active_input(self, _sleep):
+        backend = MagicMock(spec=MaaBackend)
+        backend.tap_recognition.return_value = False
+        runner = self._runner_with_backend(backend)
+        self.assertFalse(runner._try_evolve_candidates(1, ()))
+        backend.dismiss_card_details.assert_not_called()
+        self.assertFalse(runner._try_evolve_candidates(1, ((1, None),)))
+        backend.dismiss_card_details.assert_called_once_with()
+        backend.tap.assert_not_called()
+        backend.dismiss_card_details.return_value = False
+        with self.assertRaisesRegex(SolutionError, "关闭随从详情失败"):
+            runner._try_evolve_candidates(1, ((1, None),))
+
     def test_post_play_evolution_prioritizes_storm_follower(self) -> None:
         backend = _EvolutionBackend(ally_count=2, recognition_results=(True,))
         runner = self._runner_with_backend(backend)

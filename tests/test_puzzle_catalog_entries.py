@@ -100,7 +100,6 @@ class PuzzleCatalogTests(unittest.TestCase):
         self.backend.verify.side_effect = lambda node, frame: node in frame
         self.backend.probe.side_effect = self.backend.verify
         lease = DeviceLease("win32:42:43")
-        lease.steam = True
         lease.pointer_guard = MagicMock()
         with lease.borrow():
             dismiss_puzzle_tutorial(self.backend, self.layout)

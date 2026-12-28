@@ -15,6 +15,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "agent"))
 
 from pipeline_nodes import PUZZLE_DIALOG, PUZZLE_OPERABLE, PUZZLE_TIPS  # noqa: E402
+from routine.device import DeviceLease  # noqa: E402
 from runtime.backend import MaaBackend  # noqa: E402
 from runtime.puzzle_navigator import PuzzleNavigator  # noqa: E402
 from runtime.runner import (  # noqa: E402
@@ -340,6 +341,39 @@ class SolutionRuntimeTests(unittest.TestCase):
                     run_solution(backend.context, "puzzle_001", **options)
                 controller.post_click.assert_not_called()
                 controller.post_swipe.assert_not_called()
+
+    @patch("runtime.backend.time.sleep")
+    def test_pc_missing_super_evolve_button_stops_after_hover_without_clicking(self, _sleep):
+        backend, _, controller = self.make_backend([])
+        controller.post_touch_move = MagicMock(return_value=_SuccessfulJob())
+        backend.context.run_recognition.side_effect = None
+        backend.context.run_recognition.return_value = SimpleNamespace(hit=False)
+        puzzle = SolutionRepository.for_project(PROJECT_ROOT).load("puzzle_047")
+        lease = DeviceLease("win32:42:43")
+        lease.pointer_guard = MagicMock()
+        with (
+            lease.borrow(),
+            patch("runtime.backend.time.monotonic", side_effect=range(100)),
+            self.assertRaisesRegex(SolutionError, "evolve"),
+        ):
+            SolutionExecutor(backend, layout=backend.layout).execute(puzzle, start_step=2)
+        controller.post_touch_move.assert_called_once_with(730, 405)
+        self.assertEqual(backend.context.run_recognition.call_args.args[0], "识别_超进化按钮")
+        controller.post_click.assert_not_called()
+        controller.post_swipe.assert_not_called()
+
+    @patch("runtime.backend.time.sleep")
+    def test_dialogue_uses_blank_area_for_mouse_and_default_for_touch(self, _sleep):
+        backend, _, controller = self.make_backend([False, True, True] * 2)
+        lease = DeviceLease("win32:42:43")
+        lease.pointer_guard = MagicMock()
+        point = backend.layout.fixed_point("dialog_advance")
+        with lease.borrow():
+            self.assertTrue(backend.skip_dialogue("ready", *point, 30, 350, 1))
+        self.assertTrue(backend.skip_dialogue("ready", *point, 30, 350, 1))
+        self.assertEqual(controller.post_click.call_args_list, [
+            call(*backend.layout.fixed_point("puzzle_prompt_blank")), call(*point)
+        ])
 
     @patch("runtime.backend.time.sleep")
     def test_dialogue_wait_skips_unknown_frames_and_bounds_capture_failures(self, _sleep):
