@@ -149,7 +149,7 @@ class TrackerRunner:
                 self._reset()
             self.phase = "mulligan"
             if not self.session.opening_hand:
-                opening = self.sight.opening(frame)
+                opening = self.sight.opening(frame, self.session.tracker.initial_counts)
                 if opening and opening == self._opening_candidate:
                     self.session.opening_hand = opening
                 self._opening_candidate = opening

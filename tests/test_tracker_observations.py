@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
@@ -9,7 +10,10 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent"))
 
-from pipeline_nodes import BATTLE_MULLIGAN, BATTLE_OPPONENT_TURN, BATTLE_PLAYER_TURN, BATTLE_VICTORY
+from battle_engine.models import CardCatalog
+from pipeline_nodes import (
+    BATTLE_MULLIGAN, BATTLE_MULLIGAN_NAMES, BATTLE_OPPONENT_TURN, BATTLE_PLAYER_TURN, BATTLE_VICTORY,
+)
 from runtime.backend import MaaBackend
 from runtime.tracker_runner import TrackerRunner
 from test_deck_tracker import _make_catalog
@@ -83,6 +87,56 @@ class TrackerObservationTests(unittest.TestCase):
         self.assertFalse(self.runner.session.can_switch)
         self.edit("select", code=self.first)
         self.assertEqual(self.runner.session.selected_code, self.second)
+
+    def repeated_title_runner(self, code):
+        cards = dict(self.catalog.cards)
+        for cid in ("alpha", "gamma"):
+            cards[cid] = replace(cards[cid], name="混沌诅咒")
+        return TrackerRunner(cast(MaaBackend, self.backend), CardCatalog(cards), code)
+
+    def test_mulligan_rereads_an_unknown_title_on_the_same_frame_then_resolves_the_deck_id(self):
+        self.runner = self.repeated_title_runner(self.first)
+        names = ["beta", "beta", "beta", "混沌祖咒", "2"]
+        original = self.backend.recognize
+        frames = []
+        scores = iter((.89, .94, .94))
+
+        def read(node, *, frame, override=None):
+            if not override:
+                frames.append(frame)
+                return original(node, frame=frame)
+            self.assertIs(frame, frames[-1])
+            self.assertEqual(node, BATTLE_MULLIGAN_NAMES)
+            self.assertTrue(override[node]["only_rec"])
+            self.assertEqual(override[node]["roi"], [646, 397, 120, 26])
+            return SimpleNamespace(hit=True, all_results=[
+                SimpleNamespace(text="混沌诅咒", box=override[node]["roi"], score=next(scores))])
+
+        with patch.object(self.backend, "recognize", side_effect=read):
+            # The first reread is below threshold. Only the last two may agree.
+            self.frames(BATTLE_MULLIGAN, names, 3)
+            self.assertFalse(self.runner.session.opening_hand)
+            self.frames(BATTLE_MULLIGAN, names, 1)
+        self.assertEqual(self.runner.session.opening_hand, {"alpha": 1, "beta": 3})
+        self.assertEqual(self.runner.session.tracker.total_remaining, 40)
+        self.frames(BATTLE_OPPONENT_TURN, ["混沌诅咒"])
+        self.assertFalse(self.runner.session.opponent_hint)
+
+    def test_mulligan_never_guesses_between_duplicate_ids_or_exceeds_deck_copies(self):
+        for copies in (["aaa", "ccc"], [], ["aaa"]):
+            with self.subTest(copies=copies):
+                code = "2.1." + ".".join(copies + ["bbb"] * (40 - len(copies)))
+                self.runner = self.repeated_title_runner(code)
+                self.frames(BATTLE_MULLIGAN, ["混沌诅咒", "混沌诅咒", "beta", "beta"])
+                self.assertFalse(self.runner.session.opening_hand)
+        self.runner = self.repeated_title_runner(self.first.replace("aaa", "ccc"))
+        self.frames(BATTLE_MULLIGAN, ["混沌诅咒", "混沌诅咒", "beta", "beta"])
+        self.assertEqual(self.runner.session.opening_hand, {"gamma": 2, "beta": 2})
+
+    def test_mulligan_cannot_use_a_deck_contradicted_by_another_card_to_resolve_a_duplicate(self):
+        self.runner = self.repeated_title_runner("2.1." + ".".join(["aaa"] * 40))
+        self.frames(BATTLE_MULLIGAN, ["混沌诅咒", "beta", "beta", "beta"])
+        self.assertFalse(self.runner.session.opening_hand)
 
     def test_public_candidate_only_enters_history_on_confirmation(self):
         self.frames(BATTLE_PLAYER_TURN, ["alpha"])
