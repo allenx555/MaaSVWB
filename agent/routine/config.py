@@ -94,6 +94,7 @@ class Catalog:
 
     def queue(self, raw: dict) -> Plan:
         if not isinstance(raw, dict) or set(raw) - {"tasks", "refresh_strategy", "max_matches", "run_minutes",
+                                                   "recovery_attempts", "finish",
                                                    "auto_start", "resolution", "close_game", "restore_resolution"}:
             raise ValueError("日常任务参数无效")
         options = dict(raw)

@@ -19,6 +19,7 @@ class DailyGameSession:
         self.close_target = None
         self.restarting = False
         self.completed = False
+        self.game_closed = False
 
     def __enter__(self):
         if not self.windows and self.run.plan.close_game:
@@ -76,6 +77,7 @@ class DailyGameSession:
             raise Cancelled()
         if not closed:
             raise Blocked("日常任务已完成，但未能确认游戏退出，请手动核对")
+        self.game_closed = True
         run.event("game_closed", "已确认影之诗关闭")
 
     def __exit__(self, exc_type, exc, traceback):

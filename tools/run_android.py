@@ -37,6 +37,7 @@ from routine.journal import Journal  # noqa: E402
 from routine.runner import RoutineRunner  # noqa: E402
 from runtime.game_display import connect_daily_controller, ensure_game  # noqa: E402
 from runtime.daily_session import DailyGameSession  # noqa: E402
+from runtime.mumu import AndroidEmulator, MuMuSession  # noqa: E402
 from runtime.navigation import Navigator, Replay  # noqa: E402
 from runtime.paths import find_resource_root  # noqa: E402
 from battle_engine.deck_tracker import DeckTracker  # noqa: E402
@@ -98,7 +99,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--refresh-strategy", choices=REFRESH_STRATEGIES, help="每日任务的变更策略")
     parser.add_argument("--max-matches", type=int, choices=range(1, 11), help="本轮地城对局上限")
     parser.add_argument("--run-minutes", type=int, choices=range(1, 31), help="日常时限（分钟）")
+    parser.add_argument("--recovery-attempts", type=int, choices=range(6), help="日常单轮重连或读图恢复次数")
+    parser.add_argument("--finish", choices=("home", "stay"), help="日常结束后返回主页或停留当前页面")
     parser.add_argument("--auto-start", action="store_true", help="在已连接的安卓设备上启动影之诗并沿用当前登录")
+    parser.add_argument("--android-mumu-cli", help="安卓日常启动模拟器使用的本机 mumu-cli.exe")
+    parser.add_argument("--android-mumu-index", type=int, help="安卓日常专用 MuMu 实例编号")
+    parser.add_argument("--emulator-timeout", type=int, help="等待 MuMu 和 ADB 就绪的秒数（默认 120）")
+    parser.add_argument("--close-emulator", action="store_true", help="成功关闭游戏后仅关闭本轮启动的 MuMu")
     parser.add_argument("--resolution", choices=RESOLUTIONS, help="自动启动时设置游戏显示尺寸")
     parser.add_argument("--close-game", action="store_true", help="日常全部成功后关闭所选游戏")
     parser.add_argument("--restore-resolution", action="store_true", help="关闭前恢复本轮调整的游戏尺寸")
@@ -181,7 +188,7 @@ def parse_args() -> argparse.Namespace:
         if args.execute and not windows:
             allowed.add("schedule")
         if args.schedule is None and args.preset is None:
-            allowed.update(("refresh_strategy", "max_matches", "run_minutes"))
+            allowed.update(("refresh_strategy", "max_matches", "run_minutes", "recovery_attempts", "finish"))
             if args.execute:
                 allowed.add("close_game")
                 if (windows and args.windows_start) or (not windows and args.auto_start):
@@ -190,6 +197,8 @@ def parse_args() -> argparse.Namespace:
                     allowed.add("restore_resolution")
             if not windows:
                 allowed.add("auto_start")
+                if args.execute and args.auto_start and args.android_mumu_cli is not None:
+                    allowed.update(("android_mumu_cli", "android_mumu_index", "emulator_timeout", "close_emulator"))
     if windows and args.execute and args.task in ("launch", "daily"):
         allowed.add("windows_start")
         if args.windows_start or args.task == "launch":
@@ -203,6 +212,15 @@ def parse_args() -> argparse.Namespace:
         parser.error("请选择一种关闭游戏的方式")
     if invalid := supplied - allowed:
         parser.error("当前模式不接受 " + " ".join("--" + key.replace("_", "-") for key in sorted(invalid)))
+    args.emulator = None
+    if args.android_mumu_cli is not None:
+        try:
+            args.emulator = AndroidEmulator.parse(
+                dict(cli=args.android_mumu_cli, index=args.android_mumu_index, close=args.close_emulator,
+                     timeout_seconds=120 if args.emulator_timeout is None else args.emulator_timeout),
+                args.serial, auto_start=args.auto_start, close_game=args.close_game)
+        except ValueError as error:
+            parser.error(str(error))
     if args.windows_start:
         if args.task == "launch" and args.windows_start not in windows_launcher.TITLE_ROUTES:
             parser.error("只启动到标题页仅支持 launcher、mumu 或 sevo")
@@ -443,7 +461,16 @@ def main() -> int:
         catalog = Catalog(PROJECT_ROOT, set(HANDLERS))
         if args.schedule is not None:
             schedule = Schedule.load(data_directory(), args.schedule)
-            plan = catalog.queue(schedule.queue) if schedule.queue is not None else catalog.resolve(schedule.preset)
+            # A local executable belongs only to the host, never to a generic
+            # Maa callback, the run journal, or an emitted plan event.
+            if isinstance(schedule.queue, dict) and "emulator" in schedule.queue:
+                queue = dict(schedule.queue)
+                emulator = queue.pop("emulator")
+                plan = catalog.queue(queue)
+                args.emulator = AndroidEmulator.parse(emulator, schedule.serial, auto_start=plan.auto_start,
+                                                      close_game=plan.close_game)
+            else:
+                plan = catalog.queue(schedule.queue) if schedule.queue is not None else catalog.resolve(schedule.preset)
             if plan.resolution and not plan.auto_start:
                 raise ValueError("安卓计划指定分辨率需要启用自动启动")
             return run_scheduled(args, schedule, plan)
@@ -452,7 +479,8 @@ def main() -> int:
         else:
             tasks = args.daily_tasks.split(",") if args.daily_tasks is not None else catalog.manual_defaults(args.platform)
             options = {k: v for k, v in vars(args).items() if v is not None and k in {
-                "refresh_strategy", "max_matches", "run_minutes", "auto_start", "resolution", "restore_resolution"}}
+                "refresh_strategy", "max_matches", "run_minutes", "auto_start", "resolution", "restore_resolution",
+                "recovery_attempts", "finish"}}
             options["close_game"] = args.close_game or args.windows_close
             plan = catalog.queue({"tasks": tasks, **options})
         if args.plan_only:
@@ -488,7 +516,12 @@ def main() -> int:
     if args.windows_start and plan:
         return run_windows_daily(args, plan, folder, stop_event, stopped)
     try:
-        device = choose_window(args.hwnd, args.window_pid) if windows else choose_device(args.adb, args.serial, print)
+        if args.emulator is not None:
+            # A cold VM has no live ADB device yet. Lock its explicitly selected address first.
+            device, address = None, args.serial
+        else:
+            device = choose_window(args.hwnd, args.window_pid) if windows else choose_device(args.adb, args.serial, print)
+            address = str(device.address)
     except RuntimeError as error:
         if not plan or not args.execute:
             raise
@@ -499,14 +532,17 @@ def main() -> int:
     if not args.execute:
         return run_device(args, device, solution_id, stop_event, None)
     try:
-        with device_lock(folder, str(device.address)) as lease:
+        with device_lock(folder, address) as lease:
             if plan is None:
                 return run_device(args, device, solution_id, stop_event, None, lease=lease)
-            with closing(Journal(folder, plan, str(device.address))) as journal:
+            with closing(Journal(folder, plan, address)) as journal:
                 journal.recover_interrupted()
                 run = RoutineRunner(plan, journal, stopped)
                 try:
-                    code = run_daily_device(args, device, solution_id, stop_event, run, lease)
+                    if args.emulator is not None:
+                        code = run_mumu_daily(args, args.emulator, args.adb, address, stop_event, run, lease)
+                    else:
+                        code = run_daily_device(args, device, solution_id, stop_event, run, lease)
                     return run.finish(code == 0, cancelled=code == 130)
                 except Blocked as error:
                     run.state, run.reason = "blocked", str(error)
@@ -518,7 +554,7 @@ def main() -> int:
     except Blocked as error:
         if plan is None:
             raise
-        with closing(Journal(folder, plan, str(device.address))) as journal:
+        with closing(Journal(folder, plan, address)) as journal:
             run = RoutineRunner(plan, journal, stopped)
             run.state, run.reason = "blocked", str(error)
             return run.finish(False)
@@ -583,6 +619,9 @@ def run_scheduled(args: argparse.Namespace, schedule: Schedule, plan: Plan) -> i
 
         def attempt(lease: DeviceLease) -> int:
             Toolkit.init_option(str(PROJECT_ROOT))
+            if isinstance(args.emulator, AndroidEmulator):
+                return run_mumu_daily(args, args.emulator, Path(schedule.adb) if schedule.adb else None,
+                                      schedule.serial, stop_event, run, lease, schedule)
             try:
                 device = choose_device(Path(schedule.adb) if schedule.adb else None, schedule.serial)
             except RuntimeError as error:
@@ -592,8 +631,37 @@ def run_scheduled(args: argparse.Namespace, schedule: Schedule, plan: Plan) -> i
         return execute_slot(schedule, run, attempt)
 
 
+def run_mumu_daily(args: argparse.Namespace, config: AndroidEmulator, adb: Path | None, serial: str,
+                   stop_event: threading.Event, run: RoutineRunner, lease: DeviceLease,
+                   schedule: Schedule | None = None) -> int:
+    if not lease.matches(serial):
+        raise Blocked("未持有 MuMu 所选设备锁")
+
+    def stopped() -> bool:
+        if run.stopped():
+            return True
+        if schedule is not None:
+            try:
+                if Schedule.load(run.journal.folder, schedule.id) != schedule:
+                    raise Blocked("定时计划已停用或修改，未继续操作模拟器")
+            except (OSError, ValueError) as error:
+                raise Blocked("无法核对定时计划，未继续操作模拟器") from error
+        return False
+
+    # Two lists can point to the same instance but different (stale) serials.
+    with device_lock(run.journal.folder, f"mumu:android:{config.index}"):
+        emulator = MuMuSession(config, serial, adb, stopped, lambda message: run.event("window_state", message))
+        emulator.acquire()
+        try:
+            device = choose_device(emulator.adb, serial)
+        except RuntimeError as error:
+            raise Transient("MuMu 已启动，仍未发现指定 ADB 设备") from error
+        emulator.verify()
+        return run_daily_device(args, device, None, stop_event, run, lease, emulator)
+
+
 def run_daily_device(args: argparse.Namespace, device, solution_id: str | None, stop_event: threading.Event,
-                     run: RoutineRunner, lease: DeviceLease) -> int:
+                     run: RoutineRunner, lease: DeviceLease, emulator: MuMuSession | None = None) -> int:
     # A batch of puzzles or tutorials can also have a RoutineRunner.
     if args.task != "daily" or not (run.plan.auto_start or run.plan.resolution or run.plan.close_game):
         return run_device(args, device, solution_id, stop_event, run, lease=lease)
@@ -609,7 +677,11 @@ def run_daily_device(args: argparse.Namespace, device, solution_id: str | None, 
             raise Transient("模拟器连接或启动失败") from error
     with DailyGameSession(run, device, windows=windows) as session:
         code = run_device(args, device, solution_id, stop_event, run, lease=lease)
+        if emulator is not None and code == 0 and run.state == "succeeded" and run.plan.close_game:
+            emulator.verify()
         session.complete(code, close=run.plan.close_game)
+        if emulator is not None and session.game_closed:
+            emulator.close_after_game()
         return code
 
 
