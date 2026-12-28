@@ -4,7 +4,7 @@ from collections import Counter
 from copy import deepcopy
 from dataclasses import dataclass
 
-from battle_engine.models import CardCatalog, ObservedCard
+from battle_engine.models import CardCatalog
 from .ledger import DeckTracker
 
 _GAIN = "牌库增加"
@@ -13,9 +13,10 @@ _LOSS = "牌库减少"
 
 @dataclass(frozen=True)
 class _Observation:
-    hand: tuple[ObservedCard, ...]
+    counts: dict[str, int]
     total: int | None
     infer_plays: bool
+    partial: bool = False
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,9 @@ class MatchHistory:
         self._initial = deepcopy(tracker)
         self._inputs: list[_Observation | _Move] = []
         self._manual_indices: list[int] = []
+        self.has_partial_draws = False
+        # A manually played/returned copy can remain visible during animation.
+        self._departures: Counter[str] = Counter()
 
     @property
     def can_undo(self) -> bool:
@@ -67,17 +71,42 @@ class MatchHistory:
                 return row["kind"]
         return ""
 
-    def observe(self, hand: tuple[ObservedCard, ...], total: int | None, *, infer_plays: bool) -> None:
+    def observe(self, counts: dict[str, int], total: int | None, *, infer_plays: bool) -> None:
         if total is not None and (type(total) is not int or total < 0):
             raise ValueError("牌库数量必须是非负整数")
-        self._commit(_Observation(hand, total, infer_plays))
+        self._commit(_Observation(counts.copy(), total, infer_plays))
 
-    def _observe(self, sample: _Observation) -> None:
+    def observe_partial(self, visible: Counter[str], total: int | None) -> bool:
+        # Save only the evidence, never fill the replay input with inferred
+        # cards. Undo may remove a previous manual addition to the hand.
+        return self._commit(_Observation(dict(visible), total, infer_plays=False, partial=True))
+
+    def _observe(self, sample: _Observation) -> bool:
         before = Counter(self.tracker.hand_snapshot)
-        debited = self.tracker.update_hand(sample.hand, infer_plays=sample.infer_plays)
-        after = Counter(self.tracker.hand_snapshot)
+        seen = Counter(sample.counts)
+        new = seen - before
+        if sample.partial:
+            new -= self._departures
+            new &= Counter(self.tracker.deck_counts)
+            # Use the displayed total only as a limit here. Reconciling it
+            # early would charge later identified cards as unknown losses.
+            if not new or (sample.total is not None and self.tracker.total_remaining - new.total() < sample.total):
+                return False
+            after = before + new
+        else:
+            # A complete hand can show the animation ended, or the deck
+            # can corroborate a fresh draw of the same name in this turn.
+            self._departures &= new
+            if (self._departures and sample.total is not None and self.tracker.observed_total is not None
+                    and self.tracker.observed_total - sample.total >= new.total()):
+                self._departures.clear()
+            after = seen - self._departures
+        debited = self.tracker.update_counts(after)
+        self.has_partial_draws = sample.partial
         for cid, count in debited.items():
             self._append("draw", cid, "estimated", count)
+        if sample.partial:
+            return True
         for cid, count in (after - before - debited).items():
             card = self.catalog.cards.get(cid)
             # The catalog can identify a token, but a screenshot does not prove
@@ -94,6 +123,7 @@ class MatchHistory:
             self.tracker.reconcile_total(sample.total)
             if delta:
                 self._append("uncertain", "", "estimated", abs(delta), _GAIN if delta > 0 else _LOSS)
+        return True
 
     def set_turn(self, turn: int) -> bool:
         if type(turn) is not int or turn < 1:
@@ -127,23 +157,32 @@ class MatchHistory:
         else:
             raise ValueError("不支持的记牌指令")
 
-    def _commit(self, step: _Observation | _Move) -> None:
+    def _commit(self, step: _Observation | _Move) -> bool:
         if isinstance(step, _Observation):
-            self._observe(step)
+            if not self._observe(step):
+                # Undoing e.g. "generated" may turn a previously covered
+                # sighting into a draw. Keep the evidence once, without
+                # publishing a duplicate event on every frame.
+                if self.can_undo and self._inputs[-1] != step:
+                    self._inputs.append(step)
+                return False
         else:
             self._move(step)
             if step.source == "manual":
                 self._manual_indices.append(len(self._inputs))
         self._inputs.append(step)
+        return True
 
     def _move(self, step: _Move) -> None:
         kind, cid = step.kind, step.card_id
         manual = step.source == "manual"
         if kind == "next_turn":
+            self._departures.clear()
             self.turn = self.turn + 1 if manual else step.count
             self._append(kind, "", step.source, name=f"第 {self.turn} 回合")
             return
         loss, gain = self.tracker.pending_loss, self.tracker.pending_gain
+        held = self.tracker.hand_snapshot.get(cid, 0)
         if kind == "overdraw" and not loss and self._claim("", ("uncertain",), name=_LOSS):
             # A sole remaining name (including the last card in the deck)
             # allowed OCR to settle the count already, but not the cause.
@@ -169,6 +208,8 @@ class MatchHistory:
                 self.tracker.correct(cid, 1)
             elif not seen:
                 hand[cid] = hand.get(cid, 0) + 1
+        if manual and self.tracker.hand_snapshot.get(cid, 0) < held:
+            self._departures[cid] += 1
         if manual and self.tracker.pending_loss < loss:
             self._claim("", ("uncertain",), name=_LOSS)
         if manual and self.tracker.pending_gain < gain:
@@ -196,3 +237,5 @@ class MatchHistory:
         self.events = rebuilt.events
         self._inputs = rebuilt._inputs
         self._manual_indices = rebuilt._manual_indices
+        self._departures = rebuilt._departures
+        self.has_partial_draws = rebuilt.has_partial_draws

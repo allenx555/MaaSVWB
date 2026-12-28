@@ -31,6 +31,7 @@ class HandObservation:
     complete: bool = False
     reason: str = "等待展开手牌"
     deck_count: int | None = None
+    hand_count: int | None = None
 
 
 class HandObserver:
@@ -109,4 +110,5 @@ class HandObserver:
                                  minimum_margin=0.08)
         complete = len(cards) == count
         return HandObservation(cards, complete,
-                               "手牌已识别" if complete else f"只识别到 {len(cards)}/{count} 张，保留上次结果")
+                               "手牌已识别" if complete else f"只识别到 {len(cards)}/{count} 张，等待完整手牌",
+                               hand_count=count)

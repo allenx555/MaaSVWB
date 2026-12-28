@@ -13,8 +13,8 @@ from .hand_observer import HandObservation
 class DeckTrackingSession:
     """Share a match ledger across automation and the read-only observer.
 
-    Commit only matching, complete observations. Manual changes are local
-    ledger edits and never issue device input.
+    Only a stable full hand can establish departures or reconcile the deck.
+    Standalone tracking can also recognize individual draws between full reads.
     """
 
     def __init__(self, tracker: DeckTracker, catalog: CardCatalog, mode: str) -> None:
@@ -30,6 +30,8 @@ class DeckTrackingSession:
         self._history = MatchHistory(tracker, catalog)
         self._candidate: tuple[dict[str, int], int | None] | None = None
         self._committed: tuple[dict[str, int], int | None] | None = None
+        self._visible: Counter[str] = Counter()
+        self._strong: Counter[str] = Counter()
         self._last_payload: dict | None = None
 
     @property
@@ -73,27 +75,63 @@ class DeckTrackingSession:
         emit_deck_update(counts, names, session_id=self.session_id, sequence=self.sequence,
                          mode=self.mode, **payload)
 
-    def invalidate(self, reason: str, state: str = "uncertain") -> None:
+    def _reset_candidates(self) -> None:
         self._candidate = None
+        self._visible.clear()
+        self._strong.clear()
+
+    def invalidate(self, reason: str, state: str = "uncertain") -> None:
+        self._reset_candidates()
         self.publish(state, reason)
 
+    def _stable_cards(self, observation: HandObservation) -> Counter[str]:
+        # The two frames need not agree on other names or hand positions.
+        # For each copy at least one read must be exact or high confidence.
+        visible: Counter[str] = Counter()
+        strong: Counter[str] = Counter()
+        for item in observation.cards:
+            confidence = item.title.confidence if item.title else 1.0
+            if item.score < .75 or confidence < .80:
+                continue
+            visible[item.card.card_id] += 1
+            if item.score == 1 or confidence >= .95:
+                strong[item.card.card_id] += 1
+        stable = visible & self._visible & (strong | self._strong)
+        self._visible, self._strong = visible, strong
+        return stable
+
     def observe(self, observation: HandObservation, *, infer_plays: bool = True) -> bool:
-        if not observation.complete:
+        independent = self.mode == "standalone" and infer_plays
+        if not observation.complete and not (
+            independent and observation.hand_count is not None
+            and 0 < len(observation.cards) < observation.hand_count <= 9
+        ):
             self.invalidate(observation.reason)
             return False
-        hand = tuple(c.card for c in observation.cards)
-        counts = dict(Counter(c.card_id for c in hand))
+        if not independent:
+            self._visible.clear()
+            self._strong.clear()
+        stable = self._stable_cards(observation) if independent else Counter()
+        counts = dict(Counter(c.card.card_id for c in observation.cards))
         sample = counts, observation.deck_count
-        if sample != self._candidate:
-            self._candidate = sample
-            self.publish("stabilizing", "正在确认手牌，请保持展开")
+        if not observation.complete or sample != self._candidate:
+            self._candidate = sample if observation.complete else None
+            if stable and self._history.observe_partial(stable, observation.deck_count):
+                self.can_switch = False
+                self.publish("tracking", "已按单张记录抽牌，等待完整手牌核对")
+            elif observation.complete:
+                self.publish("stabilizing", "正在确认手牌，请保持展开")
+            else:
+                self.publish("uncertain", observation.reason)
             return False
         # A repeated screenshot must not undo an edit or re-debit a card the
         # user just marked as played while the on-screen hand is still stale.
-        if sample != self._committed:
+        # A new copy seen between two identical full hands may have left
+        # already. Replaying an undo can also reveal such a partial draw.
+        if sample != self._committed or self._history.has_partial_draws:
             if not self.opening_hand and counts:
                 self.opening_hand = counts.copy()
-            self._history.observe(hand, observation.deck_count, infer_plays=infer_plays)
+            self._history.observe(counts, observation.deck_count, infer_plays=infer_plays)
             self._committed = sample
         self.publish("tracking", "手牌已更新；牌库总数已校验" if self.tracker.observed_total is not None
                      else "手牌已更新（估计）；等待牌库总数校验")
@@ -111,6 +149,7 @@ class DeckTrackingSession:
 
     def apply_command(self, command: dict) -> None:
         self._history.apply_command(command)
+        self._reset_candidates()
         self.can_switch = False
         if command["kind"] == "opponent" and command["card_id"] == self.opponent_hint:
             self.opponent_hint = ""
@@ -118,6 +157,7 @@ class DeckTrackingSession:
 
     def set_turn(self, turn: int) -> None:
         if self._history.set_turn(turn):
+            self._reset_candidates()
             self.can_switch = False
             self.publish("tracking", f"已进入第 {turn} 回合")
 
