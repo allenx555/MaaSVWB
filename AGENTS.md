@@ -44,10 +44,14 @@ than exposing them to solution authors.
 
 ## Required verification
 
-Use focused tests while iterating. Run `tools/test.ps1` after changing Python, catalogs,
-solutions, pipelines, AI tool pins, or project instructions. After changing `gui/`, run
+For bug fixes and small changes, run only the smallest local regression test that
+covers the change and any checks required by the affected components. For docs-only
+changes, check the diff and affected links. Keep this scope when pushing or releasing
+a patch. Run the full local suite (`tools/test.ps1`) only for large version updates.
+
+For changes under `gui/`, build with
 `.dotnet/dotnet.exe build gui/MaaSVWB.Desktop/MaaSVWB.Desktop.csproj`.
-See `docs/zh_cn/develop/testing.md` for integration and release checks.
+See `docs/zh_cn/develop/testing.md` for targeted checks and release verification.
 Report checks run, failures and untested behavior. Claim emulator success only for
 steps observed on an authorized live device.
 

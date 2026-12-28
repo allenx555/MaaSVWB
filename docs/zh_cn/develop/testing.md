@@ -6,16 +6,37 @@
 
 ## 本地运行
 
+Bug 修复和小改动只跑能覆盖改动的最小回归用例，以及受影响模块必需的检查。
+提交、推送或发布补丁时沿用这个范围。只有大版本更新才在本地跑全套测试。
+CI 和发布流水线仍按各自的工作流执行。
+
+- 只改文档或项目指引时，运行 `git diff --check`，核对修改涉及的链接和命令。
+- 修改 Python 时，优先运行对应的测试方法或测试文件。涉及跨模块行为时，补跑相关集成测试。
+- 修改目录或正式解法时，用项目的 Python 运行 `tools/validate_content.py` 和 `tools/generate_interface.py --check`。
+- 修改 Pipeline 或接口配置时，运行 `npx @nekosu/maa-tools check`。
+- 修改 GUI 时，构建桌面项目。涉及进程通信或生命周期时，补跑 `tools/test_gui.ps1`。
+
 ```powershell
-# 仓库必需检查：Python 测试、内容、类型、Schema，以及桌面进程集成测试
-.\tools\test.ps1
+# 按改动选择对应的 Python 集成测试
+.\.venv\Scripts\python -m unittest discover -s tests -p test_battle_integration.py -v
+.\.venv\Scripts\python -m unittest discover -s tests -p test_stop_integration.py -v
+
+# 构建桌面项目
+.\.dotnet\dotnet.exe build gui\MaaSVWB.Desktop\MaaSVWB.Desktop.csproj
 
 # 仅检查 GUI 服务与 Python 子进程
 .\tools\test_gui.ps1
+```
 
-# 只运行对应 Python 集成测试
-.\.venv\Scripts\python -m unittest discover -s tests -p test_battle_integration.py -v
-.\.venv\Scripts\python -m unittest discover -s tests -p test_stop_integration.py -v
+### 大版本更新
+
+以下命令运行全套检查。`tools/test.ps1` 已包含 Python 类型检查和桌面进程集成测试。
+
+```powershell
+npm ci
+.\tools\test.ps1
+npx @nekosu/maa-tools check
+.\.dotnet\dotnet.exe build gui\MaaSVWB.Desktop\MaaSVWB.Desktop.csproj
 ```
 
 `test_gui.ps1` 使用项目内 .NET；未安装时使用系统 `dotnet`。它运行无界面的控制台测试

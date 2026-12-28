@@ -137,7 +137,8 @@ $videoPython = '.ai-tools/video/Scripts/python.exe'
     失败时保存首个偏差的步骤、预期、实际、日志和前后截图，修正后从列表复验。
     未通过或仅授权验收时，保留草稿，撤回本次临时放入的内容，保护已有修改。
     验收通过且要求接入时保留正式解法，按项目指引读取 MaaFramework Skill，
-    运行 `.\.venv\Scripts\python.exe tools/generate_interface.py` 和 `tools/test.ps1`。
+    运行 `.\.venv\Scripts\python.exe tools/generate_interface.py`，再按
+    [本地验证范围](./testing.md#本地运行)检查解法和接口。
 
 实际等待参数应根据结算后状态决定。视频间隔还包含作者思考时间，不能直接当成
 必要的等待时长。通用流程中的视频来源与示例路径可替换为任意关卡。

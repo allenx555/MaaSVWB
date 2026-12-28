@@ -71,8 +71,8 @@ BREAKING CHANGE: Add a target to every select_target step before loading old sol
 
 ## 提交前检查
 
-- [ ] `tools/test.ps1` 通过；
-- [ ] `npm ci && npx @nekosu/maa-tools check` 通过；
+- [ ] 已按[本地验证范围](./testing.md#本地运行)完成最小回归测试和必要检查；
+- [ ] 修改 Pipeline 或接口配置时，`npx @nekosu/maa-tools check` 通过；
 - [ ] 修改 GUI 时，Avalonia 构建通过；
 - [ ] 修改目录或解法后，`assets/interface.json` 已重新生成；
 - [ ] 修改真实操作流程后，已在授权模拟器上验证；

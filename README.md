@@ -132,7 +132,7 @@ Windows PowerShell 下执行：
 ```powershell
 git clone git@github.com:allenx555/MaaSVWB.git
 cd MaaSVWB
-powershell -ExecutionPolicy Bypass -File .\tools\setup_dev.ps1
+powershell -ExecutionPolicy Bypass -File .\tools\setup_dev.ps1 -SkipTests
 powershell -ExecutionPolicy Bypass -File .\tools\setup_gui.ps1
 ```
 
@@ -232,7 +232,7 @@ tools/                         环境、检查、调试和发布脚本
 2. 参考相近的正式解法，在 `assets/resource/solutions/` 新建与 ID 同名的 JSON；
 3. 手工编写或根据视频生成语义动作；使用录制回放时，添加 `.mmor` 并引用 `replay_mumu_script`；
 4. 校验 JSON，在获授权的横屏 `1280 × 720` 模拟器中验证；盘面解密需确认从列表启动、通关并返回列表；
-5. 运行 `python tools/generate_interface.py` 更新通用 Project Interface，并执行 `tools/test.ps1`。
+5. 运行 `python tools/generate_interface.py` 更新通用 Project Interface，按[本地验证范围](./docs/zh_cn/develop/testing.md#本地运行)检查解法和接口。
 
 原视频、完整下载元数据和调试截图保存在被 Git 忽略的 `artifacts/` 等本地目录，
 只将正式解法及必要说明纳入版本管理。候选 JSON 通过静态检查后，仍需实机验收。
@@ -248,15 +248,8 @@ tools/                         环境、检查、调试和发布脚本
 
 ## 检查与发布
 
-完整项目检查：
-
-```powershell
-.\tools\test.ps1
-npm ci
-npm run typecheck
-npx @nekosu/maa-tools check
-.\.dotnet\dotnet.exe build gui\MaaSVWB.Desktop\MaaSVWB.Desktop.csproj
-```
+Bug 修复和小改动只跑最小回归用例和必要检查，大版本更新才在本地跑全套测试。
+具体命令见[本地验证范围](./docs/zh_cn/develop/testing.md#本地运行)。
 
 完整本地打包 Windows x64 版本（GUI、Agent、Runner 和资源）：
 

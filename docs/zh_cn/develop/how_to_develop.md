@@ -8,7 +8,7 @@
 ```powershell
 git clone git@github.com:allenx555/MaaSVWB.git
 cd MaaSVWB
-powershell -ExecutionPolicy Bypass -File .\tools\setup_dev.ps1
+powershell -ExecutionPolicy Bypass -File .\tools\setup_dev.ps1 -SkipTests
 powershell -ExecutionPolicy Bypass -File .\tools\setup_gui.ps1
 ```
 
@@ -37,15 +37,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\setup_gui.ps1
     .\.venv\Scripts\python tools\generate_interface.py
     ```
 
-4. 运行完整检查：
-
-    ```powershell
-    .\tools\test.ps1
-    npm ci
-    npx @nekosu/maa-tools check
-    .\.dotnet\dotnet.exe build gui\MaaSVWB.Desktop\MaaSVWB.Desktop.csproj
-    ```
-
+4. 按[本地验证范围](./testing.md#本地运行)运行最小回归用例和必要检查，大版本更新才跑全套；
 5. 涉及模拟器行为时，在明确授权的设备上验证，并保留必要日志或识别截图；
 6. 按 [PR 规范](./pull_request_guidelines.md)提交变更。
 
@@ -72,5 +64,6 @@ powershell -ExecutionPolicy Bypass -File .\tools\setup_gui.ps1
 - `maatools.config.mts`；
 - `.github/workflows/sync_schema_files.yml`。
 
-完成后运行 `tools/test.ps1`。Schema 同步工作流会从 MaaFramework 获取固定版本的
+完成后运行 `.\.venv\Scripts\python.exe tools/validate_versions.py`，并按
+[本地验证范围](./testing.md#本地运行)检查受影响的功能。Schema 同步工作流会从 MaaFramework 获取固定版本的
 Schema；不要手工修改 `deps/tools/*.schema.json`。

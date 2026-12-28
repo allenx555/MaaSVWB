@@ -56,7 +56,8 @@ powershell -ExecutionPolicy Bypass -File .\tools\setup_ai_dev.ps1
 powershell -ExecutionPolicy Bypass -File .\tools\setup_ai_dev.ps1 -Force
 ```
 
-更新后必须执行 `tools/test.ps1` 和 `npx @nekosu/maa-tools check`。Skill 是辅助资料，
+更新后运行 `.\.venv\Scripts\python.exe tools/validate_ai_tools.py` 和
+`npx @nekosu/maa-tools check`。Skill 是辅助资料，
 项目当前使用的 MaaFramework schema 和实际检查结果优先级更高。
 
 ## MaaMCP 的作用
@@ -128,15 +129,10 @@ MaaMCP 使用 AGPL-3.0-or-later；本项目只把它作为隔离安装的外部�
 
 ## 验证与交付
 
-调试时先跑相关测试。改动 Python、目录、解法、Pipeline、AI 工具版本锁或项目指引后，
-运行 `tools/test.ps1`。改动 GUI 还需构建 Avalonia。改动目录、正式解法或接口基础文件时，
+按[本地验证范围](./testing.md#本地运行)选择测试。Bug 修复和小改动只跑最小回归用例和
+必要检查，大版本更新才跑全套。改动目录、正式解法或接口基础文件时，
 先用 `.\.venv\Scripts\python.exe tools/generate_interface.py` 生成接口。
 提交前按 [PR 规范](./pull_request_guidelines.md)检查。
-
-```powershell
-.\tools\test.ps1
-npx @nekosu/maa-tools check
-```
 
 报告实际运行的命令、结果和未覆盖范围。无设备测试、发布包自检和实机操作
 分别记录，具体覆盖范围见[跨模块验证](./testing.md)。
