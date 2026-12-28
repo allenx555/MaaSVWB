@@ -9,7 +9,7 @@ from typing import Callable, Protocol
 import numpy as np
 from maa.define import OCRResult
 
-from daily.observation import Point, Reader, Screen, Word
+from daily.observation import COMPUTER_LABELS, Point, Reader, Screen, Word
 from daily.visual import visual_cues
 from routine.config import Plan
 from routine.device import Blocked, Cancelled, NotSubmitted, Transient
@@ -82,6 +82,10 @@ class LiveScreen(_DailyActions):
         nav_lit = any(lit(k) for k in ("nav_home", "nav_shop", "nav_solo", "nav_park"))
         cues = visual_cues(image, self.reader, words)
         screen = self.reader.read(words, self.frame, captured, nav_lit, active, cues)
+        if screen.page == "unknown" and screen.account and nav_lit and lit("nav_solo"):
+            confirmed = self._confirm_computer_label(image, words)
+            if confirmed:
+                screen = self.reader.read([*words, confirmed], self.frame, captured, nav_lit, active, cues)
         if not screen.account and (screen.page.startswith("park") or screen.page in {
                 "gift_box", "free_pass", "reward_receipt"}):
             # Light plaza backgrounds can truncate the ID detected by full-frame OCR.
@@ -95,6 +99,25 @@ class LiveScreen(_DailyActions):
                              for r in badge.all_results if isinstance(r, OCRResult))
                 screen = self.reader.read(words, self.frame, captured, nav_lit, active, cues)
         return screen
+
+    def _confirm_computer_label(self, image: np.ndarray, words: list[Word]) -> Word | None:
+        # The animated solo tile often reads as 电脑對战 below the button threshold.
+        # Re-read only its text line, keeping the original detection as the tap point.
+        candidates = [word for word in words if word.text in COMPUTER_LABELS]
+        if len(candidates) != 1 or not 0.84 <= candidates[0].score < 0.95:
+            return None
+        cx, cy = candidates[0].center
+        x, y, w, h = self.reader.regions["computer"]
+        if abs(cx - (x + w // 2)) > 8 or not y + 16 <= cy <= y + h - 16:
+            return None
+        node = "识别_日常页面"
+        detail = self.backend.recognize(node, {node: {"roi": [x, cy - 16, w, 32], "only_rec": True}}, frame=image)
+        if not detail or not detail.hit or len(detail.all_results) != 1:
+            return None
+        hit = detail.all_results[0]
+        if isinstance(hit, OCRResult) and hit.text in COMPUTER_LABELS and hit.score >= 0.95:
+            return Word(hit.text, hit.score, (cx, cy))
+        return None
 
     def tap(self, action: str, point: Point) -> bool:
         self.validate(action, point)

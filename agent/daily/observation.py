@@ -13,6 +13,8 @@ from daily.session import DOWNLOAD, OPTIMIZE, RECONNECT, TITLE, boot_scene
 from routine import digest
 from solution_engine.layout import BoardLayout
 
+COMPUTER_LABELS = {"电脑对战", "电脑對战"}
+
 
 def read_mission(words: list[Word]) -> Mission:
     words = sorted((w for w in words if not w.text.startswith("离下一个任务更新还有")),
@@ -245,8 +247,8 @@ class Reader:
         if has("title", "任务") and has("regular", "常规") and has("refresh", "离下一个任务更新还有.*"):
             missions = tuple(read_mission(region(f"mission_{i}", 0)) for i in range(1, 4))
             return screen("missions", missions=missions)
-        if has("title", "单人模式"):
-            computer = unique_button(region("computer"), {"电脑对战", "电脑對战"})
+        if has("title", "单人模式") and not danger:
+            computer = unique_button(region("computer"), COMPUTER_LABELS)
             if computer and has("nav_solo", "单人模式"):
                 return screen("solo", "computer", computer)
             options = []

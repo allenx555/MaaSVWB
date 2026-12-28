@@ -10,6 +10,9 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
+import numpy as np
+from maa.define import OCRResult
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "agent"), str(ROOT / "tools")]
 
@@ -869,6 +872,39 @@ class DailyTests(DailyReplayCase):
         for added in ("消耗钻石", "用卡包券购买", "支付金币"):
             bad = step("packs", extra=confirm + [word(640, 300, added)], lit=False)
             self.assertNotEqual(Replay(self.reader, [bad]).read().page, "login_pack_confirm")
+
+    def test_solo_requires_a_unique_confirmed_computer_button_on_the_same_frame(self):
+        anchors = [word(80, 708, "ID000000000001"), word(640, 680, "主界面"), word(887, 680, "商店"),
+                   word(270, 680, "单人模式"), word(95, 52, "单人模式")]
+        button = word(251, 490, "电脑對战", 0.86)
+        verified = word(247, 490, "电脑对战", 0.99)
+
+        def observe(labels, reread, *, lit=True):
+            backend = MagicMock()
+            image = np.zeros((720, 1280, 3), dtype=np.uint8)
+            if lit:
+                x, y, w, h = self.reader.regions["nav_solo"]
+                image[y:y+h, x:x+w] = 255
+            backend.capture_frame.return_value = image
+            backend.recognize.side_effect = [MagicMock(hit=bool(rows), all_results=[OCRResult(*r) for r in rows])
+                                             for rows in (labels, reread)]
+            result = LiveScreen(backend, self.reader).read()
+            backend.capture_frame.assert_called_once()
+            self.assertTrue(all(c.kwargs["frame"] is image for c in backend.recognize.call_args_list))
+            backend.tap.assert_not_called()
+            return result
+
+        labels = anchors + [button]
+        page = observe(labels, [verified])
+        self.assertEqual((page.page, page.status, page.button), ("solo", "computer", (251, 490)))
+        for retry in ([], [verified, verified], [word(247, 490, "电脑对战", 0.94)], [word(247, 490, "随机对战")]):
+            self.assertIsNone(observe(labels, retry).button)
+        for unsafe in (anchors, labels + [button], labels[1:], anchors[:-1] + [button],
+                       anchors + [word(251, 490, "电脑对战", 0.83)], anchors + [word(195, 490, "电脑对战", 0.87)],
+                       labels + [word(640, 305, "阶位对战")], labels + [word(640, 305, "匹配")],
+                       labels + [word(640, 305, "消耗钥匙")], labels + [word(646, 310, "确认购买")]):
+            self.assertIsNone(observe(unsafe, [verified]).button)
+        self.assertIsNone(observe(labels, [verified], lit=False).button)
 
     def test_dungeon_route_only_uses_computer_then_one_confirmed_stage(self):
         plan = self.catalog.resolve("solo")
