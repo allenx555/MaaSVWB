@@ -21,15 +21,15 @@ internal static partial class Program
         weekly.Configure.Execute(null);
         Check(!weekly.Expanded && weekly.Enabled && ran is null, "Collapsing the weekly row changed the queue");
         weekly.Configure.Execute(null);
-        Check(weekly.Expanded && !view.StartupExpanded && weekly.Options.Length == 4,
-            "The weekly options were not opened");
+        Check(weekly.Expanded && !view.StartupExpanded && weekly.Options.Select(o => o.Task.Id)
+            .SequenceEqual(["park_guild_emote", "park_spectate", "park_oz"]),
+            "Unexpected weekly options");
         view.ConfigureStartup.Execute(null);
         Check(!weekly.Expanded && view.StartupExpanded && ran is null,
             "Expanding startup changed the queue or left two tasks open");
         view.ConfigureStartup.Execute(null);
         Check(!view.StartupExpanded && view.Snapshot().Tasks.TakeLast(2).SequenceEqual(["park_guild_emote", "park_spectate"]),
             "Collapsing startup changed weekly defaults");
-        Find(weekly, "park_scan").Selected = true;
         Find(weekly, "park_guild_emote").Selected = false;
         weekly.Enabled = false;
         var restored = Open();
@@ -40,37 +40,54 @@ internal static partial class Program
         Check(!parked.Enabled && parked.Expanded && ran is null,
             "Expanding an inactive group changed its selection or ran the task");
         parked.Enabled = true;
-        Check(restored.Snapshot().Tasks.TakeLast(2).SequenceEqual(["park_scan", "park_spectate"]),
+        Check(restored.Snapshot().Tasks.Last() == "park_spectate" && !restored.Snapshot().Tasks.Contains("park_guild_emote"),
             "An inactive group forgot its selected options");
         foreach (var option in parked.Options) option.Selected = false;
         Check(!parked.HasOptions && !restored.HasSelection && restored.Snapshot().Tasks.Length == 0,
             "An empty group silently queued defaults or a partial list");
-        Find(parked, "park_scan").Selected = true;
+        Find(parked, "park_spectate").Selected = true;
         Check(restored.HasSelection, "Selecting a child did not restore the selection");
 
         var path = Path.Combine(fixture.Root, "daily-queue.json");
-        string[] order = ["gift_box", "dungeon_once", "park_scan", "login_rewards", "event_reminder"];
-        var queue = new DailyQueue(order, "never", 4, 11, true);
+        string[] order = ["gift_box", "dungeon_once", "park_scan", "login_rewards", "bingo_reminder", "event_reminder"];
+        string[] kept = ["gift_box", "dungeon_once", "login_rewards"];
+        var queue = new DailyQueue(["gift_box", "dungeon_once", "park_scan", "login_rewards", "event_reminder"],
+            "never", 4, 11, true);
         File.WriteAllText(path, JsonSerializer.Serialize(new { order, queue }, DailyEvent.Json));
         var legacy = Open();
-        Check(legacy.MixedOrder && legacy.Snapshot().Tasks.SequenceEqual(order) && legacy.AutoStart,
+        Check(legacy.MixedOrder && legacy.Snapshot().Tasks.SequenceEqual(kept) && legacy.AutoStart && legacy.RunMinutes == 11,
             "A legacy queue was regrouped or permissions increased on upgrade");
         legacy.MaxMatches = 5;
         var again = Open();
-        Check(again.Snapshot().Tasks.SequenceEqual(order) && again.MaxMatches == 5,
+        Check(again.Snapshot().Tasks.SequenceEqual(kept) && again.MaxMatches == 5,
             "Editing limits changed legacy task order");
         var rewards = again.Items.First();
         rewards.Configure.Execute(null);
         var park = again.Items.Single(i => i.Id == "park_weekly");
         park.Configure.Execute(null);
-        Check(!rewards.Expanded && park.Expanded && ran is null && again.Snapshot().Tasks.SequenceEqual(order),
+        Check(!rewards.Expanded && park.Expanded && ran is null && again.Snapshot().Tasks.SequenceEqual(kept),
             "Expanding a row changed saved privileges or started an action");
-        Check(park.Options.Single(o => o.Selected).Task.Id == "park_scan",
+        Check(!park.Enabled && !park.HasOptions,
             "Read-only legacy park scan acquired write permissions");
         rewards.MoveDown.Execute(null);
         Check(!again.MixedOrder && again.Snapshot().Tasks.SequenceEqual(
-            ["dungeon_once", "gift_box", "login_rewards", "event_reminder", "park_scan"]),
+            ["dungeon_once", "gift_box", "login_rewards"]),
             "Group move lost child ordering or selected other tasks");
+        var retired = queue with { Tasks = ["park_scan", "bingo_reminder", "event_reminder"] };
+        File.WriteAllText(path, JsonSerializer.Serialize(new DailyListState(order, retired), DailyEvent.Json));
+        var empty = Open();
+        Check(empty.RestoredList && !empty.HasSelection && empty.Snapshot().Tasks.Length == 0,
+            "A list containing only retired tasks acquired new defaults");
+        var preset = new DailyPreset("旧预设", queue with { Tasks = kept }, [.. order, "park_spectate"],
+            ["park_scan", "park_spectate"]);
+        File.WriteAllText(Path.Combine(fixture.Root, "daily-presets.json"),
+            JsonSerializer.Serialize(new[] { preset }, DailyEvent.Json));
+        empty.SelectedPreset = empty.Presets.Single();
+        empty.LoadPreset();
+        var inactive = empty.Items.Single(i => i.Weekly);
+        Check(empty.Snapshot().Tasks.SequenceEqual(kept) && !inactive.Enabled &&
+            inactive.Options.Single(o => o.Selected).Task.Id == "park_spectate",
+            "A legacy preset lost selected or inactive tasks");
         again.LaunchMode = again.LaunchModes.Single(o => o.Id == 5);
         Check(switches.SequenceEqual([true]) && startup.ForDaily()?.Route == "sevo",
             "SEVO selection must use the HD controller");

@@ -1,4 +1,4 @@
-"""Extract only bounded, non-personal reminders and direct free claim controls."""
+"""Recognize direct free claim controls and safe exits from reward pages."""
 from __future__ import annotations
 
 from dataclasses import replace
@@ -19,16 +19,6 @@ def _expiry(words: list[Word]) -> str:
     return " · 期限 " + times.pop() if len(times) == 1 else ""
 
 
-def event_notice(words: list[Word]) -> str:
-    # The home carousel can contain adverts or player information. Only relay an
-    # anchored event name paired with an explicit, simultaneous running marker.
-    titles = [w.text for w in words if re.fullmatch(r"[\u4e00-\u9fff·]{1,14}(?:活动|庆典|祭典|联动)", w.text)]
-    if (len(titles) == 1 and any(re.fullmatch("正在举办[！!]?|举办中|进行中|限时开放中", w.text) for w in words)
-            and not any(re.search("结束|即将|预告|维护", w.text) and not _EXPIRY.fullmatch(w.text) for w in words)):
-        return titles[0] + "正在举办" + _expiry(words)
-    return ""
-
-
 def read_rewards(base: Screen, region: Region, nav_lit: bool, cues: frozenset[str]) -> Screen | None:
     titles = {w.text for w in region("panel_header", 0.95)}
     main = {w.text for w in region("title", 0.95)}
@@ -40,15 +30,12 @@ def read_rewards(base: Screen, region: Region, nav_lit: bool, cues: frozenset[st
     footer = region("panel_footer", 0.45)
     text = "".join(w.text for w in body + footer)
     labels = {w.text for w in body + footer if w.score >= 0.94}
-    expiry = _expiry(body + footer)
     unsafe = re.search("支付|消耗|消费|花费|充值|扣除|确定购买|确认领取|确认升级|购买确认|确认支付", text)
+    # Only navigate out if the run started on an event or bingo page.
     if ("庆典一览" in main and "前往" in labels and region("events_list", 0.95)
             and not labels & {"确认", "取消", "关闭", "确认购买", "确定"}):
-        names = [w.text for w in region("events_heading", 0.94)
-                 if re.fullmatch(r"[\u4e00-\u9fff·]{1,14}(?:庆典|联动|活动|祭典)", w.text)]
         back = unique_button(region("nav_home", 0.95), {"主界面"})
-        return replace(base, page="events", options=(("back", back),) if back else (),
-                       notice=names[0] + expiry if len(names) == 1 else "")
+        return replace(base, page="events", options=(("back", back),) if back else ())
 
     if ("宾果任务" in main or ("任务" in main and any(w.text == "宾果任务" for w in region("park_bingo_tab", 0.95))
                                and not any(w.text == "每日任务" for w in region("park_daily_header", 0.84)))):
@@ -58,11 +45,7 @@ def read_rewards(base: Screen, region: Region, nav_lit: bool, cues: frozenset[st
         if unsafe or labels & {"确认", "取消", "购买"}:
             return replace(base, page="blocked")
         back = unique_button(region("park_tasks_tab", 0.95), {"乐园任务"})
-        ended = "已结束" in text
-        available = labels & {"领取", "领取奖励", "可领取", "有奖励可领取"}
-        message = "宾果活动已结束" if ended else ("宾果有奖励可领取，请手动查看" if available else "宾果任务开放中")
-        return replace(base, page="park_bingo", status="ended" if ended else "open", button=back,
-                       notice=message + ("" if ended else expiry))
+        return replace(base, page="park_bingo", button=back)
 
     dialog = {w.text for w in region("dialog_title", 0.95)}
     if not nav_lit and dialog & {"领取成功", "获得奖励", "获得道具", "领取结果"}:
@@ -124,4 +107,4 @@ def read_rewards(base: Screen, region: Region, nav_lit: bool, cues: frozenset[st
     else:
         status = "available" if button else "manual"
     return replace(base, page="gift_box" if gift else "free_pass", status=status, options=options,
-                   button=button if status == "available" else None, notice=expiry)
+                   button=button if status == "available" else None, notice=_expiry(body + footer))

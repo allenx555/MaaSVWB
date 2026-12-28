@@ -283,12 +283,12 @@ class Journal:
         self.check_day()
         states = {row[0] for row in self.accounts.execute(
             "SELECT DISTINCT state FROM matches WHERE scope=? AND mode='dungeon'", (self.scope,))}
-        if states & {"victory", "defeat", "settled"}:
+        if "victory" in states:
             return True
         # Mission progress allows planning the remaining goals, but cannot
         # establish a settlement or a fresh entitlement to the daily match.
         if "reconciled" in states:
-            raise Blocked("仅核实了任务进度，未确认地城结算，今日不重复开局")
+            raise Blocked("仅核实了任务进度，未确认地城胜利，今日不重复开局")
         return False
 
     def _completed_elsewhere(self, scope: str) -> int:

@@ -25,7 +25,7 @@ public sealed partial class DailyViewModel : ViewModelBase
     private string _summary = "尚未扫描";
     private DailyRefresh? _strategy;
     private int _maxMatches = 3;
-    private int _runMinutes = 30;
+    private int _runMinutes = 10;
     private string[] _order = [];
     private readonly Dictionary<string, DailyOption> _options = [];
     public bool Android { get; }
@@ -95,7 +95,7 @@ public sealed partial class DailyViewModel : ViewModelBase
             var (tasks, strategies) = ProjectLocator.ReadDailyCatalog(root);
             RefreshStrategies = strategies;
             _strategy = strategies.First();
-            foreach (var group in tasks.GroupBy(t => DailyItem.GroupId(t.Id)))
+            foreach (var group in tasks.Where(t => !DailyItem.IsRetired(t.Id)).GroupBy(t => DailyItem.GroupId(t.Id)))
             {
                 var row = new DailyItem(this, group.Key, group.ToArray());
                 Items.Add(row);
@@ -164,13 +164,18 @@ public sealed partial class DailyViewModel : ViewModelBase
     internal bool LoadQueue(DailyQueue queue, string[]? order = null, string[]? inactive = null, bool tasksOnly = false)
     {
         var strategy = RefreshStrategies.FirstOrDefault(s => s.Id == queue.RefreshStrategy);
-        order ??= queue.Tasks;
-        if (!queue.Valid() || (Android && queue.Resolution is not null && !queue.AutoStart)
+        if (!queue.Valid()) return false;
+        // Old lists and presets include every task in the order, even unchecked ones.
+        order = (order ?? queue.Tasks).Where(id => !DailyItem.IsRetired(id)).ToArray();
+        var tasks = queue.Tasks.Where(id => !DailyItem.IsRetired(id)).ToArray();
+        // Never substitute default actions for an old read-only selection.
+        if (tasks.Length != queue.Tasks.Length) inactive ??= [];
+        if ((Android && queue.Resolution is not null && !queue.AutoStart)
             || (!Android && queue.Emulator is not null)
             || strategy is null || order.Distinct().Count() != order.Length
-            || queue.Tasks.Any(id => !_options.TryGetValue(id, out var option) || !option.Task.Available)
+            || tasks.Any(id => !_options.TryGetValue(id, out var option) || !option.Task.Available)
             || order.Any(id => string.IsNullOrEmpty(id) || !_options.ContainsKey(id))
-            || !order.Where(queue.Tasks.Contains).SequenceEqual(queue.Tasks)) return false;
+            || !order.Where(tasks.Contains).SequenceEqual(tasks)) return false;
         var wasChanging = _changing;
         _changing = true;
         // A legacy list can interleave different groups. Only a manual move regroups it.
@@ -180,8 +185,8 @@ public sealed partial class DailyViewModel : ViewModelBase
         {
             var item = Items.First(row => row.Id == groups[i]);
             if (Items.IndexOf(item) != i) Items.Move(Items.IndexOf(item), i);
-            var enabled = item.Options.Any(o => queue.Tasks.Contains(o.Task.Id));
-            if (item.IsGroup && (enabled ? queue.Tasks : inactive) is { } chosen)
+            var enabled = item.Options.Any(o => tasks.Contains(o.Task.Id));
+            if (item.IsGroup && (enabled ? tasks : inactive) is { } chosen)
                 foreach (var option in item.Options) option.Selected = chosen.Contains(option.Task.Id);
             item.Enabled = enabled;
             item.Refresh();

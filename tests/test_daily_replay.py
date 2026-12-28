@@ -54,7 +54,7 @@ class ReplayTests(DailyReplayCase):
     def test_windows_manual_scope_matches_replay_without_changing_explicit_choices(self):
         args = ["runner", "--platform", "windows", "--task", "daily"]
         for selection, expected in (
-                ([], self.catalog.queue({"tasks": ["login_rewards"]})),
+                ([], self.catalog.queue({"tasks": ["login_rewards", "free_pass"]})),
                 (["--daily-tasks", "daily_free_pack,dungeon_once"],
                  self.catalog.queue({"tasks": ["daily_free_pack", "dungeon_once"]})),
                 (["--preset", "solo"], self.catalog.resolve("solo"))):
@@ -109,7 +109,7 @@ class ReplayTests(DailyReplayCase):
         self.assertFalse(self.events[-1]["matches"])
 
     def test_verified_dungeon_requires_observed_settlement_and_return(self):
-        plan = self.catalog.queue({"tasks": ["dungeon_once"]})
+        plan = self.catalog.queue({"tasks": ["dungeon_once"], "max_matches": 1})
         for complete in (False, True):
             steps = dungeon_route()
             steps[-1]["outcome"] = "victory"
@@ -119,8 +119,18 @@ class ReplayTests(DailyReplayCase):
             path = self.folder / "dungeon.json"
             path.write_text(json.dumps({"steps": steps}), encoding="utf8")
             with self.subTest(complete=complete):
-                self.assertEqual(run_android.replay_daily(plan, path), 0 if complete else 3)
+                self.assertEqual(run_android.replay_daily(plan, path), 2 if complete else 3)
                 self.assertEqual(self.events[-1]["matches"][0]["outcome"], "defeat" if complete else "unknown")
+
+    def test_dungeon_reenters_after_defeat_and_stops_at_first_verified_victory(self):
+        steps = []
+        for label in ("失败", "胜利"):
+            steps.extend(dungeon_route())
+            steps.append(step("home", "return_dungeon", [word(310, 88, label), word(1150, 630, "返回乐园")]))
+        run, io = self.play("dungeon_once", [*steps, step("home")])
+        self.assertEqual([match["outcome"] for match in run.matches], ["defeat", "victory"])
+        self.assertEqual(io.actions.count("return_dungeon"), 2)
+        self.assertEqual(run.results["dungeon_once"].reason, "dungeon_played")
 
     def test_ambiguous_result_keeps_the_match_pending_across_restarts(self):
         plan = self.catalog.queue({"tasks": ["dungeon_once"]})
@@ -165,7 +175,7 @@ class ReplayTests(DailyReplayCase):
                 nav = Navigator(io, self.reader, journal, plan, run.stopped)
                 self.assertEqual(run.finish(execute_daily(run, nav)), 3)
                 self.assertEqual(run.matches[0]["outcome"], outcome)
-                self.assertTrue(journal.dungeon_completed())
+                self.assertEqual(journal.dungeon_completed(), outcome == "victory")
                 self.assertIsNone(journal.pending_match())
 
     def test_stopping_during_last_match_guard_does_not_leave_a_phantom_match(self):

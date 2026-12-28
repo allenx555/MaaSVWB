@@ -7,7 +7,7 @@ from typing import Iterable
 
 from daily.park_board import read_board
 from daily.park_pages import read_activity
-from daily.reward_pages import event_notice, read_rewards
+from daily.reward_pages import read_rewards
 from daily.screen import Mission, Point, Screen, Word, unique_button
 from daily.session import DOWNLOAD, OPTIMIZE, RECONNECT, TITLE, boot_scene
 from routine import digest
@@ -146,9 +146,6 @@ class Reader:
                                             park_card_active)
             board = read_board(region, self.regions, cues)
             options = [(card.key, card.point) for card in board.cards if card.point and board.find(card.key)]
-            bingo = unique_button(region("park_bingo_tab"), {"宾果任务"})
-            if bingo:
-                options.append(("bingo", bingo))
             return Screen("park_tasks", frame, captured, account, status=status, button=point,
                           options=tuple(options), park=board)
         if (nav_lit and has("title", "影之诗乐园") and has("nav_park", "乐园")
@@ -290,12 +287,8 @@ class Reader:
             options = []
             if "gift_icon" in cues:
                 options.append(("gift_box", self.points["open_gift_box"]))
-            events = unique_button(region("home_events_link"), {"庆典一览"})
-            if events:
-                options.append(("events", events))
             passes = [w for w in region("pass", 0.95) if re.fullmatch(r"对战通行证(?:第\d+赛季)?", w.text)]
             if len(passes) == 1:
                 options.append(("free_pass", passes[0].center))
-            return Screen("home", frame, captured, account, options=tuple(options),
-                          notice=event_notice(region("home_event", 0.94)))
+            return Screen("home", frame, captured, account, options=tuple(options))
         return screen("unknown")

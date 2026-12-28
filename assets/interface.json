@@ -122,6 +122,47 @@
             }
         },
         {
+            "name": "daily_gift_box",
+            "label": "礼物箱",
+            "entry": "执行计划",
+            "controller": [
+                "安卓模拟器"
+            ],
+            "resource": [
+                "默认资源"
+            ],
+            "pipeline_override": {
+                "执行计划": {
+                    "custom_action_param": {
+                        "tasks": [
+                            "gift_box"
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "name": "daily_free_pass",
+            "label": "通行证奖励",
+            "entry": "执行计划",
+            "controller": [
+                "安卓模拟器"
+            ],
+            "resource": [
+                "默认资源"
+            ],
+            "pipeline_override": {
+                "执行计划": {
+                    "custom_action_param": {
+                        "tasks": [
+                            "free_pass"
+                        ]
+                    }
+                }
+            },
+            "default_check": true
+        },
+        {
             "name": "run_daily",
             "label": "完成每日任务",
             "entry": "执行计划",
@@ -165,26 +206,6 @@
             }
         },
         {
-            "name": "daily_park_scan",
-            "label": "识别乐园任务",
-            "entry": "执行计划",
-            "controller": [
-                "安卓模拟器"
-            ],
-            "resource": [
-                "默认资源"
-            ],
-            "pipeline_override": {
-                "执行计划": {
-                    "custom_action_param": {
-                        "tasks": [
-                            "park_scan"
-                        ]
-                    }
-                }
-            }
-        },
-        {
             "name": "daily_park_guild_emote",
             "label": "发送公会表情",
             "entry": "执行计划",
@@ -219,86 +240,6 @@
                     "custom_action_param": {
                         "tasks": [
                             "park_spectate"
-                        ]
-                    }
-                }
-            }
-        },
-        {
-            "name": "daily_gift_box",
-            "label": "礼物箱",
-            "entry": "执行计划",
-            "controller": [
-                "安卓模拟器"
-            ],
-            "resource": [
-                "默认资源"
-            ],
-            "pipeline_override": {
-                "执行计划": {
-                    "custom_action_param": {
-                        "tasks": [
-                            "gift_box"
-                        ]
-                    }
-                }
-            }
-        },
-        {
-            "name": "daily_free_pass",
-            "label": "免费通行证奖励",
-            "entry": "执行计划",
-            "controller": [
-                "安卓模拟器"
-            ],
-            "resource": [
-                "默认资源"
-            ],
-            "pipeline_override": {
-                "执行计划": {
-                    "custom_action_param": {
-                        "tasks": [
-                            "free_pass"
-                        ]
-                    }
-                }
-            }
-        },
-        {
-            "name": "daily_bingo_reminder",
-            "label": "宾果任务提醒",
-            "entry": "执行计划",
-            "controller": [
-                "安卓模拟器"
-            ],
-            "resource": [
-                "默认资源"
-            ],
-            "pipeline_override": {
-                "执行计划": {
-                    "custom_action_param": {
-                        "tasks": [
-                            "bingo_reminder"
-                        ]
-                    }
-                }
-            }
-        },
-        {
-            "name": "daily_event_reminder",
-            "label": "限时活动提醒",
-            "entry": "执行计划",
-            "controller": [
-                "安卓模拟器"
-            ],
-            "resource": [
-                "默认资源"
-            ],
-            "pipeline_override": {
-                "执行计划": {
-                    "custom_action_param": {
-                        "tasks": [
-                            "event_reminder"
                         ]
                     }
                 }

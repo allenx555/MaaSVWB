@@ -111,7 +111,7 @@ class ParkActivities(daily.DailyReplayCase):
         for inside in (True, False):
             screen = Replay(self.reader, [board(inside=inside)]).read()
             assert screen.park is not None
-            self.assertTrue(screen.park.complete_read)
+            self.assertTrue(all(screen.park.find(card.key) for card in screen.park.cards))
             self.assertEqual([c.period for c in screen.park.cards], ["weekly"]*6 + ["daily"]*2)
             self.assertEqual(screen.park.points, (100, 100))
             self.assertEqual([(m.threshold, m.amount, m.checked) for m in screen.park.milestones],
@@ -127,12 +127,14 @@ class ParkActivities(daily.DailyReplayCase):
             self.assertEqual(set(dict(screen.options)), {"park_spectate", "park_guild_emote"} if inside else set())
             self.assertIsNone(oz.point)
 
-    def test_oz_excluded_from_catalog_interface_and_plan(self):
-        with self.assertRaises(ValueError):
-            self.catalog.queue({"tasks": ["park_oz"]})
+    def test_scan_and_oz_unavailable_as_standalone_tasks(self):
         pi = json.loads((daily.ROOT / "assets/interface.json").read_text(encoding="utf8"))
-        self.assertNotIn("daily_park_oz", {task["name"] for task in pi["task"]})
-        self.assertFalse(set(self.catalog.defaults) & {"park_scan", "park_guild_emote", "park_spectate"})
+        for key in ("park_scan", "park_oz"):
+            self.assertNotIn(key, self.catalog.tasks)
+            self.assertNotIn(f"daily_{key}", {task["name"] for task in pi["task"]})
+            with self.assertRaises(ValueError):
+                self.catalog.queue({"tasks": [key]})
+        self.assertFalse(set(self.catalog.defaults) & {"park_guild_emote", "park_spectate"})
 
     def test_milestone_requires_check_shape_at_the_correct_position(self):
         frame = np.zeros((720, 1280, 3), dtype=np.uint8)
@@ -161,11 +163,11 @@ class ParkActivities(daily.DailyReplayCase):
         self.assertEqual(read.status, "picker")
         self.assertIsNone(read.button)
 
-    def test_read_only_despite_full_points_key_done_and_completed_activities(self):
-        run, io = self.play("park_key,park_scan,park_guild_emote,park_spectate",
-                            [board(done=["guild", "watch", "oz"]), *finish()])
-        self.assertEqual(io.actions, ["leave_park_tasks", "home"])
-        self.assertEqual(run.results["park_scan"].reason, "park_scanned")
+    def test_completed_weeklies_read_the_board_without_an_extra_visit(self):
+        run, io = self.play("park_key,park_guild_emote,park_spectate", [
+            step("home", "park_lobby"), lobby("park_tasks"),
+            board(inside=False, done=["guild", "watch"]), *finish()])
+        self.assertEqual(io.actions, ["park_lobby", "park_tasks", "leave_park_tasks", "home"])
         for key in ("park_guild_emote", "park_spectate"):
             self.assertEqual(run.results[key].reason, "park_already_done")
         self.assertNotIn("100/100", json.dumps(self.events))
@@ -177,9 +179,15 @@ class ParkActivities(daily.DailyReplayCase):
             run, io = self.play("park_guild_emote,park_spectate", [
                 board(done=["watch"], extra=extra), *finish()], code=2)
             self.assertEqual(io.actions, ["leave_park_tasks", "home"])
+            self.assertEqual(run.results["park_guild_emote"].reason, "park_card_unknown")
             self.assertEqual(run.results["park_spectate"].state, "succeeded")
-        run, _ = self.play("park_scan", [board(missing=["guild"]), *finish()], code=2)
-        self.assertEqual(run.results["park_scan"].reason, "park_incomplete")
+
+    def test_missing_unselected_cards_do_not_block_spectating(self):
+        run, io = self.play("park_spectate", [
+            board("open_spectators", missing=["guild", "oz", "table"], bingo=True),
+            *watch()[1:], board(done=["watch"]), *finish()])
+        self.assertEqual(run.results["park_spectate"].reason, "park_verified")
+        self.assertNotIn("open_park_messages", io.actions)
 
     def test_visit_then_recheck_before_opening_any_link(self):
         _, io = self.play("park_guild_emote", [

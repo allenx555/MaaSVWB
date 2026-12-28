@@ -189,33 +189,27 @@
                           <ItemsControl ItemsSource="{Binding Options}">
                             <ItemsControl.ItemTemplate>
                               <DataTemplate>
-                                <StackPanel Margin="0,4">
-                                  <Border IsVisible="{Binding StartsReminders}" BorderBrush="{DynamicResource SvBorderBrush}"
-                                          BorderThickness="0,1,0,0" Margin="0,4,0,8" Padding="0,8,0,0">
-                                    <TextBlock Classes="caption" Foreground="{DynamicResource SvAccentStrongBrush}" FontWeight="SemiBold" Text="附加提醒" />
-                                  </Border>
-                                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" IsEnabled="{Binding Task.Available}">
-                                    <StackPanel Spacing="2" VerticalAlignment="Center">
-                                      <TextBlock FontSize="13" FontWeight="Medium" Text="{Binding Task.Label}" />
-                                      <TextBlock Classes="hint" Text="{Binding Task.Description}" />
-                                    </StackPanel>
-                                    <ToggleSwitch Grid.Column="1" VerticalAlignment="Center" MinWidth="0"
-                                                  OnContent="" OffContent="" IsChecked="{Binding Selected, Mode=TwoWay}"
-                                                  AutomationProperties.Name="{Binding Task.Label}" />
-                                  </Grid>
-                                </StackPanel>
+                                <Grid Margin="0,4" ColumnDefinitions="*,Auto" ColumnSpacing="12" IsEnabled="{Binding Task.Available}">
+                                  <StackPanel Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock FontSize="13" FontWeight="Medium" Text="{Binding Task.Label}" />
+                                    <TextBlock Classes="hint" Text="{Binding Task.Description}" />
+                                  </StackPanel>
+                                  <ToggleSwitch Grid.Column="1" VerticalAlignment="Center" MinWidth="0"
+                                                OnContent="" OffContent="" IsChecked="{Binding Selected, Mode=TwoWay}"
+                                                AutomationProperties.Name="{Binding Task.Label}" />
+                                </Grid>
                               </DataTemplate>
                             </ItemsControl.ItemTemplate>
                           </ItemsControl>
                           <Border Background="{DynamicResource SvAccentLightBrush}" CornerRadius="6" Padding="10,7" IsVisible="{Binding Weekly}">
                             <TextBlock Classes="hint" Foreground="{DynamicResource SvAccentStrongBrush}"
-                                       Text="已完成自动跳过，状态不明时不操作。公会表情对成员可见。" />
+                                       Text="执行前自动识别对应周任务，已完成或状态不明时跳过。公会表情对成员可见。" />
                           </Border>
                           <TextBlock Classes="hint" Foreground="{DynamicResource SvWarningBrush}" IsVisible="{Binding !Enabled}"
                                      Text="本组未勾选。勾选任务名称前的方框后，所选子项才会加入日常。" />
                         </StackPanel>
                         <TextBlock Classes="hint" IsVisible="{Binding IsDungeon}"
-                                   Text="每个游戏日完成一局。若「完成每日任务」已确认地城结算，则自动跳过，不重复开局。" />
+                                   Text="每个游戏日赢得一局地城。若「完成每日任务」时已确认地城胜利，则自动跳过。" />
                         <Border IsVisible="{Binding IsMissions}">
                           <StackPanel Spacing="7" DataContext="{Binding Owner}">
                             <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding RefreshStrategies}" AutomationProperties.Name="任务刷新策略"

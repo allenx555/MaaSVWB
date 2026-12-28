@@ -169,7 +169,7 @@ finally:
         android.end_match("windows", "defeat", {})
         windows = self.journal(self.windows)
         self.assertEqual(windows.operations(), {"park_key": "confirmed"})
-        self.assertTrue(windows.dungeon_completed())
+        self.assertFalse(windows.dungeon_completed())
         self.assertEqual(windows.db.execute("SELECT state FROM operations").fetchall(), [("pending",)])
 
     def test_equivalent_confirmations_keep_both_sources_and_only_block_the_same_claim(self):

@@ -78,6 +78,8 @@ def build_interface() -> dict[str, Any]:
             "resource": ["默认资源"],
             "pipeline_override": {"执行计划": {"custom_action_param": {"tasks": [key]}}},
         }
+        if item.get("default_check"):
+            task["default_check"] = True
         if mission:
             task["option"] = ["daily_refresh"]
         tasks.append(task)

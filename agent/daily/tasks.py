@@ -9,9 +9,9 @@ from daily.planner import (
     MatchChoice, advanced, choose_match, choose_refresh, mission_keys, mission_summary,
     progress_details, refresh_result, unique_target,
 )
-from daily.park import collect_park_key, scan_park, verify_key
+from daily.park import collect_park_key, verify_key
 from daily.park_activities import run_activity
-from daily.rewards import bingo_reminder, collect_reward, event_reminder, verify_reward
+from daily.rewards import collect_reward, verify_reward
 from runtime.battle_runner import BattleOutcome
 from runtime.solo import available_modes, play_one
 from routine.device import Blocked
@@ -200,6 +200,14 @@ class DailyTasks:
             raise Blocked("无法核对被替换的任务，未重复变更")
         return screen
 
+    def _match_limit(self, screen: Screen) -> Outcome | None:
+        matches = self.run.matches
+        if len(matches) >= self.run.plan.max_matches:
+            return Outcome("partial", "已达本轮地城局数上限", "match_limit", screen.frame)
+        if matches and self.nav.remaining_seconds <= matches[-1]["duration_seconds"]:
+            return Outcome("partial", "剩余时间不足以再打一局，未再开局", "match_time_limit", screen.frame)
+        return None
+
     def _play(self, screen: Screen, choice: MatchChoice) -> dict:
         mode, goals = choice.mode, choice.battle_goals()
         targets = {goal.target_id: goal.current for goal in choice.targets}
@@ -218,7 +226,7 @@ class DailyTasks:
         def on_started() -> None:
             entry["attempt_id"] = attempt
             self.run.matches.append(entry)
-            title = "、".join(g.label for g in choice.targets) or "完成一局"
+            title = "、".join(g.label for g in choice.targets) or "取得 1 场胜利"
             self.run.event("match_started", f"地城试炼 · 第 {number} 局 · {title}", **entry)
 
         def on_settled(outcome: BattleOutcome) -> None:
@@ -226,10 +234,11 @@ class DailyTasks:
             entry["outcome"] = outcome.value
             entry["duration_seconds"] = round(time.monotonic() - started, 1)
             self.journal.end_match(attempt, outcome.value, entry)
-            if (mode == "dungeon" and targets and "dungeon_once" in self.run.plan.tasks
-                    and "dungeon_once" not in self.run.results):
+            previous = self.run.results.get("dungeon_once")
+            if (mode == "dungeon" and outcome == BattleOutcome.VICTORY and targets
+                    and "dungeon_once" in self.run.plan.tasks and (not previous or previous.state == "partial")):
                 self.run.record("dungeon_once", Outcome(
-                    "succeeded", "完成每日任务时已打完 1 局地城", "dungeon_credited", self.nav.last_frame))
+                    "succeeded", "完成每日任务时已取得地城胜利", "dungeon_credited", self.nav.last_frame))
 
         outcome = play_one(self.nav, mode, before_start, on_started=on_started,
                            on_settled=on_settled, goals=goals)
@@ -240,12 +249,21 @@ class DailyTasks:
     def dungeon_once(self) -> Outcome:
         screen = self.nav.observe()
         if self.journal.dungeon_completed():
-            return Outcome("succeeded", "今日已有地城结算，已计入 1 局", "dungeon_credited", screen.frame)
+            return Outcome("succeeded", "今日已有地城胜场，无需再战", "dungeon_credited", screen.frame)
         if self.journal.pending_match():
             raise Blocked("上一局结果未确认，未重新开局")
-        entry = self._play(screen, MatchChoice("dungeon", ()))
-        self.run.event("match_finished", "今日地城已完成 1 局", **entry)
-        return Outcome("succeeded", "今日地城已完成 1 局", "dungeon_played", self.nav.last_frame)
+        while True:
+            self.nav.check()
+            if any(m["mode"] == "dungeon" and m["outcome"] == BattleOutcome.SETTLED for m in self.run.matches):
+                return Outcome("partial", "地城已结算，未确认胜负，本轮不再补打", "dungeon_unconfirmed", screen.frame)
+            if limit := self._match_limit(screen):
+                return limit
+            entry = self._play(screen, MatchChoice("dungeon", ()))
+            result = {BattleOutcome.VICTORY: "胜利", BattleOutcome.DEFEAT: "失败"}.get(entry["outcome"], "胜负未确认")
+            self.run.event("match_finished", f"地城第 {entry['number']} 局 · {result}", **entry)
+            if entry["outcome"] == BattleOutcome.VICTORY:
+                return Outcome("succeeded", "今日地城已取得 1 场胜利", "dungeon_played", self.nav.last_frame)
+            screen = self.nav.observe()
 
     def park_key(self) -> Outcome:
         return collect_park_key(self.nav)
@@ -274,10 +292,8 @@ class DailyTasks:
                                    "refresh_unconfirmed", screen.frame)
                 return Outcome("succeeded", f"已复查单人目标，执行 {played} 局，跳过 {skipped} 项多人目标",
                                "solo_checked", screen.frame)
-            if len(self.run.matches) >= plan.max_matches:
-                return Outcome("partial", "已达单人场数上限", "match_limit", screen.frame)
-            if self.run.matches and self.nav.remaining_seconds <= self.run.matches[-1]["duration_seconds"]:
-                return Outcome("partial", "剩余时间不足以再打一局并核对任务，未再开局", "match_time_limit", screen.frame)
+            if limit := self._match_limit(screen):
+                return limit
             played += 1
             entry = self._play(screen, choice)
             before = screen.missions
@@ -307,13 +323,10 @@ HANDLERS = {
     "advance_solo_missions": DailyTasks.advance_solo_missions,
     "dungeon_once": DailyTasks.dungeon_once,
     "park_key": DailyTasks.park_key,
-    "park_scan": lambda tasks: scan_park(tasks.nav),
     "park_guild_emote": lambda tasks: run_activity(tasks.nav, "park_guild_emote"),
     "park_spectate": lambda tasks: run_activity(tasks.nav, "park_spectate"),
     "gift_box": lambda tasks: collect_reward(tasks.nav, "gift_box"),
     "free_pass": lambda tasks: collect_reward(tasks.nav, "free_pass"),
-    "bingo_reminder": lambda tasks: bingo_reminder(tasks.nav),
-    "event_reminder": lambda tasks: event_reminder(tasks.nav),
 }
 
 

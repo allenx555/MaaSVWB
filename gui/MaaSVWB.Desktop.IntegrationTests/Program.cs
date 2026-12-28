@@ -341,9 +341,13 @@ internal static partial class Program
         var view = new DailyViewModel(_source, queue => { started = queue; return Task.CompletedTask; },
             new RelayCommand(() => { }), fixture.Root);
         var defaults = view.Snapshot();
-        Check(defaults.Tasks.SequenceEqual(["login_rewards", "daily_free_pack", "park_key", "advance_solo_missions",
+        Check(defaults.Tasks.SequenceEqual(["login_rewards", "daily_free_pack", "park_key", "free_pass", "advance_solo_missions",
                 "park_guild_emote", "park_spectate"])
-            && defaults.RefreshStrategy == "random_only" && !defaults.AutoStart, "Default daily catalog");
+            && defaults.RunMinutes == 10 && defaults.RefreshStrategy == "random_only" && !defaults.AutoStart, "Default daily catalog");
+        var rewards = view.Items.Single(i => i.Id == "rewards");
+        Check(rewards.Options.Select(o => o.Task.Id).SequenceEqual(
+                ["login_rewards", "daily_free_pack", "park_key", "gift_box", "free_pass"])
+            && rewards.Options.Single(o => o.Task.Id == "free_pass").Task.Label == "通行证奖励", "Unexpected rewards");
         Check(view.Items.Select(i => i.Id).SequenceEqual(["rewards", "advance_solo_missions", "dungeon_once", "park_weekly"])
             && view.CountText == "已勾选 3 / 4", "Unexpected top-level tasks");
         var park = view.Items.Single(i => i.Id == "park_weekly");
@@ -354,17 +358,18 @@ internal static partial class Program
         park.Enabled = false;
         var missions = view.Items.Single(i => i.IsMissions);
         var dungeon = view.Items.Single(i => i.Id == "dungeon_once");
+        Check(dungeon.Summary.Contains("1 胜"), "Daily dungeon must require one victory");
         dungeon.Enabled = true;
         for (var i = 0; i < 3; i++) missions.MoveUp.Execute(null);
         Check(!missions.MoveUp.CanExecute(null), "First row cannot move up");
-        view.Items.Single(i => i.Id == "rewards").Options.Single(o => o.Task.Id == "daily_free_pack").Selected = false;
+        rewards.Options.Single(o => o.Task.Id == "daily_free_pack").Selected = false;
         view.SelectedStrategy = view.RefreshStrategies.Single(s => s.Id == "never");
         view.MaxMatches = 2;
         view.RunMinutes = 18;
         view.AutoStart = true;
         view.Start.Execute(null);
         Check(started is { RefreshStrategy: "never", MaxMatches: 2, RunMinutes: 18 } &&
-            started.Tasks.SequenceEqual(["advance_solo_missions", "login_rewards", "park_key", "dungeon_once"]),
+            started.Tasks.SequenceEqual(["advance_solo_missions", "login_rewards", "park_key", "free_pass", "dungeon_once"]),
             "Reordered queue or strategy lost");
         var fresh = new DailyProgress();
         Check(fresh.Status(0, false).Contains("未确认"), "Missing run_finished treated as success");
@@ -387,7 +392,7 @@ internal static partial class Program
         using var args = fixture.Arguments();
         var root = args.RootElement;
         Check(root.GetProperty("preset").ValueKind == JsonValueKind.Null &&
-              root.GetProperty("daily_tasks").GetString() == "advance_solo_missions,login_rewards,park_key,dungeon_once" &&
+              root.GetProperty("daily_tasks").GetString() == "advance_solo_missions,login_rewards,park_key,free_pass,dungeon_once" &&
               root.GetProperty("refresh_strategy").GetString() == "never" && root.GetProperty("auto_start").GetBoolean() &&
               root.GetProperty("max_matches").GetInt32() == 2 && root.GetProperty("run_minutes").GetInt32() == 18 &&
               root.GetProperty("solution").ValueKind == JsonValueKind.Null &&
@@ -403,9 +408,11 @@ internal static partial class Program
         var empty = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }), fixture.Root);
         Check(!empty.HasSelection, "Empty queue unexpectedly restored defaults");
         var windows = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }), fixture.Root, true);
-        Check(windows.Snapshot().Tasks.SequenceEqual(["login_rewards", "park_guild_emote", "park_spectate"]),
+        Check(windows.RunMinutes == 10 && windows.Snapshot().Tasks.SequenceEqual(
+                ["login_rewards", "free_pass", "park_guild_emote", "park_spectate"]),
             "Android choices leaked into Windows");
         windows.Items.Single(i => i.Id == "park_weekly").Enabled = false;
+        windows.Items.Single(i => i.Id == "rewards").Options.Single(i => i.Task.Id == "free_pass").Selected = false;
         windows.Items.Single(i => i.Id == "rewards").Options.Single(i => i.Task.Id == "daily_free_pack").Selected = true;
         var saved = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }), fixture.Root, true);
         Check(saved.Snapshot().Tasks.SequenceEqual(["login_rewards", "daily_free_pack"]),
@@ -473,6 +480,10 @@ internal static partial class Program
             && view.MaxMatches == 4 && view.RunMinutes == 25 && view.AutoStart, "Scheduled order or options not restored");
         view.Items[0].Enabled = false;
         Check(schedule.Selected.Queue!.Tasks.Length == 2, "Manual changes altered the saved schedule");
+        schedule.Selected = plan with { Queue = plan.Queue! with { Tasks = ["park_scan", "park_spectate", "event_reminder"] } };
+        schedule.Load.Execute(null);
+        Check(schedule.SnapshotText.Contains("1 项") && view.Snapshot().Tasks.SequenceEqual(["park_spectate"])
+            && view.RunMinutes == 25, "Removed tasks affected the scheduled selection or count");
         schedule.New.Execute(null);
         Check(!schedule.NotifyResult && schedule.RetryCount == 0 && schedule.RetryDelayMinutes == 3
             && schedule.LastResult.Length == 0, "New schedule inherited notifications, retries or stale results");

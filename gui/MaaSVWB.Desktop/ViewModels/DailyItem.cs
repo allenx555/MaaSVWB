@@ -6,7 +6,6 @@ public sealed class DailyOption(DailyItem parent, DailyDefinition task, bool sel
 {
     private bool _selected = selected && task.Available;
     public DailyDefinition Task => task;
-    public bool StartsReminders => Task.Id == "bingo_reminder";
     public bool Selected
     {
         get => _selected;
@@ -33,7 +32,7 @@ public sealed class DailyItem : ViewModelBase
     public bool Available => Options.Any(o => o.Task.Available);
     public bool HasOptions => Options.Any(o => o.Selected);
     public string Summary => IsMissions ? Owner.MissionOptions
-        : IsDungeon ? "每天 1 局 · 胜负均可"
+        : IsDungeon ? "每天 1 胜"
         : !IsGroup ? Options[0].Task.Description
         : !HasOptions ? "请展开选择子项"
         : Weekly ? string.Join(" · ", Options.Where(o => o.Selected).Select(o => o.Task.Label))
@@ -54,11 +53,12 @@ public sealed class DailyItem : ViewModelBase
         }
     }
 
+    internal static bool IsRetired(string id) => id is "park_scan" or "bingo_reminder" or "event_reminder";
+
     internal static string GroupId(string id) => id switch
     {
-        "login_rewards" or "daily_free_pack" or "park_key" or "gift_box" or "free_pass"
-            or "bingo_reminder" or "event_reminder" => "rewards",
-        "park_scan" or "park_guild_emote" or "park_spectate" or "park_oz" => "park_weekly",
+        "login_rewards" or "daily_free_pack" or "park_key" or "gift_box" or "free_pass" => "rewards",
+        "park_guild_emote" or "park_spectate" or "park_oz" => "park_weekly",
         _ => id
     };
 
@@ -68,7 +68,8 @@ public sealed class DailyItem : ViewModelBase
         Id = id;
         Label = id switch { "rewards" => "领取奖励", "park_weekly" => "乐园周常", _ => tasks[0].Label };
         bool IsDefault(DailyDefinition task) => task.Available &&
-            (task.Id is "park_guild_emote" or "park_spectate" || (owner.Android ? task.Enabled : task.Id == "login_rewards"));
+            (task.Id is "park_guild_emote" or "park_spectate" ||
+             (owner.Android ? task.Enabled : task.Id is "login_rewards" or "free_pass"));
         Options = tasks.Select(t => new DailyOption(this, t, !IsGroup || IsDefault(t))).ToArray();
         _enabled = tasks.Any(IsDefault);
         MoveUp = new RelayCommand(() => owner.Move(this, -1), () => owner.Items.IndexOf(this) > 0);

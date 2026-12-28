@@ -40,9 +40,9 @@ class _DailyActions:
         "open_park_messages", "guild_channel", "guild_picker", "guild_greeting",
         "open_spectators", "spectate_list", "watch_public", "exit_spectator",
         "spectator_menu", "prepare_spectator", "confirm_spectator_end", "spectator_leave",
-        "close_spectator_room", "return_plaza", "open_events",
+        "close_spectator_room", "return_plaza",
         "open_gift_box", "open_free_pass", "claim_gift_box", "claim_free_pass", "close_reward_receipt",
-        "leave_rewards", "open_bingo", "return_park_tasks",
+        "leave_rewards", "return_park_tasks",
         "visit_pack", "login_pack_offer", "open_login_pack", "skip_pack_animation", "close_login_pack",
     })
 

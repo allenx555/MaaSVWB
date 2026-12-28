@@ -79,10 +79,6 @@ class ParkBoard:
         hits = [card for card in self.cards if card.key == key]
         return hits[0] if len(hits) == 1 and hits[0].state != "unknown" else None
 
-    @property
-    def complete_read(self) -> bool:
-        return len(self.cards) == 8 and all(self.find(card.key) for card in self.cards)
-
 
 def _progress(words: list[Word]) -> tuple[int, int] | None:
     reads = [m for word in words if word.score >= 0.94

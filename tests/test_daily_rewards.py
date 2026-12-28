@@ -4,8 +4,8 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_daily as daily
-from test_daily import lobby, plaza, step, word
-from test_park_activities import board, finish, page
+from test_daily import lobby, step
+from test_park_activities import board, page
 
 
 def gifts(expect: str | None = "leave_rewards", *rows):
@@ -56,6 +56,7 @@ class Rewards(daily.DailyReplayCase):
             receipt("close_reward_receipt", "通行证免费奖励"),
             free("leave_rewards", (651, 322, "免费奖励已全部领取")), step("home")])
         self.assertEqual(run.results["free_pass"].reason, "reward_received")
+        self.assertEqual(run.results["free_pass"].message, "通行证奖励已领取并核对")
         self.assertEqual(io.actions.count("claim_free_pass"), 1)
 
     def test_never_infer_free_from_a_paid_or_unlabelled_row(self):
@@ -91,33 +92,12 @@ class Rewards(daily.DailyReplayCase):
             _, io = self.play("gift_box", [gifts(None, (870, 304, "直接领取"), (625, 374, label))], code=3)
             self.assertEqual(io.actions, [])
 
-    def test_bingo_and_event_reminders_never_claim_or_follow_an_offer(self):
+    def test_pass_can_leave_an_existing_bingo_or_event_page_without_following_offers(self):
         bingo = page("return_park_tasks", (116, 35, "任务"), (101, 135, "乐园任务"),
-                     (433, 136, "宾果任务"), (565, 195, "连线奖励"), (700, 441, "领取"),
-                     (564, 576, "剩余时间 3小时47分钟"))
-        home = step("home", extra=[word(999, 350, "圣诞活动"), word(993, 377, "正在举办！")])
-        run, io = self.play("bingo_reminder,event_reminder", [
-            board("open_bingo", bingo=True), bingo, board(), lobby("home"), home])
-        self.assertEqual(io.actions, ["open_bingo", "return_park_tasks", "leave_park_tasks", "home"])
-        self.assertIn("3小时47分钟", run.results["bingo_reminder"].message)
-        self.assertIn("圣诞活动", run.results["event_reminder"].message)
-
-    def test_bingo_absent_even_after_entering_plaza(self):
-        run, io = self.play("bingo_reminder", [
-            board(inside=False), lobby("enter_plaza"), plaza("park_tasks"), board(), *finish()], code=2)
-        self.assertEqual(run.results["bingo_reminder"].reason, "bingo_unseen")
-        self.assertNotIn("open_bingo", io.actions)
-
-    def test_events_overview_reads_only_current_heading(self):
-        run, io = self.play("event_reminder", [
-            step("home", "open_events", [word(196, 155, "庆典一览")]),
-            page("leave_rewards", (137, 49, "庆典一览"), (75, 131, "共玩影之诗"),
-                 (139, 345, "角色兑换券卡包"), (469, 486, "共玩影之诗庆典"), (1114, 558, "前往"), lit=True),
-            step("home")])
-        self.assertEqual(run.results["event_reminder"].message, "共玩影之诗庆典")
-        self.assertEqual(io.actions, ["open_events", "leave_rewards"])
-
-    def test_inactive_event_no_false_positive(self):
-        _, io = self.play("event_reminder", [step("home", extra=[
-            word(999, 350, "节日活动"), word(993, 377, "已结束")])], code=2)
-        self.assertEqual(io.actions, [])
+                     (433, 136, "宾果任务"), (565, 195, "连线奖励"), (700, 441, "领取"))
+        events = page("leave_rewards", (137, 49, "庆典一览"), (75, 131, "共玩影之诗"),
+                      (1114, 558, "前往"), lit=True)
+        for route in ([bingo, board(), lobby("home")], [events]):
+            _, io = self.play("free_pass", [*route, step("home", "open_free_pass"),
+                                            free("leave_rewards", (651, 322, "免费奖励已全部领取")), step("home")])
+            self.assertEqual(io.actions, [s["expect"] for s in route] + ["open_free_pass", "leave_rewards"])

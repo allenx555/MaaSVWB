@@ -222,8 +222,15 @@ public sealed class ScheduleViewModel : ViewModelBase
 
     private static string Clock(int minute) => $"{minute / 60:00}:{minute % 60:00}";
     private static string Zone(int minutes) => $"UTC{(minutes >= 0 ? "+" : "-")}{Clock(Math.Abs(minutes))}";
+    private static string TaskCount(DailyQueue? queue)
+    {
+        if (queue is null) return "旧计划";
+        var count = queue.Tasks.Where(id => !DailyItem.IsRetired(id)).Select(DailyItem.GroupId).Distinct().Count();
+        return count == 0 ? "任务已移除，请更新列表" : $"{count} 项";
+    }
+
     private static string Describe(DailySchedule plan) =>
-        $"{(plan.Queue is null ? "旧计划" : $"{plan.Queue.Tasks.Select(DailyItem.GroupId).Distinct().Count()} 项")} · {plan.Serial}"
+        $"{TaskCount(plan.Queue)} · {plan.Serial}"
         + (plan.Queue?.Emulator is { } vm ? $" · 启动 MuMu {vm.Index}" + (vm.Close ? " · 仅关新实例" : "") : "")
         + (plan.Queue?.Resolution is { } size ? $" · {size}" : "")
         + (plan.Queue?.CloseGame == true ? " · 关闭游戏" : "")

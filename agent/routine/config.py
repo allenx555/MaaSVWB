@@ -10,6 +10,7 @@ SOLO_MODES = ("practice", "quest", "dungeon")
 DEFAULT_MODES = ("dungeon",)
 REFRESH_STRATEGIES = ("random_only", "never", "random_then_win", "random_then_low")
 RESOLUTIONS = ("1280x720", "1600x900", "1920x1080")
+RETIRED_TASKS = ("park_scan", "bingo_reminder", "event_reminder")
 
 
 def data_directory() -> Path:
@@ -62,6 +63,10 @@ class Catalog:
                        "allowed_modes", "max_matches", "open_login_pack", "refresh_strategy", "auto_start"}:
             raise ValueError("日常队列包含未知选项")
         tasks = raw.get("tasks")
+        if isinstance(tasks, list):
+            # Old schedules can contain retired read-only items. Never replace
+            # them with actions or fall back to the defaults for an empty list.
+            tasks = [t for t in tasks if t not in RETIRED_TASKS]
         if not isinstance(tasks, list) or not tasks or any(
             not isinstance(t, str) or t not in self.tasks and t != "scan_missions" for t in tasks
         ) or len(set(tasks)) != len(tasks):
@@ -73,7 +78,7 @@ class Catalog:
         if (not isinstance(modes, list) or not modes or any(m not in SOLO_MODES for m in modes)
                 or len(set(modes)) != len(modes)):
             raise ValueError("请选择不重复的单人玩法")
-        plan = Plan(raw["id"], tuple(tasks), raw.get("run_minutes", 30 if solo else 5),
+        plan = Plan(raw["id"], tuple(tasks), raw.get("run_minutes", 10 if solo else 5),
                     raw.get("recovery_attempts", 2), raw.get("finish", "home"),
                     tuple(modes), raw.get("max_matches", 3),
                     open_login_pack=raw.get("open_login_pack", "daily_free_pack" in tasks),
@@ -90,7 +95,7 @@ class Catalog:
 
     def manual_defaults(self, platform: str) -> list[str]:
         """Only used when a manual run or replay omits its task list."""
-        return list(self.defaults) if platform == "android" else ["login_rewards"]
+        return list(self.defaults) if platform == "android" else ["login_rewards", "free_pass"]
 
     def queue(self, raw: dict) -> Plan:
         if not isinstance(raw, dict) or set(raw) - {"tasks", "refresh_strategy", "max_matches", "run_minutes",

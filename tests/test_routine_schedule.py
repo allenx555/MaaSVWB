@@ -134,7 +134,7 @@ class ScheduleTests(unittest.TestCase):
         io = Simulation(reader, [
             step("home", "park_lobby"), lobby("park_tasks"), park_card("leave_park_tasks"),
             lobby("home"), step("home", "missions"),
-            battle(card(471, "使用10次法术", "9/10") + done, "defeat"),
+            battle(card(471, "使用10次法术", "9/10") + done, "victory"),
             step("missions", "home", [word(471, 325, "完成")] + done), step("home"),
         ])
 

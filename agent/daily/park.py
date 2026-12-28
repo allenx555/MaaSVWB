@@ -1,4 +1,4 @@
-"""Shared plaza navigation, read-only full scan and upper daily key collection."""
+"""Shared plaza task navigation and upper daily key collection."""
 from __future__ import annotations
 
 from daily.observation import Screen
@@ -21,13 +21,6 @@ def open_tasks(nav: Navigator, current: Screen | None = None) -> Screen:
     if current.page not in {"park_lobby", "park"}:
         current = nav.goto("park_lobby")
     return _tasks(nav, current)
-
-
-def scan_park(nav: Navigator) -> Outcome:
-    tasks = open_tasks(nav)
-    if not tasks.park or not tasks.park.complete_read:
-        return Outcome("partial", "部分乐园任务卡未能确认", "park_incomplete", tasks.frame)
-    return Outcome("succeeded", "已识别乐园每日和每周任务", "park_scanned", tasks.frame)
 
 
 def visit(nav: Navigator, tasks: Screen) -> Screen:
