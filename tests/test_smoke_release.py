@@ -25,12 +25,16 @@ class ReleaseSmokeTests(unittest.TestCase):
             working = Path(temporary) / "elsewhere"
 
             def run(command, **options):
-                self.assertEqual(command[1:], ["--self-check"])
                 self.assertEqual(options["cwd"], working)
                 for key in ("MAASVWB_ROOT", "MAAFW_BINARY_PATH", "PYTHONPATH", "PYTHONHOME"):
                     self.assertNotIn(key, options["env"])
+                if command[0] == str(root / "MaaSVWB.exe"):
+                    self.assertEqual(command[1:], ["--check-runtime"])
+                    return SimpleNamespace(returncode=0, stdout="", stderr="")
+                self.assertEqual(command[1:], ["--self-check"])
                 role = "runner" if "Runner" in command[0] else "agent"
                 event = {"event": "self_check", "state": "succeeded", "role": role,
+                         "native_check": "resource_registration" if role == "runner" else "agent_library_load",
                          "project_root": str(root)}
                 return SimpleNamespace(returncode=0, stdout="@maasvwb-event " + json.dumps(event), stderr="")
 
@@ -38,10 +42,11 @@ class ReleaseSmokeTests(unittest.TestCase):
                                       "PYTHONPATH": "poison", "PYTHONHOME": "poison"}), \
                     patch("smoke_release.subprocess.run", side_effect=run) as child:
                 check_executables(root, working)
-                self.assertEqual(child.call_count, 2)
+                self.assertEqual(child.call_count, 3)
 
     def test_exit_zero_without_self_check_or_with_wrong_root_is_rejected(self):
-        for output in ("", "@maasvwb-event " + json.dumps({"event": "self_check", "state": "succeeded", "role": "runner", "project_root": str(PROJECT_ROOT)})):
+        for output in ("", "@maasvwb-event " + json.dumps({"event": "self_check", "state": "succeeded",
+                       "role": "runner", "native_check": "resource_registration", "project_root": str(PROJECT_ROOT)})):
             with self.subTest(output=output), tempfile.TemporaryDirectory() as temporary, \
                     patch("smoke_release.subprocess.run", return_value=SimpleNamespace(returncode=0, stdout=output, stderr="")):
                 with self.assertRaises(RuntimeError):

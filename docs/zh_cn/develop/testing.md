@@ -31,7 +31,7 @@
 | 教程录制 → 手势解析 → 回放 | 源码目录与解压目录的录制定位、缺失或损坏的录制、模拟点击与拖拽 | `tests/test_solution_runtime.py`、`tests/test_self_check.py` |
 | GUI 升级 → 项目与 Runner 定位 | 旧目录失效、新旧发布包并存、保留自定义项目和开发解释器 | `gui/MaaSVWB.Desktop.IntegrationTests/` |
 | AutomationService → 真实 Python 子进程 → 事件解析     | 含空格及中文的参数、UTF-8 事件、末行输出、错误事件、非零退出、优雅停止、强制终止、取消、Dispose、并发运行、失败后重试 | `gui/MaaSVWB.Desktop.IntegrationTests/`                       |
-| 最终 ZIP → 解压 → Runner/Agent                        | ZIP 内容、独立工作目录启动、无开发环境变量、原生库与资源加载                                                | `tools/smoke_release.py`                                      |
+| 最终 ZIP → 解压 → Runner/Agent/桌面程序 | 中文及空格路径、独立工作目录、原生库与资源加载、桌面程序定位目录和 Runner | `tools/smoke_release.py` |
 
 桌面进程测试会启动受控子进程及其后代，检查停止后是否退出。Windows 虚拟环境有额外
 Python 启动进程，因此需要覆盖至少两层后代。强制终止等待沿用产品的 8 秒宽限期。
@@ -48,7 +48,10 @@ python tools/smoke_release.py --archive build/release/local.zip
 Artifact，解压到独立临时目录；只有冒烟通过后，构建
 job 才成功，发布 job 才能继续。不会修改 GitHub 上已有的发布包。
 
-两个程序均支持 `--self-check`，运行过程中不发现设备、不连接模拟器、不发出输入。
+发布包保留 `runtime/MaaSVWB.Runner.exe` 和单文件 `runtime/MaaSVWB.Agent.exe`。
+Runner 依赖位于 `runtime/_runner/`，升级时请将整个 ZIP 解压到新目录。
+桌面程序的 `--check-runtime` 在读取设置和启动界面前检查本包的目录与 Runner。
+Runner 与 Agent 均支持 `--self-check`，运行过程中不发现设备、不连接模拟器、不发出输入。
 两个程序都会从解法中的 `replay_mumu_script` 找到引用的录制，使用回放时的解析器检查
 `resource/recordings/` 中的文件。缺失、无法解析或没有可回放手势时，自检失败。
 Runner 检查模型文件、布局、卡牌、策略、解法、目录及 Interface，并由真实 MaaFramework

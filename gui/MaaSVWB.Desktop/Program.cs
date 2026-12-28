@@ -9,6 +9,8 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        // Release smoke check must run before loading preferences or activating an existing instance.
+        if (args is ["--check-runtime"]) return ProjectLocator.CanLocateBundledRuntime() ? 0 : 1;
         bool admin = args.Contains("--windows-admin"), child = args.Contains("--require-admin");
         bool launch = args.Contains("--start-game"), foreground = args.Contains("--launcher-foreground");
         if (admin || child || launch || foreground)

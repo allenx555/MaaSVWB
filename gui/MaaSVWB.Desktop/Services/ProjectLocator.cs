@@ -48,6 +48,13 @@ public static class ProjectLocator
         return AppContext.BaseDirectory;
     }
 
+    internal static bool CanLocateBundledRuntime()
+    {
+        var root = FindProjectRoot(useEnvironment: false);
+        return SameDirectory(root, AppContext.BaseDirectory) && IsProjectRoot(root)
+            && FindPython(root) == Path.Combine(root, "runtime", "MaaSVWB.Runner.exe");
+    }
+
     public static string FindPython(string projectRoot)
     {
         var candidates = new[]

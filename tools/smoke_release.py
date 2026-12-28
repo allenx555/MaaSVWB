@@ -31,18 +31,28 @@ def check_executables(package_root: Path, working_directory: Path) -> None:
         env.pop(key, None)
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
-    for relative, role in zip(executable_paths()[1:], ("runner", "agent")):
+    desktop, runner, agent = executable_paths()
+    for relative, role, native in (
+        (runner, "runner", "resource_registration"),
+        (agent, "agent", "agent_library_load"),
+        (desktop, "desktop", None),
+    ):
         completed = subprocess.run(
-            [str(package_root / relative), "--self-check"], cwd=working_directory,
+            [str(package_root / relative), "--check-runtime" if role == "desktop" else "--self-check"],
+            cwd=working_directory,
             env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
             timeout=120, check=False,
         )
         if completed.returncode != 0:
             raise RuntimeError(f"{relative} failed ({completed.returncode}):\n{completed.stdout}\n{completed.stderr}")
+        if role == "desktop":
+            print(f"PASS extracted {relative}: desktop located the bundled Runner and catalogs")
+            continue
         events = [json.loads(line.removeprefix("@maasvwb-event "))
                   for line in completed.stdout.splitlines() if line.startswith("@maasvwb-event ")]
         checks = [event for event in events if event.get("event") == "self_check"]
-        if len(checks) != 1 or checks[0].get("state") != "succeeded" or checks[0].get("role") != role:
+        if (len(checks) != 1 or checks[0].get("state") != "succeeded"
+                or checks[0].get("role") != role or checks[0].get("native_check") != native):
             raise RuntimeError(f"{relative} did not report a successful self-check")
         if Path(checks[0].get("project_root", "")).resolve() != package_root.resolve():
             raise RuntimeError(f"{relative} loaded resources outside the extracted package")
@@ -52,7 +62,7 @@ def check_executables(package_root: Path, working_directory: Path) -> None:
 def smoke_release(archive_path: Path) -> None:
     with tempfile.TemporaryDirectory(prefix="maasvwb-release-smoke-") as temporary:
         root = Path(temporary)
-        package = root / "package with spaces"
+        package = root / "发布包 with spaces"
         working = root / "unrelated-working-directory"
         working.mkdir()
         extract_release(archive_path, package)

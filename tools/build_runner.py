@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -19,24 +20,26 @@ def build(name: str, entry: Path) -> None:
         raise FileNotFoundError(
             f"MaaAgentBinary was not found next to the maa package: {MAA_AGENT_BINARY_PATH}"
         )
+    runner = name == "MaaSVWB.Runner"
+    dist = BUILD_PATH / "dist" if runner else DIST_PATH
     command = [
         sys.executable,
         "-m",
         "PyInstaller",
         "--noconfirm",
         "--clean",
-        "--onefile",
+        *(["--onedir", "--contents-directory", "_runner"] if runner else ["--onefile"]),
         "--paths",
         str(PROJECT_ROOT / "agent"),
         "--collect-all",
         "maa",
-        *(["--hidden-import", "comtypes.client"] if name == "MaaSVWB.Runner" and sys.platform == "win32" else []),
+        *(["--hidden-import", "comtypes.client"] if runner and sys.platform == "win32" else []),
         "--add-data",
         f"{MAA_AGENT_BINARY_PATH}{os.pathsep}MaaAgentBinary",
         "--name",
         name,
         "--distpath",
-        str(DIST_PATH),
+        str(dist),
         "--workpath",
         str(BUILD_PATH / name),
         "--specpath",
@@ -44,6 +47,9 @@ def build(name: str, entry: Path) -> None:
         str(entry),
     ]
     subprocess.run(command, cwd=PROJECT_ROOT, check=True)
+    if runner:
+        # Flatten PyInstaller's outer directory while keeping Runner DLLs private.
+        shutil.copytree(dist / name, DIST_PATH, dirs_exist_ok=True)
 
 
 def main() -> int:
