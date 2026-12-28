@@ -24,6 +24,7 @@ PROJECT_ROOT = (
 )
 sys.path.insert(0, str(PROJECT_ROOT / "agent"))
 
+from maa.define import MaaInvalidId  # noqa: E402
 from maa.tasker import Tasker  # noqa: E402
 from maa.toolkit import Toolkit  # noqa: E402
 
@@ -343,6 +344,11 @@ def request_task_stop(
     emit_event("control", message, state="stopping")
     try:
         stop_job = tasker.post_stop()
+        # A disconnected controller can receive the stop but reject its completion job.
+        # Even reading .done on ID 0 triggers a native "runner id not found" error.
+        if stop_job.job_id == MaaInvalidId.value:
+            emit_event("control", "Maa 未返回有效的停止任务编号，未确认停止，等待回调退出", state="failed")
+            return False
         if timeout_seconds is None:
             stop_job.wait()
         else:
@@ -854,6 +860,10 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
                 if lease.pointer_guard:
                     lease.pointer_guard()
             task = tasker.post_task(entry, override)
+            if task.job_id == MaaInvalidId.value:
+                # Submission was rejected. There is no task to poll or stop.
+                lease.revoke()
+                raise RuntimeError("Maa 任务提交失败，未返回有效任务编号，请检查设备连接和日志。")
         completed = wait_task_interruptibly(tasker, task, 0.1, stop_event, window, lease, input_size)
     except KeyboardInterrupt:
         # Ctrl+C can also arrive in post_task, before the polling loop starts.

@@ -28,6 +28,7 @@ from solution_engine.models import Solution, SolutionError  # noqa: E402
 
 
 class _Job:
+    job_id = 1
     done = True
     succeeded = True
 
@@ -51,6 +52,8 @@ class StopIntegrationTests(unittest.TestCase):
             close(owner)
 
         class Interrupted:
+            job_id = 1
+
             @property
             def done(self):
                 raise error("polling interrupted")
@@ -85,7 +88,7 @@ class StopIntegrationTests(unittest.TestCase):
         host = MagicMock()
         tasker = MagicMock()
         tasker.post_task.side_effect = submit
-        tasker.post_stop.return_value = SimpleNamespace(done=False)
+        tasker.post_stop.return_value = SimpleNamespace(job_id=2, done=False)
         device = SimpleNamespace(name="offline", address="test")
         with (tempfile.TemporaryDirectory() as root, ThreadPoolExecutor(max_workers=1) as worker,
               patch.object(sys, "argv", ["runner", "--execute", "--task", "daily", "--daily-tasks", "park_key"]),

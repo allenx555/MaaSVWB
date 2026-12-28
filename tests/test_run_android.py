@@ -6,7 +6,7 @@ import threading
 import unittest
 from contextlib import ExitStack
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, PropertyMock, patch
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -17,6 +17,7 @@ from routine.device import Blocked, Cancelled, DeviceLease  # noqa: E402
 
 
 class _PollingJob:
+    job_id = 1
     succeeded = True
 
     def __init__(self, done_after: int) -> None:
@@ -131,6 +132,22 @@ class RunAndroidTests(unittest.TestCase):
                 tasker.post_task.assert_not_called()
                 self.assertFalse(stop_file.exists())
 
+    def test_rejected_task_is_not_polled_or_stopped_again(self):
+        tasker = MagicMock()
+        tasker.post_task.return_value.job_id = 0
+        with (tempfile.TemporaryDirectory() as root,
+              patch("sys.argv", ["runner", "--execute"]),
+              patch("run_android.data_directory", return_value=Path(root)),
+              patch("run_android.configure_utf8_stdio"), patch("run_android.Toolkit.init_option"),
+              patch("run_android.choose_device"), patch("run_android.connect_controller"),
+              patch("run_android.save_screenshot", return_value=(1280, 720)),
+              patch("run_android.create_tasker", return_value=tasker), patch("run_android.emit_event"),
+              patch("run_android.wait_task_interruptibly") as wait):
+            with self.assertRaisesRegex(RuntimeError, "任务提交失败"):
+                main()
+        wait.assert_not_called()
+        tasker.post_stop.assert_not_called()
+
     def test_stop_arriving_during_submission_stops_the_submitted_task(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             stop_file = Path(temporary) / "run.stop"
@@ -195,6 +212,23 @@ class RunAndroidTests(unittest.TestCase):
         tasker.post_stop.return_value.succeeded = False
         self.assertFalse(request_task_stop(tasker, "停止测试", 0))
         self.assertIn("未确认", emit.call_args.args[1])
+
+    def test_invalid_stop_id_is_never_queried_or_waited_on(self):
+        for timeout in (None, 5):
+            with self.subTest(timeout=timeout), patch("run_android.emit_event") as emit:
+                tasker = MagicMock()
+                job = tasker.post_stop.return_value
+                job.job_id = 0
+                query = PropertyMock(return_value=True)
+                type(job).done = type(job).succeeded = query
+
+                self.assertFalse(request_task_stop(tasker, "窗口失效", timeout))
+
+                tasker.post_stop.assert_called_once_with()
+                query.assert_not_called()
+                job.wait.assert_not_called()
+                self.assertEqual([call.kwargs["state"] for call in emit.call_args_list], ["stopping", "failed"])
+                self.assertIn("未确认", emit.call_args.args[1])
 
     @patch("run_android.emit_event")
     def test_shared_stop_request_waits_for_completion(
