@@ -163,6 +163,7 @@
             <TextBlock Classes="panelTitle" Text="关于 MaaSVWB Desktop" />
             <Border Height="1" Background="{DynamicResource SvDividerBrush}" />
             <TextBlock Classes="hint" Text="基于 Avalonia 构建的 MaaFramework 桌面前端。任务逻辑由 Python Agent 与资源配置提供。" />
+            <TextBlock Classes="hint" Text="© 2026 allenx555。你可以按 AGPL-3.0-only 再分发本软件。本软件不提供任何担保。许可全文见程序目录下的 LICENSE 文件。" />
             <Border Padding="10,8" CornerRadius="7" Background="{DynamicResource SvAccentLightBrush}">
               <TextBlock Classes="hint" Foreground="{DynamicResource SvAccentStrongBrush}" Text="{Binding SettingsHint}" />
             </Border>

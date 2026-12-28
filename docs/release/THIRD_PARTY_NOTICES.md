@@ -1,15 +1,16 @@
 # Third-party notices
 
-MaaSVWB's original work in this distribution is licensed under the MIT + NO CLAUDE
-License (MITNC-1.0). See `LICENSE` at the root of the distribution. Third-party
-components retain their own licenses. The exclusions in MITNC-1.0 do not apply
-to those components.
+MaaSVWB's original work in this distribution is copyright (c) 2026 allenx555
+and licensed under the GNU Affero General Public License, version 3 only
+(`AGPL-3.0-only`). See `LICENSE` at the root of the distribution. Previous
+releases under MIT or MITNC-1.0 retain their respective licenses.
+Third-party components retain their own licenses.
 
 ## Material previously distributed under MIT
 
 The original notice below covers the MIT-licensed material inherited from MaaXYZ
-and prior MIT releases of MaaSVWB. It preserves the rights granted for that material
-and does not grant MIT rights to new contributions licensed under MITNC-1.0.
+and prior MIT releases of MaaSVWB. It does not grant MIT rights to later
+contributions released under other licenses.
 
 ```text
 MIT License
@@ -59,6 +60,8 @@ Copies of the licenses supplied by the packaged Python components are included i
 directory at build time. The .NET license and third-party notices are also copied when
 they are available in the selected .NET SDK/runtime distribution.
 
-Source code for MaaSVWB is available at <https://github.com/allenx555/MaaSVWB>.
+For the source of an official MaaSVWB release, download the source archive from
+<https://github.com/allenx555/MaaSVWB/releases> for the tag matching `version`
+in the distribution's `interface.json`.
 Source and corresponding license information for each third-party component are available
 from the upstream links above.

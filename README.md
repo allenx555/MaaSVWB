@@ -9,7 +9,7 @@
 <div>
   <img alt="Python" src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&amp;logoColor=white" />
   <img alt=".NET" src="https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&amp;logoColor=white" />
-  <a href="./LICENSE"><img alt="License: MITNC-1.0" src="https://img.shields.io/badge/License-MITNC--1.0-blue" /></a>
+  <a href="./LICENSE"><img alt="License: AGPL-3.0-only" src="https://img.shields.io/badge/License-AGPL--3.0--only-blue" /></a>
 </div>
 <div>
   <a href="https://github.com/allenx555/MaaSVWB/releases"><img alt="GitHub Releases" src="https://img.shields.io/github/v/release/allenx555/MaaSVWB.svg" /></a>
@@ -266,12 +266,16 @@ MaaFramework Skill 和可选的 MaaMCP 配置。
 
 ## 许可
 
-MaaSVWB 的原创部分采用 [MIT + NO CLAUDE（MITNC-1.0）](./LICENSE) 源码可用许可证。
-该协议不向 Anthropic、其关联方及第 2 条列明的其他主体授权。独立开发者为自身目的
-仍可选择 Claude Code 等工具，但 Anthropic 不因此获得保留代码、训练模型或评测的权利。
+Copyright © 2026 allenx555
 
-此前按 MIT 发布的内容保留原有授权。MaaXYZ 的 MIT 声明及 MaaFramework、MaaAgentBinary、
-Avalonia 等组件的许可信息见[第三方许可声明](./docs/release/THIRD_PARTY_NOTICES.md)。
+MaaSVWB 的原创部分采用 [GNU Affero 通用公共许可证第 3 版（AGPL-3.0-only）](./LICENSE)。
+你可以按许可证条款使用、修改和再分发本软件。本软件不提供任何担保。
+如果你修改了本软件，并允许用户通过网络与修改版远程交互，须按第 13 条的要求，
+在显著位置向这些用户提供免费获取该修改版对应源码的途径。
+
+此前按 MIT 或 MITNC-1.0 发布的版本保留各自的原有授权。
+MaaXYZ 的 MIT 声明及 MaaFramework、MaaAgentBinary、Avalonia 等组件的许可信息见
+[第三方许可声明](./docs/release/THIRD_PARTY_NOTICES.md)。
 
 使用自动化工具前，请确认符合游戏服务条款并自行承担风险。
 

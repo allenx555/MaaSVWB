@@ -136,9 +136,16 @@
 
 ## 许可与声明
 
-MaaSVWB 的原创部分采用 MIT + NO CLAUDE（MITNC-1.0）源码可用许可证，详见同目录的
-`LICENSE`。此前按 MIT 发布的内容保留原有授权。MaaXYZ 的 MIT 声明及各第三方组件的
-许可信息见 `licenses/THIRD_PARTY_NOTICES.md`。
+Copyright © 2026 allenx555
+
+MaaSVWB 的原创部分采用 GNU Affero 通用公共许可证第 3 版（AGPL-3.0-only），全文见同目录的 `LICENSE`。
+你可以按许可证条款修改和再分发本软件。本软件不提供任何担保。
+
+如需本版本的源码，请在 [GitHub Releases](https://github.com/allenx555/MaaSVWB/releases)
+选择与同目录 `interface.json` 中 `version` 一致的标签，下载 `Source code (zip)`。
+源码包内的 `tools/package.ps1` 是 Windows 版的构建脚本。
+
+MaaXYZ 的 MIT 声明及各第三方组件的许可信息见 `licenses/THIRD_PARTY_NOTICES.md`。
 
 使用自动化工具前，请确认符合游戏服务条款。因使用本软件产生的风险由用户自行承担。
 
