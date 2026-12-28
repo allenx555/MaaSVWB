@@ -32,8 +32,10 @@
       <StackPanel Spacing="8">
         <TextBlock Classes="panelTitle" Text="诊断工具" />
         <TextBlock Classes="hint" Text="环境自检在本机检查运行依赖和资源，无需连接设备。" />
+        <TextBlock Classes="hint" TextWrapping="Wrap" Text="可分享报告使用最近一次自检和任务摘要，不含日志、截图或账号信息。仅保存到所选位置。" />
         <WrapPanel IsEnabled="{Binding !Working}" Margin="0,0,-8,-6">
           <Button Classes="secondary compact" Margin="0,0,8,6" Content="环境自检" Command="{Binding SelfCheck}" />
+          <Button Classes="primary compact" Margin="0,0,8,6" Content="导出可分享诊断报告" Click="ExportReport" />
           <Button Classes="secondary compact" Margin="0,0,8,6" Content="打开日志目录" Command="{Binding OpenLogs}" />
           <Button Classes="secondary compact" Margin="0,0,8,6" Content="打开配置目录" Command="{Binding OpenConfig}" />
         </WrapPanel>

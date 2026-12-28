@@ -12,6 +12,10 @@ public sealed class MaintenanceViewModel : ViewModelBase, IDisposable
     private readonly Func<(string Root, string Runner)> _runtime;
     private readonly Func<bool> _busy;
     private readonly bool _elevated;
+    private readonly ActivityViewModel _activity;
+    private (string Root, string Runner)? _checkedRuntime;
+    private RuntimeCheck _check;
+    private DateTimeOffset? _checkedAt;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly AutomationService _runner = new();
     private readonly HttpClient? _http;
@@ -20,12 +24,14 @@ public sealed class MaintenanceViewModel : ViewModelBase, IDisposable
     private string _updateStatus = "尚未检查更新", _diagnostics = "", _aboutStatus = "";
 
     public MaintenanceViewModel(MaintenanceSettings? settings, string root,
-        Func<(string Root, string Runner)> runtime, Func<bool> busy, bool elevated, HttpClient? http = null)
+        Func<(string Root, string Runner)> runtime, Func<bool> busy, bool elevated, ActivityViewModel activity,
+        HttpClient? http = null)
     {
         _root = root;
         _runtime = runtime;
         _busy = busy;
         _elevated = elevated;
+        _activity = activity;
         _http = http;
         Settings = settings ?? new();
         if (Settings.LogLimit is < 100 or > 10000) Settings.LogLimit = 2000;
@@ -197,32 +203,67 @@ public sealed class MaintenanceViewModel : ViewModelBase, IDisposable
         finally { Working = false; }
     }
 
+    private (string Root, string Runner) Runtime => _elevated ? WindowsHdAdmin.LocalRuntime() : _runtime();
+
     public async Task SelfCheckAsync()
     {
         if (!BeginWork()) return;
         Diagnostics = "正在检查 OCR 模型、解法、卡牌和运行依赖…";
+        _check = RuntimeCheck.Unavailable;
+        _checkedRuntime = null;
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
             timeout.CancelAfter(TimeSpan.FromSeconds(90));
             var passed = false;
             var last = "";
-            var runtime = _elevated ? WindowsHdAdmin.LocalRuntime() : _runtime();
+            var runtime = Runtime;
+            _checkedRuntime = runtime;
             var expected = Path.TrimEndingDirectorySeparator(Path.GetFullPath(runtime.Root));
             var exit = await _runner.RunAsync(runtime, new RunnerTarget(WindowsHd: _elevated),
                 new AutomationRequest.SelfCheck(path => passed = expected.Equals(
                     Path.TrimEndingDirectorySeparator(path), StringComparison.OrdinalIgnoreCase)),
                 line => { if (!string.IsNullOrWhiteSpace(line)) last = line[..Math.Min(500, line.Length)]; },
                 cancellationToken: timeout.Token);
-            Diagnostics = (exit, passed) switch
+            (_check, Diagnostics) = (exit, passed) switch
             {
-                (0, true) => "环境自检通过。运行依赖、资源和自定义动作均已加载。",
-                (0, false) => "未收到当前项目的完整自检结果，请检查版本和目录。",
-                _ => $"环境自检失败（退出码 {exit}）。{last}"
+                (0, true) => (RuntimeCheck.Passed, "环境自检通过。运行依赖、资源和自定义动作均已加载。"),
+                (0, false) => (RuntimeCheck.Incomplete, "未收到当前项目的完整自检结果，请检查版本和目录。"),
+                _ => (last.StartsWith("[错误] OCR model is missing or empty:", StringComparison.Ordinal)
+                    ? RuntimeCheck.MissingOcr : RuntimeCheck.Failed, $"环境自检失败（退出码 {exit}）。{last}")
             };
         }
-        catch (OperationCanceledException) { Diagnostics = "自检已取消或超时。"; }
+        catch (OperationCanceledException) { _check = RuntimeCheck.Interrupted; Diagnostics = "自检已取消或超时。"; }
         catch (Exception e) { Diagnostics = $"自检未完成。{e.Message}"; }
+        finally { _checkedAt = DateTimeOffset.UtcNow; Working = false; }
+    }
+
+    public async Task ExportReportAsync(Func<string, Task<Stream?>> open)
+    {
+        if (!BeginWork()) return;
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            var (category, state) = _activity.ReportTask();
+            var check = _check;
+            // Never attribute an earlier success to a newly selected interpreter.
+            try { if (_checkedRuntime is { } previous && previous != Runtime) check = RuntimeCheck.NotRun; }
+            catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException)
+            { check = RuntimeCheck.NotRun; }
+            var text = DiagnosticReport.Format(now, CurrentVersion, _activity.Daily.Android, category, state,
+                check, check == RuntimeCheck.NotRun ? null : _checkedAt);
+            var stream = await open($"MaaSVWB-diagnostic-{now:yyyyMMdd-HHmmss}.txt");
+            if (stream is null) { Diagnostics = "已取消导出。"; return; }
+            await using (stream)
+            {
+                if (stream.CanSeek) stream.SetLength(0);
+                await using var writer = new StreamWriter(stream, leaveOpen: true);
+                await writer.WriteAsync(text);
+            }
+            Diagnostics = "已保存可分享诊断报告。";
+        }
+        catch (OperationCanceledException) { Diagnostics = "已取消导出。"; }
+        catch (Exception) { Diagnostics = "诊断报告导出失败，请检查保存位置和写入权限。"; }
         finally { Working = false; }
     }
 

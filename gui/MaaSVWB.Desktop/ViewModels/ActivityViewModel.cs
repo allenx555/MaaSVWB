@@ -52,6 +52,7 @@ public sealed class ActivityViewModel : ViewModelBase
 {
     private readonly string? _projectRoot;
     public DailyViewModel Daily { get; private set; }
+    internal (string Category, string State)? LastRequest { get; set; }
     public ObservableCollection<ActivityLine> Lines { get; } = [];
     private int _logLimit = 2000;
     public int LogLimit
@@ -81,6 +82,7 @@ public sealed class ActivityViewModel : ViewModelBase
     public void ChangePlatform(DailyViewModel daily)
     {
         Daily.History.CollectionChanged -= HistoryChanged;
+        LastRequest = null;
         Daily = daily;
         Daily.History.CollectionChanged += HistoryChanged;
         Lines.Clear();
@@ -140,6 +142,15 @@ public sealed class ActivityViewModel : ViewModelBase
         }
     }
     public bool HasSelection => Selected is not null;
+    internal (string Category, string? State) ReportTask()
+    {
+        if (BrowsingHistory && Selected is { } selected)
+            return (selected.Entry.Scheduled ? "scheduled" : "daily", selected.Entry.State);
+        if (LastRequest is { } request) return request;
+        var latest = Daily.History.FirstOrDefault();
+        return (latest?.Scheduled == true ? "scheduled" : "daily", latest?.State);
+    }
+
     public ActivityLine[] ArchivedLines => Selected?.Entry.LogText.Split('\n', StringSplitOptions.RemoveEmptyEntries)
         .Select(line => ActivityLine.Parse(line.TrimEnd('\r'), default)).ToArray() ?? [];
 

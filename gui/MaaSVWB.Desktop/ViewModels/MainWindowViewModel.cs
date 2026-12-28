@@ -64,7 +64,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
         ResetLayout = new RelayCommand(() => ResetLayoutRequested?.Invoke());
         TestNotification = new RelayCommand(() => SendNotification("测试通知，MaaSVWB 已就绪。"));
-        Maintenance = new(settings.Maintenance, _catalogRoot, () => Runtime, () => IsBusy || Activity.Exporting, ElevatedHd);
+        Maintenance = new(settings.Maintenance, _catalogRoot, () => Runtime, () => IsBusy || Activity.Exporting, ElevatedHd, Activity);
         Activity.LogLimit = Maintenance.LogLimit;
         Maintenance.PropertyChanged += (_, args) =>
         {
@@ -451,6 +451,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         if (!WindowsHd || IsBusy) return;
         IsBusy = true;
+        Activity.LastRequest = ("launch", "failed");
         try
         {
             StatusText = "正在启动并检查高清版标题页…";
@@ -467,6 +468,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 new AutomationRequest.Launch(), Write, onProbe: message => scene = message);
             Write($"exit={code}");
             var stopped = _automation.WasStopped;
+            Activity.LastRequest = ("launch", stopped || code == 130 ? "cancelled"
+                : code != 0 ? "failed" : scene is null ? "unknown" : "succeeded");
             StatusText = stopped || code == 130 ? "已停止启动" : scene ?? "未确认游戏已就绪，请查看日志";
             AppendLog(StatusText);
             if (!stopped) await RefreshWindowsAsync();
@@ -490,6 +493,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         if (IsBusy) return;
         var execute = request.IsExecution;
         var category = (request as AutomationRequest.Execute)?.Category;
+        Activity.LastRequest = (category ?? "probe", "blocked");
         var exitAfterClose = request is AutomationRequest.Execute { Category: "daily", DailyQueue.CloseGame: true }
             && Daily.ExitAssistant;
         var startup = WindowsHd && category == "daily" ? Startup.ForDaily() : null;
@@ -537,6 +541,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             {
                 var stopped = _automation.WasStopped;
                 StatusText = Daily.End(exitCode, stopped);
+                Activity.LastRequest = null; // Daily.End records the verified outcome in history.
                 AppendLog(StatusText);
                 if (!stopped && exitCode != 130)
                     NotifyTask(category, Daily.History.FirstOrDefault()?.State == "succeeded");
@@ -556,6 +561,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 }
                 return;
             }
+            Activity.LastRequest = (category ?? "probe", _automation.WasStopped || exitCode == 130
+                ? "cancelled" : exitCode == 0 ? "succeeded" : "failed");
             if (_automation.WasStopped || exitCode == 130)
             {
                 if (!execute) ResetConnection("测试已停止");
@@ -578,6 +585,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
         catch (Exception exception)
         {
+            Activity.LastRequest = (category ?? "probe", "failed");
             AppendLog($"[错误] {exception.Message}");
             if (!execute) ResetConnection("连接失败");
             StatusText = category == "daily" ? Daily.End(-1, false) : execute ? "执行失败" : ConnectionStatus;

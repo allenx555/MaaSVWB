@@ -55,7 +55,10 @@ internal static partial class Program
             using var responses = new Responses();
             using var client = new HttpClient(responses);
             var busy = false;
-            using var vm = new MaintenanceViewModel(old, root, () => (root, _python), () => busy, false, client);
+            var daily = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }), root);
+            var activity = new ActivityViewModel(daily, root);
+            var runner = _python;
+            using var vm = new MaintenanceViewModel(old, root, () => (root, runner), () => busy, false, activity, client);
             Check(responses.Count == 0, "Constructing the VM triggered external actions");
             await vm.StartAsync();
             await vm.StartAsync();
@@ -66,10 +69,31 @@ internal static partial class Program
             Check(latest is { Tag: "v0.14.0-rc.10", Notes: "Test notes" }
                 && latest.Page == "https://github.com/allenx555/MaaSVWB/releases/tag/v0.14.0-rc.10", "Incorrect preview release");
             vm.CheckOnStartup = false;
-            using var off = new MaintenanceViewModel(vm.Settings, root, () => (root, _python), () => false, false, client);
+            using var off = new MaintenanceViewModel(vm.Settings, root, () => (root, _python), () => false, false, activity, client);
             await off.StartAsync();
             Check(responses.Count == 2, "Disabled update check still made a request");
 
+            const string sensitive = @"C:\Users\private42\settings.json 私密账号 192.0.2.55 serial-123 2.5.deck.secret history.db";
+            async Task<string> Report()
+            {
+                string? name = null;
+                using var output = new MemoryStream();
+                output.Write(System.Text.Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat(sensitive, 20))));
+                output.Position = 0;
+                await vm.ExportReportAsync(file => { name = file; return Task.FromResult<Stream?>(output); });
+                var text = System.Text.Encoding.UTF8.GetString(output.ToArray());
+                Check(name is not null && System.Text.RegularExpressions.Regex.IsMatch(name,
+                    @"^MaaSVWB-diagnostic-[0-9]{8}-[0-9]{6}\.txt\z") && vm.Diagnostics.Contains("已保存")
+                    && !vm.Working && !text.Contains(root) && !text.Contains("Traceback")
+                    && !sensitive.Split(' ').Any(text.Contains), "Private fields in report or suggested filename");
+                return text;
+            }
+            var empty = await Report();
+            Check(empty.Contains("无运行记录") && empty.Contains("未执行"), "Reported data without a run or self-check");
+            var at = DateTimeOffset.Now;
+            activity.Append(at, sensitive);
+            daily.History.Add(new(sensitive, at, at, "blocked", sensitive, sensitive, sensitive,
+                [new(sensitive, sensitive, sensitive)], [], [], Scheduled: true));
             var script = Path.Combine(root, "tools", "run_android.py");
             const string selfCheck = """
                 import json, os, sys
@@ -80,12 +104,30 @@ internal static partial class Program
             File.WriteAllText(script, selfCheck);
             await vm.SelfCheckAsync();
             Check(vm.Diagnostics.Contains("自检通过"), vm.Diagnostics);
+            var shared = await Report();
+            Check(shared.Contains("动作注册已确认") && shared.Contains("定时日常") && shared.Contains("任务受阻")
+                && activity.CaptureExport()!.Text.Contains(sensitive), "Redacted and detailed exports were mixed");
+            runner = "another-runtime";
+            Check((await Report()).Contains("未执行"), "Reused self-check after runtime changed");
+            runner = _python;
             File.WriteAllText(script, selfCheck.Replace("os.getcwd()", "'wrong-project'"));
             await vm.SelfCheckAsync();
             Check(vm.Diagnostics.Contains("未收到"), "Accepted an event from a different project");
             File.WriteAllText(script, "print('no terminal event')");
             await vm.SelfCheckAsync();
             Check(vm.Diagnostics.Contains("未收到"), "Accepted a missing self-check event");
+            Check((await Report()).Contains("未收到"), "Missing terminal event reported success");
+            File.WriteAllText(script, $"import sys\nprint(r'OCR model is missing or empty: {sensitive}', file=sys.stderr)\nsys.exit(1)");
+            await vm.SelfCheckAsync();
+            Check((await Report()).Contains("OCR 模型缺失"), "Missing resource went unreported");
+            File.WriteAllText(script, $"raise RuntimeError(r'{sensitive}')");
+            await vm.SelfCheckAsync();
+            Check((await Report()).Contains("自检  失败"), "Self-check failure was lost");
+            await vm.ExportReportAsync(_ => Task.FromResult<Stream?>(null));
+            Check(!vm.Working && vm.Diagnostics.Contains("取消"), "Picker cancellation reported success");
+            await vm.ExportReportAsync(_ => Task.FromResult<Stream?>(new MemoryStream([], writable: false)));
+            Check(!vm.Working && vm.Diagnostics.Contains("导出失败") && File.ReadAllText(script).Contains(sensitive)
+                && responses.Count == 2, "Write failure, upload, or source mutation");
             busy = true;
             await vm.SelfCheckAsync();
             Check(vm.Diagnostics.Contains("等待"), "Self-check ran while exporting or running tasks");

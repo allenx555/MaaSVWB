@@ -167,10 +167,11 @@
           <Button.Flyout>
             <Flyout Placement="BottomEdgeAlignedRight">
               <StackPanel Width="286" Spacing="10">
-                <TextBlock Classes="panelTitle" Text="导出日志" />
+                <TextBlock Classes="panelTitle" Text="导出详细调试资料" />
+                <TextBlock Classes="hint" Text="可分享诊断报告请到「设置 → 调试」导出。" />
                 <TextBlock Classes="hint" LineHeight="19" Text="导出当前日志或选中的历史详情。ZIP 还会按运行时段查找本平台的调试截图，可能包含同期其他任务的图片。" />
                 <TextBlock Classes="hint" LineHeight="19" Foreground="{DynamicResource SvWarningBrush}"
-                           Text="日志和截图可能含有账号、设备信息或本机路径。分享前请检查并脱敏。" />
+                           Text="以下两种导出均未脱敏，可能含账号、设备信息、牌组码或本机路径。分享前请检查。" />
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
                   <Button Classes="secondary compact" Click="ExportLogs" Content="纯文本 TXT" />
                   <Button Classes="primary compact" Click="ExportZip" Content="日志和截图 ZIP" />
