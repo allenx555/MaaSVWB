@@ -18,7 +18,6 @@ class DailyGameSession:
         self.requested = None
         self.close_target = None
         self.restarting = False
-        self.completed = False
         self.game_closed = False
 
     def __enter__(self):
@@ -43,7 +42,7 @@ class DailyGameSession:
         return self
 
     def _restore(self) -> None:
-        if self._undo_size is None:
+        if not self.run.plan.restore_resolution or self._undo_size is None:
             return
         undo, self._undo_size = self._undo_size, None
         # Even after stop, finish undoing our size change while the host still
@@ -55,9 +54,7 @@ class DailyGameSession:
         run = self.run
         success = (code == 0 and run.state == "succeeded" and not run.stopped()
                    and all(name in run.results and run.results[name].state == "succeeded" for name in run.plan.tasks))
-        if run.plan.restore_resolution or run.retryable or not success:
-            self._restore()
-        self.completed = True
+        self._restore()
         if not success:
             return
         if not close:
@@ -81,10 +78,10 @@ class DailyGameSession:
         run.event("game_closed", "已确认影之诗关闭")
 
     def __exit__(self, exc_type, exc, traceback):
-        if self.restarting or self.completed or self._undo_size is None:
+        if self.restarting:
             return
-        # The requested setup never completed, e.g. the raw screenshot still
-        # has the old size. Do not leave a partial resize for the next attempt.
+        # Errors before complete() follow the same preference. apply_resolution
+        # handles rollback of an unconfirmed size change separately.
         try:
             self._restore()
         except (Blocked, OSError, RuntimeError) as error:

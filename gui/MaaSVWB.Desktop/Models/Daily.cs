@@ -36,7 +36,7 @@ public sealed record DailyQueue(string[] Tasks, string RefreshStrategy, int MaxM
 
     public bool Valid(bool windowsHd = false) => Tasks is not null && Tasks.All(id => !string.IsNullOrWhiteSpace(id)) &&
         Tasks.Distinct().Count() == Tasks.Length && !string.IsNullOrWhiteSpace(RefreshStrategy) &&
-        (Resolution is null || SizesFor(windowsHd).Contains(Resolution)) && (!RestoreResolution || CloseGame && Resolution is not null) &&
+        (Resolution is null || SizesFor(windowsHd).Contains(Resolution)) && (!RestoreResolution || Resolution is not null) &&
         RecoveryAttempts is >= 0 and <= 5 && Finish is "home" or "stay" &&
         (Emulator is null || AutoStart && Emulator.Valid() && (!Emulator.Close || CloseGame)) &&
         MaxMatches is >= 1 and <= 10 && RunMinutes is >= 1 and <= 30;
@@ -46,7 +46,8 @@ public sealed record DailyQueue(string[] Tasks, string RefreshStrategy, int MaxM
 public sealed record DailyListState(string[] Order, DailyQueue Queue, string[]? InactiveOptions = null,
     bool ExitAssistant = false, string? PreferredResolution = null, bool? OnlyNewWindow = null,
     AndroidEmulator? EmulatorDraft = null, bool EditingEmulator = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool SpecifyOnStart = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool SpecifyOnStart = false,
+    bool PreferredRestoreResolution = true);
 
 public sealed record DailyGoal(string Label, string State, int? Current, int? Total, string Mode)
 {

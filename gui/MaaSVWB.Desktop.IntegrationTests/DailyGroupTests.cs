@@ -6,7 +6,7 @@ using MaaSVWB.Desktop.ViewModels;
 
 internal static partial class Program
 {
-    private static async Task DailyGroups()
+    private static Task DailyGroups()
     {
         using var fixture = new Fixture("normal");
         DailyQueue? ran = null;
@@ -109,23 +109,24 @@ internal static partial class Program
         var dedicated = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }),
             fixture.Root, windowsHd: true);
         Check(dedicated.LaunchModes.All(o => o.Id != -1), "Dedicated HD windows must not switch to ADB");
-        DailyFinishAndExport();
-        await HdResolutions();
+        return Task.CompletedTask;
     }
 
-    private static async Task HdResolutions()
+    private static async Task DailyResolutionOptions()
     {
+        DailyFinishAndExport();
         using var fixture = new Fixture("normal");
         var startup = new WindowsStartupViewModel(new FrontendSettings());
         DailyViewModel Open(bool hd = true) => new(_source, _ => Task.CompletedTask,
             new RelayCommand(() => { }), fixture.Root, windowsHd: hd, startup: startup);
         var view = Open();
-        Check(!view.AutoStart && view.SpecifyResolution && view.Resolution == "1920x1080"
-            && view.Snapshot().Resolution is null, "Manual HD connection must leave the window alone");
+        Check(!view.AutoStart && view.SpecifyResolution && view.Resolution == "1920x1080" && view.RestoreResolution
+            && view.Snapshot() is { Resolution: null, RestoreResolution: false },
+            "Manual HD connection must leave the window alone");
         view.MaxMatches = 4;
         view = Open();
         view.AutoStart = true;
-        Check(view.Snapshot().Resolution == "1920x1080"
+        Check(view.Snapshot() is { Resolution: "1920x1080", RestoreResolution: true, CloseGame: false }
             && view.Resolutions.SequenceEqual(["1280x720", "1600x900", "1920x1080", "2560x1440"]),
             "The default HD size was lost while saving a manual list");
         view.Resolution = "2560x1440";
@@ -137,12 +138,28 @@ internal static partial class Program
         var result = await fixture.Service.RunAsync((fixture.Root, _python),
             new(WindowsHd: true, Startup: startup.ForDaily()), request, fixture.Output.Enqueue);
         using var args = fixture.Arguments();
-        Check(result == 0 && args.RootElement.GetProperty("resolution").GetString() == "2560x1440",
-            "The HD size did not reach the Python parser");
+        Check(result == 0 && args.RootElement.GetProperty("resolution").GetString() == "2560x1440"
+            && args.RootElement.GetProperty("restore_resolution").GetBoolean()
+            && !args.RootElement.GetProperty("close_game").GetBoolean()
+            && !args.RootElement.GetProperty("windows_close").GetBoolean(),
+            "Restoring the HD size must not require closing the game");
+        view.RestoreResolution = false;
+        view = Open();
+        Check(!view.RestoreResolution && !new AutomationRequest.Execute("daily", DailyQueue: view.Snapshot())
+            .BuildArguments(new(WindowsHd: true, Startup: startup.ForDaily()), "stop").Contains("--restore-resolution"),
+            "Explicit opt-out was lost on reload or ignored by the Runner");
         view.SpecifyResolution = false;
         var off = Open();
         Check(!off.SpecifyResolution && off.Resolution == "2560x1440" && off.Snapshot().Resolution is null,
             "A disabled HD preference became an active resize");
+        off.SpecifyResolution = true;
+        Check(!off.Snapshot().RestoreResolution, "Disabling the resize reset the restore preference");
+        // A pre-upgrade list lacks the preference and omitted false in its execution queue.
+        var legacy = new { Order = queue.Tasks, Queue = queue with { RestoreResolution = false, CloseGame = true } };
+        File.WriteAllText(Path.Combine(fixture.Root, "windows", "daily-queue.json"),
+            JsonSerializer.Serialize(legacy, DailyEvent.Json));
+        Check(Open().Snapshot() is { Resolution: "2560x1440", RestoreResolution: true, CloseGame: true },
+            "Existing HD lists did not receive the checked default");
         var android = Open(false);
         Check(!android.SpecifyResolution && android.Resolution == "1280x720"
             && !android.Resolutions.Contains("2560x1440"), "HD options leaked into Android");
@@ -159,13 +176,14 @@ internal static partial class Program
         view.SpecifyResolution = true;
         view.Resolution = "1600x900";
         view.CloseGame = true;
-        view.RestoreResolution = true;
+        Check(view.RestoreResolution, "Android resize did not default to restoring the original display");
         view.ExitAssistant = true;
         view = Open();
         view.Start.Execute(null);
         var queue = sent ?? throw new InvalidOperationException("Daily queue was not dispatched");
         Check(queue is { AutoStart: true, Resolution: "1600x900", CloseGame: true, RestoreResolution: true }
-            && view.ExitAssistant && !(queue with { CloseGame = false }).Valid()
+            && view.ExitAssistant && (queue with { CloseGame = false }).Valid()
+            && !(queue with { Resolution = null }).Valid()
             && !(queue with { Resolution = "800x600" }).Valid(), "Daily close/resize permissions were lost");
         var request = new AutomationRequest.Execute("daily", DailyQueue: queue);
         var android = request.BuildArguments(new(Serial: "offline"), "stop");
@@ -185,8 +203,9 @@ internal static partial class Program
         Check(view.History.Count == 2 && view.History[0].State == "cancelled" && view.History[1].State == "unknown"
             && Open(true).History.Count == 0, "Stopped, unconfirmed or cross-platform history changed");
         view.CloseGame = false;
+        Check(view.Snapshot().RestoreResolution, "Turning off close also turned off restore");
         view.AutoStart = false;
-        Check(!view.ExitAssistant && !view.RestoreResolution && Open().Snapshot() is
+        Check(!view.ExitAssistant && view.RestoreResolution && Open().Snapshot() is
             { CloseGame: false, Resolution: null, RestoreResolution: false }, "Disabled options leaked into a later run");
 
         var time = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);

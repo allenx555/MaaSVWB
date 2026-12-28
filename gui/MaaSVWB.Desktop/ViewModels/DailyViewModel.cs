@@ -119,6 +119,8 @@ public sealed partial class DailyViewModel : ViewModelBase
                     if (Android && state.Queue.Emulator is null && state.EmulatorDraft is { } draft)
                         LoadEmulator(draft, state.EditingEmulator && state.Queue.AutoStart && !draft.Valid());
                     ExitAssistant = CloseGame && state.ExitAssistant;
+                    // Older lists omitted false, including when the option was disabled.
+                    RestoreResolution = state.PreferredRestoreResolution;
                     if (state.Queue.Resolution is null && state.PreferredResolution is { } preferred)
                         Resolution = preferred;
                     // The executable queue omits the size in manual mode.
@@ -161,7 +163,7 @@ public sealed partial class DailyViewModel : ViewModelBase
         var tasks = _order.Where(id => selected.Contains(DailyItem.GroupId(id)) && _options[id].Selected).ToArray();
         var close = CloseGame && (!OnlyNew || Startup.CanLaunchGame);
         return new(tasks, SelectedStrategy?.Id ?? "", MaxMatches, RunMinutes, Android && AutoStart,
-            UseResolution ? Resolution : null, close, close && CanRestore && RestoreResolution,
+            UseResolution ? Resolution : null, close, UseResolution && RestoreResolution,
             StartEmulator ? EmulatorOptions : null, RecoveryAttempts, ReturnHome ? "home" : "stay");
     }
 
@@ -207,7 +209,7 @@ public sealed partial class DailyViewModel : ViewModelBase
             if (queue.Resolution is not null) Resolution = queue.Resolution;
             CloseGame = queue.CloseGame || OnlyNew;
             if (Android) LoadEmulator(queue.Emulator, queue.Emulator is not null);
-            RestoreResolution = queue.RestoreResolution;
+            if (queue.Resolution is not null) RestoreResolution = queue.RestoreResolution;
             ExitAssistant = false;
         }
         _changing = wasChanging;
@@ -233,7 +235,8 @@ public sealed partial class DailyViewModel : ViewModelBase
         if (InvalidEmulator) queue = queue with { Emulator = null };
         var state = new DailyListState(_order, queue, inactive, CloseGame && ExitAssistant, Resolution,
             Android ? null : OnlyNew, Android && queue.Emulator is null ? EmulatorOptions : null, InvalidEmulator,
-            SpecifyOnStart: !Android && !AutoStart && SpecifyResolution);
+            SpecifyOnStart: !Android && !AutoStart && SpecifyResolution,
+            PreferredRestoreResolution: RestoreResolution);
         try
         {
             Directory.CreateDirectory(_folder);

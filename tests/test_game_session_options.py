@@ -57,7 +57,8 @@ class GameSessionTests(unittest.TestCase):
                 self.assertEqual(self.run_info.event.call_args.args[0], "game_closed")
 
     def test_interrupted_setup_rolls_back_without_closing(self):
-        with self.assertRaises(Cancelled), self.session(auto_start=True, resolution="1280x720", close_game=True):
+        with self.assertRaises(Cancelled), self.session(auto_start=True, resolution="1280x720", close_game=True,
+                                                       restore_resolution=True):
             self.run_info.stopped.return_value = True
             raise Cancelled()
         self.api.restore_resolution.assert_called_once()
@@ -65,10 +66,35 @@ class GameSessionTests(unittest.TestCase):
         self.api.close_game.assert_not_called()
 
     def test_cancelled_result_also_rolls_back(self):
-        with self.session(auto_start=True, resolution="1600x900", close_game=True) as session:
+        with self.session(auto_start=True, resolution="1600x900", close_game=True, restore_resolution=True) as session:
             self.run_info.stopped.return_value = True
             session.complete(130, close=True)
         self.api.restore_resolution.assert_called_once()
+        self.api.close_game.assert_not_called()
+
+    def test_hd_restore_follows_preference_even_on_block_stop_or_retry(self):
+        with patch("runtime.daily_session.windows_resolution") as display:
+            display.apply_resolution.return_value = (2560, 1440)
+            for restore in (False, True):
+                self.run_info.plan = Plan("queue", ("login_rewards",), resolution="1920x1080",
+                                          restore_resolution=restore)
+                for state, code in (("succeeded", 0), ("blocked", 3), ("cancelled", 130), ("retry", 1)):
+                    with self.subTest(restore=restore, state=state):
+                        self.run_info.state = state
+                        self.run_info.retryable = state == "retry"
+                        self.run_info.stopped.return_value = False
+                        display.reset_mock()
+                        with DailyGameSession(self.run_info, self.device, windows=True) as session:
+                            self.run_info.stopped.return_value = state == "cancelled"
+                            session.complete(code, close=False)
+                        self.assertEqual(display.restore_resolution.call_count, int(restore))
+
+    def test_unchecked_keeps_confirmed_size_on_exception(self):
+        for error in (Blocked("等待登录超时"), Cancelled()):
+            with self.subTest(error=error), self.assertRaises(type(error)), self.session(
+                    auto_start=True, resolution="1600x900", close_game=True):
+                raise error
+        self.api.restore_resolution.assert_not_called()
         self.api.close_game.assert_not_called()
 
     def test_preserve_reused_windows_game(self):
@@ -81,7 +107,7 @@ class GameSessionTests(unittest.TestCase):
 
     def test_update_wait_failure_restores_the_still_open_hd_window(self):
         self.device = run_android.GameWindow(1234, 2345)
-        plan = Plan("queue", ("login_rewards",), resolution="1600x900")
+        plan = Plan("queue", ("login_rewards",), resolution="1600x900", restore_resolution=True)
         args = Mock(windows_start="launcher", windows_restart=True)
         with (tempfile.TemporaryDirectory() as root, redirect_stdout(StringIO()),
               patch.object(run_android, "windows_launcher") as launcher,
@@ -109,7 +135,7 @@ class GameSessionTests(unittest.TestCase):
         self.api.close_game.assert_not_called()
 
     def test_hd_restore_failure_preserves_login_blocker(self):
-        self.run_info.plan = Plan("queue", ("login_rewards",), resolution="1600x900")
+        self.run_info.plan = Plan("queue", ("login_rewards",), resolution="1600x900", restore_resolution=True)
         with patch("runtime.daily_session.windows_resolution") as display:
             display.restore_resolution.side_effect = Blocked("窗口暂时不可用")
             with self.assertRaisesRegex(Blocked, "网易登录.*未能恢复原分辨率"):
@@ -124,14 +150,22 @@ class GameSessionTests(unittest.TestCase):
         self.assertFalse(any(call.args[0] == "game_closed" for call in self.run_info.event.call_args_list))
 
     def test_hd_resolution_reaches_windows_daily_only(self):
-        argv = "runner --task daily --platform windows --execute --windows-start launcher --resolution 2560x1440"
+        argv = ("runner --task daily --platform windows --execute --windows-start launcher "
+                "--resolution 2560x1440 --restore-resolution")
         with (patch.object(sys, "argv", argv.split()), patch.object(run_android, "configure_utf8_stdio"),
               patch.object(run_android, "Toolkit"), patch.object(run_android.windows_launcher, "prepare_dpi"),
               patch.object(run_android, "run_windows_daily", return_value=0) as launch):
             self.assertEqual(run_android.main(), 0)
             self.assertEqual(launch.call_args.args[1].resolution, "2560x1440")
+            self.assertTrue(launch.call_args.args[1].restore_resolution)
+            self.assertFalse(launch.call_args.args[1].close_game)
         from daily.tasks import HANDLERS
         catalog = run_android.Catalog(ROOT, set(HANDLERS))
+        scheduled = {"tasks": ["login_rewards"], "auto_start": True, "resolution": "1600x900"}
+        self.assertFalse(catalog.queue(scheduled).restore_resolution)
+        self.assertTrue(catalog.queue({**scheduled, "restore_resolution": True}).restore_resolution)
+        with self.assertRaises(ValueError):
+            catalog.queue({"tasks": ["login_rewards"], "restore_resolution": True})
         with self.assertRaises(ValueError):
             catalog.queue({"tasks": ["login_rewards"], "auto_start": True, "resolution": "2560x1440"})
 
@@ -141,6 +175,8 @@ class GameSessionTests(unittest.TestCase):
                 return run_android.parse_args()
 
         daily = "--task daily --execute "
+        self.assertTrue(parse(daily + "--auto-start --resolution 1600x900 --restore-resolution").restore_resolution)
+        self.assertFalse(parse(daily + "--auto-start --resolution 1600x900").restore_resolution)
         for size in ("1280x720", "1600x900", "1920x1080"):
             args = parse(daily + f"--auto-start --resolution {size} --close-game --restore-resolution")
             self.assertEqual(args.resolution, size)
@@ -153,7 +189,7 @@ class GameSessionTests(unittest.TestCase):
             self.assertTrue(args.restore_resolution)
         for invalid in ("--task daily --close-game", "--task dungeon --execute --close-game",
                         daily + "--resolution 1600x900", daily + "--auto-start --resolution 1024x768",
-                        daily + "--auto-start --resolution 1600x900 --restore-resolution",
+                        daily + "--auto-start --restore-resolution",
                         daily + "--close-game --restore-resolution", daily + "--schedule x --close-game",
                         daily + "--auto-start --resolution 2560x1440", windows + "--resolution 3840x2160",
                         windows + "--close-game"):

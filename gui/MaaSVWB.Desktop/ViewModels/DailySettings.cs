@@ -93,7 +93,8 @@ public sealed partial class DailyViewModel
         EmulatorTimeout = emulator.TimeoutSeconds is >= 10 and <= 300 ? emulator.TimeoutSeconds : null;
         CloseEmulator = enabled && emulator.Close;
     }
-    private bool _specifyResolution, _closeGame, _restoreResolution, _exitAssistant;
+    private bool _specifyResolution, _closeGame, _exitAssistant;
+    private bool _restoreResolution = true;
     private string _resolution;
     public string[] Resolutions => DailyQueue.SizesFor(!Android);
     public bool SpecifyResolution
@@ -108,7 +109,7 @@ public sealed partial class DailyViewModel
     }
     public bool UseResolution => AutoStart && SpecifyResolution;
     public string ResolutionHint => Android
-        ? "调整模拟器内游戏所在显示屏的尺寸。需要还原时，请在「自动关闭游戏」中勾选「恢复分辨率」。"
+        ? "调整模拟器内游戏所在显示屏的尺寸。"
         : "仅调整高清版游戏窗口的客户区，不更改桌面分辨率。";
     public bool CloseGame
     {
@@ -120,7 +121,6 @@ public sealed partial class DailyViewModel
             {
                 ExitAssistant = false;
                 CloseEmulator = false;
-                RestoreResolution = false;
                 OnlyNew = false;
             }
             EndOptionsChanged();
@@ -141,7 +141,6 @@ public sealed partial class DailyViewModel
         }
     }
     public bool ShowOnlyNew => !Android && (Startup.CanLaunchGame || OnlyNew);
-    public bool CanRestore => CloseGame && UseResolution;
     public bool RestoreResolution
     {
         get => _restoreResolution;
@@ -155,7 +154,7 @@ public sealed partial class DailyViewModel
     public string CloseSummary => !CloseGame ? "运行结束后保留游戏" :
         (OnlyNew ? "仅关闭新启动的高清版" : "全部成功后关闭游戏") +
         (CloseEmulator ? " · 关闭新启动的模拟器" : "") +
-        (CanRestore && RestoreResolution ? " · 恢复分辨率" : "") + (ExitAssistant ? " · 退出助手" : "");
+        (ExitAssistant ? " · 退出助手" : "");
     public string CloseHint => Android
         ? "全部成功后关闭所选设备上的影之诗。停止或任务未完成时保留游戏和模拟器。"
         : "全部成功后请求所选高清版窗口正常退出。停止、任务未完成或需手动确认时保留游戏。";
@@ -168,7 +167,6 @@ public sealed partial class DailyViewModel
     private void RefreshEndOptions()
     {
         OnPropertyChanged(nameof(UseResolution));
-        OnPropertyChanged(nameof(CanRestore));
         OnPropertyChanged(nameof(ShowOnlyNew));
         OnPropertyChanged(nameof(LaunchSummary));
         OnPropertyChanged(nameof(CloseSummary));
@@ -212,7 +210,8 @@ public sealed partial class DailyViewModel
     }
 
     public string LaunchSummary => !AutoStart ? "手动进入游戏主页" :
-        $"{(StartEmulator ? $"MuMu 实例 {EmulatorIndex}" : LaunchMode.Title)} · {(UseResolution ? Resolution : "继续当前账号登录")}";
+        $"{(StartEmulator ? $"MuMu 实例 {EmulatorIndex}" : LaunchMode.Title)} · {(UseResolution ? Resolution : "继续当前账号登录")}" +
+        (UseResolution && RestoreResolution ? " · 结束后恢复分辨率" : "");
     public string LaunchHint => LaunchMode.Id switch
     {
         -1 => StartEmulator ? "优先复用已启动的实例，确认所选设备就绪后启动游戏。" : Emulator.Description,

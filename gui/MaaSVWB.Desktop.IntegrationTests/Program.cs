@@ -32,6 +32,7 @@ internal static partial class Program
             ("Windows HD listing and read-only connection without ADB", WindowsHd),
             ("Windows HD admin flags and launch-only command", WindowsAdmin),
             ("Windows HD daily route selection without a running client", WindowsStartupRoutes),
+            ("HD and Android daily resolution, finish options and export", DailyResolutionOptions),
             ("HD settings preserve the selected route and isolate title-only launches", WindowsTitleRoutes),
         };
         var tests = new (string Name, Func<Task> Run)[]

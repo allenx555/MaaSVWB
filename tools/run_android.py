@@ -116,7 +116,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--resolution", choices=WINDOWS_RESOLUTIONS,
                         help="自动启动时设置游戏显示尺寸，2560x1440 仅用于 Windows 高清版")
     parser.add_argument("--close-game", action="store_true", help="日常全部成功后关闭所选游戏")
-    parser.add_argument("--restore-resolution", action="store_true", help="关闭前恢复本轮调整的游戏尺寸")
+    parser.add_argument("--restore-resolution", action="store_true", help="日常结束时恢复本轮调整前的游戏尺寸")
     mode.add_argument("--plan-only", type=Path, help="使用现有 OCR 回放文件推演日常，不连接设备")
     parser.add_argument("--solution", help="解法 ID；盘面解密默认使用 puzzle_001")
     parser.add_argument("--profile", help="地城对战策略 ID")
@@ -203,8 +203,8 @@ def parse_args() -> argparse.Namespace:
                 allowed.add("close_game")
                 if (windows and args.windows_start) or (not windows and args.auto_start):
                     allowed.add("resolution")
-                if args.resolution and (args.close_game or args.windows_close):
-                    allowed.add("restore_resolution")
+                    if args.resolution:
+                        allowed.add("restore_resolution")
             if not windows:
                 allowed.add("auto_start")
                 if args.execute and args.auto_start and args.android_mumu_cli is not None:

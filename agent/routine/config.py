@@ -109,7 +109,7 @@ class Catalog:
         restore = options.pop("restore_resolution", False)
         sizes = WINDOWS_RESOLUTIONS if platform == "windows" else RESOLUTIONS
         if ((size is not None and size not in sizes) or type(close) is not bool or type(restore) is not bool
-                or (restore and (not close or size is None))):
+                or (restore and size is None)):
             raise ValueError("日常分辨率或关闭选项无效")
         return replace(self.parse({"id": "queue", **options}), resolution=size, close_game=close,
                        restore_resolution=restore)
