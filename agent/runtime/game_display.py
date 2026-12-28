@@ -37,8 +37,17 @@ def ensure_game(device, stopped: Callable[[], bool]) -> bool:
     if foreground():
         return False
     check()
-    output = _adb(device, "shell", "am", "start", "-a", "android.intent.action.MAIN",
-                  "-c", "android.intent.category.LAUNCHER", "-p", "com.netease.yzs")
+    # MuMu may reject a package-only launch even when the launcher activity is
+    # installed. Ask Android for its MAIN component, never start a foreign app.
+    intent = ("-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER")
+    resolved = _adb(device, "shell", "cmd", "package", "resolve-activity", "--brief",
+                    *intent, "-p", "com.netease.yzs").decode(errors="replace").splitlines()
+    components = [line.strip() for line in resolved if "/" in line]
+    if len(components) != 1 or not re.fullmatch(r"com\.netease\.yzs/\.?[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*",
+                                                components[0], re.ASCII):
+        raise Blocked("无法唯一确认影之诗的国服启动入口，未启动其他应用")
+    check()
+    output = _adb(device, "shell", "am", "start", *intent, "-n", components[0])
     if b"Error" in output or b"Exception" in output:
         raise Blocked("启动影之诗失败，请检查国服客户端是否已安装")
     for _ in range(60):

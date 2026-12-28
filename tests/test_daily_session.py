@@ -31,13 +31,20 @@ class SessionTests(DailyReplayCase):
         other = b" mResumedActivity: ActivityRecord{u0 other.app/Main}"
         game = b" topResumedActivity=ActivityRecord{u0 com.netease.yzs/Main}"
         device = Mock(adb_path="adb", address="selected")
-        with patch("runtime.game_display.subprocess.check_output", side_effect=[other, b"Starting", game, game]) as adb, \
+        component = "com.netease.yzs/com.netease.ntunisdk.external.protocol.ProtocolLauncher"
+        resolved = ("priority=0 preferredOrder=0\n" + component + "\n").encode()
+        with patch("runtime.game_display.subprocess.check_output", side_effect=[other, resolved, b"Starting", game, game]) as adb, \
                 patch("runtime.game_display.time.sleep"):
             self.assertTrue(ensure_game(device, lambda: False))
             self.assertFalse(ensure_game(device, lambda: False))
             commands = [call.args[0] for call in adb.call_args_list]
             self.assertTrue(all(command[:3] == ["adb", "-s", "selected"] for command in commands))
-            self.assertEqual([c[-2:] for c in commands if "start" in c], [["-p", "com.netease.yzs"]])
+            self.assertEqual([c[-2:] for c in commands if "resolve-activity" in c], [["-p", "com.netease.yzs"]])
+            self.assertEqual([c[-2:] for c in commands if "start" in c], [["-n", component]])
+        for invalid in (b"other.app/.Main", resolved * 2, b"No activity found", b"com.netease.yzs/.Main; id"):
+            with patch("runtime.game_display._adb", side_effect=[other, invalid]) as adb:
+                self.assertRaises(Blocked, ensure_game, device, lambda: False)
+                self.assertEqual(adb.call_count, 2)
         with patch("runtime.game_display._adb", return_value=b"unrecognized") as adb:
             self.assertRaises(Cancelled, ensure_game, device, lambda: True)
             self.assertRaises(Blocked, ensure_game, device, lambda: False)
@@ -55,6 +62,29 @@ class SessionTests(DailyReplayCase):
         self.assertFalse(io.actions)
         _, io = self.play("login_rewards", [title(), title()], auto_start=True, code=3)
         self.assertEqual(io.actions, ["continue_session"])
+
+    def test_android_title_requires_the_scan_row_and_waits_during_loading(self):
+        menu = word(109, 38, "菜单")
+        scan = word(108, 99, "扫一扫")
+        user = word(110, 158, "用户中心")
+        platform = word(109, 218, "平台选择")
+        start = word(640, 644, "点击开始游戏")
+        labels = [menu, scan, user, platform, start]
+        frame = dict(title(), ocr=labels, point=(640, 644))
+        _, io = self.play("login_rewards", [frame, step("home")], auto_start=True, code=2)
+        self.assertEqual(io.actions, ["continue_session"])
+        for sample in (
+            labels[:-1], labels + [start], labels + [scan], [menu, user, platform, start],
+            [menu, word(108, 99, "扫一扫", 0.8), user, platform, start],
+            [menu, word(198, 99, "扫一扫"), user, platform, start],
+            [menu, scan, user, word(109, 260, "平台选择"), start],
+            title()["ocr"] + [scan], labels + [word(640, 300, "扫码登录")],
+            labels + [word(640, 300, "确认购买")],
+        ):
+            with self.subTest(sample=sample):
+                self.assertIsNone(Replay(self.reader, [dict(frame, ocr=sample)]).read().button)
+        loading = dict(frame, ocr=labels + [word(639, 376, "正在加载")])
+        self.assertEqual(Replay(self.reader, [loading]).read().page, "unknown")
 
     def test_reconnect_does_not_replay_navigation_or_accept_a_different_account(self):
         dialog = step("home", "reconnect", reconnect(), lit=False)

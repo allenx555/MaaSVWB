@@ -72,10 +72,25 @@ def boot_scene(words: list[Word]) -> Scene | None:
     if any("正在下载运行游戏所需的数据" in s or "下载速度" in s for s in labels):
         return Scene(DOWNLOAD)
     button = unique("点击开始游戏", 460, 595, 820, 690)
-    if button and unique("用户中心", 15, 70, 230, 128) and unique("平台选择", 15, 130, 230, 190):
-        if (unique("菜单", 15, 5, 230, 68) and
-                not any(re.search("取消|确定|同意|确认|维护|网络异常|连接失败|关闭|下载|公告|购买|支付|好的|消费|充值|领取|教程", s)
-                        for s in labels)):
-            return Scene(TITLE, button)
+    if not button:
+        return None
+    if "扫一扫" in labels:
+        # Android inserts a row below the menu. Require all four aligned labels.
+        menu = unique("菜单", 96, 26, 122, 50)
+        if not menu:
+            return Scene(BLOCKED)
+        x, y = menu
+        rows = (("扫一扫", 60), ("用户中心", 120), ("平台选择", 180))
+        if not all(unique(label, x - 12, y + dy - 10, x + 12, y + dy + 10) for label, dy in rows):
+            return None
+    elif unique("用户中心", 15, 70, 230, 128) and unique("平台选择", 15, 130, 230, 190):
+        menu = unique("菜单", 15, 5, 230, 68)
+    else:
+        return None
+    if not menu or any(re.search("取消|确定|同意|确认|维护|网络异常|连接失败|关闭|下载|公告|购买|支付|好的|消费|充值|领取|教程", s)
+                       for s in labels):
         return Scene(BLOCKED)
-    return None
+    # The start prompt remains visible behind the loading overlay.
+    if any("正在加载" in s for s in labels):
+        return None
+    return Scene(TITLE, button)
