@@ -18,6 +18,7 @@ from runtime import windows_hd as hd
 from runtime.paths import find_resource_root
 from runtime.session import create_tasker
 from runtime.windows_launcher import check_stop, pause
+from runtime.windows_resolution import verify_input_area
 
 
 def words_on_screen(tasker, image: np.ndarray) -> list[Word]:
@@ -162,9 +163,7 @@ def prepare_game(root: Path, window: hd.GameWindow, controller, stopped: Callabl
     observe = scene_reader(root, window, controller)
 
     def click(point: Point) -> None:
-        hd.check_window(window)
-        if not hd.input_allowed(window) or hd.choose_window(window.hwnd, window.pid) != window:
-            raise Blocked("高清版窗口或输入权限已变化。")
+        verify_input_area(window, controller, stopped)
         check_stop(stopped)
         if not controller.post_click(*point).wait().succeeded:
             raise Blocked("高清版未能发送点击。")

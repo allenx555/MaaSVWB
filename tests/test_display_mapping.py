@@ -1,0 +1,224 @@
+"""Real Maa scaling, simulated Android display and Windows client. No system input."""
+from __future__ import annotations
+
+import ctypes
+from io import BytesIO
+from pathlib import Path
+import sys
+import tempfile
+import threading
+import unittest
+from unittest.mock import Mock, PropertyMock, patch
+
+from maa.toolkit import Toolkit
+import numpy as np
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "agent"), str(ROOT / "tools")]
+
+from pipeline_nodes import BATTLE_PLAYER_TURN
+from routine.device import Blocked, DeviceLease
+from runtime import game_display, windows_hd as hd, windows_launcher, windows_ready, windows_resolution as sizing
+from runtime.session import create_tasker
+import run_android
+
+
+class DisplayMappingTests(unittest.TestCase):
+    def setUp(self):
+        self.size = (1280, 720)
+        self.logical = 1
+        self.inputs = []
+        self.png = b""
+        self.enterContext(patch.object(game_display, "_adb", side_effect=self.adb))
+        self.assertTrue(Toolkit.init_option(self.enterContext(tempfile.TemporaryDirectory()), {"logging": False}))
+
+    def adb(self, device, *args):
+        if args == ("shell", "dumpsys", "activity", "activities"):
+            return b"Display #0 (activities\nDisplay #1 (activities\ntopResumedActivity=ActivityRecord{u0 com.netease.yzs/Main}"
+        if args == ("shell", "dumpsys", "display"):
+            return (f'mOverrideDisplayInfo=DisplayInfo{{displayId {self.logical}, uniqueId "local:88", '
+                    f'real {self.size[0]} x {self.size[1]}}}').encode()
+        if args == ("exec-out", "screencap", "-d", "88", "-p"):
+            return self.png
+        self.inputs.append(args)
+        return b""
+
+    def set_frame(self, image):
+        data = BytesIO()
+        image.save(data, format="PNG")
+        self.png = data.getvalue()
+
+    def test_maa_scales_ocr_tap_and_swipe_once(self):
+        controller = game_display.connect_daily_controller(Mock(address="offline"))
+        has_ocr = (ROOT / "assets/resource/model/ocr/det.onnx").is_file()
+        tasker = create_tasker(ROOT, controller, extra_actions={}) if has_ocr else None
+        with Image.open(ROOT / "tests/fixtures/screens/fight3.png") as original:
+            # Retain only the real turn ROI on a synthetic, unpadded display.
+            scene = Image.new("RGB", original.size, "gray")
+            scene.paste(original.crop((1080, 210, 1270, 420)), (1080, 210))
+            for w, h in (*sizing.SUPPORTED, (2560, 1440)):
+                with self.subTest(size=(w, h)):
+                    self.size = w, h
+                    self.set_frame(scene.resize(self.size))
+                    self.inputs.clear()
+                    capture = controller.post_screencap().wait()
+                    self.assertEqual(capture.get().shape[:2], (720, 1280))
+                    self.assertEqual(controller.resolution, self.size)
+                    if tasker:
+                        job = tasker.post_task(BATTLE_PLAYER_TURN, {BATTLE_PLAYER_TURN: {"timeout": 500}})
+                        self.assertTrue(job.wait().succeeded)
+                    left, right = str(w // 4), str(3 * w // 4)
+                    self.assertTrue(controller.post_click(960, 360).wait().succeeded)
+                    self.assertTrue(controller.post_swipe(320, 540, 960, 180, 120).wait().succeeded)
+                    self.assertEqual(self.inputs, [
+                        ("shell", "input", "-d", "1", "tap", right, str(h // 2)),
+                        ("shell", "input", "-d", "1", "swipe", left, str(3 * h // 4), right, str(h // 4), "120"),
+                    ])
+
+    def test_display_changed_after_capture_rejects_input(self):
+        self.set_frame(Image.new("RGB", self.size, "gray"))
+        controller = game_display.connect_daily_controller(Mock(address="offline"))
+        self.assertTrue(controller.post_screencap().wait().succeeded)
+        for self.logical, self.size in ((18, (1280, 720)), (1, (1600, 900))):
+            with self.subTest(logical=self.logical, size=self.size):
+                self.assertFalse(controller.post_click(640, 360).wait().succeeded)
+        self.assertFalse(self.inputs)
+
+    def test_android_rejects_padded_and_non_widescreen_input_but_keeps_probe(self):
+        controller = game_display.connect_daily_controller(Mock(address="offline"))
+        for self.size in ((1600, 1000), (1280, 720)):
+            image = Image.new("RGB", self.size, "gray")
+            if self.size == (1280, 720):
+                image.paste("black", (0, 0, 1280, 48))
+                image.paste("black", (0, 672, 1280, 720))
+            self.set_frame(image)
+            with self.subTest(size=self.size):
+                self.assertEqual(run_android.save_screenshot(controller, save=False)[1], 720)
+                with self.assertRaises(Blocked):
+                    run_android.save_screenshot(controller, save=False, for_input=True)
+                self.assertFalse(controller.post_swipe(320, 540, 960, 180, 120).wait().succeeded)
+        self.assertFalse(self.inputs)
+
+
+class WindowGeometryTests(unittest.TestCase):
+    def setUp(self):
+        self.window = hd.GameWindow(123, 456)
+        self.user = Mock()
+        self.client = (2560, 1440)
+        self.origin = (-1920, -100)
+        self.border = (16, 40)
+        self.user.GetDpiForWindow.return_value = 96
+        self.user.GetWindowLongW.return_value = 0x00C40000
+        self.user.IsZoomed.return_value = False
+        self.user.GetClientRect.side_effect = lambda hwnd, out: self.rect(out, (0, 0), self.client)
+        self.user.GetWindowRect.side_effect = lambda hwnd, out: self.rect(out, self.origin,
+            (self.client[0] + self.border[0], self.client[1] + self.border[1]))
+        self.user.ClientToScreen.side_effect = self.to_screen
+        self.user.SetWindowPos.side_effect = self.resize
+        self.enterContext(patch.object(sys, "platform", "win32"))
+        self.enterContext(patch.object(ctypes, "WinDLL", return_value=self.user, create=True))
+        self.enterContext(patch.object(ctypes, "windll", Mock(user32=self.user), create=True))
+        self.enterContext(patch.object(hd, "choose_window", return_value=self.window))
+        self.enterContext(patch.object(hd, "input_allowed", return_value=True))
+        self.enterContext(patch.object(hd, "_owner", return_value=self.window.pid))
+        self.user.IsIconic.return_value = False
+        self.enterContext(patch.object(sizing.time, "sleep"))
+        self.stopped = Mock(return_value=False)
+
+    @staticmethod
+    def rect(out, origin, size):
+        rect = out._obj
+        rect.left, rect.top = origin
+        rect.right, rect.bottom = rect.left + size[0], rect.top + size[1]
+        return True
+
+    def to_screen(self, hwnd, out):
+        out._obj.x += self.origin[0]
+        out._obj.y += self.origin[1]
+        return True
+
+    def resize(self, hwnd, after, x, y, w, h, flags):
+        self.assertEqual(hwnd.value, self.window.hwnd)
+        self.assertTrue(flags & 0x0002)  # SWP_NOMOVE
+        self.client = (w - self.border[0], h - self.border[1])
+        return True
+
+    def test_client_size_and_restore_after_moving_between_monitors(self):
+        image = np.full((720, 1280, 3), 120, dtype=np.uint8)
+        for dpi in (96, 120, 144, 192):
+            for size in sizing.SUPPORTED:
+                with self.subTest(dpi=dpi, size=size):
+                    self.user.GetDpiForWindow.return_value = dpi
+                    self.border = dpi // 6, dpi * 5 // 12
+                    original = sizing.apply_resolution(self.window, size, self.stopped)
+                    self.assertEqual(self.client, size)
+                    controller = Mock(resolution=size, cached_image=image)
+                    self.assertEqual(sizing.verify_input_area(self.window, controller, self.stopped), size)
+                    self.assertEqual(windows_launcher.screen_point(self.window, image, (960, 360)),
+                                     (self.origin[0] + 3 * size[0] // 4, self.origin[1] + size[1] // 2))
+                    self.origin = (200, 300)
+                    self.user.GetDpiForWindow.return_value = 144
+                    self.border = (24, 60)
+                    sizing.restore_resolution(self.window, original, size, self.stopped)
+                    self.assertEqual(self.client, (2560, 1440))
+                    controller.resolution = self.client
+                    self.assertEqual(sizing.verify_input_area(self.window, controller, self.stopped), self.client)
+                    self.origin = (-1920, -100)
+        with self.assertRaises(Blocked):
+            sizing.apply_resolution(self.window, (2560, 1440), self.stopped)
+
+    def test_minimized_or_changing_window_never_resized(self):
+        self.user.IsIconic.return_value = True
+        with self.assertRaises(Blocked):
+            sizing.apply_resolution(self.window, (1600, 900), self.stopped)
+        self.user.IsIconic.return_value = False
+        self.user.GetDpiForWindow.side_effect = [96, 120]
+        with self.assertRaises(Blocked):
+            sizing.apply_resolution(self.window, (1600, 900), self.stopped)
+        self.user.SetWindowPos.assert_not_called()
+
+    def test_resize_during_task_revokes_input_and_preserves_new_size(self):
+        self.client = (1920, 1080)
+        lease = DeviceLease(self.window.address)
+        stopped = threading.Event()
+        task = Mock()
+        type(task).done = PropertyMock(side_effect=[False, True])
+        with patch.object(run_android, "request_task_stop", return_value=True) as stop:
+            with self.assertRaisesRegex(Blocked, "尺寸已变化"):
+                run_android.wait_task_interruptibly(Mock(), task, 0, stopped, self.window, lease, (1600, 900))
+            stop.assert_called_once()
+        self.assertTrue(stopped.is_set() and lease.revoked)
+        with self.assertRaises(Blocked):
+            sizing.restore_resolution(self.window, (1280, 720), (1600, 900), self.stopped)
+        self.user.SetWindowPos.assert_not_called()
+
+    def test_changed_client_is_not_owned_even_if_outer_size_matches(self):
+        before = sizing._Geometry((1280, 720), (1296, 760), 96)
+        self.client, self.border = (1592, 880), (24, 60)
+        self.user.GetDpiForWindow.return_value = 144
+        with self.assertRaises(Blocked):
+            sizing._rollback(self.user, self.window, before, (1600, 900))
+        self.user.SetWindowPos.assert_not_called()
+
+    def test_stale_or_padded_game_frame_cannot_drive_startup(self):
+        controller = Mock(resolution=(1600, 900))
+        image = np.full((720, 1280, 3), 120, dtype=np.uint8)
+        image[:360] = 200
+        # Exercise the actual final check after the OCR result, without a real window.
+        with (patch.object(windows_ready, "scene_reader"),
+              patch.object(windows_ready, "wait_for_daily", side_effect=lambda read, click, *args: click((640, 640)))):
+            for padding in (False, True):
+                self.client = (1600, 900) if padding else (1280, 720)
+                if padding:
+                    image[:, :80] = image[:, -80:] = 0
+                controller.cached_image = image
+                with self.subTest(padding=padding), self.assertRaises(Blocked):
+                    windows_ready.prepare_game(ROOT, self.window, controller, self.stopped, Mock(), False)
+        controller.post_click.assert_not_called()
+
+    def test_empty_launcher_client_has_no_screen_point(self):
+        self.client = (0, 0)
+        with self.assertRaises(Blocked):
+            windows_launcher.screen_point(self.window, np.empty((720, 1280, 3)), (960, 360))
+        self.user.ClientToScreen.assert_not_called()

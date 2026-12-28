@@ -4,11 +4,23 @@ from pathlib import Path
 from collections.abc import Mapping
 from typing import Callable
 
+import numpy as np
 from maa.controller import AdbController, Controller
 from maa.custom_action import CustomAction
 from maa.resource import Resource
 from maa.tasker import Tasker
 from maa.toolkit import Toolkit
+
+
+def matches_input_area(frame: np.ndarray, size: tuple[int, int]) -> bool:
+    """Reject a mismatched raw aspect ratio or clear opposing black bars. Never rescale input."""
+    width, height = size
+    if (width <= 0 or width * 9 != height * 16 or frame.ndim != 3 or frame.shape[2] < 3
+            or frame.shape[:2] not in ((height, width), (720, 1280))):
+        return False
+    pixels = frame[:, :, :3]
+    return not ((pixels[:8].max() <= 3 and pixels[-8:].max() <= 3)
+                or (pixels[:, :8].max() <= 3 and pixels[:, -8:].max() <= 3))
 
 
 def choose_device(
@@ -41,7 +53,8 @@ def connect_controller(device, short_side: int = 720) -> AdbController:
         input_methods=device.input_methods,
         config=device.config,
     )
-    controller.set_screenshot_target_short_side(short_side)
+    if not controller.set_screenshot_target_short_side(short_side):
+        raise RuntimeError("无法设置安卓截图短边")
     if not controller.post_connection().wait().succeeded:
         raise RuntimeError("ADB Controller 连接失败，请检查 debug 日志")
     return controller

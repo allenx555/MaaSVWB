@@ -12,6 +12,7 @@ import time
 
 from routine.device import Blocked, Cancelled
 from runtime import windows_hd as hd
+from runtime.session import matches_input_area
 
 Size = tuple[int, int]
 Stop = Callable[[], bool]
@@ -61,6 +62,20 @@ class _Geometry:
                 size[1] + self.outer[1] - self.client[1])
 
 
+def _client_size(user: ctypes.WinDLL, window: hd.GameWindow) -> Size:
+    client = wintypes.RECT()
+    if not user.GetClientRect(wintypes.HWND(window.hwnd), ctypes.byref(client)):
+        raise Blocked("无法读取高清版客户区尺寸。")
+    return client.right - client.left, client.bottom - client.top
+
+
+def check_client_size(window: hd.GameWindow, expected: Size) -> None:
+    # Poll only the client rectangle, without enumerating windows on every tick.
+    with _physical_pixels() as user:
+        if _client_size(user, window) != expected:
+            raise Blocked("高清版客户区尺寸已变化，请重新连接。")
+
+
 def _measure(user: ctypes.WinDLL, window: hd.GameWindow, stopped: Stop) -> _Geometry:
     _check_stop(stopped)
     try:
@@ -72,17 +87,28 @@ def _measure(user: ctypes.WinDLL, window: hd.GameWindow, stopped: Stop) -> _Geom
     hwnd = wintypes.HWND(window.hwnd)
     if not user.IsWindowVisible(hwnd) or not user.IsWindowEnabled(hwnd):
         raise Blocked("高清版游戏窗口不可见或暂时无法操作。")
-    client, outer = wintypes.RECT(), wintypes.RECT()
+    outer = wintypes.RECT()
     dpi = user.GetDpiForWindow(hwnd)
-    if (not dpi or not user.GetClientRect(hwnd, ctypes.byref(client))
-            or not user.GetWindowRect(hwnd, ctypes.byref(outer))):
+    if not dpi or not user.GetWindowRect(hwnd, ctypes.byref(outer)):
         raise Blocked("无法读取高清版窗口和客户区尺寸。")
-    width, height = client.right - client.left, client.bottom - client.top
+    width, height = _client_size(user, window)
     full = outer.right - outer.left, outer.bottom - outer.top
     if not (0 < width <= full[0] and 0 < height <= full[1]):
         raise Blocked("高清版窗口尺寸异常，请等待游戏画面稳定。")
     _check_stop(stopped)
     return _Geometry((width, height), full, dpi)
+
+
+def verify_input_area(window: hd.GameWindow, controller, stopped: Stop) -> Size:
+    """The last recognition frame must still cover this exact physical client."""
+    image = controller.cached_image
+    size = controller.resolution
+    if image is None or image.shape[:2] != (720, 1280) or not matches_input_area(image, size):
+        raise Blocked("无法确认高清版输入区域，请检查游戏比例和黑边。")
+    with _physical_pixels() as user:
+        if _measure(user, window, stopped).client != size:
+            raise Blocked("高清版客户区与截图尺寸不一致，未发送输入。")
+    return size
 
 
 def _request(user: ctypes.WinDLL, window: hd.GameWindow, before: _Geometry, size: Size, stopped: Stop) -> None:
@@ -123,7 +149,7 @@ def _rollback(user: ctypes.WinDLL, window: hd.GameWindow, before: _Geometry, req
     for _ in range(6):
         current = _measure(user, window, cleanup)
         if current.client != before.client:
-            if current.client != requested and current.outer != before.target(requested):
+            if current.client != requested:
                 raise Blocked("高清版窗口已另行调整，跳过回滚。")
             _request(user, window, current, before.client, cleanup)
             _confirm(user, window, before.client, cleanup)

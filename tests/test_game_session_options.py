@@ -169,13 +169,17 @@ class AndroidSessionTests(unittest.TestCase):
         self.fail(f"Unexpected ADB command {cmd}")
 
     def test_restore_physical_or_previous_override(self):
-        for previous in ("", "1920x1080"):
-            self.override = previous
-            self.writes.clear()
-            before = android_session.apply_resolution(self.device, (1600, 900), self.stopped)
-            self.assertIsNone(android_session.apply_resolution(self.device, (1600, 900), self.stopped))
-            android_session.restore_resolution(self.device, before, (1600, 900), self.stopped)
-            self.assertEqual(self.writes, ["1600x900", previous or "reset"])
+        for previous, size, write in (("", (1600, 900), "1600x900"), ("1920x1080", (1600, 900), "1600x900"),
+                                      ("1600x900", (1280, 720), "reset"), ("2560x1440", (1920, 1080), "1920x1080")):
+            with self.subTest(previous=previous, size=size):
+                self.override = previous
+                self.writes.clear()
+                before = android_session.apply_resolution(self.device, size, self.stopped)
+                self.assertIsNone(android_session.apply_resolution(self.device, size, self.stopped))
+                android_session.restore_resolution(self.device, before, size, self.stopped)
+                self.assertEqual(self.writes, [write, previous or "reset"])
+        with self.assertRaises(Blocked):
+            android_session.apply_resolution(self.device, (2560, 1440), self.stopped)
 
     def test_stop_after_resize_rolls_back(self):
         with self.assertRaises(Cancelled):

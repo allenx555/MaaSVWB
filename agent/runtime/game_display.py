@@ -12,7 +12,7 @@ import numpy as np
 from PIL import Image
 
 from routine.device import Blocked, Cancelled, Transient
-from runtime.session import connect_controller
+from runtime.session import connect_controller, matches_input_area
 
 
 def _adb(device, *args: str) -> bytes:
@@ -58,7 +58,7 @@ def locate_display(activities: str, displays: str) -> tuple[int, str] | None:
     if len(active) != 1:
         raise Blocked("多屏环境无法唯一定位影之诗，请保持游戏在前台")
     logical = active[0]
-    physical = re.findall(rf'mOverrideDisplayInfo=[^\n]*displayId {logical}"?[^\n]*uniqueId "local:(\d+)"',
+    physical = re.findall(rf'mOverrideDisplayInfo=[^\n]*displayId {logical}\b[^\n]*uniqueId "local:(\d+)"',
                           displays)
     if len(physical) != 1:
         raise Blocked("未找到影之诗对应的独立显示屏")
@@ -71,15 +71,23 @@ class DisplayController(CustomController):
         self.stopped = stopped
         self.address = str(device.address)
         self.device = device
+        self._input_size: tuple[int, int] | None = None
         self.display = self.locate()
 
     def command(self, *args: str) -> bytes:
         return _adb(self.device, *args)
 
-    def locate(self) -> tuple[int, str] | None:
+    def locate(self, expected_size: tuple[int, int] | None = None) -> tuple[int, str] | None:
         activities = self.command("shell", "dumpsys", "activity", "activities")
-        displays = self.command("shell", "dumpsys", "display")
-        return locate_display(activities.decode(errors="ignore"), displays.decode(errors="ignore"))
+        displays = self.command("shell", "dumpsys", "display").decode(errors="ignore")
+        target = locate_display(activities.decode(errors="ignore"), displays)
+        if target and expected_size:
+            # The logical and physical IDs can survive an Android resize.
+            sizes = re.findall(rf'mOverrideDisplayInfo=[^\n]*displayId {target[0]}\b[^\n]*\breal (\d+) x (\d+)\b',
+                               displays)
+            if sizes != [(str(expected_size[0]), str(expected_size[1]))]:
+                return None
+        return target
 
     def connect(self) -> bool:
         return self.display is not None
@@ -91,11 +99,15 @@ class DisplayController(CustomController):
         return 0
 
     def screencap(self) -> np.ndarray:
+        self._input_size = None
         if self.display is None or self.locate() != self.display:
             raise Blocked("游戏显示屏已变化")
         raw = self.command("exec-out", "screencap", "-d", self.display[1], "-p")
         with Image.open(BytesIO(raw)) as image:
-            return np.ascontiguousarray(np.asarray(image.convert("RGB"))[:, :, ::-1])
+            frame = np.ascontiguousarray(np.asarray(image.convert("RGB"))[:, :, ::-1])
+            if matches_input_area(frame, image.size):
+                self._input_size = image.size
+            return frame
 
     def click(self, x: int, y: int) -> bool:
         return self._input("tap", x, y)
@@ -104,17 +116,23 @@ class DisplayController(CustomController):
         return self._input("swipe", x1, y1, x2, y2, duration)
 
     def _input(self, command: str, *values: int) -> bool:
-        if self.display is None or self.locate() != self.display or (self.stopped and self.stopped()):
+        if self.display is None or self._input_size is None:
             return False
-        self.command("shell", "input", "-d", str(self.display[0]), command, *map(str, values))
-        return True
+        try:
+            if self.locate(self._input_size) != self.display or (self.stopped and self.stopped()):
+                return False
+            self.command("shell", "input", "-d", str(self.display[0]), command, *map(str, values))
+            return True
+        except (Blocked, OSError, subprocess.SubprocessError):
+            return False
 
 
 def connect_daily_controller(device, stopped: Callable[[], bool] | None = None) -> Controller:
     controller = DisplayController(device, stopped)
     if controller.display is None:
         return connect_controller(device)
-    controller.set_screenshot_target_short_side(720)
+    if not controller.set_screenshot_target_short_side(720):
+        raise Blocked("无法设置独立显示屏截图短边")
     if not controller.post_connection().wait().succeeded:
         raise Blocked("无法连接影之诗所在显示屏")
     return controller

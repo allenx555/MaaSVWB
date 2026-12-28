@@ -44,7 +44,8 @@ from battle_engine.deck_tracker import DeckTracker  # noqa: E402
 from card_data import load_tracker_catalog  # noqa: E402
 from battle_engine.repository import BattleProfileRepository, CardCatalogRepository  # noqa: E402
 from runtime.events import JsonContextEventSink, JsonTaskEventSink, emit_event  # noqa: E402
-from runtime.session import choose_device, connect_controller, create_tasker  # noqa: E402
+from runtime.session import choose_device, connect_controller, create_tasker, matches_input_area  # noqa: E402
+from runtime.windows_resolution import check_client_size, verify_input_area  # noqa: E402
 from runtime import windows_launcher, windows_ready  # noqa: E402
 from runtime.windows_hd import (  # noqa: E402
     GameWindow, check_window, choose_window, connect_windows, game_windows, input_allowed, input_restriction, valid_frame,
@@ -244,7 +245,8 @@ def parse_args() -> argparse.Namespace:
     return args
 
 
-def save_screenshot(controller, *, save: bool = True, windows: bool = False) -> tuple[int, int]:
+def save_screenshot(controller, *, save: bool = True, windows: bool = False,
+                    for_input: bool = False) -> tuple[int, int]:
     if windows:
         # Reuse the same nonblank probe frame selected by connect_windows.
         image = controller.cached_image
@@ -256,6 +258,8 @@ def save_screenshot(controller, *, save: bool = True, windows: bool = False) -> 
             raise RuntimeError("模拟器截图失败")
         image = screenshot.get()
     height, width = image.shape[:2]
+    if for_input and not matches_input_area(image, controller.resolution):
+        raise Blocked("无法确认安卓输入区域，请检查显示比例和黑边。")
     print(f"截图成功: {width} x {height}；设备原始分辨率: {controller.resolution}")
     if not save:
         return width, height
@@ -344,7 +348,8 @@ def request_task_stop(
 
 def wait_task_interruptibly(tasker: Tasker, task, poll_interval: float = 0.1,
                             stop_event: threading.Event | None = None,
-                            window: GameWindow | None = None, lease: DeviceLease | None = None) -> bool:
+                            window: GameWindow | None = None, lease: DeviceLease | None = None,
+                            input_size: tuple[int, int] | None = None) -> bool:
     """等待 Maa 任务，同时让 Windows 主线程能够及时处理 Ctrl+C。"""
     try:
         while not task.done:
@@ -353,7 +358,9 @@ def wait_task_interruptibly(tasker: Tasker, task, poll_interval: float = 0.1,
             if window is not None:
                 try:
                     check_window(window)
-                except RuntimeError as error:
+                    if input_size is not None:
+                        check_client_size(window, input_size)
+                except (RuntimeError, Blocked) as error:
                     if lease:
                         lease.revoke()
                     if stop_event:
@@ -700,12 +707,12 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
     elif run and args.task == "daily":
         try:
             controller = connect_daily_controller(device, run.stopped)
-            screenshot_size = save_screenshot(controller, save=False)
+            screenshot_size = save_screenshot(controller, save=False, for_input=True)
         except (RuntimeError, OSError, subprocess.SubprocessError) as error:
             raise Transient("模拟器连接或截图失败") from error
     else:
         controller = connect_daily_controller(device) if args.task == "daily" else connect_controller(device)
-        screenshot_size = save_screenshot(controller, save=run is None)
+        screenshot_size = save_screenshot(controller, save=run is None, for_input=args.execute and args.task != "tracker")
 
     if not args.execute:
         if window is not None:
@@ -777,6 +784,13 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
     assert lease is not None
     monitor = start_stop_monitor(tasker, args.stop_file, done_event, stop_event, submission_lock, lease)
     try:
+        input_size = None
+        if window is not None and args.task != "tracker":
+            try:
+                input_size = verify_input_area(window, controller, stop_event.is_set)
+            except Cancelled:
+                emit_event("run", "任务已由用户停止", state="stopped")
+                return 130
         print(f"即将执行: {args.task} / {display_target}")
         emit_event("run", f"即将执行：{args.task} / {display_target}", state="starting")
         # Do not let a stop be consumed before submission and then start a new
@@ -789,7 +803,7 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
             if window is not None:
                 check_window(window)
             task = tasker.post_task(entry, override)
-        completed = wait_task_interruptibly(tasker, task, 0.1, stop_event, window, lease)
+        completed = wait_task_interruptibly(tasker, task, 0.1, stop_event, window, lease, input_size)
     except KeyboardInterrupt:
         # Ctrl+C can also arrive in post_task, before the polling loop starts.
         lease.revoke()
