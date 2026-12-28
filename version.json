@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "version": 2026122803,
+  "snapshot": "2026-12-27-wizard2-11.11.0",
+  "art_version": "11.11.0",
+  "image_count": 1132,
+  "bytes": 3845380,
+  "sha256": "7d06051e8ca08fb19f9858a1b1ee249a84839cea5d93559824965f1e8e689856",
+  "url": "https://raw.githubusercontent.com/allenx555/MaaSVWB/refs/tags/cards-2026122803/cards.zip"
+}
