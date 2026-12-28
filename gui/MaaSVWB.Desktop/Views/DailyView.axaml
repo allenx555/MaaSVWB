@@ -296,7 +296,7 @@
             <TextBlock Classes="hint" Foreground="{DynamicResource SvWarningBrush}" IsVisible="{Binding Schedule.HasPathWarning, FallbackValue=False}"
                        Text="定时计划需要检查，请打开「定时计划」核对运行路径。" />
             <TextBlock Classes="hint" Foreground="{DynamicResource SvWarningBrush}" IsVisible="{Binding !Android}"
-                       Text="游戏操作会占用鼠标，请保持游戏窗口在前台且无遮挡。" />
+                       Text="任务会占用鼠标，国服高清版会尝试自动切回前台。请保持游戏窗口无遮挡。" />
             <Grid ColumnDefinitions="Auto,*,Auto">
               <Button Classes="secondary compact" IsVisible="{Binding CanSchedule}" IsEnabled="{Binding Idle}"
                       VerticalAlignment="Center" AutomationProperties.Name="定时计划">

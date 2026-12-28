@@ -18,7 +18,7 @@ from routine.device import Blocked
 from runtime import windows_hd as hd
 from runtime.paths import find_resource_root
 from runtime.session import create_tasker
-from runtime.windows_foreground import GameMouse
+from runtime.windows_foreground import GameMouse, restore_game
 from runtime.windows_launcher import check_stop, pause
 from runtime.windows_resolution import verify_input_area
 
@@ -141,7 +141,7 @@ def wait_for_daily(observe: Callable[[], Scene], click: Callable[[Point], bool |
                     raise Blocked("按钮不唯一或画面已过期，未发送输入。")
                 check_stop(stopped)
                 if click(current.button) is False:
-                    # A dialog opened during the final geometry check. Discard both frames.
+                    # A dialog or a foreground recovery invalidated the observation pair.
                     previous = None
                     continue
                 if current.name == RESTART:
@@ -166,6 +166,8 @@ def connect_for_start(window: hd.GameWindow, stopped: Callable[[], bool], *, for
     deadline = time.monotonic() + 30
     while True:
         check_stop(stopped)
+        if for_input:
+            restore_game(window, stopped)
         hd.check_window(window)
         try:
             return hd.connect_windows(window, mouse=hd.Input.Seize if for_input else hd.Input.PostMessage)
@@ -224,7 +226,12 @@ def prepare_game(root: Path, window: hd.GameWindow, controller, stopped: Callabl
                  status: Callable[[str], None], can_restart: bool, *,
                  on_login: Callable[[], None] | None = None, login_platform: str = "current",
                  mouse: GameMouse) -> bool:
-    observe = scene_reader(root, window, controller, login_platform)
+    read_scene = scene_reader(root, window, controller, login_platform)
+
+    def observe() -> Scene:
+        if mouse.recover() is True:
+            return Scene(UNKNOWN)  # Require two new observations after a switch.
+        return read_scene()
 
     def login() -> None:
         assert on_login is not None
@@ -233,6 +240,8 @@ def prepare_game(root: Path, window: hd.GameWindow, controller, stopped: Callabl
 
     def click(point: Point) -> bool:
         try:
+            if mouse.recover() is True:
+                return False
             verify_input_area(window, controller, stopped)
             check_no_login(window)
             mouse.check(point)
@@ -245,7 +254,7 @@ def prepare_game(root: Path, window: hd.GameWindow, controller, stopped: Callabl
             raise Blocked("高清版未能发送点击。")
         return True
 
-    status("游戏将使用前台鼠标，请保持窗口无遮挡")
+    status("游戏会自动切回前台并占用鼠标，请暂停操作")
     mouse.focus()
     return wait_for_daily(observe, click, stopped, status, can_restart, login if on_login else None)
 

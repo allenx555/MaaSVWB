@@ -53,7 +53,7 @@
           <TextBlock Classes="sectionTitle" Text="连接与启动" />
           <views:ConnectionView />
           <TextBlock Classes="hint" Foreground="{DynamicResource SvWarningBrush}" IsVisible="{Binding WindowsHd}"
-                     Text="游戏操作会占用鼠标，请保持游戏窗口在前台且无遮挡。" />
+                     Text="任务会占用鼠标，国服高清版会尝试自动切回前台。请保持游戏窗口无遮挡。" />
           <Expander Classes="inline" IsExpanded="True" IsVisible="{Binding !WindowsHd}">
             <Expander.Header>
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">

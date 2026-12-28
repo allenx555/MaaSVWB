@@ -386,6 +386,13 @@ def wait_task_interruptibly(tasker: Tasker, task, poll_interval: float = 0.1,
             if stop_event and stop_event.is_set():
                 return False
             if window is not None:
+                # The input guard can restore the game before the read-only
+                # checks below reject a minimized client. Keep focus failures
+                # distinct from user cancellation when run_device stops Maa.
+                if input_size is not None:
+                    windows_ready.check_no_login(window)
+                    if lease and lease.pointer_guard:
+                        lease.pointer_guard()
                 try:
                     check_window(window)
                     if input_size is not None:
@@ -398,11 +405,6 @@ def wait_task_interruptibly(tasker: Tasker, task, poll_interval: float = 0.1,
                     if not request_task_stop(tasker, str(error), STOP_WAIT_TIMEOUT_SECONDS):
                         raise RuntimeError(f"{error}，未确认 Maa 停止") from error
                     raise
-                # Let run_device revoke the lease and stop Maa without recording a user cancellation.
-                if input_size is not None:
-                    windows_ready.check_no_login(window)
-                    if lease and lease.pointer_guard:
-                        lease.pointer_guard()
             time.sleep(poll_interval)
         return True
     except KeyboardInterrupt:
@@ -576,7 +578,12 @@ def main() -> int:
     try:
         with device_lock(folder, address) as lease:
             if plan is None:
-                return run_device(args, device, solution_id, stop_event, None, lease=lease)
+                try:
+                    return run_device(args, device, solution_id, stop_event, None, lease=lease)
+                except Cancelled:
+                    # Restoring the window can be cancelled before the monitor starts.
+                    emit_event("run", "任务已由用户停止", state="stopped")
+                    return 130
             with closing(Journal(folder, plan, address)) as journal:
                 journal.recover_interrupted()
                 run = RoutineRunner(plan, journal, stopped)
@@ -633,7 +640,7 @@ def run_windows_daily(args: argparse.Namespace, plan: Plan, folder: Path, stop_e
                                 raise Blocked("高清版截图与已确认的窗口尺寸不一致，未操作游戏。")
                             run.event("window_state", "已连接高清版游戏窗口", state="connected",
                                       hwnd=window.hwnd, pid=window.pid)
-                            mouse = GameMouse(window, controller, stopped)
+                            mouse = GameMouse(window, controller, lambda owner=lease: owner.revoked or stopped())
                             lease.pointer_guard = mouse.check
                             restarting = windows_ready.prepare_game(
                                 PROJECT_ROOT, window, controller, stopped, status, args.windows_restart and attempt == 0,
@@ -767,10 +774,13 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
     if window is not None:
         for_input = args.execute and args.task != "tracker"
         def stopped() -> bool:
-            return stop_event.is_set() or (args.stop_file is not None and args.stop_file.is_file())
+            return ((lease is not None and lease.revoked) or stop_event.is_set()
+                    or (args.stop_file is not None and args.stop_file.is_file()))
 
         if args.execute and args.task == "daily":
             windows_ready.check_no_login(window)
+        if for_input and prepared is not None and lease and lease.pointer_guard:
+            lease.pointer_guard()
         if for_input and prepared is None and input_allowed(window):
             restore_game(window, stopped)
         controller = prepared if prepared is not None else connect_windows(
@@ -865,15 +875,14 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
     done_event = threading.Event()
     submission_lock = threading.Lock()
     assert lease is not None
+    task = None
     monitor = start_stop_monitor(tasker, args.stop_file, done_event, stop_event, submission_lock, lease)
     try:
         input_size = None
         if window is not None and args.task != "tracker":
-            try:
-                input_size = verify_input_area(window, controller, stop_event.is_set)
-            except Cancelled:
-                emit_event("run", "任务已由用户停止", state="stopped")
-                return 130
+            if lease.pointer_guard:
+                lease.pointer_guard()
+            input_size = verify_input_area(window, controller, stop_event.is_set)
         print(f"即将执行: {args.task} / {display_target}")
         emit_event("run", f"即将执行：{args.task} / {display_target}", state="starting")
         # Do not let a stop be consumed before submission and then start a new
@@ -884,17 +893,29 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
                 emit_event("run", "任务已由用户停止", state="stopped")
                 return 130
             if window is not None:
-                check_window(window)
                 if args.task == "daily":
                     windows_ready.check_no_login(window)
                 if lease.pointer_guard:
                     lease.pointer_guard()
+                check_window(window)
+                if stop_event.is_set() or (args.stop_file is not None and args.stop_file.is_file()):
+                    raise Cancelled()
             task = tasker.post_task(entry, override)
             if task.job_id == MaaInvalidId.value:
                 # Submission was rejected. There is no task to poll or stop.
                 lease.revoke()
                 raise RuntimeError("Maa 任务提交失败，未返回有效任务编号，请检查设备连接和日志。")
         completed = wait_task_interruptibly(tasker, task, 0.1, stop_event, window, lease, input_size)
+    except Cancelled:
+        # The foreground guard can observe the same stop file as the monitor.
+        with submission_lock:
+            done_event.set()
+            stop_needed = task is not None and not lease.revoked
+            lease.revoke()
+            stop_event.set()
+        if stop_needed:
+            request_task_stop(tasker, "收到停止请求，正在停止 Maa 任务", STOP_WAIT_TIMEOUT_SECONDS)
+        completed = False
     except KeyboardInterrupt:
         # Ctrl+C can also arrive in post_task, before the polling loop starts.
         lease.revoke()
@@ -922,6 +943,7 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
     if not completed or stop_event.is_set():
         emit_event("run", "任务已取消", state="stopped")
         return 130
+    assert task is not None
     if not task.succeeded:
         if run:
             return 1

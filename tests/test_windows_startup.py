@@ -37,12 +37,14 @@ def running() -> bool:
 
 class WindowsStartupTests(unittest.TestCase):
     def test_game_mouse_is_independent_of_login_and_launcher(self):
-        with patch.object(hd, "check_window"), patch.object(hd, "connect_windows") as connect:
+        with (patch.object(hd, "check_window"), patch.object(hd, "connect_windows") as connect,
+              patch.object(ready, "restore_game") as restore):
             ready.connect_for_start(GAME, running, for_input=True)
             connect.assert_called_once_with(GAME, mouse=hd.Input.Seize)
             connect.reset_mock()
             ready.connect_for_start(GAME, running)
             connect.assert_called_once_with(GAME, mouse=hd.Input.PostMessage)
+            restore.assert_called_once_with(GAME, running)
 
     def test_restore_only_the_selected_game_once_before_input(self):
         with (patch.object(hd.ctypes, "windll", create=True) as win, patch.object(foreground, "pause"),
@@ -74,6 +76,8 @@ class WindowsStartupTests(unittest.TestCase):
               patch.object(foreground, "unobstructed", return_value=False) as visible,
               patch.object(ready, "scene_reader", return_value=Mock(return_value=ready.boot_scene(TITLE))),
               patch.object(ready, "verify_input_area"), patch.object(ready, "pause")):
+            win.user32.IsIconic.return_value = False
+            win.user32.GetWindowLongW.return_value = 0
             win.user32.GetForegroundWindow.return_value = LAUNCHER.hwnd
             with self.assertRaisesRegex(Blocked, "未取得前台"):
                 mouse.focus()
@@ -90,7 +94,8 @@ class WindowsStartupTests(unittest.TestCase):
                 controller.post_swipe.assert_not_called()
                 self.assertTrue(backend.tap(50, 50))
                 win.user32.GetForegroundWindow.return_value = LAUNCHER.hwnd
-                with self.assertRaisesRegex(InputBlocked, "失去前台"):
+                focus.reset_mock()
+                with self.assertRaisesRegex(InputBlocked, "未取得前台"):
                     backend.tap(100, 200)
                 controller.post_click.assert_called_once_with(50, 50)
                 focus.assert_called_once_with(GAME)

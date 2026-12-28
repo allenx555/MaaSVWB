@@ -111,6 +111,8 @@ class MaaBackend:
         return self.probe(pipeline_node, frame) is True
 
     def capture_frame(self):
+        # Restore an input-enabled HD window before FramePool sees a minimized client.
+        check_pointer()
         capture = self.controller.post_screencap()
         capture.wait()
         if not capture.succeeded:

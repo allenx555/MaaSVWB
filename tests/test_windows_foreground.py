@@ -1,0 +1,230 @@
+"""Exercise the HD Runner and its nested input guard without touching the desktop."""
+from __future__ import annotations
+
+import ctypes
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import sys
+import tempfile
+import threading
+import unittest
+from unittest.mock import Mock, PropertyMock, patch
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import run_android as runner  # noqa: E402
+from routine.device import DeviceLease, InputBlocked, NotSubmitted  # noqa: E402
+from runtime import windows_foreground as fg, windows_hd as hd, windows_ready as ready  # noqa: E402
+from runtime.backend import MaaBackend  # noqa: E402
+
+
+class WindowsForegroundTests(unittest.TestCase):
+    def setUp(self):
+        self.game = hd.GameWindow(123, 456)
+        self.lease = DeviceLease(self.game.address)
+        self.user = self.enterContext(patch.object(ctypes, "windll", create=True)).user32
+        self.user.GetForegroundWindow.return_value = 789
+        self.user.IsIconic.return_value = False
+        self.user.GetWindowLongW.return_value = 0
+        self.user.SetForegroundWindow.side_effect = self.activate
+        self.enterContext(patch.object(hd, "_owner", return_value=self.game.pid))
+        self.choose = self.enterContext(patch.object(hd, "choose_window", return_value=self.game))
+        self.allowed = self.enterContext(patch.object(hd, "input_allowed", return_value=True))
+        self.login = self.enterContext(patch.object(hd, "login_window", return_value=None))
+        self.enterContext(patch.object(fg, "focus_window"))
+        self.enterContext(patch.object(fg, "pause", side_effect=lambda _, stopped: fg.check_stop(stopped)))
+        self.enterContext(patch.object(fg, "check_client_size"))
+        self.visible = self.enterContext(patch.object(fg, "unobstructed", return_value=True))
+        frame = np.full((720, 1280, 3), 60, dtype=np.uint8)
+        frame[360:] = 180
+        self.controller = Mock(cached_image=frame, resolution=(1920, 1080))
+        self.capture = self.controller.post_screencap.return_value.wait.return_value
+        self.capture.get.return_value = frame.copy()
+        self.mouse = fg.GameMouse(self.game, self.controller, lambda: self.lease.revoked)
+        self.lease.pointer_guard = self.mouse.check
+        context = Mock()
+        context.tasker.controller = self.controller
+        context.tasker.stopping = False
+        self.backend = MaaBackend(context, Mock())
+
+    def activate(self, hwnd):
+        self.assertEqual(hwnd.value, self.game.hwnd)
+        self.user.GetForegroundWindow.return_value = hwnd.value
+
+    def test_poll_restores_before_minimized_check_and_action_revalidates_once(self):
+        def restore(hwnd, command):
+            self.assertEqual((hwnd.value, command), (self.game.hwnd, 9))
+            self.user.IsIconic.return_value = False
+
+        self.user.IsIconic.return_value = True
+        self.user.ShowWindowAsync.side_effect = restore
+        task = Mock()
+        type(task).done = PropertyMock(side_effect=[False, True])
+        with patch.object(runner, "check_client_size"):
+            self.assertTrue(runner.wait_task_interruptibly(Mock(), task, 0, window=self.game,
+                                                          lease=self.lease, input_size=self.controller.resolution))
+        self.controller.post_screencap.assert_not_called()
+        self.user.ShowWindowAsync.assert_called_once()
+        with self.lease.borrow():
+            self.assertTrue(self.backend.tap(100, 200))
+            self.assertTrue(self.backend.swipe(40, 40, 120, 40, 100))
+        self.controller.post_screencap.assert_called_once()
+        self.controller.post_click.assert_called_once_with(100, 200)
+        self.controller.post_swipe.assert_called_once_with(40, 40, 120, 40, 100)
+        self.user.SetForegroundWindow.assert_called_once()
+
+    def test_rejected_activation_temporarily_raises_the_game_and_retries(self):
+        def retry(hwnd):
+            if self.user.SetForegroundWindow.call_count == 2:
+                self.activate(hwnd)
+
+        self.user.SetForegroundWindow.side_effect = retry
+        with self.lease.borrow():
+            self.assertTrue(self.backend.tap(100, 200))
+        changes = self.user.SetWindowPos.call_args_list
+        self.assertEqual([c.args[1].value for c in changes if c.args[1]],
+                         [ctypes.c_void_p(-1).value, ctypes.c_void_p(-2).value])
+        self.assertTrue(all(c.args[0].value == self.game.hwnd for c in changes))
+        self.controller.post_click.assert_called_once()
+
+    def test_poll_and_nested_input_share_one_recovery(self):
+        activating, tapping = threading.Event(), threading.Event()
+
+        def activate(hwnd):
+            activating.set()
+            self.assertTrue(tapping.wait(2))
+            self.activate(hwnd)
+
+        def tap():
+            with self.lease.borrow():
+                tapping.set()
+                return self.backend.tap(100, 200)
+
+        self.user.SetForegroundWindow.side_effect = activate
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            poll = pool.submit(self.mouse.check)
+            self.assertTrue(activating.wait(2))
+            action = pool.submit(tap)
+            poll.result(timeout=3)
+            self.assertTrue(action.result(timeout=3))
+        self.user.SetForegroundWindow.assert_called_once()
+        self.controller.post_screencap.assert_called_once()
+        self.controller.post_click.assert_called_once_with(100, 200)
+
+    def test_obstruction_requires_new_frame_and_final_hit_test(self):
+        self.user.GetForegroundWindow.return_value = self.game.hwnd
+        self.visible.side_effect = [False, True, False]
+        with self.lease.borrow(), self.assertRaisesRegex(InputBlocked, "遮挡"):
+            self.backend.tap(640, 360)
+        self.controller.post_screencap.assert_called_once()
+        self.controller.post_click.assert_not_called()
+
+    def test_interrupted_raise_is_undone_and_existing_pin_is_preserved(self):
+        hwnd = ctypes.c_void_p(self.game.hwnd)
+        self.user.SetWindowPos.side_effect = [KeyboardInterrupt, True]
+        with self.assertRaises(KeyboardInterrupt):
+            fg._raise_window(hwnd)
+        self.assertEqual(self.user.SetWindowPos.call_args.args[1].value, ctypes.c_void_p(-2).value)
+        self.user.SetWindowPos.reset_mock(side_effect=True)
+        self.user.GetWindowLongW.return_value = 0x0008
+        fg._raise_window(hwnd)
+        self.user.SetWindowPos.assert_called_once()
+        self.assertIsNone(self.user.SetWindowPos.call_args.args[1])
+
+    def test_changed_drag_endpoint_is_blocked_even_when_page_is_unchanged(self):
+        self.capture.get.return_value[80:120, 380:420] = 255
+        with self.lease.borrow(), self.assertRaisesRegex(InputBlocked, "画面"):
+            self.backend.swipe(100, 100, 400, 100, 200)
+        self.controller.post_swipe.assert_not_called()
+
+    def test_failed_capture_or_changed_page_never_reuses_an_old_click(self):
+        for issue in ("capture", "page", "size"):
+            with self.subTest(issue=issue), self.lease.borrow(), self.assertRaises(InputBlocked):
+                self.capture.succeeded = issue != "capture"
+                self.capture.get.return_value = (255 - self.controller.cached_image if issue == "page"
+                                                 else self.controller.cached_image)
+                if issue == "size":
+                    self.controller.resolution = (1280, 720)
+                self.backend.tap(640, 350)
+        self.controller.post_click.assert_not_called()
+
+    def test_no_activation_for_replaced_window_revoked_permission_or_login(self):
+        for issue in ("window", "permission", "login"):
+            with self.subTest(issue=issue), self.lease.borrow(), self.assertRaises(InputBlocked):
+                self.choose.return_value = hd.GameWindow(123, 999) if issue == "window" else self.game
+                self.allowed.return_value = issue != "permission"
+                self.login.return_value = hd.GameWindow(222, 456) if issue == "login" else None
+                self.backend.tap(640, 360)
+        self.user.SetForegroundWindow.assert_not_called()
+        self.user.SetWindowPos.assert_not_called()
+        self.controller.post_click.assert_not_called()
+
+    def test_stop_during_restore_prevents_new_input(self):
+        self.user.IsIconic.return_value = True
+        self.user.ShowWindowAsync.side_effect = lambda *_: self.lease.revoke()
+        with self.lease.borrow(), self.assertRaises(NotSubmitted):
+            self.backend.tap(640, 360)
+        self.user.SetForegroundWindow.assert_not_called()
+        self.controller.post_click.assert_not_called()
+
+    def test_stop_during_recovery_at_submission_or_poll_stops_only_a_live_task(self):
+        for phase in ("startup", "submission", "poll"):
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as folder:
+                marker = Path(folder) / "stop"
+                tasker = Mock()
+                task = tasker.post_task.return_value
+                type(task).done = PropertyMock(side_effect=[False, True])
+                self.user.GetForegroundWindow.return_value = 789 if phase == "startup" else self.game.hwnd
+                self.user.SetForegroundWindow.side_effect = lambda *_: marker.touch()
+
+                def switch(*_args, **fields):
+                    if (phase == "submission" and fields.get("state") == "starting") or phase == "poll":
+                        self.user.GetForegroundWindow.return_value = 789
+                    return task
+
+                if phase == "poll":
+                    tasker.post_task.side_effect = switch
+                with (patch.object(sys, "argv", ["run", "--platform", "windows", "--execute", "--stop-file", str(marker)]),
+                      patch.object(runner, "configure_utf8_stdio"), patch.object(runner.Toolkit, "init_option"),
+                      patch.object(runner.windows_launcher, "prepare_dpi"),
+                      patch.object(runner, "data_directory", return_value=Path(folder)),
+                      patch.object(runner, "choose_window", return_value=self.game),
+                      patch.object(runner, "connect_windows", return_value=self.controller),
+                      patch.object(runner, "input_allowed", return_value=True),
+                      patch.object(runner, "save_screenshot", return_value=(1280, 720)),
+                      patch.object(runner, "verify_input_area", return_value=self.controller.resolution),
+                      patch.object(runner, "create_tasker", return_value=tasker),
+                      patch.object(runner, "emit_event", side_effect=switch if phase == "submission" else None),
+                      patch.object(runner, "request_task_stop", return_value=True) as stop):
+                    self.assertEqual(runner.main(), 130)
+                self.assertEqual(tasker.post_task.call_count, int(phase == "poll"))
+                self.assertEqual(stop.call_count, int(phase == "poll"))
+        self.controller.post_click.assert_not_called()
+
+    def test_read_only_capture_does_not_activate_but_nested_capture_does(self):
+        self.backend.capture_frame()
+        self.user.SetForegroundWindow.assert_not_called()
+        with self.lease.borrow():
+            self.backend.capture_frame()
+        self.user.SetForegroundWindow.assert_called_once()
+
+    def test_switch_after_second_title_frame_discards_stale_button(self):
+        self.user.GetForegroundWindow.return_value = self.game.hwnd
+        title = ready.Scene(ready.TITLE, (640, 640))
+        home = ready.Scene(ready.READY, page="home")
+        frames = iter([title, title, home, home])
+
+        def read():
+            frame = next(frames)
+            if read_scene.call_count == 2:
+                self.user.GetForegroundWindow.return_value = 789
+            return frame
+
+        read_scene = Mock(side_effect=read)
+        with (patch.object(ready, "scene_reader", return_value=read_scene),
+              patch.object(ready, "pause"), patch.object(ready, "verify_input_area")):
+            self.assertFalse(ready.prepare_game(Path(), self.game, self.controller, lambda: False,
+                                                Mock(), False, mouse=self.mouse))
+        self.user.SetForegroundWindow.assert_called_once()
+        self.controller.post_click.assert_not_called()
