@@ -15,6 +15,10 @@ class Blocked(Exception):
     """There is no verified safe next action."""
 
 
+class ItemBlocked(Blocked):
+    """The current task cannot proceed, but a fresh navigation check is safe."""
+
+
 class Transient(Blocked):
     """A temporary availability problem, never an ambiguous game action."""
 

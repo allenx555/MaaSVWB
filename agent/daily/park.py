@@ -2,14 +2,14 @@
 from __future__ import annotations
 
 from daily.observation import Screen
-from routine.device import Blocked
+from routine.device import Blocked, ItemBlocked
 from routine.runner import Outcome
 from runtime.navigation import Navigator
 
 
 def _tasks(nav: Navigator, page: Screen) -> Screen:
     if page.page not in {"park_lobby", "park"}:
-        raise Blocked("未确认乐园任务入口")
+        raise ItemBlocked("未确认乐园任务入口")
     nav.input(page, "park_tasks", page.button)
     return nav.observe({"park_tasks"})
 
@@ -28,7 +28,7 @@ def visit(nav: Navigator, tasks: Screen) -> Screen:
     page = nav.observe({"park_lobby", "park"}, extra_reads=8)
     if page.page == "park_lobby":
         if page.status != "ready":
-            raise Blocked("未确认乐园广场入口")
+            raise ItemBlocked("未确认乐园广场入口")
         nav.input(page, "enter_plaza", nav.reader.points["enter_plaza"])
         # Joining a plaza loads a 3D scene and may take longer than a normal tab switch.
         page = nav.observe({"park"}, extra_reads=14)

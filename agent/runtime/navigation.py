@@ -15,7 +15,7 @@ from daily.observation import COMPUTER_LABELS, Point, Reader, Screen, Word
 from daily.visual import visual_cues
 from routine import digest
 from routine.config import Plan
-from routine.device import Blocked, Cancelled, InputBlocked, NotSubmitted, Transient
+from routine.device import Blocked, Cancelled, InputBlocked, ItemBlocked, NotSubmitted, Transient
 from routine.journal import Journal
 from runtime.backend import MaaBackend
 
@@ -314,7 +314,7 @@ class Navigator:
                 self.starting = False
                 return current
             previous = current
-        raise Blocked("未能连续确认目标页面，请检查登录、遮罩及分辨率")
+        raise ItemBlocked("未能连续确认目标页面，请检查登录、遮罩及分辨率")
 
     def _check_screen(self, screen: Screen) -> None:
         self.check()
@@ -325,8 +325,10 @@ class Navigator:
               operation: str | None = None, *, evidence: dict | None = None,
               before_start: Callable[[], str] | None = None) -> None:
         self._check_screen(screen)
-        if not point or screen.frame != self.last_frame:
-            raise Blocked("缺少有效的新画面或唯一按钮")
+        if screen.frame != self.last_frame:
+            raise Blocked("缺少有效的新画面")
+        if not point:
+            raise ItemBlocked("未确认唯一按钮，未点击")
         self.last_frame = 0
         self.io.validate(action, point)
         if operation or before_start:
@@ -419,7 +421,7 @@ class Navigator:
             else:
                 step = "home"
             if (current.page, step) not in self.ROUTES:
-                raise Blocked("当前页面没有已校准的导航路径")
+                raise ItemBlocked("当前页面没有已校准的导航路径")
             self.input(current, step, self.reader.points[step])
             current = self.observe({step}, extra_reads=8 if step == "park_lobby" else 0)
-        raise Blocked("超过导航步数上限")
+        raise ItemBlocked("超过导航步数上限")

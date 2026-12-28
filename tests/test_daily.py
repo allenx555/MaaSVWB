@@ -21,13 +21,14 @@ from daily.planner import candidates, choose_refresh, forced_random
 from daily.tasks import DailyTasks, HANDLERS, execute_daily
 from routine.config import Catalog
 from routine import digest
-from routine.device import Blocked, device_lock
+from routine.device import Blocked, Transient, device_lock
 from routine.journal import Journal
 from routine.runner import RoutineRunner
 from runtime.battle_runner import BattleOutcome
 from runtime.game_display import locate_display
 from runtime.navigation import LiveScreen, Navigator, Replay
 from runtime.solo import enter_dungeon
+from solution_engine.models import SolutionError
 import run_android
 
 SAMPLE = ROOT / "tests" / "fixtures" / "daily_scan.json"
@@ -627,15 +628,88 @@ class DailyTests(DailyReplayCase):
             self.assertNotIn("park_key", io.actions)
             self.assertEqual(run.results["park_key"].reason, "park_unconfirmed")
 
+    def test_dungeon_page_timeout_continues_from_verified_home_without_losing_failure(self):
+        route = dungeon_route()[:3]
+        done = [word(x, 325, "完成") for x in (470, 780, 1088)]
+        for needs_home in (False, True):
+            with self.subTest(needs_home=needs_home):
+                # Opening the dungeon either returned home or left the computer menu visible.
+                recovery = [dict(route[-1], expect="home")] if needs_home else []
+                run, io = self.play("dungeon_once,scan_missions", [
+                    *route, *recovery, step("home", "missions"), step("missions", "home", done), step("home")
+                ], code=3)
+                failed = run.results["dungeon_once"]
+                self.assertEqual(failed.state, "blocked")
+                self.assertIn("未能连续确认目标页面", failed.message)
+                self.assertIn(failed.message, run.reason)
+                self.assertEqual(run.results["scan_missions"].state, "succeeded")
+                self.assertEqual(io.actions, ["solo", "computer", "dungeon"]
+                                 + (["home"] if needs_home else []) + ["missions", "home"])
+
+    def test_dungeon_step_failure_continues_after_return_without_reporting_success(self):
+        done = [word(x, 325, "完成") for x in (470, 780, 1088)]
+        with patch("daily.tasks.play_one", side_effect=SolutionError("地城准备失败")) as play:
+            run, io = self.play("dungeon_once,scan_missions", [
+                step("shop", "home"), step("home", "missions"), step("missions", "home", done), step("home")
+            ], code=1)
+        play.assert_called_once()
+        self.assertEqual(run.results["dungeon_once"].state, "failed")
+        self.assertEqual(run.reason, "地城准备失败")
+        self.assertEqual(run.results["scan_missions"].state, "succeeded")
+        self.assertEqual(io.actions, ["home", "missions", "home"])
+
+    def test_disconnect_after_failed_item_does_not_retry_the_queue(self):
+        with (patch("daily.tasks.play_one", side_effect=SolutionError("地城准备失败")) as play,
+              patch.object(DailyTasks, "_observe_missions", side_effect=Transient("截图中断"))):
+            run, io = self.play("dungeon_once,scan_missions,daily_free_pack", [step("home")], code=3)
+        play.assert_called_once()
+        self.assertFalse(run.retryable)
+        self.assertEqual(run.results["dungeon_once"].state, "failed")
+        self.assertEqual(run.results["scan_missions"].state, "blocked")
+        self.assertEqual(run.results["daily_free_pack"].state, "skipped")
+        self.assertEqual(io.actions, [])
+
+    def test_battle_step_failure_cannot_continue_with_a_pending_match_or_stop(self):
+        def fail(nav, mode, before_start, **kwargs):
+            before_start()
+            self.stop = stopping
+            raise SolutionError("战斗中断")
+
+        for stopping, code in ((False, 1), (True, 130)):
+            with self.subTest(stopping=stopping), patch("daily.tasks.play_one", fail):
+                account = "000000000002" if stopping else "000000000001"
+                run, io = self.play("dungeon_once,scan_missions", [step("home", "missions", account=account)], code=code)
+                self.assertEqual(run.results["dungeon_once"].state, "cancelled" if stopping else "failed")
+                self.assertEqual(run.results["scan_missions"].state, "skipped")
+                self.assertEqual(io.actions, [])
+
+    def test_dungeon_failure_cannot_continue_from_unknown_page_or_changed_account(self):
+        for page in (step("home", lit=False), step("home", account="000000000002")):
+            with self.subTest(lit=page["nav_lit"]):
+                run, io = self.play("dungeon_once,scan_missions", [*dungeon_route()[:3], page], code=3)
+                self.assertEqual(io.actions, ["solo", "computer", "dungeon"])
+                self.assertEqual(run.results["scan_missions"].state, "skipped")
+
+    def test_pending_pack_prevents_recovery_even_with_a_known_route_home(self):
+        run, io = self.simulate("daily_free_pack,scan_missions", [
+            step("packs", "free_pack", [word(1140, 547, "每日免费1包")]), step("shop", "home")
+        ], code=3)
+        self.assertEqual(io.actions, ["free_pack"])
+        self.assertEqual(run.results["scan_missions"].state, "skipped")
+
     def test_stop_before_next_item_prevents_all_followup_inputs(self):
         def stopped():
             return any(e["event"] == "item_finished" for e in self.events)
-        run, io = self.play("scan_missions,daily_free_pack", [
-            step("home", "missions"), step("missions", extra=[word(x, 325, "完成") for x in [470, 780, 1088]])
-        ], stop=stopped, code=130)
-        self.assertEqual(io.actions, ["missions"])
-        self.assertEqual(run.results["daily_free_pack"].state, "skipped")
-        self.assertEqual(sum(e["event"] == "run_finished" for e in self.events), 1)
+        done = [word(x, 325, "完成") for x in (470, 780, 1088)]
+        for first, steps, actions in (
+                ("scan_missions", [step("home", "missions"), step("missions", extra=done)], ["missions"]),
+                ("dungeon_once", [*dungeon_route()[:3], step("home", "shop")], ["solo", "computer", "dungeon"])):
+            with self.subTest(first=first):
+                self.events.clear()
+                run, io = self.play(f"{first},daily_free_pack", steps, stop=stopped, code=130)
+                self.assertEqual(io.actions, actions)
+                self.assertEqual(run.results["daily_free_pack"].state, "skipped")
+                self.assertEqual(sum(e["event"] == "run_finished" for e in self.events), 1)
 
     def test_live_uncalibrated_actions_cannot_click_or_reserve(self):
         plan = self.catalog.resolve("quick")

@@ -11,7 +11,7 @@ from battle_engine.objectives import BattleGoals
 from battle_engine.repository import BattleProfileRepository, CardCatalogRepository
 from daily.screen import Point, Word
 from pipeline_nodes import DUNGEON_RETURN
-from routine.device import Blocked
+from routine.device import Blocked, ItemBlocked
 from runtime.backend import MaaBackend
 from runtime.battle_runner import (
     BattleOutcome, BattleRunner, DUNGEON_SETTLEMENT, recognize_outcome,
@@ -35,13 +35,13 @@ DUNGEON_SUPPLEMENTS = frozenset({
 def enter_dungeon(nav: Navigator, before_start: Callable[[], str]) -> None:
     menu = nav.goto("solo")
     if menu.status != "computer":
-        raise Blocked("没有确认电脑对战入口")
+        raise ItemBlocked("没有确认电脑对战入口")
     nav.input(menu, "computer", menu.button)
     computer = nav.observe({"computer"})
     nav.input(computer, "dungeon", computer.button)
     dungeon = nav.observe({"dungeon"})
     if dungeon.status != "ready":
-        raise Blocked("地城第一层关卡不可用")
+        raise ItemBlocked("地城第一层关卡不可用")
     nav.input(dungeon, "dungeon_first", dungeon.button)
     stage = nav.observe({"stage"})
     nav.input(stage, "challenge_stage", stage.button)
@@ -50,7 +50,7 @@ def enter_dungeon(nav: Navigator, before_start: Callable[[], str]) -> None:
         nav.input(deck, "select_deck", deck.button)
         deck = nav.observe({"deck_confirm"})
     if not deck.button:
-        raise Blocked("没有确认地城开局按钮")
+        raise ItemBlocked("没有确认地城开局按钮")
     nav.input(deck, "play_dungeon", deck.button, before_start=before_start)
 
 
@@ -98,7 +98,7 @@ def play_one(nav: Navigator, mode: str, before_start: Callable[[], str], *,
              goals: BattleGoals = BattleGoals()) -> BattleOutcome:
     nav.check()
     if mode not in available_modes(nav):
-        raise Blocked("单人玩法尚未校准")
+        raise ItemBlocked("单人玩法尚未校准")
     root = resolve_project_root()
 
     def enter() -> None:

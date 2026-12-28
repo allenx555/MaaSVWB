@@ -56,13 +56,14 @@ class RoutineRunner:
                    reason=outcome.reason, frame=outcome.frame)
 
     def execute(self, handlers: dict[str, Callable[[], Outcome]], check: Callable[[], None],
-                finish: Callable[[], None]) -> bool:
+                finish: Callable[[], None], *, recover: Callable[[], bool] | None = None) -> bool:
         if self._executing or self.finished:
             return False
         self._executing = True
         active = ""
+        failure: Outcome | None = None
         try:
-            for name in self.plan.tasks:
+            for index, name in enumerate(self.plan.tasks):
                 check()
                 # A completed action can also satisfy a later item in this queue.
                 if name in self.results and self.results[name].state == "succeeded":
@@ -73,15 +74,26 @@ class RoutineRunner:
                 result = handlers[name]()
                 self.record(name, result)
                 active = ""
-                if result.state not in ("succeeded", "partial"):
-                    self.state, self.reason = result.state, result.message
-                    return False
+                if result.state in ("succeeded", "partial"):
+                    continue
+                failure = failure or result
+                if (recover is not None and result.state in ("failed", "blocked")
+                        and any(key not in self.results for key in self.plan.tasks[index + 1:])):
+                    check()
+                    if recover():
+                        continue
+                self.state, self.reason = result.state, result.message
+                return False
             check()
             finish()
             check()
-            self.state = "partial" if any(r.state == "partial" for r in self.results.values()) else "succeeded"
+            if failure:
+                self.state, self.reason = failure.state, failure.message
+            else:
+                self.state = "partial" if any(r.state == "partial" for r in self.results.values()) else "succeeded"
         except (Blocked, Cancelled) as error:
-            self.retryable = isinstance(error, Transient)
+            # A later disconnect must not retry an earlier failed task.
+            self.retryable = isinstance(error, Transient) and failure is None
             self.state = "cancelled" if isinstance(error, Cancelled) else "blocked"
             self.reason = str(error) or LABELS[self.state]
         except Exception:

@@ -14,9 +14,10 @@ from daily.park_activities import run_activity
 from daily.rewards import collect_reward, verify_reward
 from runtime.battle_runner import BattleOutcome
 from runtime.solo import available_modes, play_one
-from routine.device import Blocked
+from routine.device import Blocked, ItemBlocked
 from routine.runner import Outcome, RoutineRunner
 from runtime.navigation import Navigator
+from solution_engine.models import SolutionError
 
 
 class DailyTasks:
@@ -57,7 +58,7 @@ class DailyTasks:
                 self.nav.input(screen, "visit_pack", screen.button)
                 offer = self.nav.observe({"packs"})
                 if offer.status != "login_pack":
-                    raise Blocked("登录提示与卡包页不一致，未开包")
+                    raise ItemBlocked("登录提示与卡包页不一致，未开包")
                 return Outcome("succeeded", "已核对登录奖励是今日免费包", "login_pack_link", offer.frame)
             if screen.status == "available":
                 if not self.nav.io.supports("login"):
@@ -315,6 +316,16 @@ class DailyTasks:
         if self.run.plan.finish == "home":
             self.nav.goto("home")
 
+    def recover_item(self) -> bool:
+        # Never start another task while an action or match still needs a receipt.
+        if (not self.journal.account or self.journal.pending_match()
+                or "pending" in self.journal.operations().values()):
+            return False
+        self.run.event("window_state", "当前任务未完成，正在核对账号并返回主页")
+        self.nav.goto("home")
+        self.run.event("window_state", "已确认返回主页，继续下一项")
+        return True
+
 
 HANDLERS = {
     "login_rewards": DailyTasks.login_rewards,
@@ -336,7 +347,14 @@ def execute_daily(run: RoutineRunner, nav: Navigator) -> bool:
     def dispatch(method) -> Outcome:
         if not run.results:
             tasks.recover_receipt()
-        return method(tasks)
+        try:
+            return method(tasks)
+        except ItemBlocked as error:
+            return Outcome("blocked", str(error), "item_blocked")
+        except SolutionError as error:
+            # Battle steps can also raise SolutionError when Maa requests a stop.
+            nav.check()
+            return Outcome("failed", str(error), "item_failed")
 
     handlers = {key: partial(dispatch, method) for key, method in HANDLERS.items()}
-    return run.execute(handlers, nav.check, tasks.finish)
+    return run.execute(handlers, nav.check, tasks.finish, recover=tasks.recover_item)
