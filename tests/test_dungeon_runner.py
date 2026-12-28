@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -12,7 +13,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "agent"))
 
 from pipeline_nodes import (  # noqa: E402
-    DUNGEON_BLOCKED, DUNGEON_CHALLENGE, DUNGEON_DECK_CONFIRM, DUNGEON_FIRST,
+    BATTLE_INTERRUPTION, DUNGEON_BLOCKED, DUNGEON_CHALLENGE, DUNGEON_DECK_CONFIRM, DUNGEON_FIRST,
     DUNGEON_LIST, DUNGEON_REPLAY, DUNGEON_RETURN,
 )
 from runtime.battle_runner import BattleOutcome  # noqa: E402
@@ -93,6 +94,22 @@ class DungeonRunnerTests(unittest.TestCase):
         parts = pipeline[DUNGEON_LIST]["all_of"]
         self.assertIn("识别_地城标题", parts)
         self.assertIn("识别_地城单人模式", parts)
+
+    def test_dungeon_period_label_is_not_a_maintenance_warning(self) -> None:
+        pipeline = json.loads((PROJECT_ROOT / "assets/resource/pipeline/battle.json").read_text(encoding="utf-8"))
+        patterns = pipeline[BATTLE_INTERRUPTION]["expected"]
+        for text, blocked in (
+            ("开放期间 第12弹维护前", False),
+            ("开放期间第12弹维护前", False),
+            ("開放期間 第13彈維護前", False),
+            ("维护", True),
+            ("系統維護中", True),
+            ("维护前请退出游戏", True),
+            ("开放期间第12弹维护前 系统维护中", True),
+            ("开放期间第12弹维护前\n网络连接失败", True),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(any(re.search(pattern, text) for pattern in patterns), blocked)
 
     def test_failed_conflict_recognition_cannot_authorize_challenge(self):
         self.backend.capture_frame.side_effect = ["selected", "deck", "battle"]
