@@ -241,6 +241,36 @@
         <StackPanel Spacing="12">
           <TextBlock Classes="sectionTitle" Text="更新" />
           <views:UpdatesView DataContext="{Binding Maintenance}" />
+          <Border Classes="panel" DataContext="{Binding Tracker}">
+            <StackPanel Spacing="10">
+              <TextBlock Classes="panelTitle" Text="记牌器资源" />
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
+                <StackPanel Spacing="3">
+                  <TextBlock Classes="caption" Text="卡牌索引" />
+                  <TextBlock Text="{Binding CardSnapshot}" TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="3">
+                  <TextBlock Classes="caption" Text="卡图版本" />
+                  <TextBlock Text="{Binding ResourceInfo}" TextWrapping="Wrap" />
+                </StackPanel>
+              </Grid>
+              <Border Height="1" Background="{DynamicResource SvDividerBrush}" />
+              <WrapPanel>
+                <CheckBox Content="启动时检查卡牌资源" Margin="0,0,18,0"
+                          IsChecked="{Binding CheckCardUpdates, Mode=TwoWay}" />
+                <CheckBox Content="自动下载并安装" IsEnabled="{Binding CheckCardUpdates}"
+                          IsChecked="{Binding AutoDownloadCards, Mode=TwoWay}" />
+              </WrapPanel>
+              <TextBlock Classes="hint" Text="从 GitHub 更新索引和卡图。对局中的更新会在监听结束后生效。" TextWrapping="Wrap" />
+              <WrapPanel IsEnabled="{Binding !ResourceBusy}">
+                <Button Classes="primary compact" Content="检查资源更新" Margin="0,0,9,4" Command="{Binding CheckResources}" />
+                <Button Classes="secondary compact" Content="下载并安装" Margin="0,0,9,4" IsVisible="{Binding HasResourceUpdate}"
+                        Command="{Binding DownloadResources}" />
+                <Button Classes="secondary compact" Content="导入资源包" Margin="0,0,0,4" Click="ImportCardResources" />
+              </WrapPanel>
+              <TextBlock Text="{Binding ResourceStatus}" TextWrapping="Wrap" FontSize="13" />
+            </StackPanel>
+          </Border>
         </StackPanel>
       </TabItem>
       <TabItem Header="调试">

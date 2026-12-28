@@ -38,54 +38,59 @@ public sealed class TrackerCardArt : Border
         _image.Source = null;
         _fallback.IsVisible = true;
         if (!IsLoaded || DataContext is not TrackerRow row || !row.ShowArt ||
-            string.IsNullOrWhiteSpace(row.ArtDirectory) || !Path.IsPathFullyQualified(row.ArtDirectory) ||
-            row.ArtDirectory.StartsWith(@"\\") || row.ArtDirectory.StartsWith("//") ||
             string.IsNullOrEmpty(row.ImageId) || !row.ImageId.All(char.IsAsciiDigit)) return;
 
-        var key = Path.Combine(row.ArtDirectory, row.ImageId);
+        var key = $"{row.ArtRevision}|{row.ArtDirectory}|{row.ImageId}";
         // On the UI thread, share in-flight decodes across both windows. Eviction
         // drops the cache reference only: a displayed bitmap can still be in use.
         if (!Thumbnails.TryGetValue(key, out var thumbnail))
         {
             if (Thumbnails.Count >= 80) Thumbnails.Remove(Thumbnails.Keys.First());
-            Thumbnails[key] = thumbnail = DecodeAsync(row.ArtDirectory, row.ImageId);
+            Thumbnails[key] = thumbnail = DecodeAsync(row);
         }
         var bitmap = await thumbnail;
+        if (bitmap is null && Thumbnails.GetValueOrDefault(key) == thumbnail) Thumbnails.Remove(key);
         if (!ReferenceEquals(DataContext, row) || !IsLoaded || bitmap is null) return;
         _image.Source = bitmap;
         _fallback.IsVisible = false;
     }
 
-    private static async Task<Bitmap?> DecodeAsync(string directory, string id)
+    private static async Task<Bitmap?> DecodeAsync(TrackerRow row)
     {
         await Decoders.WaitAsync();
         try
         {
-            return await Task.Run(() =>
+            return await Task.Run(() => Decode(row));
+        }
+        finally { Decoders.Release(); }
+    }
+
+    private static Bitmap? Decode(TrackerRow row)
+    {
+        var directory = row.ArtDirectory;
+        if (Path.IsPathFullyQualified(directory) && !directory.StartsWith(@"\\") && !directory.StartsWith("//"))
+        {
+            var id = row.ImageId;
+            foreach (var folder in new[] { directory, Path.Combine(directory, "wizard2") })
+            foreach (var name in new[] { $"{id}_{id}.png", $"{id}.png", $"{id}_{id}.webp", $"{id}.webp" })
             {
-                var file = $"{id}_{id}.png";
-                var paths = new[] { Path.Combine(directory, file), Path.Combine(directory, $"{id}.png"),
-                    Path.Combine(directory, "wizard2", file) };
-                var path = paths.FirstOrDefault(File.Exists);
-                if (path is null) return null;
-                using var stream = File.OpenRead(path);
-                // Avalonia.Skia 11.3 can dereference a null codec for corrupt PNGs.
-                try { return Bitmap.DecodeToWidth(stream, 120); }
-                catch (Exception error) when (error is NullReferenceException or InvalidDataException or
-                                              OverflowException or FormatException)
-                {
-                    return null;
-                }
-            });
+                var path = Path.Combine(folder, name);
+                if (File.Exists(path) && TryDecode(() => File.OpenRead(path)) is { } bitmap) return bitmap;
+            }
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or
-                                      ArgumentException or InvalidOperationException or NotSupportedException)
+        return row.PackedArt is { } art ? TryDecode(() => new MemoryStream(art, writable: false)) : null;
+    }
+
+    private static Bitmap? TryDecode(Func<Stream> open)
+    {
+        try
         {
-            return null;
+            using var stream = open();
+            return Bitmap.DecodeToWidth(stream, 120);
         }
-        finally
-        {
-            Decoders.Release();
-        }
+        // Avalonia.Skia 11.3 can dereference a null codec on corrupt input.
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException
+            or InvalidOperationException or NotSupportedException or NullReferenceException or InvalidDataException
+            or OverflowException or FormatException) { return null; }
     }
 }

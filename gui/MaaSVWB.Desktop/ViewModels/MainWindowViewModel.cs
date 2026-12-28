@@ -536,7 +536,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                                    : new RunnerTarget(AdbPath, DeviceSerial);
             var exitCode = await _automation.RunAsync(Runtime, target, request, AppendLog, SaveDraw,
                 onDaily: update => Dispatcher.UIThread.Invoke(() => Daily.Apply(update)),
-                onProbe: summary => probe = summary);
+                onProbe: summary => probe = summary, trackerPack: Tracker.ActivePack);
             if (category == "daily")
             {
                 var stopped = _automation.WasStopped;
@@ -673,6 +673,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         CancelDiscovery();
         Maintenance.Dispose();
         Tracker.End("应用关闭");
+        Tracker.StopResourceUpdates();
         Tracker.SavePreferences();
         _automation.Dispose();
     }

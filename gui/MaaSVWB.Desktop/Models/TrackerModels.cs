@@ -39,7 +39,8 @@ public sealed record SavedDeck(string Name, string Code);
 public sealed record CardOption(string CardId, string Label);
 public sealed record TrackerRecord(string Label, string SessionId, TrackerEvent[] History);
 public sealed record TrackerRow(string CardId, string Name, int? Cost, string ImageId, int Min, int Max,
-    string ArtDirectory, bool ShowArt, ICommand PlusCommand, ICommand MinusCommand)
+    string ArtDirectory, bool ShowArt, ICommand PlusCommand, ICommand MinusCommand,
+    byte[]? PackedArt = null, string ArtRevision = "")
 {
     public bool IsEmpty => Max == 0;
     public double RowOpacity => IsEmpty ? .42 : 1;

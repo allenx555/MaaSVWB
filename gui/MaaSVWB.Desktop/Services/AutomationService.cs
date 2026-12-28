@@ -92,7 +92,8 @@ public sealed class AutomationService : IDisposable
         CancellationToken cancellationToken = default,
         Action<DailyEvent>? onDaily = null,
         Action<GameWindow>? onWindow = null,
-        Action<string>? onProbe = null)
+        Action<string>? onProbe = null,
+        CardResourcePack? trackerPack = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var (projectRoot, pythonPath) = runtime;
@@ -126,6 +127,13 @@ public sealed class AutomationService : IDisposable
         startInfo.Environment["PYTHONIOENCODING"] = "utf-8";
         startInfo.Environment["MAASVWB_ROOT"] = Path.GetFullPath(projectRoot);
         if (tracking) startInfo.Environment["MAASVWB_TRACKER_INPUT"] = "1";
+        startInfo.Environment.Remove("MAASVWB_TRACKER_PACK");
+        startInfo.Environment.Remove("MAASVWB_TRACKER_PACK_SHA256");
+        if (tracking && trackerPack != null)
+        {
+            startInfo.Environment["MAASVWB_TRACKER_PACK"] = trackerPack.Path;
+            startInfo.Environment["MAASVWB_TRACKER_PACK_SHA256"] = trackerPack.Sha256;
+        }
         if (!bundledRunner)
         {
             if (target.WindowsHd)

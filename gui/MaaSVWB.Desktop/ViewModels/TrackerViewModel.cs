@@ -8,8 +8,9 @@ namespace MaaSVWB.Desktop.ViewModels;
 public sealed partial class TrackerViewModel
     : ViewModelBase
 {
-    private readonly TrackerLibrary _library;
+    private TrackerLibrary _library;
     private readonly TrackerStore _store;
+    private readonly string _legacyArtDirectory;
     private readonly Func<TrackerEdit, bool> _send;
     private readonly List<RelayCommand> _actions = [];
     private readonly HashSet<string> _retired = [];
@@ -27,7 +28,7 @@ public sealed partial class TrackerViewModel
     private bool _settingsChanged;
 
     public TrackerViewModel(string root, string deckCode, TrackerStore store, Func<string, Task> start,
-        Action stop, Func<TrackerEdit, bool> send)
+        Action stop, Func<TrackerEdit, bool> send, string? resourceCache = null, CardResourceFeed? feed = null)
     {
         _library = new(root);
         _store = store;
@@ -36,7 +37,16 @@ public sealed partial class TrackerViewModel
         _preview = _library.Parse(deckCode);
         var defaults = Path.GetFullPath(Path.Combine(root, "..", "SVWBData-dev", "Base", "cards", "png", "wizard2"));
         var preferences = Read<TrackerPreferences>("preferences");
-        _artDirectory = preferences?.ArtDirectory ?? (Directory.Exists(defaults) ? defaults : "");
+        _root = root;
+        _cache = resourceCache ?? Path.Combine(Environment.GetFolderPath(
+            Environment.SpecialFolder.LocalApplicationData), "MaaSVWB", "card-resources");
+        _feed = feed ?? new CardResourceFeed();
+        _checkCardUpdates = preferences?.CheckCardUpdates ?? false;
+        _autoDownloadCards = preferences?.AutoDownloadCards ?? false;
+        CheckResources = new(() => CheckResourcesAsync(false));
+        DownloadResources = new(DownloadResourcesAsync);
+        _artDirectory = preferences?.ArtDirectory ?? "";
+        _legacyArtDirectory = preferences is null && Directory.Exists(defaults) ? defaults : "";
         _sortIndex = Math.Clamp(preferences?.SortIndex ?? 0, 0, 2);
         _opacity = Math.Clamp(preferences?.Opacity ?? .92, .25, 1);
         _showArt = preferences?.ShowArt ?? true;
@@ -148,7 +158,8 @@ public sealed partial class TrackerViewModel
 
     public void SavePreferences()
     {
-        if (_settingsChanged && Save("preferences", new TrackerPreferences(ArtDirectory, ShowArt, SortIndex, OverlayOpacity)))
+        if (_settingsChanged && Save("preferences", new TrackerPreferences(ArtDirectory, ShowArt, SortIndex, OverlayOpacity,
+                CheckCardUpdates, AutoDownloadCards)))
             _settingsChanged = false;
     }
 
@@ -193,6 +204,7 @@ public sealed partial class TrackerViewModel
         _active = false;
         Status = $"{message} · 已保留最后一次记录";
         if (_snapshot != null) Archive(_snapshot);
+        if (_pendingPack != null) ActivatePack(_pendingPack);
         RefreshCommands();
         SavePreferences();
     }
@@ -237,6 +249,7 @@ public sealed partial class TrackerViewModel
     private void BuildRows()
     {
         var rows = new List<TrackerRow>();
+        var directory = ActivePack is null && ArtDirectory.Length == 0 ? _legacyArtDirectory : ArtDirectory;
         _rowButtons.Clear();
         void Add(string id, int min, int max, string? fallback = null)
         {
@@ -248,8 +261,10 @@ public sealed partial class TrackerViewModel
                 _rowButtons.Add(command);
                 return command;
             }
-            rows.Add(new(id, card?.Title ?? fallback ?? id.TrimStart('?'), card?.BaseCost, card?.ImageId ?? "",
-                min, max, ArtDirectory, ShowArt, Adjust("plus", card != null), Adjust("minus", card != null && max > 0)));
+            var imageId = card?.ImageId ?? "";
+            rows.Add(new(id, card?.Title ?? fallback ?? id.TrimStart('?'), card?.BaseCost, imageId,
+                min, max, directory, ShowArt, Adjust("plus", card != null), Adjust("minus", card != null && max > 0),
+                ActivePack?.FindArt(imageId), ActivePack?.Sha256 ?? ""));
         }
         if (_snapshot is { Ranges.Count: > 0 } live)
             foreach (var (id, range) in live.Ranges) Add(id, range[0], range[1]);

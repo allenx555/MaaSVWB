@@ -3,7 +3,8 @@ using MaaSVWB.Desktop.Models;
 
 namespace MaaSVWB.Desktop.Services;
 
-public sealed record TrackerPreferences(string ArtDirectory, bool ShowArt, int SortIndex, double Opacity);
+public sealed record TrackerPreferences(string ArtDirectory, bool ShowArt, int SortIndex, double Opacity,
+    bool CheckCardUpdates = false, bool AutoDownloadCards = false);
 
 public sealed class TrackerStore(string directory)
 {

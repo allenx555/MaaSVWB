@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "agent"))
@@ -77,6 +79,74 @@ class TrackerIndexTests(unittest.TestCase):
             install.install_resource()
         self.assertEqual([p.name for p in (package / "cards").iterdir()], ["index.json"])
         self.assertEqual(load_tracker_catalog(package).by_deck_code, load_tracker_catalog(ROOT).by_deck_code)
+
+
+class TrackerPackTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.pack = Path(self.enterContext(tempfile.TemporaryDirectory())) / "记牌器.zip"
+        self.enterContext(patch.dict(os.environ))
+        os.environ["MAASVWB_TRACKER_PACK"] = str(self.pack)
+        os.environ.pop("MAASVWB_TRACKER_PACK_SHA256", None)
+
+    def write_pack(self, index: bytes, name: str = "index.json", duplicate: bool = False) -> None:
+        with ZipFile(self.pack, "w", compression=ZIP_DEFLATED) as archive:
+            archive.writestr(name, index)
+            if duplicate:
+                with self.assertWarns(UserWarning):
+                    archive.writestr(name, index)
+        os.environ["MAASVWB_TRACKER_PACK_SHA256"] = hashlib.sha256(self.pack.read_bytes()).hexdigest()
+
+    def test_desktop_pack_overrides_embedded_names_and_keeps_battle_metadata(self) -> None:
+        index = json.loads(INDEX.read_text(encoding="utf-8"))
+        next(row for row in index["cards"] if row["id"] == "90051130")["name"] = "资源包卡名"
+        self.write_pack(json.dumps(index, ensure_ascii=False).encode())
+        card = load_tracker_catalog(ROOT).cards["90051130"]
+        self.assertEqual(card.name, "资源包卡名")
+        self.assertIn("generated", card.traits)
+        self.assertEqual(list(self.pack.parent.iterdir()), [self.pack])
+
+    def test_pack_settings_must_be_complete_and_local(self) -> None:
+        with self.assertRaisesRegex(ValueError, "同时提供"):
+            load_tracker_catalog(ROOT)
+        os.environ["MAASVWB_TRACKER_PACK_SHA256"] = "0" * 64
+        del os.environ["MAASVWB_TRACKER_PACK"]
+        with self.assertRaisesRegex(ValueError, "同时提供"):
+            load_tracker_catalog(ROOT)
+        for path in ("relative.zip", r"\\server\share\pack.zip", "//server/share/pack.zip"):
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "本地绝对路径"):
+                os.environ["MAASVWB_TRACKER_PACK"] = path
+                load_tracker_catalog(ROOT)
+
+    def test_missing_modified_or_corrupt_pack_never_falls_back(self) -> None:
+        os.environ["MAASVWB_TRACKER_PACK_SHA256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "无法读取记牌器资源包"):
+            load_tracker_catalog(ROOT)
+        self.write_pack(INDEX.read_bytes())
+        self.pack.write_bytes(b"broken")
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            load_tracker_catalog(ROOT)
+        os.environ["MAASVWB_TRACKER_PACK_SHA256"] = hashlib.sha256(b"broken").hexdigest()
+        with self.assertRaisesRegex(ValueError, "无法读取记牌器资源包"):
+            load_tracker_catalog(ROOT)
+
+    def test_pack_limits_and_index_validation(self) -> None:
+        self.write_pack(b"{}", name="cards/index.json")
+        with self.assertRaisesRegex(ValueError, "有且仅有"):
+            load_tracker_catalog(ROOT)
+        self.write_pack(b"{}", duplicate=True)
+        with self.assertRaisesRegex(ValueError, "有且仅有"):
+            load_tracker_catalog(ROOT)
+        self.write_pack(b" " * (4 * 1024 * 1024 + 1))
+        with self.assertRaisesRegex(ValueError, "4 MiB"):
+            load_tracker_catalog(ROOT)
+        self.write_pack(b"not JSON")
+        with self.assertRaisesRegex(ValueError, "无法读取记牌器资源包"):
+            load_tracker_catalog(ROOT)
+        self.write_pack(b"{}")
+        with self.assertRaisesRegex(ValueError, "卡牌索引缺少"):
+            load_tracker_catalog(ROOT)
+        with patch("card_data._MAX_PACK_BYTES", 10), self.assertRaisesRegex(ValueError, "32 MiB"):
+            load_tracker_catalog(ROOT)
 
 
 class CardSyncTests(unittest.TestCase):

@@ -66,6 +66,21 @@ jobs:
       - name: Install build dependencies
         run: python -m pip install -r requirements-build.txt
 
+      - name: Fetch pinned tracker resources
+        shell: pwsh
+        run: |
+          $pack = Get-Content -Raw -LiteralPath assets/cards/pack.json | ConvertFrom-Json
+          $url = "https://raw.githubusercontent.com/allenx555/MaaSVWB/refs/tags/cards-$($pack.version)/cards.zip"
+          if ($pack.url -cne $url -or $pack.version -notmatch '^[1-9][0-9]{0,18}$' -or $pack.sha256 -notmatch '^[a-f0-9]{64}$') {
+            throw "Invalid tracker pack pin."
+          }
+          $file = Join-Path $env:RUNNER_TEMP "cards.zip"
+          Invoke-WebRequest -Uri $url -OutFile $file -TimeoutSec 120 -MaximumRetryCount 3 -MaximumRedirection 0
+          if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $pack.sha256) {
+            throw "Card resource digest mismatch."
+          }
+          "MAASVWB_CARD_PACK=$file" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
       - name: Build release package
         shell: pwsh
         run: |

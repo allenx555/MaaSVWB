@@ -66,6 +66,12 @@ def smoke_release(archive_path: Path) -> None:
         working = root / "unrelated-working-directory"
         working.mkdir()
         extract_release(archive_path, package)
+        expected = os.environ.get("MAASVWB_CARD_PACK")
+        if expected:
+            bundled = package / "cards/cards.zip"
+            if not bundled.is_file() or bundled.read_bytes() != Path(expected).read_bytes():
+                raise RuntimeError("Missing or changed tracker resource pack in the final release archive")
+            print("PASS extracted cards/cards.zip matches the pinned tracker resource pack")
         check_executables(package, working)
 
 

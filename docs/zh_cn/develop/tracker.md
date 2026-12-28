@@ -12,6 +12,23 @@ SVWBData 提供短码、卡牌 ID 和名称。基础费用、类型及卡图 ID 
 
 移除 `--check` 可重建索引，更新时仅提交生成的索引。不要提交本地卡图、原始变体表或对局数据。独立识别通过 `agent/card_data` 合并已审核的别名。地城仍使用原来的 `battle/card_catalog.json` 和策略，不因收录某个名称就新增可执行的卡牌动作。
 
+## 生成和更新卡图资源
+
+在项目根目录执行以下命令，从同一快照的 SVWBData、变体表和本地 PNG 生成资源包。每次发布都要递增 `--version`。导出在临时目录中构建索引，工作区文件保持原样。
+
+```powershell
+$snap = '..\SVWBData-dev\snapshots\2026-12-27_11.11.0'
+.\.venv\Scripts\python.exe tools/build_card_resources.py --svwb-data ..\SVWBData --variants "$snap\decoded\card_variants.csv" --art-dir "$snap\cards\png" --art-version 11.11.0 --version 2026122803 --output-dir artifacts\card-resources
+.\tools\publish_card_resources.ps1
+```
+
+- 省略 `--svwb-data` 和 `--variants` 可直接用项目索引。卡图按图片 ID 精确匹配，支持 PNG 所在目录或其含 `wizard2` 的父目录。输出为 120×65 WebP 缩略图。
+- 使用变体表时会查找相邻的 `tables/CardResourceMaster.json`。使用项目索引时可用 `--resource-master` 指定同版表。11.11.0 的表没有列名，依据普通卡、纹章、结晶和加护的对应关系推断第 1 列为原 ID、第 3 列为共用卡图 ID。换版时应复核列含义。仅在原图缺失且引用指向现有 PNG 时写入 `art-map.json`。多条记录可以共用一份图，未匹配的 ID 保持缺图。
+- `cards.zip` 含索引、清单、缩略图和可选的共用卡图映射。`version.json` 含包版本、索引快照、图版本、实际图数、大小、SHA-256 和固定版本下载地址。发布脚本默认只在本机校验两个文件。源码运行时可直接预览 `artifacts/card-resources/cards.zip`。
+- 确认有权分发后，在指向 `allenx555/MaaSVWB` 的工作区运行 `.\tools\publish_card_resources.ps1 -Publish`。脚本使用独立的临时 Git 索引，将两个文件原子推送到 `card-resources` 分支和全新的 `cards-版本号` 标签。客户端读取[更新清单](https://raw.githubusercontent.com/allenx555/MaaSVWB/refs/heads/card-resources/version.json)，按标签下载并校验。单独发布卡图无需更新主程序。
+- 如需随新版程序内置，发布资源后将 `version.json` 复制为 `assets/cards/pack.json`，与同版 `index.json` 一起提交。CI 按固定版本和 SHA-256 获取资源，并对比最终发行包里的文件。本地打包前可将环境变量 `MAASVWB_CARD_PACK` 设为 `cards.zip` 的绝对路径。安装脚本要求内置索引与包内索引逐字节相同。
+- 在“设置 → 更新 → 记牌器资源”导入或更新。启动检查和自动下载可单独开启。已验证的包存放在 `%LOCALAPPDATA%\MaaSVWB\card-resources`。启动时选择缓存和内置包中版本最高的有效包，损坏时回退。独立监听启动时固定资源包路径和摘要，监听结束后才切换。手选卡图目录仍优先。
+
 ## 对局状态
 
 - `agent/tracker/ledger.py` 保存具名数量和待确认的增减，按单卡计算上下界。总数由具名基数加待确认增长、减待确认损失得到。不可相加单卡下限求总数。自动战斗的旧导入路径保留兼容。
@@ -25,7 +42,7 @@ SVWBData 提供短码、卡牌 ID 和名称。基础费用、类型及卡图 ID 
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p 'test_*tracker*.py'
-.\.venv\Scripts\python.exe -m unittest discover -s tests -p test_card_data.py
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p 'test_card_*.py'
 .\.dotnet\dotnet.exe run --project gui/MaaSVWB.Desktop.IntegrationTests -- $PWD.Path "$PWD\.venv\Scripts\python.exe" --tracker
 ```
 

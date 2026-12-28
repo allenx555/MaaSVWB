@@ -15,10 +15,32 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "tools"))
 
 from archive_release import executable_paths  # noqa: E402
-from smoke_release import check_executables, extract_release  # noqa: E402
+from smoke_release import check_executables, extract_release, smoke_release  # noqa: E402
 
 
 class ReleaseSmokeTests(unittest.TestCase):
+    def test_pinned_card_pack_must_be_present_and_unchanged(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            pack = root / "cards.zip"
+            pack.write_bytes(b"pinned")
+            archive = root / "release.zip"
+            for content in (None, b"stale", b"pinned"):
+                with ZipFile(archive, "w") as output:
+                    for name in executable_paths():
+                        output.writestr(name, b"exe")
+                    if content is not None:
+                        output.writestr("cards/cards.zip", content)
+                with (patch.dict(os.environ, MAASVWB_CARD_PACK=str(pack)),
+                      patch("smoke_release.check_executables") as check):
+                    if content == b"pinned":
+                        smoke_release(archive)
+                        check.assert_called_once()
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "tracker resource pack"):
+                            smoke_release(archive)
+                        check.assert_not_called()
+
     def test_self_checks_run_outside_checkout_without_development_environment(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / "extracted package"

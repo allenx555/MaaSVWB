@@ -48,6 +48,7 @@ public partial class MainWindow : Window
             ApplyDesktopSettings();
             RememberNormal();
             _ = model.Maintenance.StartAsync();
+            _ = model.Tracker.StartResourcesAsync();
             if (model.Daily.Schedule is { } schedule) _ = schedule.CheckPathsAsync();
         };
         PositionChanged += (_, _) => RememberNormal();

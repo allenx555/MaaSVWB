@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import json
+import os
 import shutil
 import sys
 from importlib.metadata import PackageNotFoundError, distribution
@@ -12,6 +13,25 @@ from generate_interface import build_interface
 working_dir = Path(__file__).parent.parent.resolve()
 install_path = working_dir / Path("install")
 version = len(sys.argv) > 1 and sys.argv[1] or "v0.0.1"
+
+
+def install_cards() -> None:
+    # Never copy a local art directory. Only an explicitly supplied, matching
+    # resource pack may accompany the standalone index.
+    index = working_dir / "assets" / "cards" / "index.json"
+    target = install_path / "cards"
+    target.mkdir(parents=True, exist_ok=True)
+    archive = target / "cards.zip"
+    pack = os.environ.get("MAASVWB_CARD_PACK")
+    if pack:
+        from build_card_resources import manifest_for_pack
+
+        source = Path(pack)
+        manifest_for_pack(source, expected_index=index.read_bytes())
+        shutil.copy2(source, archive)
+    else:
+        archive.unlink(missing_ok=True)
+    shutil.copy2(index, target / "index.json")
 
 
 def install_resource():
@@ -34,9 +54,7 @@ def install_resource():
         dirs_exist_ok=True,
     )
     (install_path / "battle" / "profiles").mkdir(parents=True, exist_ok=True)
-    # Only the generated metadata ships. User-provided card art stays local.
-    (install_path / "cards").mkdir(parents=True, exist_ok=True)
-    shutil.copy2(working_dir / "assets" / "cards" / "index.json", install_path / "cards" / "index.json")
+    install_cards()
 
     interface = build_interface()
     interface["version"] = version

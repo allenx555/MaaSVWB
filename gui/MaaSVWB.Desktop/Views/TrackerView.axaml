@@ -278,7 +278,8 @@
                 <TextBox Text="{Binding ArtDirectory, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" Watermark="本地卡图文件夹" />
                 <Button Grid.Column="1" Classes="secondary compact" Content="选择目录" Click="ChooseArtDirectory" />
               </Grid>
-              <TextBlock Classes="hint" Text="支持本地 PNG 及 wizard2 子目录。缺图时保留费用和卡名。" />
+              <TextBlock Classes="hint" Text="优先使用本地 PNG 或 WebP，缺图时读取资源包。可在「设置 → 更新」导入或更新。" TextWrapping="Wrap" />
+              <TextBlock Classes="hint" Text="{Binding ResourceInfo}" TextWrapping="Wrap" />
             </StackPanel>
           </StackPanel>
         </Border>
