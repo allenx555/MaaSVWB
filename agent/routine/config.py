@@ -10,6 +10,7 @@ SOLO_MODES = ("practice", "quest", "dungeon")
 DEFAULT_MODES = ("dungeon",)
 REFRESH_STRATEGIES = ("random_only", "never", "random_then_win", "random_then_low")
 RESOLUTIONS = ("1280x720", "1600x900", "1920x1080")
+WINDOWS_RESOLUTIONS = (*RESOLUTIONS, "2560x1440")
 RETIRED_TASKS = ("park_scan", "bingo_reminder", "event_reminder")
 
 
@@ -97,7 +98,7 @@ class Catalog:
         """Only used when a manual run or replay omits its task list."""
         return list(self.defaults) if platform == "android" else ["login_rewards", "free_pass"]
 
-    def queue(self, raw: dict) -> Plan:
+    def queue(self, raw: dict, *, platform: str = "android") -> Plan:
         if not isinstance(raw, dict) or set(raw) - {"tasks", "refresh_strategy", "max_matches", "run_minutes",
                                                    "recovery_attempts", "finish",
                                                    "auto_start", "resolution", "close_game", "restore_resolution"}:
@@ -106,7 +107,8 @@ class Catalog:
         size = options.pop("resolution", None)
         close = options.pop("close_game", False)
         restore = options.pop("restore_resolution", False)
-        if ((size is not None and size not in RESOLUTIONS) or type(close) is not bool or type(restore) is not bool
+        sizes = WINDOWS_RESOLUTIONS if platform == "windows" else RESOLUTIONS
+        if ((size is not None and size not in sizes) or type(close) is not bool or type(restore) is not bool
                 or (restore and (not close or size is None))):
             raise ValueError("日常分辨率或关闭选项无效")
         return replace(self.parse({"id": "queue", **options}), resolution=size, close_game=close,

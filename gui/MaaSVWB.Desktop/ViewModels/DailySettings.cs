@@ -94,8 +94,8 @@ public sealed partial class DailyViewModel
         CloseEmulator = enabled && emulator.Close;
     }
     private bool _specifyResolution, _closeGame, _restoreResolution, _exitAssistant;
-    private string _resolution = DailyQueue.Sizes[0];
-    public string[] Resolutions => DailyQueue.Sizes;
+    private string _resolution;
+    public string[] Resolutions => DailyQueue.SizesFor(!Android);
     public bool SpecifyResolution
     {
         get => _specifyResolution;

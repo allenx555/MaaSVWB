@@ -79,6 +79,8 @@ public sealed partial class DailyViewModel : ViewModelBase
     {
         _start = start;
         Android = !windowsHd;
+        _resolution = windowsHd ? DailyQueue.HdDefault : Resolutions[0];
+        _specifyResolution = windowsHd;
         Startup = startup ?? new WindowsStartupViewModel(new FrontendSettings());
         _closeGame = OnlyNew;
         _switchPlatform = switchPlatform;
@@ -119,6 +121,8 @@ public sealed partial class DailyViewModel : ViewModelBase
                     ExitAssistant = CloseGame && state.ExitAssistant;
                     if (state.Queue.Resolution is null && state.PreferredResolution is { } preferred)
                         Resolution = preferred;
+                    // The executable queue omits the size in manual mode.
+                    if (windowsHd && state.SpecifyOnStart) SpecifyResolution = true;
                     RestoredList = true;
                 }
                 catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException)
@@ -164,7 +168,7 @@ public sealed partial class DailyViewModel : ViewModelBase
     internal bool LoadQueue(DailyQueue queue, string[]? order = null, string[]? inactive = null, bool tasksOnly = false)
     {
         var strategy = RefreshStrategies.FirstOrDefault(s => s.Id == queue.RefreshStrategy);
-        if (!queue.Valid()) return false;
+        if (!queue.Valid(!Android)) return false;
         // Old lists and presets include every task in the order, even unchecked ones.
         order = (order ?? queue.Tasks).Where(id => !DailyItem.IsRetired(id)).ToArray();
         var tasks = queue.Tasks.Where(id => !DailyItem.IsRetired(id)).ToArray();
@@ -228,7 +232,8 @@ public sealed partial class DailyViewModel : ViewModelBase
         var queue = BuildQueue();
         if (InvalidEmulator) queue = queue with { Emulator = null };
         var state = new DailyListState(_order, queue, inactive, CloseGame && ExitAssistant, Resolution,
-            Android ? null : OnlyNew, Android && queue.Emulator is null ? EmulatorOptions : null, InvalidEmulator);
+            Android ? null : OnlyNew, Android && queue.Emulator is null ? EmulatorOptions : null, InvalidEmulator,
+            SpecifyOnStart: !Android && !AutoStart && SpecifyResolution);
         try
         {
             Directory.CreateDirectory(_folder);
@@ -260,7 +265,7 @@ public sealed partial class DailyViewModel : ViewModelBase
             Hint = "请在「自动启动」中填写本机 mumu-cli.exe 路径、实例编号和等待时间。";
             return;
         }
-        if (!queue.Valid() || queue.Tasks.Length == 0)
+        if (!queue.Valid(!Android) || queue.Tasks.Length == 0)
         {
             Hint = "请至少勾选一个日常任务。";
             return;

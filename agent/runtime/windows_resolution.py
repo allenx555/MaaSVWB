@@ -10,13 +10,14 @@ import logging
 import sys
 import time
 
+from routine.config import WINDOWS_RESOLUTIONS
 from routine.device import Blocked, Cancelled
 from runtime import windows_hd as hd
 from runtime.session import matches_input_area
 
 Size = tuple[int, int]
 Stop = Callable[[], bool]
-SUPPORTED = ((1280, 720), (1600, 900), (1920, 1080))
+SUPPORTED = tuple((int(w), int(h)) for w, h in (size.split("x") for size in WINDOWS_RESOLUTIONS))
 
 # SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS
 _RESIZE_ONLY = 0x0002 | 0x0004 | 0x0010 | 0x0200 | 0x4000
@@ -161,7 +162,7 @@ def apply_resolution(window: hd.GameWindow, size: Size, stopped: Stop) -> Size |
     """Return the previous client size only after confirming a real change."""
     _check_stop(stopped)
     if size not in SUPPORTED or any(type(n) is not int for n in size):
-        raise Blocked("高清版仅支持 1280×720、1600×900 或 1920×1080。")
+        raise Blocked("高清版仅支持 1280×720、1600×900、1920×1080 或 2560×1440。")
     with _physical_pixels() as user:
         before = _measure(user, window, stopped)
         if before.client == size:

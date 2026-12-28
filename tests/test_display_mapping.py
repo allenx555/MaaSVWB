@@ -57,7 +57,7 @@ class DisplayMappingTests(unittest.TestCase):
             # Retain only the real turn ROI on a synthetic, unpadded display.
             scene = Image.new("RGB", original.size, "gray")
             scene.paste(original.crop((1080, 210, 1270, 420)), (1080, 210))
-            for w, h in (*sizing.SUPPORTED, (2560, 1440)):
+            for w, h in sizing.SUPPORTED:
                 with self.subTest(size=(w, h)):
                     self.size = w, h
                     self.set_frame(scene.resize(self.size))
@@ -166,7 +166,20 @@ class WindowGeometryTests(unittest.TestCase):
                     self.assertEqual(sizing.verify_input_area(self.window, controller, self.stopped), self.client)
                     self.origin = (-1920, -100)
         with self.assertRaises(Blocked):
-            sizing.apply_resolution(self.window, (2560, 1440), self.stopped)
+            sizing.apply_resolution(self.window, (3840, 2160), self.stopped)
+
+    def test_resize_from_hd_default_to_1440p_and_restore(self):
+        self.client = (1920, 1080)
+        self.user.GetDpiForWindow.return_value = 144
+        self.border = (22, 56)
+        target = (2560, 1440)
+        original = sizing.apply_resolution(self.window, target, self.stopped)
+        self.assertEqual(original, (1920, 1080))
+        self.assertEqual(self.client, target)
+        self.assertIsNone(sizing.apply_resolution(self.window, target, self.stopped))
+        self.user.SetWindowPos.assert_called_once()
+        sizing.restore_resolution(self.window, original, target, self.stopped)
+        self.assertEqual(self.client, (1920, 1080))
 
     def test_minimized_or_changing_window_never_resized(self):
         self.user.IsIconic.return_value = True

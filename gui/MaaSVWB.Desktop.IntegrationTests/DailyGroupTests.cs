@@ -6,7 +6,7 @@ using MaaSVWB.Desktop.ViewModels;
 
 internal static partial class Program
 {
-    private static Task DailyGroups()
+    private static async Task DailyGroups()
     {
         using var fixture = new Fixture("normal");
         DailyQueue? ran = null;
@@ -110,7 +110,42 @@ internal static partial class Program
             fixture.Root, windowsHd: true);
         Check(dedicated.LaunchModes.All(o => o.Id != -1), "Dedicated HD windows must not switch to ADB");
         DailyFinishAndExport();
-        return Task.CompletedTask;
+        await HdResolutions();
+    }
+
+    private static async Task HdResolutions()
+    {
+        using var fixture = new Fixture("normal");
+        var startup = new WindowsStartupViewModel(new FrontendSettings());
+        DailyViewModel Open(bool hd = true) => new(_source, _ => Task.CompletedTask,
+            new RelayCommand(() => { }), fixture.Root, windowsHd: hd, startup: startup);
+        var view = Open();
+        Check(!view.AutoStart && view.SpecifyResolution && view.Resolution == "1920x1080"
+            && view.Snapshot().Resolution is null, "Manual HD connection must leave the window alone");
+        view.MaxMatches = 4;
+        view = Open();
+        view.AutoStart = true;
+        Check(view.Snapshot().Resolution == "1920x1080"
+            && view.Resolutions.SequenceEqual(["1280x720", "1600x900", "1920x1080", "2560x1440"]),
+            "The default HD size was lost while saving a manual list");
+        view.Resolution = "2560x1440";
+        view = Open();
+        var queue = view.Snapshot();
+        Check(queue.Resolution == "2560x1440" && !queue.Valid() && queue.Valid(windowsHd: true),
+            "HD-only size was lost on reload or allowed for Android");
+        var request = new AutomationRequest.Execute("daily", DailyQueue: queue);
+        var result = await fixture.Service.RunAsync((fixture.Root, _python),
+            new(WindowsHd: true, Startup: startup.ForDaily()), request, fixture.Output.Enqueue);
+        using var args = fixture.Arguments();
+        Check(result == 0 && args.RootElement.GetProperty("resolution").GetString() == "2560x1440",
+            "The HD size did not reach the Python parser");
+        view.SpecifyResolution = false;
+        var off = Open();
+        Check(!off.SpecifyResolution && off.Resolution == "2560x1440" && off.Snapshot().Resolution is null,
+            "A disabled HD preference became an active resize");
+        var android = Open(false);
+        Check(!android.SpecifyResolution && android.Resolution == "1280x720"
+            && !android.Resolutions.Contains("2560x1440"), "HD options leaked into Android");
     }
 
     private static void DailyFinishAndExport()

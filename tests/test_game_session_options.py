@@ -111,6 +111,18 @@ class GameSessionTests(unittest.TestCase):
         self.api.close_game.assert_called_once()
         self.assertFalse(any(call.args[0] == "game_closed" for call in self.run_info.event.call_args_list))
 
+    def test_hd_resolution_reaches_windows_daily_only(self):
+        argv = "runner --task daily --platform windows --execute --windows-start launcher --resolution 2560x1440"
+        with (patch.object(sys, "argv", argv.split()), patch.object(run_android, "configure_utf8_stdio"),
+              patch.object(run_android, "Toolkit"), patch.object(run_android.windows_launcher, "prepare_dpi"),
+              patch.object(run_android, "run_windows_daily", return_value=0) as launch):
+            self.assertEqual(run_android.main(), 0)
+            self.assertEqual(launch.call_args.args[1].resolution, "2560x1440")
+        from daily.tasks import HANDLERS
+        catalog = run_android.Catalog(ROOT, set(HANDLERS))
+        with self.assertRaises(ValueError):
+            catalog.queue({"tasks": ["login_rewards"], "auto_start": True, "resolution": "2560x1440"})
+
     def test_cli_options(self):
         def parse(args):
             with patch.object(sys, "argv", ["runner", *args.split()]), redirect_stderr(StringIO()):
@@ -122,11 +134,16 @@ class GameSessionTests(unittest.TestCase):
             self.assertEqual(args.resolution, size)
             self.assertTrue(args.close_game and args.restore_resolution)
         windows = daily + "--platform windows --windows-start launcher --windows-close "
-        self.assertTrue(parse(windows + "--resolution 1920x1080 --restore-resolution").restore_resolution)
+        self.assertIsNone(parse(windows).resolution)
+        for size in ("1280x720", "1600x900", "1920x1080", "2560x1440"):
+            args = parse(windows + f"--resolution {size} --restore-resolution")
+            self.assertEqual(args.resolution, size)
+            self.assertTrue(args.restore_resolution)
         for invalid in ("--task daily --close-game", "--task dungeon --execute --close-game",
                         daily + "--resolution 1600x900", daily + "--auto-start --resolution 1024x768",
                         daily + "--auto-start --resolution 1600x900 --restore-resolution",
                         daily + "--close-game --restore-resolution", daily + "--schedule x --close-game",
+                        daily + "--auto-start --resolution 2560x1440", windows + "--resolution 3840x2160",
                         windows + "--close-game"):
             with self.subTest(invalid=invalid), self.assertRaises(SystemExit):
                 parse(invalid)

@@ -39,7 +39,7 @@ public sealed partial class DailyViewModel
             if (!File.Exists(PresetPath)) return [];
             var list = JsonSerializer.Deserialize<DailyPreset[]>(File.ReadAllText(PresetPath), DailyEvent.Json);
             if (list is null || list.Any(p => p is not { Queue: not null, Order: not null, Inactive: not null } ||
-                string.IsNullOrWhiteSpace(p.Name) || !p.Queue.Valid() || p.Queue.Tasks.Length == 0)
+                string.IsNullOrWhiteSpace(p.Name) || !p.Queue.Valid(!Android) || p.Queue.Tasks.Length == 0)
                 || list.DistinctBy(p => p.Name, StringComparer.OrdinalIgnoreCase).Count() != list.Length)
                 throw new JsonException();
             return list;

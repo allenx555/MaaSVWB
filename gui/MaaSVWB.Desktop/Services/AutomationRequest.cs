@@ -88,7 +88,7 @@ public abstract record AutomationRequest
         {
             case "daily":
                 var queue = task.DailyQueue;
-                if (queue is null || !queue.Valid() || queue.Tasks.Length == 0)
+                if (queue is null || !queue.Valid(target.WindowsHd) || queue.Tasks.Length == 0)
                     throw new ArgumentException("请选择有效的日常任务。");
                 args.AddRange(["--daily-tasks", string.Join(",", queue.Tasks),
                     "--refresh-strategy", queue.RefreshStrategy,

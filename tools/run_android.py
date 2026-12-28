@@ -31,7 +31,9 @@ from daily.observation import Reader  # noqa: E402
 from routine.batch import batch_plan  # noqa: E402
 from routine.schedule import Schedule  # noqa: E402
 from routine.scheduled import execute_slot  # noqa: E402
-from routine.config import REFRESH_STRATEGIES, RESOLUTIONS, Catalog, Plan, data_directory  # noqa: E402
+from routine.config import (  # noqa: E402
+    REFRESH_STRATEGIES, RESOLUTIONS, WINDOWS_RESOLUTIONS, Catalog, Plan, data_directory,
+)
 from routine.device import Blocked, Cancelled, DeviceLease, Transient, device_lock  # noqa: E402
 from routine.journal import Journal  # noqa: E402
 from routine.runner import RoutineRunner  # noqa: E402
@@ -107,7 +109,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--android-mumu-index", type=int, help="安卓日常专用 MuMu 实例编号")
     parser.add_argument("--emulator-timeout", type=int, help="等待 MuMu 和 ADB 就绪的秒数（默认 120）")
     parser.add_argument("--close-emulator", action="store_true", help="成功关闭游戏后仅关闭本轮启动的 MuMu")
-    parser.add_argument("--resolution", choices=RESOLUTIONS, help="自动启动时设置游戏显示尺寸")
+    parser.add_argument("--resolution", choices=WINDOWS_RESOLUTIONS,
+                        help="自动启动时设置游戏显示尺寸，2560x1440 仅用于 Windows 高清版")
     parser.add_argument("--close-game", action="store_true", help="日常全部成功后关闭所选游戏")
     parser.add_argument("--restore-resolution", action="store_true", help="关闭前恢复本轮调整的游戏尺寸")
     mode.add_argument("--plan-only", type=Path, help="使用现有 OCR 回放文件推演日常，不连接设备")
@@ -152,6 +155,8 @@ def parse_args() -> argparse.Namespace:
     args.platform = args.platform or "android"
     args.task = args.task or "puzzle"
     windows = args.platform == "windows"
+    if not windows and args.resolution is not None and args.resolution not in RESOLUTIONS:
+        parser.error("2560x1440 仅用于 Windows 高清版")
     allowed = {"platform", "task"}
     if args.self_check:
         allowed = {"self_check"}
@@ -489,7 +494,7 @@ def main() -> int:
                 "refresh_strategy", "max_matches", "run_minutes", "auto_start", "resolution", "restore_resolution",
                 "recovery_attempts", "finish"}}
             options["close_game"] = args.close_game or args.windows_close
-            plan = catalog.queue({"tasks": tasks, **options})
+            plan = catalog.queue({"tasks": tasks, **options}, platform=args.platform)
         if args.plan_only:
             return replay_daily(plan, args.plan_only)
 
@@ -730,7 +735,7 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
         raise Blocked("游戏实际截图与指定分辨率不一致，请核对设备或窗口设置。")
     if screenshot_size != REFERENCE_RESOLUTION:
         if window is not None:
-            raise RuntimeError(f"高清版截图为 {screenshot_size}，请调整游戏客户区为 16:9，使截图为 1280×720")
+            raise RuntimeError(f"高清版截图缩放后为 {screenshot_size}，应为 1280×720。请将游戏客户区调整为 16:9。")
         if run:
             raise Blocked("日常仅支持 1280×720 横屏")
         raise RuntimeError(

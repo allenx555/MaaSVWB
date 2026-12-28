@@ -29,10 +29,14 @@ public sealed record DailyQueue(string[] Tasks, string RefreshStrategy, int MaxM
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AndroidEmulator? Emulator = null,
     int RecoveryAttempts = 2, string Finish = "home")
 {
-    public static readonly string[] Sizes = ["1280x720", "1600x900", "1920x1080"];
-    public bool Valid() => Tasks is not null && Tasks.All(id => !string.IsNullOrWhiteSpace(id)) &&
+    public const string HdDefault = "1920x1080";
+    private static readonly string[] AndroidSizes = ["1280x720", "1600x900", "1920x1080"];
+    private static readonly string[] HdSizes = [.. AndroidSizes, "2560x1440"];
+    public static string[] SizesFor(bool windowsHd) => windowsHd ? HdSizes : AndroidSizes;
+
+    public bool Valid(bool windowsHd = false) => Tasks is not null && Tasks.All(id => !string.IsNullOrWhiteSpace(id)) &&
         Tasks.Distinct().Count() == Tasks.Length && !string.IsNullOrWhiteSpace(RefreshStrategy) &&
-        (Resolution is null || Sizes.Contains(Resolution)) && (!RestoreResolution || CloseGame && Resolution is not null) &&
+        (Resolution is null || SizesFor(windowsHd).Contains(Resolution)) && (!RestoreResolution || CloseGame && Resolution is not null) &&
         RecoveryAttempts is >= 0 and <= 5 && Finish is "home" or "stay" &&
         (Emulator is null || AutoStart && Emulator.Valid() && (!Emulator.Close || CloseGame)) &&
         MaxMatches is >= 1 and <= 10 && RunMinutes is >= 1 and <= 30;
@@ -41,7 +45,8 @@ public sealed record DailyQueue(string[] Tasks, string RefreshStrategy, int MaxM
 // Keep list-only drafts and preferences out of the Runner's scheduled snapshots.
 public sealed record DailyListState(string[] Order, DailyQueue Queue, string[]? InactiveOptions = null,
     bool ExitAssistant = false, string? PreferredResolution = null, bool? OnlyNewWindow = null,
-    AndroidEmulator? EmulatorDraft = null, bool EditingEmulator = false);
+    AndroidEmulator? EmulatorDraft = null, bool EditingEmulator = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool SpecifyOnStart = false);
 
 public sealed record DailyGoal(string Label, string State, int? Current, int? Total, string Mode)
 {
