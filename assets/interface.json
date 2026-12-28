@@ -324,6 +324,162 @@
                     }
                 },
                 {
+                    "name": "spec_basic_1_01",
+                    "label": "同时学习【入场曲】【进化时】吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "spec_basic_1_01",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "spec_basic_1_02",
+                    "label": "学习【超进化时】吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "spec_basic_1_02",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "spec_basic_1_03",
+                    "label": "学习【谢幕曲】吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "spec_basic_1_03",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "spec_basic_1_04",
+                    "label": "同时学习【爆能强化】【模式】吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "spec_basic_1_04",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "spec_basic_2_01",
+                    "label": "学习【毁灭】吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "spec_basic_2_01",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "spec_basic_2_02",
+                    "label": "学习应对【潜行】的方法吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "spec_basic_2_02",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "spec_basic_2_03",
+                    "label": "学习应对【威慑】的方法吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "spec_basic_2_03",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "spec_basic_2_04",
+                    "label": "学习应对【灵气】的方法吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "spec_basic_2_04",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "spec_basic_2_05",
+                    "label": "学习应对【屏障】的方法吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "spec_basic_2_05",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "spec_midrange_nightmare_2_01",
+                    "label": "学习中速梦魇吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "spec_midrange_nightmare_2_01",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "spec_midrange_nightmare_2_02",
+                    "label": "熟练运用中速梦魇吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "spec_midrange_nightmare_2_02",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "spec_evidence_royal_01",
+                    "label": "学习证据皇家护卫吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "spec_evidence_royal_01",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "spec_evidence_royal_02",
+                    "label": "熟练运用证据皇家护卫吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "spec_evidence_royal_02",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
                     "name": "spec_barbaros_01",
                     "label": "学习巴巴洛丝皇家护卫吧！",
                     "pipeline_override": {
@@ -588,6 +744,402 @@
                     }
                 },
                 {
+                    "name": "spec_ougi_01",
+                    "label": "学习【奥义】吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "spec_ougi_01",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "spec_ougi_02",
+                    "label": "熟练运用【奥义】吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "spec_ougi_02",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "spec_ougi_03",
+                    "label": "享受【奥义】吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "spec_ougi_03",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "unlimited_loot_01",
+                    "label": "学习财宝吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "unlimited_loot_01",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "unlimited_loot_02",
+                    "label": "熟练运用财宝吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "unlimited_loot_02",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "unlimited_galmieux_01",
+                    "label": "学习嘉尔缪龙族吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "unlimited_galmieux_01",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "unlimited_galmieux_02",
+                    "label": "熟练运用嘉尔缪龙族吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "unlimited_galmieux_02",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "unlimited_mode_01",
+                    "label": "学习【模式】吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "unlimited_mode_01",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "unlimited_mode_02",
+                    "label": "熟练运用【模式】吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "unlimited_mode_02",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "unlimited_marwynn_01",
+                    "label": "学习玛温主教吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "unlimited_marwynn_01",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "unlimited_marwynn_02",
+                    "label": "熟练运用玛温主教吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "unlimited_marwynn_02",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "unlimited_lishenna_01",
+                    "label": "学习莉洁纳超越者吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "unlimited_lishenna_01",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "unlimited_lishenna_02",
+                    "label": "熟练运用莉洁纳超越者吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "unlimited_lishenna_02",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "unlimited_combo_01",
+                    "label": "学习【连击】吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "unlimited_combo_01",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "unlimited_combo_02",
+                    "label": "熟练运用【连击】吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "unlimited_combo_02",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "unlimited_officer_01",
+                    "label": "学习士兵吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "unlimited_officer_01",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "unlimited_officer_02",
+                    "label": "熟练运用士兵吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "unlimited_officer_02",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "unlimited_spellboost_01",
+                    "label": "学习魔力增幅吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "unlimited_spellboost_01",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "unlimited_spellboost_02",
+                    "label": "熟练运用魔力增幅吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "unlimited_spellboost_02",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "unlimited_earth_rite_01",
+                    "label": "学习【土之秘术】吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "unlimited_earth_rite_01",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "unlimited_earth_rite_02",
+                    "label": "熟练运用【土之秘术】吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "unlimited_earth_rite_02",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "unlimited_overflow_01",
+                    "label": "学习【觉醒】吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "unlimited_overflow_01",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "unlimited_overflow_02",
+                    "label": "熟练运用【觉醒】吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "unlimited_overflow_02",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "unlimited_necromancy_01",
+                    "label": "学习【唤灵】吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "unlimited_necromancy_01",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "unlimited_necromancy_02",
+                    "label": "熟练运用【唤灵】吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "unlimited_necromancy_02",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "unlimited_reanimate_01",
+                    "label": "学习【亡者召还】吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "unlimited_reanimate_01",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "unlimited_reanimate_02",
+                    "label": "熟练运用【亡者召还】吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "unlimited_reanimate_02",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "unlimited_engage_01",
+                    "label": "学习【启动】吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "unlimited_engage_01",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "unlimited_engage_02",
+                    "label": "熟练运用【启动】吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "unlimited_engage_02",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "unlimited_puppetry_01",
+                    "label": "学习人偶吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "unlimited_puppetry_01",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "unlimited_puppetry_02",
+                    "label": "熟练运用人偶吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "unlimited_puppetry_02",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "unlimited_artifact_01",
+                    "label": "学习创造物吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "unlimited_artifact_01",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "unlimited_artifact_02",
+                    "label": "熟练运用创造物吧！",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "unlimited_artifact_02",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
                     "name": "spec_midrange_nightmare_01",
                     "label": "学习中速梦魇吧！",
                     "pipeline_override": {
@@ -606,6 +1158,90 @@
                         "执行解法": {
                             "custom_action_param": {
                                 "solution": "spec_midrange_nightmare_02",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "puzzle_047",
+                    "label": "善恶的抉择",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "puzzle_047",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "puzzle_049",
+                    "label": "超越圣域",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "puzzle_049",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "puzzle_046",
+                    "label": "铁壁与转变",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "puzzle_046",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "puzzle_048",
+                    "label": "炸裂的恶意",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "puzzle_048",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "puzzle_050",
+                    "label": "无法停下的破坏",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "puzzle_050",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "puzzle_044",
+                    "label": "数量还是次数",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "puzzle_044",
+                                "category": "puzzle"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "puzzle_045",
+                    "label": "有钱能使噩梦醒",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "puzzle_045",
                                 "category": "puzzle"
                             }
                         }

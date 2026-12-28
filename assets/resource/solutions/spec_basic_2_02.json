@@ -1,0 +1,55 @@
+{
+    "id": "spec_basic_2_02",
+    "name": "学习应对【潜行】的方法吧！",
+    "category": "puzzle",
+    "reference_resolution": [1280, 720],
+    "navigation": {
+        "display_name": "学习应对【潜行】的方法吧！",
+        "name_pattern": ".*潜行.*",
+        "categories": [
+            {
+                "display_name": "盘面解谜",
+                "pattern": "盘面解(密|谜)|盤面解(密|謎)",
+                "scope": "tab"
+            },
+            {
+                "display_name": "指定系列",
+                "pattern": "指定系列",
+                "scope": "tab"
+            },
+            {
+                "display_name": "基本能力②",
+                "pattern": "^基本能力(②|2)?$",
+                "scope": "list"
+            }
+        ],
+        "entry_wait_ms": 3500,
+        "search_swipes": 10
+    },
+    "steps": [
+        {
+            "action": "play_card",
+            "label": "使用猛攻的龙战士",
+            "hand_index": 2,
+            "hand_count": 2,
+            "after_ms": 3000,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_hand": true,
+            "expand_delay_ms": 650
+        },
+        {
+            "action": "evolve",
+            "label": "手动超进化龙战士，以范围伤害清除潜行随从",
+            "evolution_type": "super",
+            "target": {
+                "type": "ally_follower",
+                "index": 1,
+                "count": 1
+            },
+            "after_ms": 6200,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        }
+    ]
+}

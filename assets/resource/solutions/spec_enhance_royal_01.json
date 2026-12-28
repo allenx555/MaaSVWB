@@ -95,7 +95,7 @@
         {
             "action": "attack",
             "label": "第1个三攻骑士攻击主战者",
-            "change_roi": "battle_board",
+            "change_roi": "enemy_leader_health",
             "post_timeout_ms": 10000,
             "after_ms": 2500,
             "attacker_index": 1,
@@ -107,7 +107,7 @@
         {
             "action": "attack",
             "label": "第2个三攻骑士攻击主战者",
-            "change_roi": "battle_board",
+            "change_roi": "enemy_leader_health",
             "post_timeout_ms": 10000,
             "after_ms": 2500,
             "attacker_index": 2,
@@ -119,7 +119,7 @@
         {
             "action": "attack",
             "label": "第3个三攻骑士攻击主战者",
-            "change_roi": "battle_board",
+            "change_roi": "enemy_leader_health",
             "post_timeout_ms": 10000,
             "after_ms": 2500,
             "attacker_index": 3,
@@ -131,7 +131,7 @@
         {
             "action": "attack",
             "label": "五攻疾驰兰德尔完成斩杀",
-            "change_roi": "battle_board",
+            "change_roi": "enemy_leader_health",
             "post_timeout_ms": 10000,
             "after_ms": 2500,
             "attacker_index": 5,

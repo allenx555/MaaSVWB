@@ -63,6 +63,25 @@ class Solution:
                 )
             if action not in SUPPORTED_ACTIONS:
                 raise SolutionError(f"第 {index} 步包含未知动作: {action!r}")
+            if "auto_confirm" in step and (
+                action != "select_hand_cards" or not isinstance(step["auto_confirm"], bool)
+            ):
+                raise SolutionError(f"第 {index} 步 auto_confirm 仅用于多张选牌，且必须为布尔值")
+            if action in {"fuse_card", "select_hand_cards"}:
+                hand = step.get("hand_count")
+                count = step.get("choice_count")
+                choices = step.get("choice_indices")
+                if type(hand) is not int or not 1 <= hand <= 9:
+                    raise SolutionError(f"第 {index} 步需要有效的 hand_count")
+                if action == "fuse_card":
+                    card = step.get("hand_index")
+                    if type(card) is not int or not 1 <= card <= hand:
+                        raise SolutionError(f"第 {index} 步需要有效的融合主体 hand_index")
+                if (type(count) is not int or not 1 <= count <= hand - int(action == "fuse_card")
+                        or not isinstance(choices, list) or not choices
+                        or any(type(i) is not int or not 1 <= i <= count for i in choices)
+                        or len(set(choices)) != len(choices)):
+                    raise SolutionError(f"第 {index} 步的 choice_count 或 choice_indices 无效")
 
         category = data["category"]
         if category not in {"tutorial", "puzzle"}:

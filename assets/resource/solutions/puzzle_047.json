@@ -1,0 +1,77 @@
+{
+    "id": "puzzle_047",
+    "name": "善恶的抉择",
+    "category": "puzzle",
+    "reference_resolution": [1280, 720],
+    "navigation": {
+        "display_name": "善恶的抉择",
+        "name_pattern": ".*善恶的抉择.*",
+        "categories": [
+            {
+                "display_name": "解谜",
+                "pattern": "^解(谜|密|謎)$",
+                "scope": "tab"
+            }
+        ],
+        "entry_wait_ms": 3500,
+        "search_swipes": 5
+    },
+    "steps": [
+        {
+            "action": "play_card",
+            "label": "打出约束的《正义》·伊兰翠",
+            "hand_index": 1,
+            "hand_count": 2,
+            "after_ms": 6000,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_delay_ms": 700
+        },
+        {
+            "action": "evolve",
+            "label": "手动超进化伊兰翠，令回合结束能力改为攻击主战者",
+            "evolution_type": "super",
+            "target": {
+                "type": "ally_follower",
+                "index": 2,
+                "count": 2
+            },
+            "after_ms": 10200,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "attack",
+            "label": "伊兰翠击飞四血守护",
+            "attacker_index": 2,
+            "ally_count": 2,
+            "target": {
+                "type": "enemy_follower",
+                "index": 1,
+                "count": 1
+            },
+            "after_ms": 4300,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "duration_ms": 500
+        },
+        {
+            "action": "attack",
+            "label": "开局的两攻随从攻击主战者",
+            "attacker_index": 1,
+            "ally_count": 2,
+            "target": {
+                "type": "enemy_leader"
+            },
+            "after_ms": 3400,
+            "change_roi": "enemy_leader_health",
+            "post_timeout_ms": 8000,
+            "duration_ms": 500
+        },
+        {
+            "action": "end_turn",
+            "label": "结束回合，伊兰翠造成最后八点伤害",
+            "after_ms": 2500
+        }
+    ]
+}

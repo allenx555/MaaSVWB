@@ -430,6 +430,17 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(self._execute()["retry_count"], 0)
         self.wait.assert_not_called()
 
+    def test_standalone_batch_skip_does_not_report_a_reward(self):
+        name = "puzzle_047"
+        plan = batch_plan(ROOT, "puzzle", name)
+        context = Mock()
+        context.tasker.stopping = False
+        with closing(Journal(self.folder, plan, "device")) as journal, \
+                patch("routine.batch.run_solution", return_value=False):
+            run = RoutineRunner(plan, journal, lambda: False)
+            self.assertTrue(execute_batch(context, run, run.stopped))
+            self.assertEqual(run.results[name].reason, "already_completed")
+
     def test_one_validated_batch_callback_stops_between_solutions(self):
         first, second = "puzzle_001", "spec_amulet_bishop_1_01"
         for category, selection in [("tutorial", first), ("puzzle", first + "," + first), ("puzzle", "")]:

@@ -1,0 +1,75 @@
+{
+    "id": "unlimited_earth_rite_01",
+    "name": "学习【土之秘术】吧！",
+    "category": "puzzle",
+    "reference_resolution": [1280, 720],
+    "navigation": {
+        "display_name": "学习【土之秘术】吧！",
+        "name_pattern": ".*学习.*土之秘术.*",
+        "categories": [
+            {
+                "display_name": "盘面解谜",
+                "pattern": "盘面解(密|谜)|盤面解(密|謎)",
+                "scope": "tab"
+            },
+            {
+                "display_name": "无限制",
+                "pattern": "无限制|無限制",
+                "scope": "tab"
+            },
+            {
+                "display_name": "土之秘术",
+                "pattern": "^土之秘术$",
+                "scope": "list"
+            }
+        ],
+        "entry_wait_ms": 3500,
+        "search_swipes": 10
+    },
+    "steps": [
+        {
+            "action": "play_card",
+            "label": "使用魔女的炼金炉，抽一张牌",
+            "hand_index": 1,
+            "hand_count": 2,
+            "after_ms": 3700,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_delay_ms": 700
+        },
+        {
+            "action": "activate_amulet",
+            "label": "启动炼金炉补足两个土之印",
+            "amulet_index": 1,
+            "ally_count": 1,
+            "after_ms": 4000,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "play_card",
+            "label": "艾德薇诗消耗两个土之印并自动进化",
+            "hand_index": 1,
+            "hand_count": 2,
+            "after_ms": 7700,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_delay_ms": 700
+        },
+        {
+            "action": "attack",
+            "label": "艾德薇诗攻击剩余的煌击战士",
+            "attacker_index": 1,
+            "ally_count": 1,
+            "target": {
+                "type": "enemy_follower",
+                "index": 1,
+                "count": 1
+            },
+            "after_ms": 2500,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "duration_ms": 500
+        }
+    ]
+}

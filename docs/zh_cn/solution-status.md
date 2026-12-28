@@ -1,30 +1,46 @@
 # 关卡解法进度列表
 
-更新于 2026-12-28。仓库目录共 **128** 关，已完成 **26** 关，待制作 **102** 关。
+更新于 2026-12-28。仓库目录共 **128** 关，已完成 **79** 关，待制作 **49** 关。
 
 | 入口 | 总数 | 已完成 | 未完成 |
 | --- | ---: | ---: | ---: |
-| 盘面解谜 · 指定系列 | 36 | 23 | 13 |
-| 盘面解谜 · 无限制 | 35 | 2 | 33 |
-| 独立的“解谜”页 | 7 | 0 | 7 |
+| 盘面解谜 · 指定系列 | 36 | 36 | 0 |
+| 盘面解谜 · 无限制 | 35 | 35 | 0 |
+| 独立的“解谜”页 | 7 | 7 | 0 |
 | 对战教程 | 50 | 1 | 49 |
 
-解谜目录按国服 11.11.0 的两个页签整理，共 **78** 关，已完成 **25** 关，待制作 **53** 关。
+解谜目录按国服 11.11.0 的两个页签整理，共 **78** 关，已完成 **78** 关，待制作 **0** 关。
 对战教程只统计仓库已收录的关卡。地城试炼由 Battle Profile 驱动，单独维护。
 
 “已完成”表示 `assets/resource/solutions/` 中已有正式解法 JSON。草稿、游戏账号的通关记录和实机验收结果单独记录。
 调整 [解谜目录](../../assets/catalog/puzzle_catalog.json)、[教程目录](../../assets/catalog/tutorial_catalog.json) 或正式解法时，请同步更新本列表。
+
+2026-12-28 在国服 11.11.0（206）、MuMu 简体中文 1280×720 环境中逐关从列表进入，通关后返回列表。
+常规盘面累计 **71/71**，均出现首通奖励。独立解谜累计 **7/7**，按每次返回列表后的完成数核对，未出现奖励弹窗。
 
 ## 盘面解谜
 
 常规盘面共 71 关。中速梦魇和奥义已移至无限制，保留原有的 `spec_` ID。
 指定系列的中速梦魇②与无限制的中速梦魇共用两道题名，选择时请核对系列和分组。
 
-### 已完成（25）
+### 已完成（71）
 
 | 系列 | 分组 | 关卡 | ID | 解法 |
 | --- | --- | --- | --- | --- |
 | 指定系列 | 基本能力① | 同时学习【守护】【突进】【疾驰】吧！ | `puzzle_001` | [JSON](../../assets/resource/solutions/puzzle_001.json) |
+| 指定系列 | 基本能力① | 同时学习【入场曲】【进化时】吧！ | `spec_basic_1_01` | [JSON](../../assets/resource/solutions/spec_basic_1_01.json) |
+| 指定系列 | 基本能力① | 学习【超进化时】吧！ | `spec_basic_1_02` | [JSON](../../assets/resource/solutions/spec_basic_1_02.json) |
+| 指定系列 | 基本能力① | 学习【谢幕曲】吧！ | `spec_basic_1_03` | [JSON](../../assets/resource/solutions/spec_basic_1_03.json) |
+| 指定系列 | 基本能力① | 同时学习【爆能强化】【模式】吧！ | `spec_basic_1_04` | [JSON](../../assets/resource/solutions/spec_basic_1_04.json) |
+| 指定系列 | 基本能力② | 学习【毁灭】吧！ | `spec_basic_2_01` | [JSON](../../assets/resource/solutions/spec_basic_2_01.json) |
+| 指定系列 | 基本能力② | 学习应对【潜行】的方法吧！ | `spec_basic_2_02` | [JSON](../../assets/resource/solutions/spec_basic_2_02.json) |
+| 指定系列 | 基本能力② | 学习应对【威慑】的方法吧！ | `spec_basic_2_03` | [JSON](../../assets/resource/solutions/spec_basic_2_03.json) |
+| 指定系列 | 基本能力② | 学习应对【灵气】的方法吧！ | `spec_basic_2_04` | [JSON](../../assets/resource/solutions/spec_basic_2_04.json) |
+| 指定系列 | 基本能力② | 学习应对【屏障】的方法吧！ | `spec_basic_2_05` | [JSON](../../assets/resource/solutions/spec_basic_2_05.json) |
+| 指定系列 | 中速梦魇② | 学习中速梦魇吧！ | `spec_midrange_nightmare_2_01` | [JSON](../../assets/resource/solutions/spec_midrange_nightmare_2_01.json) |
+| 指定系列 | 中速梦魇② | 熟练运用中速梦魇吧！ | `spec_midrange_nightmare_2_02` | [JSON](../../assets/resource/solutions/spec_midrange_nightmare_2_02.json) |
+| 指定系列 | 证据皇家护卫 | 学习证据皇家护卫吧！ | `spec_evidence_royal_01` | [JSON](../../assets/resource/solutions/spec_evidence_royal_01.json) |
+| 指定系列 | 证据皇家护卫 | 熟练运用证据皇家护卫吧！ | `spec_evidence_royal_02` | [JSON](../../assets/resource/solutions/spec_evidence_royal_02.json) |
 | 指定系列 | 巴巴洛丝皇家护卫 | 学习巴巴洛丝皇家护卫吧！ | `spec_barbaros_01` | [JSON](../../assets/resource/solutions/spec_barbaros_01.json) |
 | 指定系列 | 巴巴洛丝皇家护卫 | 熟练运用巴巴洛丝皇家护卫吧！ | `spec_barbaros_02` | [JSON](../../assets/resource/solutions/spec_barbaros_02.json) |
 | 指定系列 | 护符主教② | 学习护符主教吧！ | `spec_amulet_bishop_2_01` | [JSON](../../assets/resource/solutions/spec_amulet_bishop_2_01.json) |
@@ -47,75 +63,57 @@
 | 指定系列 | 弃牌龙族 | 熟练运用弃牌龙族吧！ | `spec_discard_dragon_02` | [JSON](../../assets/resource/solutions/spec_discard_dragon_02.json) |
 | 指定系列 | 护符主教① | 学习护符主教吧！ | `spec_amulet_bishop_1_01` | [JSON](../../assets/resource/solutions/spec_amulet_bishop_1_01.json) |
 | 指定系列 | 护符主教① | 熟练运用护符主教吧！ | `spec_amulet_bishop_1_02` | [JSON](../../assets/resource/solutions/spec_amulet_bishop_1_02.json) |
+| 无限制 | 奥义 | 学习【奥义】吧！ | `spec_ougi_01` | [JSON](../../assets/resource/solutions/spec_ougi_01.json) |
+| 无限制 | 奥义 | 熟练运用【奥义】吧！ | `spec_ougi_02` | [JSON](../../assets/resource/solutions/spec_ougi_02.json) |
+| 无限制 | 奥义 | 享受【奥义】吧！ | `spec_ougi_03` | [JSON](../../assets/resource/solutions/spec_ougi_03.json) |
+| 无限制 | 财宝 | 学习财宝吧！ | `unlimited_loot_01` | [JSON](../../assets/resource/solutions/unlimited_loot_01.json) |
+| 无限制 | 财宝 | 熟练运用财宝吧！ | `unlimited_loot_02` | [JSON](../../assets/resource/solutions/unlimited_loot_02.json) |
+| 无限制 | 嘉尔缪龙族 | 学习嘉尔缪龙族吧！ | `unlimited_galmieux_01` | [JSON](../../assets/resource/solutions/unlimited_galmieux_01.json) |
+| 无限制 | 嘉尔缪龙族 | 熟练运用嘉尔缪龙族吧！ | `unlimited_galmieux_02` | [JSON](../../assets/resource/solutions/unlimited_galmieux_02.json) |
+| 无限制 | 模式 | 学习【模式】吧！ | `unlimited_mode_01` | [JSON](../../assets/resource/solutions/unlimited_mode_01.json) |
+| 无限制 | 模式 | 熟练运用【模式】吧！ | `unlimited_mode_02` | [JSON](../../assets/resource/solutions/unlimited_mode_02.json) |
+| 无限制 | 玛温主教 | 学习玛温主教吧！ | `unlimited_marwynn_01` | [JSON](../../assets/resource/solutions/unlimited_marwynn_01.json) |
+| 无限制 | 玛温主教 | 熟练运用玛温主教吧！ | `unlimited_marwynn_02` | [JSON](../../assets/resource/solutions/unlimited_marwynn_02.json) |
+| 无限制 | 莉洁纳超越者 | 学习莉洁纳超越者吧！ | `unlimited_lishenna_01` | [JSON](../../assets/resource/solutions/unlimited_lishenna_01.json) |
+| 无限制 | 莉洁纳超越者 | 熟练运用莉洁纳超越者吧！ | `unlimited_lishenna_02` | [JSON](../../assets/resource/solutions/unlimited_lishenna_02.json) |
+| 无限制 | 连击 | 学习【连击】吧！ | `unlimited_combo_01` | [JSON](../../assets/resource/solutions/unlimited_combo_01.json) |
+| 无限制 | 连击 | 熟练运用【连击】吧！ | `unlimited_combo_02` | [JSON](../../assets/resource/solutions/unlimited_combo_02.json) |
+| 无限制 | 士兵 | 学习士兵吧！ | `unlimited_officer_01` | [JSON](../../assets/resource/solutions/unlimited_officer_01.json) |
+| 无限制 | 士兵 | 熟练运用士兵吧！ | `unlimited_officer_02` | [JSON](../../assets/resource/solutions/unlimited_officer_02.json) |
+| 无限制 | 魔力增幅 | 学习魔力增幅吧！ | `unlimited_spellboost_01` | [JSON](../../assets/resource/solutions/unlimited_spellboost_01.json) |
+| 无限制 | 魔力增幅 | 熟练运用魔力增幅吧！ | `unlimited_spellboost_02` | [JSON](../../assets/resource/solutions/unlimited_spellboost_02.json) |
+| 无限制 | 土之秘术 | 学习【土之秘术】吧！ | `unlimited_earth_rite_01` | [JSON](../../assets/resource/solutions/unlimited_earth_rite_01.json) |
+| 无限制 | 土之秘术 | 熟练运用【土之秘术】吧！ | `unlimited_earth_rite_02` | [JSON](../../assets/resource/solutions/unlimited_earth_rite_02.json) |
+| 无限制 | 觉醒 | 学习【觉醒】吧！ | `unlimited_overflow_01` | [JSON](../../assets/resource/solutions/unlimited_overflow_01.json) |
+| 无限制 | 觉醒 | 熟练运用【觉醒】吧！ | `unlimited_overflow_02` | [JSON](../../assets/resource/solutions/unlimited_overflow_02.json) |
+| 无限制 | 唤灵 | 学习【唤灵】吧！ | `unlimited_necromancy_01` | [JSON](../../assets/resource/solutions/unlimited_necromancy_01.json) |
+| 无限制 | 唤灵 | 熟练运用【唤灵】吧！ | `unlimited_necromancy_02` | [JSON](../../assets/resource/solutions/unlimited_necromancy_02.json) |
+| 无限制 | 亡者召还 | 学习【亡者召还】吧！ | `unlimited_reanimate_01` | [JSON](../../assets/resource/solutions/unlimited_reanimate_01.json) |
+| 无限制 | 亡者召还 | 熟练运用【亡者召还】吧！ | `unlimited_reanimate_02` | [JSON](../../assets/resource/solutions/unlimited_reanimate_02.json) |
+| 无限制 | 启动 | 学习【启动】吧！ | `unlimited_engage_01` | [JSON](../../assets/resource/solutions/unlimited_engage_01.json) |
+| 无限制 | 启动 | 熟练运用【启动】吧！ | `unlimited_engage_02` | [JSON](../../assets/resource/solutions/unlimited_engage_02.json) |
+| 无限制 | 人偶 | 学习人偶吧！ | `unlimited_puppetry_01` | [JSON](../../assets/resource/solutions/unlimited_puppetry_01.json) |
+| 无限制 | 人偶 | 熟练运用人偶吧！ | `unlimited_puppetry_02` | [JSON](../../assets/resource/solutions/unlimited_puppetry_02.json) |
+| 无限制 | 创造物 | 学习创造物吧！ | `unlimited_artifact_01` | [JSON](../../assets/resource/solutions/unlimited_artifact_01.json) |
+| 无限制 | 创造物 | 熟练运用创造物吧！ | `unlimited_artifact_02` | [JSON](../../assets/resource/solutions/unlimited_artifact_02.json) |
 | 无限制 | 中速梦魇 | 学习中速梦魇吧！ | `spec_midrange_nightmare_01` | [JSON](../../assets/resource/solutions/spec_midrange_nightmare_01.json) |
 | 无限制 | 中速梦魇 | 熟练运用中速梦魇吧！ | `spec_midrange_nightmare_02` | [JSON](../../assets/resource/solutions/spec_midrange_nightmare_02.json) |
-
-### 未完成（46）
-
-| 系列 | 分组 | 关卡 | ID | 解法 |
-| --- | --- | --- | --- | --- |
-| 指定系列 | 基本能力① | 同时学习【入场曲】【进化时】吧！ | `spec_basic_1_01` | 待制作 |
-| 指定系列 | 基本能力① | 学习【超进化时】吧！ | `spec_basic_1_02` | 待制作 |
-| 指定系列 | 基本能力① | 学习【谢幕曲】吧！ | `spec_basic_1_03` | 待制作 |
-| 指定系列 | 基本能力① | 同时学习【爆能强化】【模式】吧！ | `spec_basic_1_04` | 待制作 |
-| 指定系列 | 基本能力② | 学习【毁灭】吧！ | `spec_basic_2_01` | 待制作 |
-| 指定系列 | 基本能力② | 学习应对【潜行】的方法吧！ | `spec_basic_2_02` | 待制作 |
-| 指定系列 | 基本能力② | 学习应对【威慑】的方法吧！ | `spec_basic_2_03` | 待制作 |
-| 指定系列 | 基本能力② | 学习应对【灵气】的方法吧！ | `spec_basic_2_04` | 待制作 |
-| 指定系列 | 基本能力② | 学习应对【屏障】的方法吧！ | `spec_basic_2_05` | 待制作 |
-| 指定系列 | 中速梦魇② | 学习中速梦魇吧！ | `spec_midrange_nightmare_2_01` | 待制作 |
-| 指定系列 | 中速梦魇② | 熟练运用中速梦魇吧！ | `spec_midrange_nightmare_2_02` | 待制作 |
-| 指定系列 | 证据皇家护卫 | 学习证据皇家护卫吧！ | `spec_evidence_royal_01` | 待制作 |
-| 指定系列 | 证据皇家护卫 | 熟练运用证据皇家护卫吧！ | `spec_evidence_royal_02` | 待制作 |
-| 无限制 | 奥义 | 学习【奥义】吧！ | `spec_ougi_01` | 待制作 |
-| 无限制 | 奥义 | 熟练运用【奥义】吧！ | `spec_ougi_02` | 待制作 |
-| 无限制 | 奥义 | 享受【奥义】吧！ | `spec_ougi_03` | 待制作 |
-| 无限制 | 财宝 | 学习财宝吧！ | `unlimited_loot_01` | 待制作 |
-| 无限制 | 财宝 | 熟练运用财宝吧！ | `unlimited_loot_02` | 待制作 |
-| 无限制 | 嘉尔缪龙族 | 学习嘉尔缪龙族吧！ | `unlimited_galmieux_01` | 待制作 |
-| 无限制 | 嘉尔缪龙族 | 熟练运用嘉尔缪龙族吧！ | `unlimited_galmieux_02` | 待制作 |
-| 无限制 | 模式 | 学习【模式】吧！ | `unlimited_mode_01` | 待制作 |
-| 无限制 | 模式 | 熟练运用【模式】吧！ | `unlimited_mode_02` | 待制作 |
-| 无限制 | 玛温主教 | 学习玛温主教吧！ | `unlimited_marwynn_01` | 待制作 |
-| 无限制 | 玛温主教 | 熟练运用玛温主教吧！ | `unlimited_marwynn_02` | 待制作 |
-| 无限制 | 莉洁纳超越者 | 学习莉洁纳超越者吧！ | `unlimited_lishenna_01` | 待制作 |
-| 无限制 | 莉洁纳超越者 | 熟练运用莉洁纳超越者吧！ | `unlimited_lishenna_02` | 待制作 |
-| 无限制 | 连击 | 学习【连击】吧！ | `unlimited_combo_01` | 待制作 |
-| 无限制 | 连击 | 熟练运用【连击】吧！ | `unlimited_combo_02` | 待制作 |
-| 无限制 | 士兵 | 学习士兵吧！ | `unlimited_officer_01` | 待制作 |
-| 无限制 | 士兵 | 熟练运用士兵吧！ | `unlimited_officer_02` | 待制作 |
-| 无限制 | 魔力增幅 | 学习魔力增幅吧！ | `unlimited_spellboost_01` | 待制作 |
-| 无限制 | 魔力增幅 | 熟练运用魔力增幅吧！ | `unlimited_spellboost_02` | 待制作 |
-| 无限制 | 土之秘术 | 学习【土之秘术】吧！ | `unlimited_earth_rite_01` | 待制作 |
-| 无限制 | 土之秘术 | 熟练运用【土之秘术】吧！ | `unlimited_earth_rite_02` | 待制作 |
-| 无限制 | 觉醒 | 学习【觉醒】吧！ | `unlimited_overflow_01` | 待制作 |
-| 无限制 | 觉醒 | 熟练运用【觉醒】吧！ | `unlimited_overflow_02` | 待制作 |
-| 无限制 | 唤灵 | 学习【唤灵】吧！ | `unlimited_necromancy_01` | 待制作 |
-| 无限制 | 唤灵 | 熟练运用【唤灵】吧！ | `unlimited_necromancy_02` | 待制作 |
-| 无限制 | 亡者召还 | 学习【亡者召还】吧！ | `unlimited_reanimate_01` | 待制作 |
-| 无限制 | 亡者召还 | 熟练运用【亡者召还】吧！ | `unlimited_reanimate_02` | 待制作 |
-| 无限制 | 启动 | 学习【启动】吧！ | `unlimited_engage_01` | 待制作 |
-| 无限制 | 启动 | 熟练运用【启动】吧！ | `unlimited_engage_02` | 待制作 |
-| 无限制 | 人偶 | 学习人偶吧！ | `unlimited_puppetry_01` | 待制作 |
-| 无限制 | 人偶 | 熟练运用人偶吧！ | `unlimited_puppetry_02` | 待制作 |
-| 无限制 | 创造物 | 学习创造物吧！ | `unlimited_artifact_01` | 待制作 |
-| 无限制 | 创造物 | 熟练运用创造物吧！ | `unlimited_artifact_02` | 待制作 |
 
 ## 独立解谜
 
 以下七题按当前“解谜”页的名称列出。花醉游戏视频中的芙莉莲联动旧题名只保留来源记录，避免重复计数。
 
-### 未完成（7）
+### 已完成（7）
 
 | 系列 | 分组 | 关卡 | ID | 解法 |
 | --- | --- | --- | --- | --- |
-| 解谜 | — | 善恶的抉择 | `puzzle_047` | 待制作 |
-| 解谜 | — | 超越圣域 | `puzzle_049` | 待制作 |
-| 解谜 | — | 铁壁与转变 | `puzzle_046` | 待制作 |
-| 解谜 | — | 炸裂的恶意 | `puzzle_048` | 待制作 |
-| 解谜 | — | 无法停下的破坏 | `puzzle_050` | 待制作 |
-| 解谜 | — | 数量还是次数 | `puzzle_044` | 待制作 |
-| 解谜 | — | 有钱能使噩梦醒 | `puzzle_045` | 待制作 |
+| 解谜 | — | 善恶的抉择 | `puzzle_047` | [JSON](../../assets/resource/solutions/puzzle_047.json) |
+| 解谜 | — | 超越圣域 | `puzzle_049` | [JSON](../../assets/resource/solutions/puzzle_049.json) |
+| 解谜 | — | 铁壁与转变 | `puzzle_046` | [JSON](../../assets/resource/solutions/puzzle_046.json) |
+| 解谜 | — | 炸裂的恶意 | `puzzle_048` | [JSON](../../assets/resource/solutions/puzzle_048.json) |
+| 解谜 | — | 无法停下的破坏 | `puzzle_050` | [JSON](../../assets/resource/solutions/puzzle_050.json) |
+| 解谜 | — | 数量还是次数 | `puzzle_044` | [JSON](../../assets/resource/solutions/puzzle_044.json) |
+| 解谜 | — | 有钱能使噩梦醒 | `puzzle_045` | [JSON](../../assets/resource/solutions/puzzle_045.json) |
 
 ## 对战教程
 

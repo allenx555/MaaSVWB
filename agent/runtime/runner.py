@@ -7,11 +7,14 @@ from collections.abc import Callable
 from maa.context import Context
 
 from pipeline_nodes import (
+    PUZZLE_DIALOG,
+    PUZZLE_DIALOG_NEXT,
     PUZZLE_GOAL,
     PUZZLE_LIST,
     PUZZLE_OPENING,
     PUZZLE_OPERABLE,
     PUZZLE_REWARD,
+    PUZZLE_TIPS,
     TUTORIAL_ADVANCE,
     TUTORIAL_CONFIRM,
     TUTORIAL_CONFIRM_ENABLED,
@@ -112,6 +115,35 @@ def dismiss_puzzle_goal(backend: MaaBackend, layout: BoardLayout, identity: Puzz
         raise SolutionError("未能确认盘面解谜目标提示消失")
     # OCR 文字先消失，淡出遮罩仍会吞掉紧接着的拖动。
     time.sleep(1.0)
+
+
+def dismiss_puzzle_tutorial(backend: MaaBackend, layout: BoardLayout) -> None:
+    """首次学习基本能力时，教学对话和能力说明会遮挡已显示重置按钮的盘面。"""
+    clear_frames = 0
+    deadline = time.monotonic() + 55
+    while time.monotonic() < deadline and not backend.is_stopping():
+        frame = backend.capture_frame()
+        point = None
+        tips = backend.probe(PUZZLE_TIPS, frame)
+        dialog = backend.probe(PUZZLE_DIALOG, frame) if tips is False else None
+        if tips:
+            point = "puzzle_tips_close"
+        elif dialog:
+            if backend.verify(PUZZLE_DIALOG_NEXT, frame):
+                point = "dialog_advance"
+        elif dialog is False and backend.verify(PUZZLE_OPERABLE, frame):
+            clear_frames += 1
+            if clear_frames >= 2:
+                return
+            time.sleep(0.6)
+            continue
+        clear_frames = 0
+        if point:
+            LOGGER.info("[开场] 推进基本能力教学 %s", point)
+            if not backend.tap(*layout.fixed_point(point)):
+                raise SolutionError("推进基本能力教学失败")
+        time.sleep(1.2 if point else 0.3)
+    raise SolutionError("未确认基本能力教学已结束")
 
 
 def _select_puzzle(
@@ -238,7 +270,7 @@ def run_solution(
                     skip_completed and solution.category == "puzzle",
                 )
                 if selection == "completed":
-                    LOGGER.info("[跳过] 已完成并领取奖励：%s", display_name)
+                    LOGGER.info("[跳过] 已完成：%s", display_name)
                     return False
                 if selection == "selected":
                     break
@@ -263,6 +295,8 @@ def run_solution(
             raise SolutionError("进入关卡后未能识别到可操作盘面")
         if should_sync_opening and identity:
             dismiss_puzzle_goal(backend, layout, identity)
+            if solution.id == "puzzle_001" or solution.id.startswith("spec_basic_"):
+                dismiss_puzzle_tutorial(backend, layout)
             if not backend.wait_recognition(PUZZLE_OPERABLE, 5_000, 250):
                 raise SolutionError("进入关卡后未能确认重置按钮和左上角题名")
             LOGGER.info("[开场] 已进入可操作状态")

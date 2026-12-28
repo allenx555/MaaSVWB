@@ -111,7 +111,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--skip-completed",
         action="store_true",
-        help="从列表启动时，若目标题目同时显示完成和已领取则跳过",
+        help="从列表启动时跳过已完成的解谜，常规盘面还需显示已领取",
     )
     parser.add_argument(
         "--reset-before-execute",

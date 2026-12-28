@@ -1,0 +1,57 @@
+{
+    "id": "unlimited_overflow_01",
+    "name": "学习【觉醒】吧！",
+    "category": "puzzle",
+    "reference_resolution": [1280, 720],
+    "navigation": {
+        "display_name": "学习【觉醒】吧！",
+        "name_pattern": ".*学习.*觉醒.*",
+        "categories": [
+            {
+                "display_name": "盘面解谜",
+                "pattern": "盘面解(密|谜)|盤面解(密|謎)",
+                "scope": "tab"
+            },
+            {
+                "display_name": "无限制",
+                "pattern": "无限制|無限制",
+                "scope": "tab"
+            },
+            {
+                "display_name": "觉醒",
+                "pattern": "^觉醒$",
+                "scope": "list"
+            }
+        ],
+        "entry_wait_ms": 3500,
+        "search_swipes": 10
+    },
+    "steps": [
+        {
+            "action": "play_card",
+            "label": "龙之启示将能量上限提升至七",
+            "hand_index": 2,
+            "hand_count": 2,
+            "after_ms": 4100,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_delay_ms": 700
+        },
+        {
+            "action": "play_card",
+            "label": "龙人碎击在觉醒状态打倒赛蕾丝",
+            "hand_index": 1,
+            "hand_count": 1,
+            "target": {
+                "type": "enemy_follower",
+                "index": 1,
+                "count": 1
+            },
+            "target_delay_ms": 850,
+            "after_ms": 3000,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_delay_ms": 700
+        }
+    ]
+}

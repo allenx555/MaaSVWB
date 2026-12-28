@@ -1,0 +1,141 @@
+{
+    "id": "unlimited_earth_rite_02",
+    "name": "熟练运用【土之秘术】吧！",
+    "category": "puzzle",
+    "reference_resolution": [1280, 720],
+    "navigation": {
+        "display_name": "熟练运用【土之秘术】吧！",
+        "name_pattern": ".*熟练.*土之秘术.*",
+        "categories": [
+            {
+                "display_name": "盘面解谜",
+                "pattern": "盘面解(密|谜)|盤面解(密|謎)",
+                "scope": "tab"
+            },
+            {
+                "display_name": "无限制",
+                "pattern": "无限制|無限制",
+                "scope": "tab"
+            },
+            {
+                "display_name": "土之秘术",
+                "pattern": "^土之秘术$",
+                "scope": "list"
+            }
+        ],
+        "entry_wait_ms": 3500,
+        "search_swipes": 10
+    },
+    "steps": [
+        {
+            "action": "activate_amulet",
+            "label": "启动大地之魔片，增加土之印",
+            "amulet_index": 1,
+            "ally_count": 1,
+            "after_ms": 3700,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "play_card",
+            "label": "打出炼金炉并抽一张牌",
+            "hand_index": 1,
+            "hand_count": 3,
+            "after_ms": 4400,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_delay_ms": 700
+        },
+        {
+            "action": "activate_amulet",
+            "label": "再启动炼金炉，将土之印补到四",
+            "amulet_index": 1,
+            "ally_count": 1,
+            "after_ms": 3800,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "play_card",
+            "label": "使用理光的证明",
+            "hand_index": 2,
+            "hand_count": 3,
+            "after_ms": 1200,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_delay_ms": 700
+        },
+        {
+            "action": "select_choice",
+            "label": "选第三种模式，消耗三个土之印对敌方全场造成四点伤害",
+            "choice_index": 3,
+            "choice_count": 3,
+            "after_ms": 5200,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "play_card",
+            "label": "蕾米拉米消耗最后一个土之印召唤巨像",
+            "hand_index": 1,
+            "hand_count": 2,
+            "after_ms": 4900,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_delay_ms": 700
+        },
+        {
+            "action": "evolve",
+            "label": "手动超进化蕾米拉米",
+            "evolution_type": "super",
+            "target": {
+                "type": "ally_follower",
+                "index": 1,
+                "count": 2
+            },
+            "after_ms": 3800,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "select_target",
+            "label": "选择守护者巨像，使其自动进化并加三攻三血",
+            "target": {
+                "type": "ally_follower",
+                "index": 2,
+                "count": 2
+            },
+            "after_ms": 10800
+        },
+        {
+            "action": "attack",
+            "label": "蕾米拉米击飞左侧六血的创世龙",
+            "attacker_index": 1,
+            "ally_count": 2,
+            "target": {
+                "type": "enemy_follower",
+                "index": 1,
+                "count": 2
+            },
+            "after_ms": 4300,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "duration_ms": 500
+        },
+        {
+            "action": "attack",
+            "label": "巨像攻击剩余八血的夜幕龙",
+            "attacker_index": 2,
+            "ally_count": 2,
+            "target": {
+                "type": "enemy_follower",
+                "index": 1,
+                "count": 1
+            },
+            "after_ms": 2500,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "duration_ms": 500
+        }
+    ]
+}

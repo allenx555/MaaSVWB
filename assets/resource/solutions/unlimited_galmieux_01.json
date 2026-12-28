@@ -1,0 +1,80 @@
+{
+    "id": "unlimited_galmieux_01",
+    "name": "学习嘉尔缪龙族吧！",
+    "category": "puzzle",
+    "reference_resolution": [1280, 720],
+    "navigation": {
+        "display_name": "学习嘉尔缪龙族吧！",
+        "name_pattern": ".*学习嘉尔缪龙族.*",
+        "categories": [
+            {
+                "display_name": "盘面解谜",
+                "pattern": "盘面解(密|谜)|盤面解(密|謎)",
+                "scope": "tab"
+            },
+            {
+                "display_name": "无限制",
+                "pattern": "无限制|無限制",
+                "scope": "tab"
+            },
+            {
+                "display_name": "嘉尔缪龙族",
+                "pattern": "^嘉尔缪龙族$",
+                "scope": "list"
+            }
+        ],
+        "entry_wait_ms": 3500,
+        "search_swipes": 10
+    },
+    "steps": [
+        {
+            "action": "play_card",
+            "label": "七费爆能强化嘉尔缪，获得疾驰",
+            "hand_index": 1,
+            "hand_count": 2,
+            "after_ms": 5000,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_delay_ms": 700
+        },
+        {
+            "action": "play_card",
+            "label": "对嘉尔缪使用威猛炽焰，触发纹章与额外伤害",
+            "hand_index": 1,
+            "hand_count": 1,
+            "target": {
+                "type": "ally_follower",
+                "index": 1,
+                "count": 1
+            },
+            "target_delay_ms": 850,
+            "after_ms": 6000,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_delay_ms": 700
+        },
+        {
+            "action": "play_card",
+            "label": "施放纹章给的烈绝的灭牙清掉尼普顿",
+            "hand_index": 1,
+            "hand_count": 1,
+            "after_ms": 4400,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_delay_ms": 700
+        },
+        {
+            "action": "attack",
+            "label": "嘉尔缪攻击主战者",
+            "attacker_index": 1,
+            "ally_count": 1,
+            "target": {
+                "type": "enemy_leader"
+            },
+            "after_ms": 2500,
+            "change_roi": "enemy_leader_health",
+            "post_timeout_ms": 8000,
+            "duration_ms": 500
+        }
+    ]
+}

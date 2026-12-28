@@ -41,6 +41,19 @@ def _group_name(text: str) -> str:
     return re.sub(r"[①②12]$", "", re.sub(r"\s+", "", text))
 
 
+def _category_pattern(category: dict) -> str:
+    """带独立编号校验的标题也可能被 OCR 识别成一整个词。"""
+    pattern = category["pattern"]
+    if not category.get("suffix_pattern"):
+        return pattern
+    name = category["display_name"]
+    number = {"①": "1", "②": "2"}.get(name[-1], name[-1])
+    if number not in ("1", "2"):
+        return pattern
+    circle = "①" if number == "1" else "②"
+    return f"(?:{pattern})|^{re.escape(name[:-1])}[{number}{circle}]$"
+
+
 @dataclass(frozen=True)
 class _ListMatch:
     box: Rect
@@ -75,15 +88,31 @@ class PuzzleNavigator:
         self.identity = identity
         self._category: dict | None = None
 
+    def _category_box(self, detail, category: dict, frame) -> Rect | None:
+        """同名分类可能同时漏掉圈号，只选编号明确且唯一的候选框。"""
+        suffix = category.get("suffix_pattern")
+        if not suffix:
+            return detail.box
+        candidates = getattr(detail, "filtered_results", ())
+        if not candidates:
+            text = getattr(getattr(detail, "best_result", None), "text", "")
+            return detail.box if self._category_suffix_matches(detail.box, suffix, frame, text) else None
+        matches = []
+        for candidate in candidates:
+            box = Rect(*candidate.box)
+            if self._category_suffix_matches(box, suffix, frame, candidate.text):
+                matches.append(box)
+        return matches[0] if len(matches) == 1 else None
+
     def _category_bounds(self, category: dict, frame) -> tuple[int, int] | None:
         node = self.nodes.category
-        header = self.backend.recognize(node, {node: {"expected": category["pattern"]}}, frame=frame)
+        header = self.backend.recognize(node, {node: {"expected": _category_pattern(category)}}, frame=frame)
         if not header or not header.hit or not header.box:
             return None
-        suffix = category.get("suffix_pattern")
-        if suffix and not self._category_suffix_matches(header.box, suffix, frame):
+        box = self._category_box(header, category, frame)
+        if box is None:
             return None
-        top = header.box.y + header.box.h
+        top = box.y + box.h
         groups = {_group_name(item["group"]) for item in puzzle_catalog() if item.get("group")}
         # Maa 的 OCR 候选框可能是 [x, y, w, h]，顶层命中框才一定是 Rect。
         bottom = min(
@@ -96,6 +125,11 @@ class PuzzleNavigator:
     def _series_selected(self, frame: np.ndarray) -> bool:
         if self.identity is None or frame.ndim != 3 or frame.shape[2] < 3:
             return False
+        if self.identity.series == "解谜":
+            # 独立解谜只有顶栏，选中的标签下缘会亮蓝。
+            x, y, w, h = self.backend.layout.region("puzzle_standalone_tab")
+            crop = frame[y:y+h, x:x+w, :3]
+            return bool(np.count_nonzero((crop[:, :, 0] >= 215) & (crop[:, :, 1] >= 185)) >= w * h * 0.8)
         # Both tab names are always visible. Only the active series has a gold underline.
         active = []
         for name, region in (("指定系列", "puzzle_rotation_underline"),
@@ -113,7 +147,10 @@ class PuzzleNavigator:
         # A collapsed group can also glow. Look for both cyan vertical edges at
         # the inset of a puzzle row, anchored to its freshly recognized title.
         center = detail.box.y + detail.box.h // 2
-        for region in ("puzzle_row_left", "puzzle_row_right"):
+        standalone = self.identity and self.identity.series == "解谜"
+        regions = (("puzzle_standalone_row_left", "puzzle_standalone_row_right")
+                   if standalone else ("puzzle_row_left", "puzzle_row_right"))
+        for region in regions:
             x, _, w, h = self.backend.layout.region(region)
             y = center - h // 2
             crop = frame[y:y+h, x:x+w, :3].astype(np.int16)
@@ -132,6 +169,9 @@ class PuzzleNavigator:
             return None
         params: dict = {"expected": expected}
         top, bottom = 190, LIST_BOTTOM
+        if self.identity and self.identity.series == "解谜":
+            top = 145
+            params["roi"] = [55, top, 490, bottom - top]
         if category:
             bounds = self._category_bounds(category, frame)
             if not bounds:
@@ -141,11 +181,31 @@ class PuzzleNavigator:
         detail = self.backend.recognize(pipeline_node, {pipeline_node: params}, frame=frame)
         if not detail or not detail.hit or detail.box is None:
             return None
-        if category and (detail.box.y < top or detail.box.y + detail.box.h > bottom):
+        box = detail.box
+        if pipeline_node == self.nodes.category and self.identity and self._category:
+            box = self._category_box(detail, self._category, frame)
+            if box is None:
+                return None
+        if pipeline_node == PUZZLE_NAME:
+            # 锁定行也会显示前置关的题名，下一行注明“完成后解锁”。
+            locks = [
+                item.box[1] for item in getattr(detail, "all_results", ())
+                if re.search(r"完成[后後]解[锁鎖]", getattr(item, "text", ""))
+            ]
+            matches = getattr(detail, "filtered_results", ())
+            if locks:
+                available = [
+                    Rect(*item.box) for item in matches
+                    if not any(0 < y - item.box[1] <= 40 for y in locks)
+                ]
+                if len(available) != 1:
+                    return None
+                box = available[0]
+            elif len(matches) > 1:
+                return None
+        if category and (box.y < top or box.y + box.h > bottom):
             return None
-        if pipeline_node == PUZZLE_NAME and len(getattr(detail, "filtered_results", ())) > 1:
-            return None
-        return _ListMatch(detail.box, frame, top, bottom)
+        return _ListMatch(box, frame, top, bottom)
 
     def find_in_scroll_list(
         self,
@@ -239,11 +299,22 @@ class PuzzleNavigator:
         return "selected"
 
     def is_puzzle_completed(self, name_detail: _ListMatch) -> bool:
-        """确认题名同一行同时出现“完成”和“已领取”。"""
+        """在题名同一帧检查完成标记，常规盘面还需确认已领取。"""
         if name_detail is None or name_detail.box is None:
             return False
         box = name_detail.box
         row_top = max(name_detail.top, box.y - 45)
+        if self.identity and self.identity.series == "解谜":
+            # 独立页没有奖励栏。只检查本行题名左上方的金色标记。
+            node = self.nodes.completed
+            height = box.y + box.h - row_top
+            badge = self.backend.recognize(
+                node, {node: {"roi": [45, row_top, 85, height], "expected": "^完成$"}},
+                frame=name_detail.frame,
+            )
+            completed = bool(badge and badge.hit)
+            LOGGER.info("检查独立解谜完成状态: 完成=%s, row_y=%d", completed, row_top)
+            return completed
         row_height = min(name_detail.bottom - row_top, max(75, min(100, box.h + 65)))
         complete = self.backend.recognize(
             self.nodes.completed,
@@ -255,6 +326,16 @@ class PuzzleNavigator:
             {self.nodes.reward_claimed: {"roi": [390, row_top, 130, row_height]}},
             frame=name_detail.frame,
         )
+        # 金币背景下检测框可能裁掉“已”。单行标题旁再对准整段文字复核，不能只匹配“领取”。
+        if self.identity and complete and complete.hit and claimed and not claimed.hit:
+            x, _, w, h = self.backend.layout.region("puzzle_reward_badge")
+            y = box.y + (box.h - h) // 2
+            if row_top <= y and y + h <= row_top + row_height:
+                node = self.nodes.reward_claimed
+                claimed = self.backend.recognize(
+                    node, {node: {"roi": [x, y, w, h], "only_rec": True, "expected": "^已[领領]取$"}},
+                    frame=name_detail.frame,
+                )
         completed = bool(complete and complete.hit and claimed and claimed.hit)
         LOGGER.info(
             "检查解密完成状态: 完成=%s, 已领取=%s, row_y=%d",
@@ -280,7 +361,7 @@ class PuzzleNavigator:
         for attempt in range(1, max_clicks + 1):
             detail = self.find_in_scroll_list(
                 self.nodes.category,
-                category["pattern"],
+                _category_pattern(category),
                 list_top,
                 list_bottom,
                 max_swipes,
@@ -304,7 +385,7 @@ class PuzzleNavigator:
                 time.sleep(LIST_SWIPE_SETTLE_MS / 1000)
                 continue
             suffix_pattern = category.get("suffix_pattern")
-            if suffix_pattern and not self._category_suffix_matches(
+            if suffix_pattern and not self.identity and not self._category_suffix_matches(
                 box, suffix_pattern, detail.frame
             ):
                 LOGGER.warning(
@@ -340,8 +421,10 @@ class PuzzleNavigator:
         LOGGER.error("点击后仍未找到目标题目: %s", category["display_name"])
         return False
 
-    def _category_suffix_matches(self, box, expected: str, frame) -> bool:
+    def _category_suffix_matches(self, box, expected: str, frame, text: str = "") -> bool:
         """用精确小 ROI 绕过 OCR 检测模型对圈号漏框的问题。"""
+        if isinstance(text, str) and re.search(r"[①②12]$", text):
+            return bool(re.search(expected, text))
         roi = [
             box.x + box.w - CATEGORY_SUFFIX_LEFT_OVERLAP,
             box.y - CATEGORY_SUFFIX_TOP_PADDING,

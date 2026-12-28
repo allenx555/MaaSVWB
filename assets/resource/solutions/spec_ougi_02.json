@@ -1,0 +1,100 @@
+{
+    "id": "spec_ougi_02",
+    "name": "熟练运用【奥义】吧！",
+    "category": "puzzle",
+    "reference_resolution": [1280, 720],
+    "navigation": {
+        "display_name": "熟练运用【奥义】吧！",
+        "name_pattern": ".*熟练.*[奥奧][义義].*",
+        "categories": [
+            {
+                "display_name": "盘面解谜",
+                "pattern": "盘面解(密|谜)|盤面解(密|謎)",
+                "scope": "tab"
+            },
+            {
+                "display_name": "无限制",
+                "pattern": "无限制|無限制",
+                "scope": "tab"
+            },
+            {
+                "display_name": "奥义",
+                "pattern": "^[奥奧][义義]$",
+                "scope": "list"
+            }
+        ],
+        "entry_wait_ms": 3500,
+        "search_swipes": 10
+    },
+    "steps": [
+        {
+            "action": "evolve",
+            "label": "手动进化吉尔内莉莎",
+            "evolution_type": "normal",
+            "target": {
+                "type": "ally_follower",
+                "index": 1,
+                "count": 1
+            },
+            "after_ms": 3500,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "select_target",
+            "label": "选择吉尔内莉莎自己增加攻击力",
+            "target": {
+                "type": "ally_follower",
+                "index": 1,
+                "count": 1
+            },
+            "after_ms": 7600
+        },
+        {
+            "action": "play_card",
+            "label": "打出丘比丹，自动进化并结算七次伤害",
+            "hand_index": 1,
+            "hand_count": 2,
+            "after_ms": 10200,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_delay_ms": 700
+        },
+        {
+            "action": "attack",
+            "label": "吉尔内莉莎攻击主战者",
+            "attacker_index": 1,
+            "ally_count": 2,
+            "target": {
+                "type": "enemy_leader"
+            },
+            "after_ms": 3600,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "attack",
+            "label": "丘比丹与重新召唤的拉拉安瑟姆交换",
+            "attacker_index": 2,
+            "ally_count": 2,
+            "target": {
+                "type": "enemy_follower",
+                "index": 1,
+                "count": 1
+            },
+            "after_ms": 4200,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "play_card",
+            "label": "使用圣德芬，解放奥义集中攻击主战者",
+            "hand_index": 1,
+            "hand_count": 1,
+            "after_ms": 6300,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_delay_ms": 700
+        }
+    ]
+}

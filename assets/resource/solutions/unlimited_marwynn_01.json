@@ -1,0 +1,78 @@
+{
+    "id": "unlimited_marwynn_01",
+    "name": "学习玛温主教吧！",
+    "category": "puzzle",
+    "reference_resolution": [1280, 720],
+    "navigation": {
+        "display_name": "学习玛温主教吧！",
+        "name_pattern": ".*学习玛温主教.*",
+        "categories": [
+            {
+                "display_name": "盘面解谜",
+                "pattern": "盘面解(密|谜)|盤面解(密|謎)",
+                "scope": "tab"
+            },
+            {
+                "display_name": "无限制",
+                "pattern": "无限制|無限制",
+                "scope": "tab"
+            },
+            {
+                "display_name": "玛温主教",
+                "pattern": "^玛温主教$",
+                "scope": "list"
+            }
+        ],
+        "entry_wait_ms": 3500,
+        "search_swipes": 10
+    },
+    "steps": [
+        {
+            "action": "play_card",
+            "label": "使用安息的肯定者增加纹章数",
+            "hand_index": 2,
+            "hand_count": 2,
+            "after_ms": 3900,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_delay_ms": 700
+        },
+        {
+            "action": "play_card",
+            "label": "打出玛温，将绝望的奔流加入手牌",
+            "hand_index": 1,
+            "hand_count": 1,
+            "after_ms": 4300,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_delay_ms": 700
+        },
+        {
+            "action": "evolve",
+            "label": "手动进化玛温获得纹章",
+            "evolution_type": "normal",
+            "target": {
+                "type": "ally_follower",
+                "index": 4,
+                "count": 4
+            },
+            "after_ms": 7600,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "activate_amulet",
+            "label": "启动闪耀的失意，倒计数归零造成四点伤害",
+            "amulet_index": 1,
+            "ally_count": 4,
+            "after_ms": 6200,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "end_turn",
+            "label": "不进行攻击，结束回合触发玛温的纹章",
+            "after_ms": 2500
+        }
+    ]
+}

@@ -1,0 +1,92 @@
+{
+    "id": "spec_basic_1_01",
+    "name": "同时学习【入场曲】【进化时】吧！",
+    "category": "puzzle",
+    "reference_resolution": [1280, 720],
+    "navigation": {
+        "display_name": "同时学习【入场曲】【进化时】吧！",
+        "name_pattern": ".*入场曲.*",
+        "categories": [
+            {
+                "display_name": "盘面解谜",
+                "pattern": "盘面解(密|谜)|盤面解(密|謎)",
+                "scope": "tab"
+            },
+            {
+                "display_name": "指定系列",
+                "pattern": "指定系列",
+                "scope": "tab"
+            },
+            {
+                "display_name": "基本能力①",
+                "pattern": "^基本能力(①|1)$",
+                "scope": "list"
+            }
+        ],
+        "entry_wait_ms": 3500,
+        "search_swipes": 10
+    },
+    "steps": [
+        {
+            "action": "play_card",
+            "label": "火蜥蜴的入场曲消灭最左侧一血随从",
+            "hand_index": 1,
+            "hand_count": 2,
+            "target": {
+                "type": "enemy_follower",
+                "index": 1,
+                "count": 3
+            },
+            "target_delay_ms": 850,
+            "after_ms": 3500,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "play_card",
+            "label": "菲尔德亚入场",
+            "hand_index": 1,
+            "hand_count": 1,
+            "after_ms": 3000,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "evolve",
+            "label": "手动进化菲尔德亚",
+            "evolution_type": "normal",
+            "target": {
+                "type": "ally_follower",
+                "index": 2,
+                "count": 2
+            },
+            "after_ms": 3500,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "select_target",
+            "label": "用进化能力破坏左侧妖精",
+            "target": {
+                "type": "enemy_follower",
+                "index": 1,
+                "count": 2
+            },
+            "after_ms": 7400
+        },
+        {
+            "action": "attack",
+            "label": "菲尔德亚攻击最后的妖精",
+            "attacker_index": 2,
+            "ally_count": 2,
+            "target": {
+                "type": "enemy_follower",
+                "index": 1,
+                "count": 1
+            },
+            "after_ms": 2500,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        }
+    ]
+}

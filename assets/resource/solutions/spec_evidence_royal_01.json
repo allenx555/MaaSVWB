@@ -1,0 +1,76 @@
+{
+    "id": "spec_evidence_royal_01",
+    "name": "学习证据皇家护卫吧！",
+    "category": "puzzle",
+    "reference_resolution": [1280, 720],
+    "navigation": {
+        "display_name": "学习证据皇家护卫吧！",
+        "name_pattern": ".*学习证据皇家护卫.*",
+        "categories": [
+            {
+                "display_name": "盘面解谜",
+                "pattern": "盘面解(密|谜)|盤面解(密|謎)",
+                "scope": "tab"
+            },
+            {
+                "display_name": "指定系列",
+                "pattern": "指定系列",
+                "scope": "tab"
+            },
+            {
+                "display_name": "证据皇家护卫",
+                "pattern": "^证据皇家护卫$",
+                "scope": "list"
+            }
+        ],
+        "entry_wait_ms": 3500,
+        "search_swipes": 10
+    },
+    "steps": [
+        {
+            "action": "activate_amulet",
+            "label": "启动物证抽一张牌，将诺·莱芙的攻击力提高至七",
+            "amulet_index": 1,
+            "ally_count": 1,
+            "after_ms": 4000,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "play_card",
+            "label": "打出诺·莱芙并召唤复制随从",
+            "hand_index": 1,
+            "hand_count": 2,
+            "after_ms": 5200,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_delay_ms": 700
+        },
+        {
+            "action": "attack",
+            "label": "让右侧复制随从与奥莉薇交换",
+            "attacker_index": 2,
+            "ally_count": 2,
+            "target": {
+                "type": "enemy_follower",
+                "index": 1,
+                "count": 1
+            },
+            "after_ms": 3800,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "attack",
+            "label": "用获得疾驰的本体攻击主战者",
+            "attacker_index": 1,
+            "ally_count": 1,
+            "target": {
+                "type": "enemy_leader"
+            },
+            "after_ms": 2500,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        }
+    ]
+}

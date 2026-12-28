@@ -385,10 +385,21 @@ class MaaBackend:
     def hand_is_expanded(
         self, point: tuple[int, int]
     ) -> bool | None:
-        """根据可出牌卡牌的青绿色外框判断手牌是否已在中央展开。"""
+        """展开时己方生命徽章上移。动画遮挡徽章时，再用第一张卡的边框判断。"""
         frame = self.capture_frame()
-        if frame is None or frame.ndim < 3:
+        if frame is None or frame.ndim < 3 or frame.shape[2] < 3:
             return None
+        # 卡牌在无法使用或满足特殊条件时没有青绿色边框，主战者立绘也可能同色。
+        # 只取生命徽章上缘的红底，避开会随当前生命值变化的数字。
+        for name, expanded in (("hand_expanded_health_top", True), ("hand_collapsed_health_top", False)):
+            if name not in self.layout.regions:
+                continue
+            x, y, w, h = self.layout.region(name)
+            patch = frame[y:y+h, x:x+w, :3]
+            red_bg = np.all((patch >= [30, 26, 125]) & (patch <= [98, 92, 198]), axis=2)
+            if np.count_nonzero(red_bg) >= w * h * 0.72:
+                LOGGER.info("实时手牌展开状态: %s（生命徽章）", "已展开" if expanded else "已收拢")
+                return expanded
         center_x, center_y = point
         x = center_x - 55
         y = center_y - 105

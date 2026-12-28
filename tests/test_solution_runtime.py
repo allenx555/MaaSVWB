@@ -14,17 +14,19 @@ from unittest.mock import ANY, MagicMock, call, patch
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "agent"))
 
+from pipeline_nodes import PUZZLE_DIALOG, PUZZLE_OPERABLE, PUZZLE_TIPS  # noqa: E402
 from runtime.backend import MaaBackend  # noqa: E402
 from runtime.puzzle_navigator import PuzzleNavigator  # noqa: E402
 from runtime.runner import (  # noqa: E402
     dismiss_puzzle_goal,
+    dismiss_puzzle_tutorial,
     reset_puzzle_for_debug,
     run_solution,
     wait_for_puzzle_list,
     wait_for_tutorial_list,
 )
 from solution_engine.executor import SolutionExecutor  # noqa: E402
-from solution_engine.models import SolutionError  # noqa: E402
+from solution_engine.models import Solution, SolutionError  # noqa: E402
 from solution_engine.repository import SolutionRepository  # noqa: E402
 from actions.execute_solution import ExecuteSolution  # noqa: E402
 from solution_engine.layout import BoardLayout  # noqa: E402
@@ -66,6 +68,27 @@ class SolutionRuntimeTests(unittest.TestCase):
                         executor.execute(tutorial)
                     replay.assert_not_called()
 
+    @patch("runtime.backend.time.sleep")
+    def test_failed_selection_confirmation_blocks_the_next_step(self, _sleep):
+        backend, _, controller = self.make_backend([])
+        solution = Solution.from_dict(dict(
+            id="selection", category="puzzle", name="选牌", reference_resolution=[1280, 720],
+            steps=[dict(action="select_hand_cards", hand_count=3, choice_count=2, choice_indices=[1]),
+                   dict(action="tap", point=[1, 1])],
+        ))
+        button = SimpleNamespace(hit=True, box=SimpleNamespace(x=200, y=300, w=100, h=50))
+        # 选牌窗口、可用状态和提交按钮都已识别，随后无法确认窗口消失。
+        backend.context.run_recognition.side_effect = [button, button, button] + [None] * 10
+        with (
+            patch.object(backend, "read_hand_count", return_value=3),
+            patch("runtime.backend.time.monotonic", side_effect=range(100)),
+            self.assertRaisesRegex(SolutionError, "等待选牌结算"),
+        ):
+            SolutionExecutor(backend, layout=backend.layout).execute(solution)
+        self.assertEqual(controller.post_click.call_args_list, [
+            call(*backend.layout.indexed_point("hand_choices", 2, 1)), call(250, 325),
+        ])
+
     @patch("runtime.runner.time.sleep")
     def test_unknown_goal_cannot_be_skipped_before_or_after_dismissal(self, _sleep):
         for visible in (False, True):
@@ -79,6 +102,21 @@ class SolutionRuntimeTests(unittest.TestCase):
             ):
                 dismiss_puzzle_goal(backend, backend.layout, MagicMock())
             self.assertEqual(controller.post_click.call_count, int(visible))
+
+    @patch("runtime.runner.time.sleep")
+    def test_unknown_teaching_overlay_cannot_expose_operable_board(self, _sleep):
+        for unknown in (PUZZLE_TIPS, PUZZLE_DIALOG):
+            backend, _, controller = self.make_backend([])
+            backend.context.run_recognition.side_effect = lambda node, *_: (
+                None if node == unknown else SimpleNamespace(hit=node == PUZZLE_OPERABLE)
+            )
+            with (
+                self.subTest(unknown=unknown),
+                patch("runtime.runner.time.monotonic", side_effect=range(0, 100, 10)),
+                self.assertRaisesRegex(SolutionError, "教学"),
+            ):
+                dismiss_puzzle_tutorial(backend, backend.layout)
+            controller.post_click.assert_not_called()
 
     @patch("runtime.runner.time.sleep")
     def test_failed_ready_check_cannot_authorize_a_fallback_tap(self, _sleep):

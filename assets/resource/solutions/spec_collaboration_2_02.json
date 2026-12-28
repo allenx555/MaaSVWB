@@ -23,7 +23,8 @@
             },
             {
                 "display_name": "协作②",
-                "pattern": "^协作(②|2)$",
+                "pattern": "^协作$",
+                "suffix_pattern": ".*(2|②)$",
                 "scope": "list"
             }
         ],

@@ -23,7 +23,8 @@
             },
             {
                 "display_name": "协作②",
-                "pattern": "^协作(②|2)$",
+                "pattern": "^协作$",
+                "suffix_pattern": ".*(2|②)$",
                 "scope": "list"
             }
         ],
@@ -63,7 +64,7 @@
         },
         {
             "action": "evolve",
-            "label": "手动normal进化",
+            "label": "手动进化巴妮与巴隆，获得亡命者的枪击",
             "change_roi": "hand_and_board",
             "post_timeout_ms": 10000,
             "after_ms": 15000,
@@ -76,7 +77,8 @@
         },
         {
             "action": "attack",
-            "label": "进化本体清除第一守护",
+            "label": "进化后的巴妮与巴隆攻击正对面的第三个守护",
+            "duration_ms": 450,
             "change_roi": "hand_and_board",
             "post_timeout_ms": 10000,
             "after_ms": 2500,
@@ -84,13 +86,14 @@
             "ally_count": 4,
             "target": {
                 "type": "enemy_follower",
-                "index": 1,
+                "index": 3,
                 "count": 4
             }
         },
         {
             "action": "attack",
-            "label": "未进化分身与第二守护交换",
+            "label": "分身与剩下的三个守护中最右侧的一个交换",
+            "duration_ms": 450,
             "change_roi": "hand_and_board",
             "post_timeout_ms": 10000,
             "after_ms": 2500,
@@ -98,7 +101,7 @@
             "ally_count": 4,
             "target": {
                 "type": "enemy_follower",
-                "index": 1,
+                "index": 3,
                 "count": 3
             }
         },

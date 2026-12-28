@@ -1,0 +1,113 @@
+{
+    "id": "unlimited_artifact_02",
+    "name": "熟练运用创造物吧！",
+    "category": "puzzle",
+    "reference_resolution": [1280, 720],
+    "navigation": {
+        "display_name": "熟练运用创造物吧！",
+        "name_pattern": ".*熟练.*创造物.*",
+        "categories": [
+            {
+                "display_name": "盘面解谜",
+                "pattern": "盘面解(密|谜)|盤面解(密|謎)",
+                "scope": "tab"
+            },
+            {
+                "display_name": "无限制",
+                "pattern": "无限制|無限制",
+                "scope": "tab"
+            },
+            {
+                "display_name": "创造物",
+                "pattern": "^创造物$",
+                "scope": "list"
+            }
+        ],
+        "entry_wait_ms": 3500,
+        "search_swipes": 10
+    },
+    "steps": [
+        {
+            "action": "fuse_card",
+            "label": "用未来核心融合过往核心，得到攻击创造物",
+            "hand_index": 4,
+            "hand_count": 7,
+            "choice_count": 3,
+            "choice_indices": [
+                1
+            ],
+            "expand_delay_ms": 700,
+            "after_ms": 4200,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "fuse_card",
+            "label": "将剩余两张一费核心同时融合到攻击创造物，得到第二张β",
+            "hand_index": 4,
+            "hand_count": 6,
+            "choice_count": 3,
+            "choice_indices": [
+                2,
+                3
+            ],
+            "expand_delay_ms": 700,
+            "after_ms": 4200,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "play_card",
+            "label": "使用第一张改境的重启",
+            "hand_index": 1,
+            "hand_count": 4,
+            "after_ms": 1300,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_delay_ms": 700
+        },
+        {
+            "action": "select_hand_cards",
+            "label": "同时选取两张毁灭创造物β，召唤复制随从",
+            "hand_count": 4,
+            "choice_count": 2,
+            "choice_indices": [
+                2,
+                1
+            ],
+            "after_ms": 5600,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "auto_confirm": true
+        },
+        {
+            "action": "play_card",
+            "label": "使用第二张改境的重启",
+            "hand_index": 1,
+            "hand_count": 3,
+            "after_ms": 1300,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_delay_ms": 700
+        },
+        {
+            "action": "select_hand_cards",
+            "label": "再次选择手中的两张β",
+            "hand_count": 3,
+            "choice_count": 2,
+            "choice_indices": [
+                2,
+                1
+            ],
+            "after_ms": 5600,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "auto_confirm": true
+        },
+        {
+            "action": "end_turn",
+            "label": "结束回合，四只β合计造成十二点伤害",
+            "after_ms": 2500
+        }
+    ]
+}

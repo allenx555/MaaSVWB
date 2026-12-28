@@ -1,0 +1,131 @@
+{
+    "id": "spec_evidence_royal_02",
+    "name": "熟练运用证据皇家护卫吧！",
+    "category": "puzzle",
+    "reference_resolution": [1280, 720],
+    "navigation": {
+        "display_name": "熟练运用证据皇家护卫吧！",
+        "name_pattern": ".*熟练运用证据皇家护卫.*",
+        "categories": [
+            {
+                "display_name": "盘面解谜",
+                "pattern": "盘面解(密|谜)|盤面解(密|謎)",
+                "scope": "tab"
+            },
+            {
+                "display_name": "指定系列",
+                "pattern": "指定系列",
+                "scope": "tab"
+            },
+            {
+                "display_name": "证据皇家护卫",
+                "pattern": "^证据皇家护卫$",
+                "scope": "list"
+            }
+        ],
+        "entry_wait_ms": 3500,
+        "search_swipes": 10
+    },
+    "steps": [
+        {
+            "action": "activate_amulet",
+            "label": "启动开场物证，为两张设计师换攻并抽一",
+            "amulet_index": 1,
+            "ally_count": 1,
+            "after_ms": 4000,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "play_card",
+            "label": "第一位俏皮设计师打倒中间五血铁甲骑士",
+            "hand_index": 1,
+            "hand_count": 3,
+            "target": {
+                "type": "enemy_follower",
+                "index": 2,
+                "count": 3
+            },
+            "target_delay_ms": 850,
+            "after_ms": 4600,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_delay_ms": 700
+        },
+        {
+            "action": "activate_amulet",
+            "label": "启动右侧物证再抽一",
+            "amulet_index": 2,
+            "ally_count": 2,
+            "after_ms": 4200,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "evolve",
+            "label": "手动进化设计师，召唤纯真卖报人",
+            "evolution_type": "normal",
+            "target": {
+                "type": "ally_follower",
+                "index": 1,
+                "count": 1
+            },
+            "after_ms": 7400,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "attack",
+            "label": "卖报人撞向八血铁甲骑士，谢幕曲留下物证",
+            "attacker_index": 2,
+            "ally_count": 2,
+            "target": {
+                "type": "enemy_follower",
+                "index": 1,
+                "count": 2
+            },
+            "after_ms": 4200,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "activate_amulet",
+            "label": "第三次启动物证，将手中的设计师提高至六攻",
+            "amulet_index": 2,
+            "ally_count": 2,
+            "after_ms": 4200,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "play_card",
+            "label": "第二位设计师打倒左侧剩余六血的铁甲骑士",
+            "hand_index": 1,
+            "hand_count": 4,
+            "target": {
+                "type": "enemy_follower",
+                "index": 1,
+                "count": 2
+            },
+            "target_delay_ms": 850,
+            "after_ms": 4200,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_delay_ms": 700
+        },
+        {
+            "action": "attack",
+            "label": "进化后的设计师与塞扎尔交换",
+            "attacker_index": 1,
+            "ally_count": 3,
+            "target": {
+                "type": "enemy_follower",
+                "index": 1,
+                "count": 1
+            },
+            "after_ms": 2500,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        }
+    ]
+}

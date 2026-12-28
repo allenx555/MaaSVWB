@@ -56,10 +56,10 @@
             "ally_count": 4,
             "target": {
                 "type": "enemy_follower",
-                "index": 3,
-                "count": 3
+                "index": 1,
+                "count": 1
             },
-            "label": "我方四个对象中的第三个随从攻击敌方第三个随从",
+            "label": "海域斥候攻击敌方唯一的守护随从，腾出场位",
             "change_roi": "battle_board",
             "post_timeout_ms": 5000,
             "after_ms": 500

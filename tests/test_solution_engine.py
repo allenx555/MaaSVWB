@@ -51,7 +51,7 @@ class FakeBackend:
     def wait_recognition(
         self, pipeline_node: str, timeout_ms: int, interval_ms: int = 500
     ) -> bool:
-        return True
+        return pipeline_node != "识别_基础战斗结束回合确认"
 
     def wait_recognition_gone(
         self, pipeline_node: str, timeout_ms: int, interval_ms: int = 500
@@ -409,7 +409,7 @@ class SolutionEngineTests(unittest.TestCase):
             backend.calls,
             [
                 ("tap", 1025, 665),
-                ("swipe", 860, 665, 640, 430, 350),
+                ("swipe", 960, 665, 640, 430, 350),
             ],
         )
 
@@ -580,8 +580,8 @@ class SolutionEngineTests(unittest.TestCase):
                 ("tap", 1025, 665),
                 ("swipe", 750, 665, 640, 430, 350),
                 ("swipe", 675, 665, 640, 430, 350),
-                ("swipe", 550, 465, 640, 265, 300),
-                ("swipe", 640, 465, 640, 70, 300),
+                ("swipe", 550, 405, 640, 265, 300),
+                ("swipe", 640, 405, 640, 70, 300),
             ],
         )
 
@@ -653,7 +653,7 @@ class SolutionEngineTests(unittest.TestCase):
                 })
                 backend = FakeBackend()
                 SolutionExecutor(backend, layout=self.layout).execute(solution)
-                self.assertEqual(backend.calls, [("swipe", start_x, 465, end_x, 265, 300)])
+                self.assertEqual(backend.calls, [("swipe", start_x, 405, end_x, 265, 300)])
 
     def test_attack_detects_missing_ally_and_target_counts(self) -> None:
         solution = Solution.from_dict(
@@ -680,7 +680,7 @@ class SolutionEngineTests(unittest.TestCase):
 
         SolutionExecutor(backend, layout=self.layout).execute(solution)
 
-        self.assertEqual(backend.calls, [("swipe", 320, 465, 640, 265, 300)])
+        self.assertEqual(backend.calls, [("swipe", 320, 405, 640, 265, 300)])
 
     def test_skip_dialogue_uses_global_layout_point(self) -> None:
         solution = Solution.from_dict(

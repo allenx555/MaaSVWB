@@ -12,6 +12,8 @@ SUPPORTED_ACTIONS = frozenset(
         "read_energy",
         "use_extra_energy",
         "play_card",
+        "fuse_card",
+        "select_hand_cards",
         "attack",
         "select_target",
         "select_choice",

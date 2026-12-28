@@ -1,0 +1,139 @@
+{
+    "id": "spec_midrange_nightmare_2_01",
+    "name": "学习中速梦魇吧！",
+    "category": "puzzle",
+    "reference_resolution": [1280, 720],
+    "navigation": {
+        "display_name": "学习中速梦魇吧！",
+        "name_pattern": ".*学习中速梦(魇|魔|魘).*",
+        "categories": [
+            {
+                "display_name": "盘面解谜",
+                "pattern": "盘面解(密|谜)|盤面解(密|謎)",
+                "scope": "tab"
+            },
+            {
+                "display_name": "指定系列",
+                "pattern": "指定系列",
+                "scope": "tab"
+            },
+            {
+                "display_name": "中速梦魇②",
+                "pattern": "^中速梦(魇|魔|魘)(②|2)?$",
+                "scope": "list"
+            }
+        ],
+        "entry_wait_ms": 3500,
+        "search_swipes": 10,
+        "opening": {
+            "hand_count": 2,
+            "energy": 7
+        }
+    },
+    "steps": [
+        {
+            "action": "play_card",
+            "label": "使用斑比，通过纹章召唤蝙蝠",
+            "hand_index": 1,
+            "hand_count": 2,
+            "after_ms": 4900,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_hand": true,
+            "expand_delay_ms": 650
+        },
+        {
+            "action": "attack",
+            "label": "蝙蝠攻击最右侧的冰雪雪人",
+            "attacker_index": 2,
+            "ally_count": 2,
+            "target": {
+                "type": "enemy_follower",
+                "index": 5,
+                "count": 5
+            },
+            "after_ms": 3000,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "play_card",
+            "label": "使用强袭的特攻队长，再召唤一只蝙蝠",
+            "hand_index": 1,
+            "hand_count": 1,
+            "after_ms": 4200,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_hand": false
+        },
+        {
+            "action": "attack",
+            "label": "让新蝙蝠与第一名洋葱军团兵交换",
+            "attacker_index": 3,
+            "ally_count": 3,
+            "target": {
+                "type": "enemy_follower",
+                "index": 3,
+                "count": 4
+            },
+            "after_ms": 3300,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "evolve",
+            "label": "手动超进化斑比，召唤两只蝙蝠",
+            "evolution_type": "super",
+            "target": {
+                "type": "ally_follower",
+                "index": 1,
+                "count": 2
+            },
+            "after_ms": 9700,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "attack",
+            "label": "斑比击飞芭赛特",
+            "attacker_index": 1,
+            "ally_count": 4,
+            "target": {
+                "type": "enemy_follower",
+                "index": 3,
+                "count": 3
+            },
+            "after_ms": 4000,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "attack",
+            "label": "蝙蝠攻击右侧洋葱军团兵",
+            "attacker_index": 3,
+            "ally_count": 4,
+            "target": {
+                "type": "enemy_follower",
+                "index": 2,
+                "count": 2
+            },
+            "after_ms": 2500,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "attack",
+            "label": "最后的蝙蝠攻击剩余的军团兵",
+            "attacker_index": 3,
+            "ally_count": 3,
+            "target": {
+                "type": "enemy_follower",
+                "index": 1,
+                "count": 1
+            },
+            "after_ms": 2500,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        }
+    ]
+}

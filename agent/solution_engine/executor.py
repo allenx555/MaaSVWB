@@ -6,7 +6,12 @@ from typing import Any, Protocol
 
 from pipeline_nodes import (
     ACTIVATE_BUTTON,
+    BATTLE_END_CONFIRM,
     EVOLVE_BUTTON,
+    FUSE_BUTTON,
+    HAND_MULTI_PROMPT,
+    HAND_SELECTION_CONFIRM,
+    HAND_SELECTION_ENABLED,
     SUPER_EVOLVE_BUTTON,
     TUTORIAL_LEADER_OPERABLE,
 )
@@ -264,7 +269,7 @@ class SolutionExecutor:
             "use_extra_energy",
         )
 
-    def _handle_play_card(self, _solution: Solution, step: dict, index: int) -> None:
+    def _hand_card_point(self, step: dict, index: int) -> tuple[int, int]:
         layout = self._require_layout(index)
         hand_index = self._positive_int(step.get("hand_index"), "hand_index", index)
         authored_hand_count = self._positive_int(
@@ -289,7 +294,7 @@ class SolutionExecutor:
             self._require_success(
                 self.backend.tap(*layout.fixed_point("hand_expand")),
                 index,
-                "play_card",
+                step["action"],
             )
             expand_delay = self._milliseconds(
                 step.get("expand_delay_ms", 350), "expand_delay_ms", index
@@ -298,7 +303,11 @@ class SolutionExecutor:
                 time.sleep(expand_delay / 1000)
         # 普通出牌后手牌保持展开；显式 false 也表示调用方确认它已经展开。
         self._hand_expanded = True
-        source = layout.indexed_point("hand", hand_count, hand_index)
+        return layout.indexed_point("hand", hand_count, hand_index)
+
+    def _handle_play_card(self, _solution: Solution, step: dict, index: int) -> None:
+        layout = self._require_layout(index)
+        source = self._hand_card_point(step, index)
         destination = layout.fixed_point("play_area")
         duration = self._milliseconds(step.get("duration_ms", 350), "duration_ms", index)
         self._require_success(
@@ -315,7 +324,7 @@ class SolutionExecutor:
             # 指定目标完成后游戏会把手牌收回右下角；下一次出牌需重新展开。
             self._hand_expanded = False
 
-    def _handle_attack(self, _solution: Solution, step: dict, index: int) -> None:
+    def _handle_attack(self, solution: Solution, step: dict, index: int) -> None:
         layout = self._require_layout(index)
         attacker_index = self._positive_int(
             step.get("attacker_index"), "attacker_index", index
@@ -324,6 +333,9 @@ class SolutionExecutor:
             step.get("ally_count"), "ally", "ally_count", index
         )
         source = layout.indexed_point("ally_followers", ally_count, attacker_index)
+        # 盘面解谜中的进化框底边可能无法拖动。沿用场位横坐标，从卡面中部起拖。
+        if solution.category == "puzzle" and "puzzle_attack_row" in layout.fixed:
+            source = (source[0], layout.fixed_point("puzzle_attack_row")[1])
         target = self._target_point(layout, step.get("target"), index)
         duration = self._milliseconds(step.get("duration_ms", 300), "duration_ms", index)
         self.logger.info(
@@ -359,6 +371,46 @@ class SolutionExecutor:
             self.backend.tap(*layout.indexed_point("hand_choices", count, hand_index)),
             index,
             "select_hand_card",
+        )
+        self._hand_expanded = False
+
+    def _handle_fuse_card(self, _solution: Solution, step: dict, index: int) -> None:
+        """点开融合主体，只在识别到融合按钮后选择素材。"""
+        source = self._hand_card_point(step, index)
+        self._require_success(self.backend.tap(*source), index, "fuse_card")
+        self._require_success(self.backend.tap_recognition(FUSE_BUTTON, 5_000), index, "融合按钮")
+        self._select_materials(step, index)
+
+    def _handle_select_hand_cards(self, _solution: Solution, step: dict, index: int) -> None:
+        """在多选弹窗中选择多张手牌，与单选后自动结算的 select_hand_card 分开。"""
+        self._validate_hand_count(step["hand_count"], 1, index)
+        self._select_materials(step, index)
+
+    def _select_materials(self, step: dict, index: int) -> None:
+        layout = self._require_layout(index)
+        auto_confirm = step.get("auto_confirm", False)
+        prompt = HAND_MULTI_PROMPT if auto_confirm else HAND_SELECTION_CONFIRM
+        points = [
+            layout.indexed_point("hand_choices", step["choice_count"], choice)
+            for choice in step["choice_indices"]
+        ]
+        self._require_success(
+            self.backend.wait_recognition(prompt, 5_000), index, "选牌窗口"
+        )
+        # 按钮早于候选牌出现，尤其是仅剩一张可选素材时。
+        time.sleep(0.7)
+        for point in points:
+            self._require_success(self.backend.tap(*point), index, "选择卡牌")
+            time.sleep(0.4)
+        if not auto_confirm:
+            self._require_success(
+                self.backend.wait_recognition(HAND_SELECTION_ENABLED, 3_000, 200), index, "选牌决定按钮可用"
+            )
+            self._require_success(
+                self.backend.tap_recognition(HAND_SELECTION_CONFIRM, 3_000), index, "确认选牌"
+            )
+        self._require_success(
+            self.backend.wait_recognition_gone(prompt, 5_000), index, "等待选牌结算"
         )
         self._hand_expanded = False
 
@@ -457,12 +509,20 @@ class SolutionExecutor:
         self._hand_expanded = False
 
     def _handle_end_turn(
-        self, _solution: Solution, _step: dict, index: int
+        self, solution: Solution, _step: dict, index: int
     ) -> None:
         layout = self._require_layout(index)
         self._require_success(
             self.backend.tap(*layout.fixed_point("end_turn")), index, "end_turn"
         )
+        # 玛温等解谜要求保留可攻击的随从，可能触发二次确认。
+        if solution.category == "puzzle" and self.backend.wait_recognition(BATTLE_END_CONFIRM, 1800, 200):
+            self._require_success(
+                self.backend.tap_recognition(BATTLE_END_CONFIRM, 1500), index, "确认结束回合"
+            )
+            self._require_success(
+                self.backend.wait_recognition_gone(BATTLE_END_CONFIRM, 3000), index, "等待结束回合确认消失"
+            )
 
     def _handle_skip_dialogue(
         self, _solution: Solution, step: dict, index: int

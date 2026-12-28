@@ -44,9 +44,10 @@ class PuzzleIdentity:
             categories = nav.get("categories", [])
             tabs = [c["display_name"] for c in categories if c["scope"] == "tab"]
             groups = [unicodedata.normalize("NFKC", c["display_name"]) for c in categories if c["scope"] == "list"]
+            expected_groups = [unicodedata.normalize("NFKC", target["group"])] if target.get("group") else []
             if (nav["display_name"] != target["name"] or not re.search(pattern, target["name"])
                     or target["series"] not in tabs
-                    or groups != [unicodedata.normalize("NFKC", target["group"])]):
+                    or groups != expected_groups):
                 raise SolutionError(f"关卡 {solution.id} 的导航题名、系列或分类与目录不符")
         # Count catalog entries, including those that do not have a solution yet.
         repeated = sum(bool(re.search(pattern, item["name"])) for item in items) > 1

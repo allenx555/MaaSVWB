@@ -1,0 +1,195 @@
+{
+    "id": "puzzle_045",
+    "name": "有钱能使噩梦醒",
+    "category": "puzzle",
+    "reference_resolution": [1280, 720],
+    "navigation": {
+        "display_name": "有钱能使噩梦醒",
+        "name_pattern": ".*有钱能使噩梦醒.*",
+        "categories": [
+            {
+                "display_name": "解谜",
+                "pattern": "^解(谜|密|謎)$",
+                "scope": "tab"
+            }
+        ],
+        "entry_wait_ms": 3500,
+        "search_swipes": 5
+    },
+    "steps": [
+        {
+            "action": "play_card",
+            "label": "爆能强化荣耀的丽金花，获得四张闪耀的金币",
+            "hand_index": 1,
+            "hand_count": 6,
+            "after_ms": 4900,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_delay_ms": 700
+        },
+        {
+            "action": "play_card",
+            "label": "使用第一张金币",
+            "hand_index": 9,
+            "hand_count": 9,
+            "after_ms": 1100,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_delay_ms": 700
+        },
+        {
+            "action": "select_choice",
+            "label": "选择对随从造成两点伤害",
+            "choice_index": 2,
+            "choice_count": 2,
+            "after_ms": 3700,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "play_card",
+            "label": "使用第二张金币",
+            "hand_index": 8,
+            "hand_count": 8,
+            "after_ms": 1100,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_delay_ms": 700
+        },
+        {
+            "action": "select_choice",
+            "label": "再次选择伤害模式",
+            "choice_index": 2,
+            "choice_count": 2,
+            "after_ms": 4000,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "fuse_card",
+            "label": "让奉还的剑闪融合黄金短剑，团结者打倒巴萨拉卡",
+            "hand_index": 1,
+            "hand_count": 7,
+            "choice_count": 2,
+            "choice_indices": [
+                1
+            ],
+            "expand_delay_ms": 700,
+            "after_ms": 5400,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "play_card",
+            "label": "使用第三张金币",
+            "hand_index": 6,
+            "hand_count": 6,
+            "after_ms": 1100,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_delay_ms": 700
+        },
+        {
+            "action": "select_choice",
+            "label": "选择伤害模式",
+            "choice_index": 2,
+            "choice_count": 2,
+            "after_ms": 3700,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "play_card",
+            "label": "使用第四张金币",
+            "hand_index": 5,
+            "hand_count": 5,
+            "after_ms": 1100,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_delay_ms": 700
+        },
+        {
+            "action": "select_choice",
+            "label": "再次选择伤害模式",
+            "choice_index": 2,
+            "choice_count": 2,
+            "after_ms": 3900,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "fuse_card",
+            "label": "让辛瑟莱兹融合黄金项链，第二次打倒巴萨拉卡",
+            "hand_index": 2,
+            "hand_count": 4,
+            "choice_count": 1,
+            "choice_indices": [
+                1
+            ],
+            "expand_delay_ms": 700,
+            "after_ms": 5500,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "evolve",
+            "label": "手动超进化团结者，回复一点能量",
+            "evolution_type": "super",
+            "target": {
+                "type": "ally_follower",
+                "index": 1,
+                "count": 1
+            },
+            "after_ms": 10200,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000
+        },
+        {
+            "action": "play_card",
+            "label": "施放奉还的剑闪，获得黄金短剑并抽一张牌",
+            "hand_index": 1,
+            "hand_count": 3,
+            "after_ms": 5800,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_delay_ms": 700
+        },
+        {
+            "action": "play_card",
+            "label": "黄金短剑攻击主战者，团结者将巴萨拉卡打到两血",
+            "hand_index": 3,
+            "hand_count": 4,
+            "target": {
+                "type": "enemy_leader"
+            },
+            "target_delay_ms": 850,
+            "after_ms": 5700,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_delay_ms": 700
+        },
+        {
+            "action": "play_card",
+            "label": "空绝的残光打倒第三个巴萨拉卡",
+            "hand_index": 4,
+            "hand_count": 4,
+            "after_ms": 6500,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_delay_ms": 700
+        },
+        {
+            "action": "attack",
+            "label": "超进化的团结者攻击主战者",
+            "attacker_index": 1,
+            "ally_count": 1,
+            "target": {
+                "type": "enemy_leader"
+            },
+            "after_ms": 2500,
+            "change_roi": "enemy_leader_health",
+            "post_timeout_ms": 8000,
+            "duration_ms": 500
+        }
+    ]
+}

@@ -1,0 +1,93 @@
+{
+    "id": "unlimited_necromancy_01",
+    "name": "学习【唤灵】吧！",
+    "category": "puzzle",
+    "reference_resolution": [1280, 720],
+    "navigation": {
+        "display_name": "学习【唤灵】吧！",
+        "name_pattern": ".*学习.*唤灵.*",
+        "categories": [
+            {
+                "display_name": "盘面解谜",
+                "pattern": "盘面解(密|谜)|盤面解(密|謎)",
+                "scope": "tab"
+            },
+            {
+                "display_name": "无限制",
+                "pattern": "无限制|無限制",
+                "scope": "tab"
+            },
+            {
+                "display_name": "唤灵",
+                "pattern": "^唤灵$",
+                "scope": "list"
+            }
+        ],
+        "entry_wait_ms": 3500,
+        "search_swipes": 10
+    },
+    "steps": [
+        {
+            "action": "play_card",
+            "label": "欧特鲁斯入场，增加两个墓场",
+            "hand_index": 2,
+            "hand_count": 3,
+            "after_ms": 4100,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_delay_ms": 700
+        },
+        {
+            "action": "play_card",
+            "label": "蛇神之怒以对方主战者为目标",
+            "hand_index": 2,
+            "hand_count": 2,
+            "target": {
+                "type": "enemy_leader"
+            },
+            "target_delay_ms": 850,
+            "after_ms": 4300,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_delay_ms": 700
+        },
+        {
+            "action": "attack",
+            "label": "骸骨士兵与骑士交换，凑到四个墓场",
+            "attacker_index": 1,
+            "ally_count": 2,
+            "target": {
+                "type": "enemy_follower",
+                "index": 1,
+                "count": 1
+            },
+            "after_ms": 3700,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "duration_ms": 500
+        },
+        {
+            "action": "play_card",
+            "label": "小木乃伊消耗四个墓场获得疾驰",
+            "hand_index": 1,
+            "hand_count": 1,
+            "after_ms": 4600,
+            "change_roi": "hand_and_board",
+            "post_timeout_ms": 8000,
+            "expand_delay_ms": 700
+        },
+        {
+            "action": "attack",
+            "label": "小木乃伊攻击主战者",
+            "attacker_index": 2,
+            "ally_count": 2,
+            "target": {
+                "type": "enemy_leader"
+            },
+            "after_ms": 2500,
+            "change_roi": "enemy_leader_health",
+            "post_timeout_ms": 8000,
+            "duration_ms": 500
+        }
+    ]
+}
