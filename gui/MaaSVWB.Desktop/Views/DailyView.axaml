@@ -135,6 +135,7 @@
                   <TextBlock Classes="caption" TextWrapping="Wrap" IsVisible="{Binding Android}"
                              Text="切换客户端将载入对应的日常列表。定时计划仅在安卓端可用。" />
                   <StackPanel IsVisible="{Binding !Android}" Spacing="8">
+                    <views:WindowsMuMuView DataContext="{Binding Startup}" IsVisible="{Binding CanLaunchGame}" />
                     <StackPanel IsVisible="{Binding Startup.ShowLoginPlatform}" Spacing="4">
                       <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                         <TextBlock FontSize="13" VerticalAlignment="Center" Text="登录平台" />

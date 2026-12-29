@@ -18,13 +18,13 @@ public sealed class WindowsStartupViewModel : ViewModelBase
     // Both selectors use these same three clients. A launch policy is local to one client.
     public static IReadOnlyList<WindowsStartupChoice> Clients { get; } =
     [
-        new(0, RunnerPlatform.Android.Title(), "通过 ADB 在所选的安卓设备上启动游戏。请先打开模拟器。"),
-        new(1, RunnerPlatform.Windows.Title(), "先打开网易官方启动器，助手会接管启动器或复用已有游戏。"),
+        new(0, RunnerPlatform.Android.Title(), "通过 ADB 在所选的安卓设备上启动游戏。"),
+        new(1, RunnerPlatform.Windows.Title(), "优先复用高清版游戏或官方启动器。两者都未打开时，启动 MuMu 并打开高清版，点击「开始游戏」。"),
         new(2, RunnerPlatform.Steam.Title(), "请登录 Steam 并将游戏设为简体中文。首次登录或账号关联请手动处理。"),
     ];
 
     private static readonly WindowsStartupChoice Manual = new(0, "只连接当前画面", "请先手动进入游戏");
-    private static readonly WindowsStartupChoice Launcher = new(2, "官方启动器", "接管已打开的网易启动器");
+    private static readonly WindowsStartupChoice Launcher = new(2, "自动启动高清版", "通过网易官方启动器进入游戏");
     private static readonly WindowsStartupChoice SteamLauncher = new(6, "通过 Steam 启动", "只启动国际服简体中文客户端");
     private static readonly WindowsStartupChoice Running = new(1, "已打开的游戏", "从标题页进入日常");
     public bool Steam { get; }
@@ -64,6 +64,38 @@ public sealed class WindowsStartupViewModel : ViewModelBase
 
     public bool CanLaunchGame => Selected == Launcher || Selected == SteamLauncher;
     public bool ShowLoginPlatform => !Steam && Selected != Manual;
+    private bool _useMuMu;
+    public bool UseMuMu
+    {
+        get => _useMuMu;
+        set
+        {
+            if (Steam || !SetProperty(ref _useMuMu, value)) return;
+            OnPropertyChanged(nameof(TitleHint));
+            OnPropertyChanged(nameof(TitleButton));
+        }
+    }
+    private string _muMuCli = "", _muMuIndex = "";
+    public string MuMuCli
+    {
+        get => _muMuCli;
+        set { if (SetProperty(ref _muMuCli, value ?? "")) MuMuChanged(); }
+    }
+    public string MuMuIndex
+    {
+        get => _muMuIndex;
+        set { if (SetProperty(ref _muMuIndex, value ?? "")) MuMuChanged(); }
+    }
+    public bool HasMuMuOverride => !string.IsNullOrWhiteSpace(MuMuCli) || !string.IsNullOrWhiteSpace(MuMuIndex);
+    public string MuMuSummary => !HasMuMuOverride ? "自动检测 MuMu 程序和高清版实例"
+        : string.IsNullOrWhiteSpace(MuMuCli) || string.IsNullOrWhiteSpace(MuMuIndex)
+            ? "请同时填写程序路径和实例编号。" : $"手动指定 MuMu 实例 {MuMuIndex.Trim()}";
+    public RelayCommand UseAutomaticMuMu { get; }
+    private void MuMuChanged()
+    {
+        OnPropertyChanged(nameof(HasMuMuOverride));
+        OnPropertyChanged(nameof(MuMuSummary));
+    }
     private bool _launcherForeground;
     public bool LauncherForeground { get => _launcherForeground; set => SetProperty(ref _launcherForeground, value); }
     private bool _windowsRestart;
@@ -71,20 +103,27 @@ public sealed class WindowsStartupViewModel : ViewModelBase
     private bool _windowsClose;
     public bool WindowsClose { get => _windowsClose; set => SetProperty(ref _windowsClose, value); }
 
-    public string TitleButton => Steam ? "通过 Steam 启动到标题页" : "只启动到标题页";
-    public string TitleHint => Steam ? Clients[2].Description : Clients[1].Description;
+    public string TitleButton => Steam ? "通过 Steam 启动到标题页" : UseMuMu ? "通过 MuMu 启动到标题页" : "只启动到标题页";
+    public string TitleHint => Steam ? Clients[2].Description : UseMuMu ? Clients[1].Description
+        : "请先打开高清版游戏或网易官方启动器。助手会复用游戏，或点击启动器的「开始游戏」。";
 
     public WindowsStartupViewModel(FrontendSettings settings, bool steam = false)
     {
         Steam = steam;
         Options = steam ? [Manual, SteamLauncher] : [Manual, Running, Launcher];
-        // Never reinterpret legacy entry, MuMu HD or SEVO IDs as automatic startup.
+        // Old HD route 4 is now a step within automatic HD startup. Keep launcher-only profiles opt-in.
         _selected = steam ? (settings.SteamAutoStart ? SteamLauncher : Manual)
+            : settings.WindowsStartupIndex == 4 ? Launcher
             : Options.FirstOrDefault(option => option.Id == settings.WindowsStartupIndex) ?? Manual;
         _lastRoute = steam ? SteamLauncher : _selected == Manual ? Launcher : _selected;
         _loginPlatform = LoginPlatforms.FirstOrDefault(option => !steam && option.Id == settings.WindowsLoginPlatform)
             ?? LoginPlatforms[0];
-        LauncherForeground = !steam && settings.LauncherForeground;
+        UseMuMu = settings.WindowsStartMuMu ?? settings.WindowsStartupIndex is 0 or 4;
+        MuMuCli = steam ? "" : settings.MuMuCli;
+        MuMuIndex = steam ? "" : settings.MuMuIndex;
+        UseAutomaticMuMu = new RelayCommand(() => MuMuCli = MuMuIndex = "");
+        LauncherForeground = !steam && (settings.LauncherForeground ||
+            settings.WindowsStartMuMu is null && settings.WindowsStartupIndex == 0);
         WindowsRestart = steam ? settings.SteamRestart : settings.WindowsRestart;
         WindowsClose = steam ? settings.SteamClose : settings.WindowsClose;
     }
@@ -99,13 +138,18 @@ public sealed class WindowsStartupViewModel : ViewModelBase
             return;
         }
         settings.WindowsStartupIndex = Selected.Id;
+        settings.WindowsStartMuMu = UseMuMu;
+        settings.MuMuCli = MuMuCli;
+        settings.MuMuIndex = MuMuIndex;
         settings.WindowsLoginPlatform = LoginPlatform.Id;
         settings.LauncherForeground = LauncherForeground;
         settings.WindowsRestart = WindowsRestart;
         settings.WindowsClose = WindowsClose;
     }
 
-    public WindowsStartup ForTitle() => Steam ? new("steam") : new("launcher", Foreground: LauncherForeground);
+    public WindowsStartup ForTitle() => Steam ? new("steam")
+        : UseMuMu ? new("mumu", Foreground: LauncherForeground, MuMuCli: MuMuCli.Trim(), MuMuIndex: MuMuIndex.Trim())
+        : new("launcher", Foreground: LauncherForeground);
 
     public WindowsStartup? ForDaily(bool closeGame = true) => Selected.Id switch
     {

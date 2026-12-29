@@ -217,7 +217,7 @@ public sealed partial class DailyViewModel
     public string LaunchHint => StartEmulator ? "先连接所选设备。连接失败时检查 MuMu，实例未运行才启动，正在启动时等待就绪。"
         : !Android && !AutoStart ? "仅连接当前游戏画面。请先进入游戏主页。"
         : !Android && Startup.Selected.Id == 1 ? "在已打开的高清版游戏中，从标题页继续登录。"
-        : LaunchMode.Description;
+        : Android ? LaunchMode.Description : Startup.TitleHint;
 
     internal void LaunchChanged()
     {

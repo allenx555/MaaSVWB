@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import asdict
 from io import StringIO
 import json
@@ -11,6 +11,8 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
+import numpy as np
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "agent"), str(ROOT / "tools")]
 
@@ -18,7 +20,9 @@ from routine.device import Blocked, Cancelled, Transient, device_lock
 from routine.runner import Outcome
 from routine.schedule import Schedule, Trigger
 from runtime.mumu import AndroidEmulator, MuMuSession
+from runtime import windows_hd as hd, windows_launcher as launcher
 import run_android
+from maa.define import OCRResult, Rect
 
 
 class MuMuStartupTests(unittest.TestCase):
@@ -62,6 +66,9 @@ class MuMuStartupTests(unittest.TestCase):
             return json.dumps(self.info).encode()
         if args == (str(self.cli), "control", "-v", "3", "launch"):
             self.info = self.on
+            return b'{"errcode":0}'
+        if args == (str(self.cli), "control", "-v", "3", "app", "launch", "-pkg", "com.netease.yzs.hd"):
+            self.assertTrue(self.info["is_android_started"])
             return b'{"errcode":0}'
         if args == (str(self.cli), "control", "-v", "3", "shutdown"):
             self.info = self.off
@@ -143,7 +150,7 @@ class MuMuStartupTests(unittest.TestCase):
         self.assertFalse(self.controls)
 
     def test_mismatch_cannot_reach_adb(self):
-        for changes in ({"index": "4"}, {"adb_port": 16384}, {"adb_host_ip": "192.0.2.1"},
+        for changes in ({"index": "4"}, {"errcode": 1}, {"adb_port": 16384}, {"adb_host_ip": "192.0.2.1"},
                         {"launch_err_code": 1}, {"is_process_started": 0}, {"is_process_started": False}):
             self.info = dict(self.on, **changes)
             with self.subTest(changes=changes), self.assertRaises(Blocked):
@@ -168,6 +175,129 @@ class MuMuStartupTests(unittest.TestCase):
         self.stop = True
         self.assertRaises(Cancelled, self.session.acquire)
         self.assertEqual(self.controls, ["launch"])
+
+    def prepare_hd(self):
+        self.enterContext(redirect_stdout(StringIO()))
+        self.enterContext(patch.object(launcher, "data_directory", return_value=self.folder))
+        self.enterContext(patch.object(launcher, "time")).monotonic.side_effect = lambda: self.now
+        self.enterContext(patch.object(launcher, "pause", side_effect=lambda seconds, _: self.advance(seconds)))
+        self.detect = self.enterContext(patch.object(launcher, "detect_hd_mumu", return_value=(self.cli, 3)))
+        self.windows = self.enterContext(patch.object(hd, "game_windows", return_value=[]))
+        self.find = self.enterContext(patch.object(launcher, "find_launcher", return_value=None))
+        self.launcher = hd.GameWindow(101, 201)
+        self.game = hd.GameWindow(102, 202)
+        self.hd_config = launcher.Startup("mumu", foreground=True)
+
+    def acquire_hd(self):
+        return launcher.acquire(self.folder, self.hd_config, None, None, lambda: self.stop)
+
+    def test_hd_cold_boot_waits_for_vm_then_launches_hd_and_clicks_verified_button_once(self):
+        self.prepare_hd()
+        self.adb.unlink()
+        self.on = dict(self.off, is_process_started=True, pid=44)
+        def finish_boot(seconds):
+            self.advance(seconds)
+            self.info = dict(self.on, is_android_started=True)
+        self.enterContext(patch("runtime.mumu.time.sleep", side_effect=finish_boot))
+        self.find.side_effect = lambda: self.launcher if "com.netease.yzs.hd" in self.controls else None
+        self.enterContext(patch.object(hd, "input_allowed", return_value=True))
+        self.enterContext(patch.object(hd, "integrity_level", return_value=8192))
+        self.enterContext(patch.object(hd, "check_window"))
+        focus = self.enterContext(patch.object(launcher, "wait_for_foreground"))
+        self.enterContext(patch.object(launcher, "unobstructed", return_value=True))
+        connect = self.enterContext(patch.object(hd, "connect_windows"))
+        controller = connect.return_value
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        frame[:240] = 255
+        controller.cached_image = frame
+        controller.post_screencap.return_value.wait.return_value.get.return_value = frame
+        tasker = self.enterContext(patch.object(launcher, "create_tasker")).return_value
+        hit = OCRResult(Rect(1020, 592, 110, 32), .99, "开始游戏")
+        tasker.post_recognition.return_value.wait.return_value.get.return_value.nodes = [
+            Mock(recognition=Mock(filtered_results=[hit]))]
+        self.windows.side_effect = lambda: [self.game] if controller.post_click.called else []
+        self.assertEqual(self.acquire_hd(), (self.game, True))
+        self.detect.assert_called_once_with()
+        self.assertTrue(all(args[0] == str(self.cli) for args in self.commands))
+        self.assertEqual(self.controls, ["launch", "com.netease.yzs.hd"])
+        connect.assert_called_once_with(self.launcher, mouse=hd.Input.Seize, print_first=True)
+        self.assertEqual(tasker.post_recognition.call_count, 2)
+        focus.assert_called_once()
+        controller.post_click.assert_called_once_with(1075, 608)
+
+    def test_hd_reuses_verified_windows_before_any_emulator_command(self):
+        self.prepare_hd()
+        self.windows.return_value = [self.game]
+        self.assertEqual(self.acquire_hd(), (self.game, False))
+        self.windows.return_value = []
+        self.assertRaises(RuntimeError, launcher.acquire, self.folder, self.hd_config, 102, 202, lambda: False)
+        self.find.return_value = self.launcher
+        with patch.object(launcher, "start_once", return_value=True) as click:
+            self.windows.side_effect = lambda: [self.game] if click.called else []
+            self.assertEqual(self.acquire_hd(), (self.game, True))
+            click.assert_called_once()
+        self.detect.assert_not_called()
+        self.assertFalse(self.commands)
+
+    def test_hd_manual_running_vm_does_not_reboot_or_repeat_unconfirmed_requests(self):
+        self.prepare_hd()
+        self.hd_config = launcher.Startup("mumu", mumu_cli=self.cli, mumu_index=3)
+        self.info = self.on
+        with self.assertRaisesRegex(Blocked, "等待高清版启动器超时"):
+            self.acquire_hd()
+        self.assertEqual(self.controls, ["com.netease.yzs.hd"])
+        self.detect.assert_not_called()
+        self.commands.clear()
+        self.find.side_effect = lambda: self.launcher if self.commands else None
+        with patch.object(launcher, "start_once", return_value=True) as click:
+            with self.assertRaisesRegex(Blocked, "等待高清版游戏窗口超时"):
+                self.acquire_hd()
+            click.assert_called_once()
+        self.assertFalse(self.controls)
+
+    def test_hd_respects_android_locks_and_ambiguous_discovery(self):
+        self.prepare_hd()
+        self.detect.return_value = None
+        self.assertRaises(Blocked, self.acquire_hd)
+        self.detect.return_value = (self.cli, 3)
+        with device_lock(self.folder, "mumu:android:3"):
+            self.assertRaises(Transient, self.acquire_hd)
+        self.assertFalse(self.commands)
+        self.info = self.on
+        with device_lock(self.folder, self.serial):
+            self.assertRaises(Transient, self.acquire_hd)
+        self.assertFalse(self.controls)
+
+    def test_hd_rechecks_vm_before_app_launch_and_never_retries_an_ambiguous_result(self):
+        self.prepare_hd()
+        self.info = self.on
+        with patch("runtime.mumu.subprocess.check_output") as command:
+            ready = json.dumps(self.on).encode()
+            command.side_effect = [ready, ready, json.dumps(dict(self.on, pid=999)).encode()]
+            with self.assertRaisesRegex(Blocked, "实例或进程已变化"):
+                self.acquire_hd()
+            self.assertTrue(all(call.args[0][1] == "info" for call in command.call_args_list))
+            for response in (b'{"errcode":5}', b'{"index":"4","errcode":0}', b""):
+                command.reset_mock()
+                command.side_effect = [ready, ready, ready, response]
+                self.assertRaises(Blocked, self.acquire_hd)
+                self.assertEqual(command.call_count, 4)
+                self.assertEqual(command.call_args.args[0][-4:], ("app", "launch", "-pkg", "com.netease.yzs.hd"))
+
+    def test_hd_waits_for_boot_and_blocks_on_timeout_cancellation_or_instance_change(self):
+        self.prepare_hd()
+        self.info = dict(self.on, is_android_started=False)
+        self.assertRaises(Transient, self.acquire_hd)
+        self.assertEqual(self.now, 120)
+        for cancel in (True, False):
+            self.info = dict(self.on, is_android_started=False)
+            self.stop = False
+            def change(_):
+                self.stop = cancel
+                self.info = dict(self.on, created_timestamp=2522)
+            with patch("runtime.mumu.time.sleep", side_effect=change):
+                self.assertRaises(Cancelled if cancel else Blocked, self.acquire_hd)
+        self.assertFalse(self.controls)
 
     def run_daily(self, *, state="succeeded", scheduled=False, closed=True, code=0, detect=False):
         def execute(_args, _device, _solution, _stop, run, *, lease, expected_size):

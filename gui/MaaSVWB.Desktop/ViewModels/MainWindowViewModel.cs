@@ -80,7 +80,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         foreach (var startup in new[] { _hdStartup, _steamStartup })
             startup.PropertyChanged += (_, change) =>
             {
-                if (WindowsHd && Startup == startup && change.PropertyName == nameof(Startup.Selected))
+                if (WindowsHd && Startup == startup &&
+                    change.PropertyName is nameof(Startup.Selected) or nameof(Startup.UseMuMu))
                     Daily.LaunchChanged();
             };
         SaveSettingsCommand = new RelayCommand(ApplySettings);

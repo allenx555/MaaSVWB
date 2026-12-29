@@ -90,6 +90,7 @@
                 </ComboBox.ItemTemplate>
               </ComboBox>
               <TextBlock Classes="hint" Text="优先连接已打开的游戏。切换选项和测试连接都不会启动游戏。" />
+              <views:WindowsMuMuView DataContext="{Binding Startup}" />
               <TextBlock Classes="hint" IsVisible="{Binding Steam}" Text="仅支持 Steam 国际服简体中文。请先登录 Steam，在游戏中处理首次登录、账号关联和验证提示。" />
               <StackPanel IsVisible="{Binding Startup.ShowLoginPlatform}" Spacing="6">
                 <Border Height="1" Margin="0,0,0,6" Background="{DynamicResource SvDividerBrush}" />

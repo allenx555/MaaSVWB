@@ -12,11 +12,13 @@ public sealed record DailyRefresh(string Id, string Label)
 public sealed record AndroidEmulator(string Cli, int Index = -1, int TimeoutSeconds = 120, bool Close = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool AutoDetect = false)
 {
-    public bool Valid() => TimeoutSeconds is >= 10 and <= 300 && (AutoDetect
-        ? Cli == "" && Index == -1
-        : Index >= 0 && !string.IsNullOrWhiteSpace(Cli) && Path.IsPathFullyQualified(Cli) &&
-            !Cli.StartsWith(@"\\") && !Cli.StartsWith("//", StringComparison.Ordinal) &&
-            string.Equals(Path.GetFileName(Cli), "mumu-cli.exe", StringComparison.OrdinalIgnoreCase));
+    public static bool ValidCli(string cli) => !string.IsNullOrWhiteSpace(cli) && Path.IsPathFullyQualified(cli) &&
+        !cli.StartsWith(@"\\") && !cli.StartsWith("//", StringComparison.Ordinal) &&
+        !cli.Split('\\', '/').Contains("..") &&
+        string.Equals(Path.GetFileName(cli), "mumu-cli.exe", StringComparison.OrdinalIgnoreCase);
+
+    public bool Valid() => TimeoutSeconds is >= 10 and <= 300 &&
+        (AutoDetect ? Cli == "" && Index == -1 : Index >= 0 && ValidCli(Cli));
 
     public static bool ValidSerial(string serial) =>
         serial.StartsWith("127.0.0.1:", StringComparison.Ordinal) &&

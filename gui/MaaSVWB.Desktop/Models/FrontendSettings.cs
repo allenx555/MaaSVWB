@@ -23,6 +23,7 @@ public sealed class FrontendSettings
     public string WindowsLoginPlatform { get; set; } = "current";
     public string WindowsEntry { get; set; } = string.Empty;
     public string SevoPath { get; set; } = string.Empty;
+    public bool? WindowsStartMuMu { get; set; }
     public string MuMuCli { get; set; } = string.Empty;
     public string MuMuIndex { get; set; } = string.Empty;
     public bool LauncherForeground { get; set; }

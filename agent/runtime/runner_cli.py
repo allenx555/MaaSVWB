@@ -11,6 +11,11 @@ from runtime import windows_launcher
 from runtime.mumu import AndroidEmulator
 
 
+def windows_startup(args: argparse.Namespace) -> windows_launcher.Startup:
+    return windows_launcher.Startup(args.windows_start or "launcher", foreground=args.launcher_foreground,
+                                    mumu_cli=vars(args).get("windows_entry"), mumu_index=vars(args).get("mumu_index"))
+
+
 def parse_args() -> argparse.Namespace:
     def file_path(value: str) -> Path:
         if not value.strip() or Path(value).is_dir():
@@ -28,6 +33,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--window-pid", type=int, help="核对所选游戏窗口的进程")
     parser.add_argument("--windows-start", choices=windows_launcher.ROUTES,
                         help="指定 Windows 启动方式，Steam 国际服仅可使用 steam")
+    parser.add_argument("--windows-entry", type=Path, default=argparse.SUPPRESS,
+                        help="仅供高清版指定本机 mumu-cli.exe 完整路径")
+    parser.add_argument("--mumu-index", type=int, default=argparse.SUPPRESS,
+                        help="高清版使用的 MuMu 实例编号，和 --windows-entry 同时指定")
     parser.add_argument("--launcher-foreground", action="store_true", help="允许官方启动器短暂使用前台鼠标")
     parser.add_argument("--windows-restart", action="store_true", help="允许确认游戏更新并重新连接一次")
     parser.add_argument("--windows-login-platform", choices=("current", "android", "ios"),
@@ -172,6 +181,8 @@ def parse_args() -> argparse.Namespace:
         if not steam and (args.windows_start or args.task == "launch"):
             allowed.add("launcher_foreground")
         if args.windows_start:
+            if args.windows_start == "mumu":
+                allowed.update(("windows_entry", "mumu_index"))
             if not steam and args.task == "daily":
                 allowed.add("windows_login_platform")
             if args.task == "daily" and args.windows_start != "running":
@@ -196,8 +207,7 @@ def parse_args() -> argparse.Namespace:
         if args.task == "launch" and args.windows_start not in windows_launcher.TITLE_ROUTES:
             parser.error("所选方式不支持只启动到标题页")
         try:
-            windows_launcher.Startup(args.windows_start,
-                                     foreground=args.launcher_foreground).validate()
+            windows_startup(args).validate()
         except ValueError as error:
             parser.error(str(error))
     if args.serial is not None and not args.serial.strip():

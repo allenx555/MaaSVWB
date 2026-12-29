@@ -34,13 +34,13 @@ from routine.batch import batch_plan  # noqa: E402
 from routine.schedule import Schedule  # noqa: E402
 from routine.scheduled import execute_slot  # noqa: E402
 from routine.config import Catalog, Plan, data_directory  # noqa: E402
-from runtime.runner_cli import parse_args, requests_input, task_entry  # noqa: E402
+from runtime.runner_cli import parse_args, requests_input, task_entry, windows_startup  # noqa: E402
 from routine.device import Blocked, Cancelled, DeviceLease, Transient, device_lock  # noqa: E402
 from routine.journal import Journal  # noqa: E402
 from routine.runner import RoutineRunner  # noqa: E402
 from runtime.game_display import connect_daily_controller, ensure_game  # noqa: E402
 from runtime.daily_session import DailyGameSession  # noqa: E402
-from runtime.mumu import AndroidEmulator, MuMuSession  # noqa: E402
+from runtime.mumu import AndroidEmulator, MuMuSession, instance_lock  # noqa: E402
 from runtime.mumu_discovery import detect_mumu  # noqa: E402
 from runtime.navigation import Navigator, Replay  # noqa: E402
 from runtime.paths import find_resource_root  # noqa: E402
@@ -249,7 +249,7 @@ def replay_daily(plan: Plan, path: Path, platform: Platform = Platform.ANDROID) 
 def launch_windows_game(config: windows_launcher.Startup, stop_file: Path | None = None) -> int:
     """Stop at the title screen without sending any input to the game."""
     if config.route not in windows_launcher.TITLE_ROUTES:
-        raise ValueError("只启动到标题页仅支持国服官方启动器或 Steam。")
+        raise ValueError("只启动到标题页仅支持国服官方启动器、MuMu 高清版或 Steam。")
 
     def stopped() -> bool:
         return stop_requested(stop_file)
@@ -292,9 +292,7 @@ def _run(args: argparse.Namespace) -> int:
         emit_event("run", "启动前已收到停止请求", state="stopped")
         return 130
     if args.task == "launch":
-        config = windows_launcher.Startup(args.windows_start or "launcher",
-                                          foreground=args.launcher_foreground)
-        return launch_windows_game(config, args.stop_file)
+        return launch_windows_game(windows_startup(args), args.stop_file)
     if args.self_check:
         from runtime.self_check import check_runtime
         check_runtime(PROJECT_ROOT, "runner")
@@ -435,8 +433,7 @@ def _run(args: argparse.Namespace) -> int:
 def run_windows_daily(args: argparse.Namespace, plan: Plan, folder: Path, stop_event: threading.Event,
                       stopped) -> int:
     """Hold the startup lock through launch, any one restart, and task handoff."""
-    config = windows_launcher.Startup(args.windows_start,
-                                      foreground=args.launcher_foreground)
+    config = windows_startup(args)
     with closing(Journal(folder, plan, "win32:startup", platform=Platform(args.platform))) as journal:
         run = RoutineRunner(plan, journal, stopped)
 
@@ -556,7 +553,7 @@ def run_mumu_daily(args: argparse.Namespace, config: AndroidEmulator, adb: Path 
         config = AndroidEmulator(str(cli), index, config.timeout_seconds, config.close)
 
     # Two lists can point to the same instance but different (stale) serials.
-    with device_lock(run.journal.folder, f"mumu:android:{config.index}"):
+    with instance_lock(run.journal.folder, config.index):
         emulator = MuMuSession(config, serial, adb, stopped, lambda message: run.event("window_state", message))
         emulator.acquire(detected=detected)
         try:

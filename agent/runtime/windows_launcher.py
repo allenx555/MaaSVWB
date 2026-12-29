@@ -1,7 +1,8 @@
-"""Connect to a running client or launch through the official launcher or Steam."""
+"""Connect to a running client or launch through the CN launcher (optionally via MuMu) or Steam."""
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import nullcontext
 import _ctypes
 import ctypes
 from ctypes import wintypes
@@ -16,8 +17,11 @@ from typing import Any
 from maa.define import OCRResult
 from maa.pipeline import JOCR, JRecognitionType
 
-from routine.device import Blocked, Cancelled
+from routine.config import data_directory
+from routine.device import Blocked, Cancelled, device_lock
 from runtime import windows_hd as hd
+from runtime.mumu import MuMuInstance, instance_lock, validate_target
+from runtime.mumu_discovery import detect_hd_mumu
 from runtime.session import create_tasker
 from runtime.windows_steam import APP_ID
 
@@ -25,7 +29,7 @@ TITLE = "MuMu模拟器影之诗高清版启动器"
 LAUNCHER = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / (
     "MuMuGamePartnership/Shadowverse/launcher.exe"
 )
-TITLE_ROUTES = ("launcher", "steam")
+TITLE_ROUTES = ("launcher", "mumu", "steam")
 STEAM_URI = f"steam://rungameid/{APP_ID}"
 ROUTES = ("running", *TITLE_ROUTES)
 _COM_ERROR = getattr(_ctypes, "COMError", OSError)
@@ -41,10 +45,16 @@ class Startup:
     _: KW_ONLY
     foreground: bool = False
     invoke_only: bool = False
+    mumu_cli: Path | None = None
+    mumu_index: int | None = None
 
     def validate(self) -> None:
         if self.route not in ROUTES:
             raise ValueError("未知的高清版启动方式")
+        if self.mumu_cli is not None or self.mumu_index is not None:
+            if self.route != "mumu" or self.mumu_cli is None or self.mumu_index is None:
+                raise ValueError("通过 MuMu 启动高清版时，请同时指定程序路径和实例编号，或留空自动检测。")
+            validate_target(self.mumu_cli, self.mumu_index)
         if self.invoke_only and (self.route != "launcher" or self.foreground):
             raise ValueError("仅 Invoke 模式只支持已打开的官方启动器，不能使用前台鼠标。")
         if self.route == "steam" and self.foreground:
@@ -296,6 +306,33 @@ def start_once(root: Path, window: hd.GameWindow, *, click: bool, foreground: bo
     return True
 
 
+def _open_from_mumu(config: Startup, stopped: Callable[[], bool]) -> None:
+    target = ((config.mumu_cli, config.mumu_index)
+              if config.mumu_cli is not None and config.mumu_index is not None else detect_hd_mumu())
+    if target is None:
+        raise Blocked("无法唯一匹配 MuMu 高清版实例，请指定 mumu-cli.exe 和实例编号，或先打开官方启动器。")
+    cli, index = target
+    folder = data_directory()  # Android jobs lock the instance in the shared root, not the Windows subfolder.
+    with instance_lock(folder, index):
+        instance = MuMuInstance(cli, index, stopped, lambda message: print(message, flush=True))
+        info = instance.ensure_started(time.monotonic() + 120)
+        # An Android task can also own just the device address, without auto-start enabled.
+        port = info.get("adb_port")
+        serial = f"127.0.0.1:{port}" if info.get("adb_host_ip") == "127.0.0.1" and port else None
+        with device_lock(folder, serial) if serial else nullcontext():
+            check_stop(stopped)
+            if hd.game_windows() or find_launcher():
+                return
+            instance.launch_hd()
+            deadline = time.monotonic() + 60
+            while time.monotonic() < deadline:
+                check_stop(stopped)
+                if hd.game_windows() or find_launcher():
+                    return
+                pause(0.5, stopped)
+            raise Blocked("等待高清版启动器超时，请检查所选 MuMu 实例是否已添加影之诗高清版。")
+
+
 def acquire(root: Path, config: Startup, hwnd: int | None, pid: int | None,
             stopped: Callable[[], bool]) -> tuple[hd.GameWindow, bool]:
     """Prefer a live client. Never relaunch a stale explicit window selection."""
@@ -320,7 +357,9 @@ def acquire(root: Path, config: Startup, hwnd: int | None, pid: int | None,
     if hwnd is not None or config.route == "running" or hd.game_windows():
         return hd.choose_window(hwnd, pid), False
     if not find_launcher():
-        raise Blocked("请先打开官方高清版启动器。")
+        if config.route != "mumu":
+            raise Blocked("请先打开官方高清版启动器。")
+        _open_from_mumu(config, stopped)
     deadline = time.monotonic() + 90
     requested = False
     while time.monotonic() < deadline:

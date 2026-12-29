@@ -95,7 +95,11 @@ internal static partial class Program
         Check(ReferenceEquals(hd.LaunchModes, again.LaunchModes) && hd.LaunchMode == hd.LaunchModes[1],
             "Platform switch rebound or changed the client selector");
         hd.AutoStart = true;
-        Check(startup.ForDaily()?.Route == "launcher" && !hd.Snapshot().AutoStart, "HD route leaked Android flags");
+        Check(startup.ForDaily() is { Route: "mumu", Foreground: true } && hd.LaunchHint.Contains("MuMu")
+            && hd.Snapshot() is { AutoStart: false, Emulator: null }, "HD route leaked Android flags");
+        startup.UseMuMu = false;
+        Check(startup.ForDaily()?.Route == "launcher" && !hd.LaunchHint.Contains("MuMu"),
+            "Disabling the HD MuMu step did not restore launcher-only mode");
         hd.AutoStart = false;
         Check(startup.ForDaily() is null && !hd.AutoStart, "Disabling HD startup still launched the game");
         hd.LaunchMode = hd.LaunchModes[2];

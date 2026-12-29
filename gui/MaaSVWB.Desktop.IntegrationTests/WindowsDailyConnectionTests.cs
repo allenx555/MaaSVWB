@@ -37,7 +37,9 @@ internal static partial class Program
             {
                 ProjectRoot = fixture.Root, PythonPath = _python, AdbPath = Path.Combine(fixture.Root, "unused.exe"),
                 WindowsHd = mode != "windows-steam-hdr", Steam = mode == "windows-steam-hdr",
-                WindowsStartupIndex = mode == "windows-manual" ? 0 : 2, WindowsLoginPlatform = "ios"
+                WindowsStartupIndex = mode == "windows-manual" ? 0 : 2, WindowsLoginPlatform = "ios",
+                WindowsStartMuMu = mode == "windows-cold" ? true : null,
+                MuMuCli = Path.Combine(fixture.Root, "模拟器 目录", "mumu-cli.exe"), MuMuIndex = "0"
             });
             using var model = new MainWindowViewModel(launchOnOpen: true);
             Check(model.ProjectRoot == fixture.Root && model.PythonPath == _python && model.WindowsHd &&
@@ -129,8 +131,14 @@ internal static partial class Program
             Check(daily.GetProperty("execute").GetBoolean() && daily.GetProperty("task").GetString() == "daily",
                 "Expected the daily command");
             Check(mode == "windows-manual" ? daily.GetProperty("windows_start").ValueKind == JsonValueKind.Null
-                : daily.GetProperty("windows_start").GetString() == "launcher"
+                : daily.GetProperty("windows_start").GetString() == (mode == "windows-cold" ? "mumu" : "launcher")
                 && daily.GetProperty("windows_login_platform").GetString() == "ios", "Lost startup route or platform");
+            Check((mode == "windows-cold"
+                    ? daily.GetProperty("windows_entry").GetString() == Path.Combine(fixture.Root, "模拟器 目录", "mumu-cli.exe")
+                        && daily.GetProperty("mumu_index").GetInt32() == 0
+                    : !daily.TryGetProperty("windows_entry", out _) && !daily.TryGetProperty("mumu_index", out _)) &&
+                !daily.GetProperty("detect_mumu").GetBoolean() && !daily.GetProperty("auto_start").GetBoolean(),
+                "Wrong HD MuMu override or Android flags");
             var hwnd = daily.GetProperty("hwnd");
             var pid = daily.GetProperty("window_pid");
             Check(mode == "windows-cold" ? hwnd.ValueKind == JsonValueKind.Null && pid.ValueKind == JsonValueKind.Null

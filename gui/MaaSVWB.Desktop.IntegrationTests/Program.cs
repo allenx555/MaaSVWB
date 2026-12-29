@@ -275,7 +275,8 @@ internal static partial class Program
         }
         catch (ArgumentException) { }
         foreach (var config in new WindowsStartup[] {
-            new("running"), new("launcher", Foreground: true), new("launcher", Restart: true, Close: true)
+            new("running"), new("launcher", Foreground: true), new("launcher", Restart: true, Close: true),
+            new("mumu", Foreground: true, Restart: true, Close: true)
         })
         {
             var args = daily.BuildArguments(target with { Startup = config }, "daily.stop");
@@ -360,6 +361,7 @@ internal static partial class Program
         foreach (var invalid in new (AutomationRequest request, RunnerTarget target)[] {
             (new Probe(), steam), (new ListWindows(), steam with { Serial = "127.0.0.1:16384" }),
             (new Launch(), steam with { Startup = new("launcher") }),
+            (new Launch(), steam with { Startup = new("mumu") }),
             (new Launch(), steam with { Platform = RunnerPlatform.Windows, Startup = new("steam") }),
             (new Launch(), steam with { Startup = new("steam", Foreground: true) }),
             (new Launch(), steam with { Startup = new("steam", LoginPlatform: "ios") }) })
@@ -379,9 +381,9 @@ internal static partial class Program
         var cli = Path.Combine(_source, "MuMu Player", "mumu-cli.exe");
         var view = new WindowsStartupViewModel(new FrontendSettings { LauncherForeground = true,
             WindowsRestart = true, WindowsClose = true });
-        Check(view.ForDaily() is null && view.ForTitle().Route == "launcher", "Default enabled an external entry");
+        Check(view.ForDaily() is null && view.ForTitle().Route == "mumu", "Unexpected default HD policy");
         Check(view.Options.Select(x => x.Id).SequenceEqual([0, 1, 2]), "Unexpected HD launch route");
-        foreach (var id in new[] { 3, 4, 5, 6, 99 })
+        foreach (var id in new[] { 3, 5, 6, 99 })
         {
             var saved = new FrontendSettings { WindowsStartupIndex = id, WindowsEntry = path, SevoPath = path,
                 MuMuCli = cli, MuMuIndex = "4", SteamAutoStart = true };
@@ -394,6 +396,26 @@ internal static partial class Program
         }
         static List<string> Title(WindowsStartup startup) =>
             new Launch().BuildArguments(new(Platform: RunnerPlatform.Windows, Startup: startup), "title.stop");
+        var migrated = new WindowsStartupViewModel(new FrontendSettings
+            { WindowsStartupIndex = 4, MuMuCli = cli, MuMuIndex = "4" });
+        Check(migrated.Selected.Id == 2 && migrated.ForDaily() is { Route: "mumu", MuMuIndex: "4" }
+            && Title(migrated.ForTitle()).SequenceEqual(
+                ["--platform", "windows", "--windows-start", "mumu", "--windows-entry", cli, "--mumu-index", "4",
+                 "--task", "launch", "--execute", "--stop-file", "title.stop"]), "Lost legacy HD MuMu target");
+        migrated.UseAutomaticMuMu.Execute(null);
+        Check(!migrated.HasMuMuOverride && !Title(migrated.ForTitle()).Contains("--windows-entry"),
+            "Automatic HD detection retained a manual target");
+        migrated.UseMuMu = false;
+        migrated.SetDailyEnabled(false);
+        var disabled = new FrontendSettings();
+        migrated.SaveTo(disabled);
+        var reopened = new WindowsStartupViewModel(disabled);
+        reopened.SetDailyEnabled(true);
+        Check(reopened.ForDaily()?.Route == "launcher" && reopened.ForTitle().Route == "launcher",
+            "Enabling daily startup silently enabled MuMu again");
+        var legacyLauncher = new WindowsStartupViewModel(new FrontendSettings { WindowsStartupIndex = 2 });
+        Check(legacyLauncher.ForDaily() is { Route: "launcher", Foreground: false },
+            "Upgrading a launcher-only list enabled the emulator");
         foreach (var choice in view.Options)
         {
             view.Selected = choice;
@@ -401,7 +423,7 @@ internal static partial class Program
             view.SaveTo(saved);
             var restored = new WindowsStartupViewModel(saved);
             Check(restored.Selected == choice && Title(restored.ForTitle()).SequenceEqual(
-                ["--platform", "windows", "--windows-start", "launcher", "--launcher-foreground",
+                ["--platform", "windows", "--windows-start", "mumu", "--launcher-foreground",
                  "--task", "launch", "--execute", "--stop-file", "title.stop"]), "Title route changed with daily settings");
         }
         foreach (var platform in new[] { "android", "ios", "current" })
@@ -426,11 +448,14 @@ internal static partial class Program
         }
         Check(new WindowsStartupViewModel(new FrontendSettings { WindowsLoginPlatform = "unknown" })
             .LoginPlatform.Id == "current", "Unknown setting changed server");
-        foreach (var route in new[] { "entry", "mumu", "sevo" })
+        foreach (var invalid in new WindowsStartup[] {
+            new("entry"), new("sevo"), new("mumu", MuMuCli: cli), new("mumu", MuMuIndex: "0"),
+            new("mumu", MuMuCli: path, MuMuIndex: "0"), new("mumu", MuMuCli: cli, MuMuIndex: "-1"),
+            new("launcher", MuMuCli: cli, MuMuIndex: "0"), new("steam", MuMuCli: cli, MuMuIndex: "0") })
         {
             try
             {
-                new WindowsStartup(route).AddArguments([]);
+                invalid.AddArguments([]);
                 throw new InvalidOperationException("Invalid launch configuration accepted");
             }
             catch (ArgumentException) { }

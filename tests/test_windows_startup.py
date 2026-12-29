@@ -246,13 +246,18 @@ class WindowsStartupTests(unittest.TestCase):
             with self.subTest(args=args), patch.object(sys, "argv", ["run", *args]), redirect_stderr(io.StringIO()):
                 self.assertRaises(SystemExit, runner.parse_args)
 
-    def test_only_official_or_steam_can_be_selected_for_launch(self):
+    def test_title_launch_uses_only_the_selected_client_and_startup_options(self):
+        cli = Path.cwd() / "MuMu Player" / "mumu-cli.exe"
         with (patch.object(runner, "launch_windows_game", return_value=0) as start,
               patch.object(runner, "configure_utf8_stdio")):
             for platform, flags, config in (
                 ("windows", [], launcher.Startup("launcher")),
                 ("windows", ["--windows-start", "launcher"], launcher.Startup("launcher")),
                 ("windows", ["--launcher-foreground"], launcher.Startup("launcher", foreground=True)),
+                ("windows", ["--windows-start", "mumu"], launcher.Startup("mumu")),
+                ("windows", ["--windows-start", "mumu", "--windows-entry", str(cli), "--mumu-index", "0",
+                             "--launcher-foreground"],
+                 launcher.Startup("mumu", foreground=True, mumu_cli=cli, mumu_index=0)),
                 ("steam", [], launcher.Startup("steam")),
                 ("steam", ["--windows-start", "steam"], launcher.Startup("steam")),
             ):
@@ -266,17 +271,32 @@ class WindowsStartupTests(unittest.TestCase):
         with (patch.object(runner, "launch_windows_game") as start, redirect_stderr(io.StringIO()),
               patch.object(runner, "configure_utf8_stdio")):
             for task in ("launch", "daily"):
-                for flags in (["--windows-start", "mumu"], ["--windows-start", "entry"],
+                for flags in (["--windows-start", "entry"],
                               ["--windows-start", "sevo"], ["--windows-entry", str(Path.cwd() / "sevo.exe")],
                               ["--mumu-index", "0"]):
                     argv = ["run", "--platform", "windows", "--task", task, "--execute", *flags]
                     with self.subTest(argv=argv), patch.object(sys, "argv", argv):
                         self.assertRaises(SystemExit, runner.parse_args)
-            for route in ("entry", "mumu", "sevo"):
+            for route in ("entry", "sevo"):
                 self.assertRaises(ValueError, launcher.Startup(route).validate)
             with patch.object(sys, "argv", ["tool", "--start-game", "--sevo", str(Path.cwd() / "sevo.exe")]):
                 self.assertRaises(SystemExit, hd_tool.main)
             start.assert_not_called()
+
+    def test_mumu_hd_options_are_paired_and_exclusive_to_windows_launch_or_daily(self):
+        prefix = ["--platform", "windows", "--execute", "--task", "launch", "--windows-start", "mumu"]
+        cli = ["--windows-entry", str(Path.cwd() / "mumu-cli.exe")]
+        for flags in ([*prefix, *cli], [*prefix, "--mumu-index", "0"],
+                      [*prefix, *cli, "--mumu-index", "-1"], [*prefix, *cli, "--mumu-index", "2147483648"],
+                      [*prefix, "--windows-entry", "mumu-cli.exe", "--mumu-index", "0"],
+                      [*prefix, "--windows-entry", str(Path.cwd() / "sevo.exe"), "--mumu-index", "0"],
+                      [*prefix, "--android-mumu-index", "1"], [*prefix, "--detect-mumu"],
+                      [*prefix, "--close-emulator"], [*prefix, "--adb", "adb.exe"],
+                      [*prefix[:-1], "launcher", *cli, "--mumu-index", "0"],
+                      ["--platform", "steam", *prefix[2:]], ["--platform", "android", *prefix[2:]],
+                      ["--platform", "windows", "--probe-launcher", "--windows-start", "mumu"]):
+            with self.subTest(flags=flags), patch.object(sys, "argv", ["run", *flags]), redirect_stderr(io.StringIO()):
+                self.assertRaises(SystemExit, runner.parse_args)
 
     def test_launch_stops_at_two_title_frames_or_manual_prompt_without_game_input(self):
         with ExitStack() as stack:
@@ -570,8 +590,11 @@ class WindowsStartupTests(unittest.TestCase):
             with self.subTest(started=started, success=success), ExitStack() as stack:
                 directory = Path(stack.enter_context(tempfile.TemporaryDirectory()))
                 stack.enter_context(redirect_stdout(io.StringIO()))
+                config = (launcher.Startup("mumu", mumu_cli=directory / "mumu-cli.exe", mumu_index=3)
+                          if restarts else launcher.Startup("launcher"))
+                manual = ["--windows-entry", str(config.mumu_cli), "--mumu-index", "3"] if restarts else []
                 stack.enter_context(patch.object(sys, "argv", ["run", "--platform", "windows", "--task", "daily",
-                    "--execute", "--daily-tasks", "scan_missions", "--windows-start", "launcher", "--windows-restart",
+                    "--execute", "--daily-tasks", "scan_missions", "--windows-start", config.route, *manual, "--windows-restart",
                     "--windows-close", "--windows-login-platform", "android"]))
                 def stub(module, name, **kw):
                     return stack.enter_context(patch.object(module, name, **kw))
@@ -580,8 +603,8 @@ class WindowsStartupTests(unittest.TestCase):
                 stub(runner, "data_directory", return_value=directory)
                 stub(launcher, "prepare_dpi")
                 stub(launcher, "pause")
-                stub(launcher, "acquire", return_value=(GAME, started))
-                stub(launcher, "after_update", return_value=RELAUNCHED)
+                acquire = stub(launcher, "acquire", return_value=(GAME, started))
+                after_update = stub(launcher, "after_update", return_value=RELAUNCHED)
                 stub(runner, "input_allowed", return_value=True)
                 stub(hd, "login_window", return_value=None)
                 connect = stub(ready, "connect_for_start", return_value=MagicMock())
@@ -600,11 +623,13 @@ class WindowsStartupTests(unittest.TestCase):
                     return 0
                 stub(runner, "run_device", side_effect=task)
                 self.assertEqual(runner.main(), 0 if success else 2)
+                self.assertEqual(acquire.call_args.args[1], config)
                 self.assertEqual(prepare.call_count, restarts + 1)
                 self.assertTrue(all(call.kwargs["for_input"] for call in connect.call_args_list))
                 self.assertTrue(all(call.kwargs["login_platform"] == "android" for call in prepare.call_args_list))
                 self.assertEqual(mouse.call_count, restarts + 1)
                 if restarts:
+                    self.assertEqual(after_update.call_args.args[1], config)
                     self.assertFalse(prepare.call_args.args[-1])
                 self.assertEqual(close.call_count, int(started and success))
                 adb.assert_not_called()

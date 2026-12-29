@@ -62,7 +62,7 @@ public abstract record AutomationRequest
             || this is not (Launch or Execute { Category: "daily" })))
             throw new ArgumentException("启动方式与当前客户端或任务不匹配。");
         if (this is Launch && (!target.IsPc || target.Window is not null ||
-            target.Startup is not { Route: "launcher" or "steam", Restart: false, Close: false,
+            target.Startup is not { Route: "launcher" or "mumu" or "steam", Restart: false, Close: false,
                 LoginPlatform: "current" }))
             throw new ArgumentException("仅启动游戏需要独立的客户端启动操作。");
         if (target.IsPc)

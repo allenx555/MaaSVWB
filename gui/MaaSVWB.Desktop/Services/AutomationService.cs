@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using MaaSVWB.Desktop.Models;
@@ -16,16 +17,26 @@ public sealed record GameWindow(long Handle, int Pid)
 }
 
 public sealed record WindowsStartup(string Route, bool Foreground = false, bool Restart = false,
-    bool Close = false, string LoginPlatform = "current")
+    bool Close = false, string LoginPlatform = "current", string MuMuCli = "", string MuMuIndex = "")
 {
     public void AddArguments(ICollection<string> args)
     {
-        if (Route is not ("running" or "launcher" or "steam"))
+        if (Route is not ("running" or "launcher" or "mumu" or "steam"))
             throw new ArgumentException("不支持该 Windows 启动方式。");
         if (Route == "steam" && (Foreground || LoginPlatform != "current"))
             throw new ArgumentException("Steam 不使用国服启动器和登录平台。");
         args.Add("--windows-start");
         args.Add(Route);
+        if (MuMuCli != "" || MuMuIndex != "")
+        {
+            if (Route != "mumu" || !AndroidEmulator.ValidCli(MuMuCli) ||
+                !int.TryParse(MuMuIndex, NumberStyles.None, CultureInfo.InvariantCulture, out var index))
+                throw new ArgumentException("请同时填写本机 mumu-cli.exe 完整路径和有效的实例编号，或清空两项自动检测。");
+            args.Add("--windows-entry");
+            args.Add(MuMuCli);
+            args.Add("--mumu-index");
+            args.Add(index.ToString(CultureInfo.InvariantCulture));
+        }
         if (LoginPlatform is not ("current" or "android" or "ios"))
             throw new ArgumentException("高清版登录平台无效。");
         if (LoginPlatform != "current")
