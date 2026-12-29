@@ -80,6 +80,31 @@ def read_mission(words: list[Word]) -> Mission:
     return Mission(title, state, digest(f"{title}/{total}"), current, total, mode, confidence, button, change, coins)
 
 
+def _regular_pack_shop(offers: list[Word], icon: list[Word]) -> bool:
+    """Evidence for a post-receipt check only. Never return a purchase point."""
+    purchase = unique_button(offers, {"购买"})
+    if not purchase or purchase[0] < 850:
+        return False
+    labels = {w.text for w in offers}
+    if labels <= {"购买", "用卡包券购买"} and len(offers) == len(labels) and all(w.score >= 0.95 for w in offers):
+        return True
+    # On the three-column shop the coupon action replaces the login offer.
+    # Prices alone, or even a faint leftover free label, cannot confirm it.
+    coupon = unique_button(offers, {"用卡包券购买"})
+    limit = unique_button(offers, {"限购1包"})
+    daily = unique_button(offers, {"1天1次"})
+    if not (coupon and limit and daily and 650 <= coupon[0] <= 790 and 870 <= purchase[0] <= 990
+            and min(limit[0], daily[0]) >= 1040 and abs(coupon[1] - purchase[1]) <= 12):
+        return False
+    for w in offers:
+        if re.fullmatch(r"用卡包券购买|购买|消费|1天1次|限购1包|\d{1,5}", w.text):
+            continue
+        # The small coupon icon below its label can produce low-score OCR noise.
+        if not (icon == [w] and w.score < 0.4 and not re.search("免|费|登|奖", w.text)):
+            return False
+    return all(sum(w.text == label for w in offers) == 1 for label in ("用卡包券购买", "购买", "限购1包", "1天1次"))
+
+
 def park_key_status(words: list[Word], card: Point, active: bool) -> tuple[str, Point | None]:
     """Only the upper daily card. The second key requires a multiplayer match."""
     labels = [w.text for w in words if w.score >= 0.95]
@@ -176,6 +201,29 @@ class Reader:
             return screen("beginner_mission", "dismiss", button) if button else screen("blocked")
         if re.search("账号验证|安全验证|重新登录|验证码|确认购买|是否|网络异常|连接失败|发生错误", middle):
             return screen("blocked")
+        if has("dialog_title", "新手任务") and has("dialog_title", "完成任务[，,]获得虹卡吧[!！]"):
+            # The blue footer opens the mission list. Only the X in the
+            # same header as the title dismisses this promotional panel.
+            icons = region("beginner_preview_close", 0.45)
+            if (nav_lit or danger or re.search("取消|确认|确定|领取|退出|充值", middle)
+                    or not has("panel_footer", "新手任务")
+                    or not has("dialog_action", "完成所有任务可获得1套卡牌套装和价值5包卡包的奖励[!！]")
+                    or len(icons) != 1 or icons[0].text not in {"X", "×"} or icons[0].score < 0.85):
+                return screen("blocked")
+            return screen("beginner_preview", "dismiss", icons[0].center)
+        if has("dialog_title", "特[别別]登录奖励"):
+            # This event calendar sits over the home screen. Its day labels
+            # overlap the usual button region. It is not a daily receipt.
+            days = [w for w in actions if 485 <= w.center[1] <= 525
+                    and w.score >= 0.95 and re.fullmatch(r"第\d{1,2}天", w.text)]
+            controls = [w for w in actions if w not in days]
+            close = unique_button(controls, {"关闭"})
+            if (nav_lit or danger or re.search("取消|确认|确定|领取|退出|充值|兑换", middle)
+                    or not has("dialog_text", r"开放期限[：:]\d{4}/\d{1,2}/\d{1,2}(?:[01]\d|2[0-3]):[0-5]\d为止")
+                    or len({w.text for w in days}) < 3 or len(controls) != 1 or not close
+                    or abs(close[0] - 640) > 60 or not 540 <= close[1] <= 605):
+                return screen("blocked")
+            return screen("special_login", "dismiss", close)
         activity = read_activity(screen("unknown"), region, self.points, cues)
         if "确定要" in middle and (not activity or activity.page != "park_room_exit"):
             return screen("blocked")
@@ -227,8 +275,12 @@ class Reader:
         if (has("pack_animation", "心?点击心?") and not has("nav_home", "主界面")
                 and not has("nav_shop", "商店") and not danger):
             return screen("pack_animation", "skip", self.points["skip_pack_animation"])
-        if not nav_lit and has("deck_title", "获得卡牌") and not danger:
-            return screen("login_pack_result", "received", unique_button(region("pack_animation"), {"好的"}))
+        if not nav_lit and has("deck_title", "获得卡牌"):
+            if not danger:
+                return screen("login_pack_result", "received", unique_button(region("pack_animation"), {"好的"}))
+            # The store behind the fading-in receipt can still be readable.
+            if has("pack_actions", "用?卡包券购买") and not re.search("确认|取消|充值|支付|消耗", middle):
+                return screen("unknown")
         if (has("dialog_title", "返回主界面") and has("dialog_text", "要退出影之诗乐园并返回主界面吗[?？]")
                 and has("dialog_action", "取消") and not danger):
             return screen("park_exit", "confirm_home", unique_button(actions, {"返回主界面"}))
@@ -326,11 +378,7 @@ class Reader:
             button = unique_button(offers, free)
             if button and len(offers) == 1:
                 return screen("packs", "available", button)
-            # Only a positively identified ordinary purchase button away from
-            # the login offer can prove the post-opening transition.
-            purchase = unique_button(offers, {"购买"})
-            if (purchase and purchase[0] >= 850 and labels <= {"购买", "用卡包券购买"}
-                    and len(offers) == len(labels) and all(w.score >= 0.95 for w in offers)):
+            if _regular_pack_shop(offers, region("pack_coupon_icon", 0)):
                 return screen("packs", "regular_purchase")
             other = labels - used - free - {"免费购买", "登录奖励"}
             if any(re.search("购买|券|消费|消耗|限购|钻石|水晶|金币|卢比|付费|价格|[0-9]", label) for label in other):

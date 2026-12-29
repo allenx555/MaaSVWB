@@ -93,7 +93,8 @@ def classify(words: list[Word], image: np.ndarray, reader: Reader, login_platfor
         # any input. Startup has no authority to dismiss a reward dialog.
         return Scene(READY, page=page.page, account=page.account)
     if page.page in {"home", "missions", "shop", "packs", "solo", "park", "login", "notice", "dungeon",
-                     "legacy_progress", "beginner_mission"}:
+                     "legacy_progress", "beginner_mission", "beginner_preview", "special_login",
+                     "pass_intro", "pass_notice"}:
         return Scene(READY, page=page.page, account=page.account)
     return Scene(UNKNOWN)
 

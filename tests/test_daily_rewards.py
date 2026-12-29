@@ -24,6 +24,34 @@ def receipt(expect, source="来自礼物箱"):
 
 
 class Rewards(daily.DailyReplayCase):
+    def test_season_announcement_requires_matching_season_and_only_closes(self):
+        offer = [(627, 87, "对战通行证第19赛季开启！"), (589, 127, "第19赛季购买高级通行证获得限定奖励"),
+                 (1134, 135, "购买等级"), (277, 588, "卡牌风格"), (639, 588, "主战者皮肤"),
+                 (997, 551, "升级奖励"), (639, 647, "关闭")]
+        notice = page("close_pass_notice", *offer)
+        _, io = self.play("free_pass", [notice, free("leave_rewards", (651, 322, "免费奖励已全部领取")),
+                                       step("home")])
+        self.assertEqual(io.actions, ["close_pass_notice", "leave_rewards"])
+        for rows in (offer[:-1], offer + [(450, 640, "取消")], offer + [(460, 641, "关闭")],
+                     offer + [(605, 480, "消耗钻石")], [(627, 87, "对战通行证第20赛季开启！")] + offer[1:]):
+            _, io = self.play("free_pass", [page(None, *rows)], code=3)
+            self.assertEqual(io.actions, [])
+
+    def test_pass_intro_only_dismisses_a_complete_single_button_explanation(self):
+        explanation = [(639, 70, "对战通行证"), (634, 354, "提升对战通行证等级"),
+                       (524, 513, "【对战通行证】是根据通行证等级获得相应奖励的功能。"),
+                       (476, 543, "通过在线对战收集点数，提升等级获得奖励吧！")]
+        ok = (638, 634, "好的")
+        intro = page("close_pass_intro", *explanation, ok)
+        run, io = self.play("free_pass", [step("home", "open_free_pass"), intro,
+                                         free("leave_rewards", (651, 322, "免费奖励已全部领取")), step("home")])
+        self.assertEqual(io.actions, ["open_free_pass", "close_pass_intro", "leave_rewards"])
+        self.assertEqual(run.results["free_pass"].reason, "reward_empty")
+        for rows in (explanation[:-1] + [ok], [*explanation, ok, (420, 635, "取消")],
+                     [*explanation, ok, (520, 430, "购买等级")], [*explanation, (835, 634, "好的")]):
+            _, io = self.play("free_pass", [page(None, *rows)], code=3)
+            self.assertEqual(io.actions, [])
+
     def test_empty_gifts_and_disabled_pass_with_truncated_claim_ocr(self):
         _, io = self.play("gift_box,free_pass", [
             dict(step("home", "open_gift_box"), cues=["gift_icon"], point=[1214, 198]),
@@ -93,11 +121,14 @@ class Rewards(daily.DailyReplayCase):
             self.assertEqual(io.actions, [])
 
     def test_pass_can_leave_an_existing_bingo_or_event_page_without_following_offers(self):
+        grid = page("return_park_tasks", (116, 35, "任务"), (101, 140, "乐园任务"), (432, 135, "宾果任务"),
+                    (892, 227, "1列"), (900, 318, "2列"), (899, 499, "4列"), (1086, 574, "全收集奖励"),
+                    *((x, y, "0/1") for x in (177, 417, 659) for y in (314, 474)))
         bingo = page("return_park_tasks", (116, 35, "任务"), (101, 135, "乐园任务"),
                      (433, 136, "宾果任务"), (565, 195, "连线奖励"), (700, 441, "领取"))
         events = page("leave_rewards", (137, 49, "庆典一览"), (75, 131, "共玩影之诗"),
                       (1114, 558, "前往"), lit=True)
-        for route in ([bingo, board(), lobby("home")], [events]):
+        for route in ([bingo, board(), lobby("home")], [grid, board(), lobby("home")], [events]):
             _, io = self.play("free_pass", [*route, step("home", "open_free_pass"),
                                             free("leave_rewards", (651, 322, "免费奖励已全部领取")), step("home")])
             self.assertEqual(io.actions, [s["expect"] for s in route] + ["open_free_pass", "leave_rewards"])

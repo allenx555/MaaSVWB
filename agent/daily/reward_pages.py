@@ -22,7 +22,9 @@ def _expiry(words: list[Word]) -> str:
 def read_rewards(base: Screen, region: Region, nav_lit: bool, cues: frozenset[str]) -> Screen | None:
     titles = {w.text for w in region("panel_header", 0.95)}
     main = {w.text for w in region("title", 0.95)}
+    seasons = [m[1] for s in titles if (m := re.fullmatch(r"对战通行证第(\d+)赛季开启[!！]", s))]
     if not (titles & {"礼物箱", "礼物", "对战通行证", "庆典一览", "任务", "宾果任务"}
+            or seasons
             or any(w.text in {"领取成功", "获得奖励", "获得道具", "领取结果"}
                    for w in region("dialog_title", 0.95))):
         return None
@@ -31,6 +33,41 @@ def read_rewards(base: Screen, region: Region, nav_lit: bool, cues: frozenset[st
     text = "".join(w.text for w in body + footer)
     labels = {w.text for w in body + footer if w.score >= 0.94}
     unsafe = re.search("支付|消耗|消费|花费|充值|扣除|确定购买|确认领取|确认升级|购买确认|确认支付", text)
+    if seasons:
+        # A season announcement can show shop controls through its backdrop.
+        # Match the announcement itself and only its central "关闭" control.
+        controls = region("pass_notice_close", 0.45)
+        close = unique_button(controls, {"关闭"})
+        if (nav_lit or unsafe or re.search("取消|确认|确定|领取|钻石|价格", text)
+                or len(seasons) != 1 or not {"卡牌风格", "主战者皮肤", "升级奖励"} <= labels
+                or not any(re.fullmatch(f"(?:第{seasons[0]}赛季)?购买高级通行证获得限定奖励", s) for s in titles)
+                or len(controls) != 1 or not close or text.count("关闭") != 1):
+            return replace(base, page="blocked")
+        return replace(base, page="pass_notice", status="dismiss", button=close)
+    # First visit to the pass. The explanatory panel is not a receipt.
+    if "对战通行证" in titles and "提升对战通行证等级" in labels:
+        controls = [w for w in footer if w.center[1] >= 575]
+        ok = unique_button(controls, {"好的"})
+        if (nav_lit or unsafe or re.search("领取|购买|取消|确认|解锁|升级|付费|钻石", text)
+                or "【对战通行证】是根据通行证等级获得相应奖励的功能。" not in labels
+                or "通过在线对战收集点数，提升等级获得奖励吧！" not in labels
+                or len(controls) != 1 or not ok or abs(ok[0] - 640) > 60):
+            return replace(base, page="blocked")
+        return replace(base, page="pass_intro", status="dismiss", button=ok)
+    # Full-screen receipts share the pack animation's bottom hint. Never
+    # offer a generic tap when we cannot verify the source of the reward.
+    if (("领取结果" in titles or "已领取以下奖励。" in labels)
+            and any(re.fullmatch("心?点击心?", w.text) for w in region("pack_animation", 0.45))):
+        hint = region("park_receipt_hint", 0.45)
+        if (nav_lit or unsafe or re.search("购买|兑换|取消|确认|确定|开启宝箱|打开宝箱|钻石", text)
+                or len(hint) != 1):
+            return replace(base, page="blocked")
+        point = unique_button(hint, {"点击"})
+        if (point and "任务" in main and "领取结果" in titles and "已领取以下奖励。" in labels
+                and unique_button(region("park_receipt_item", 0.95), {"宝箱钥匙"})
+                and unique_button(region("park_tasks_tab", 0.95), {"乐园任务"})):
+            return replace(base, page="park_receipt", status="received", button=point)
+        return replace(base, page="unknown")
     # Only navigate out if the run started on an event or bingo page.
     if ("庆典一览" in main and "前往" in labels and region("events_list", 0.95)
             and not labels & {"确认", "取消", "关闭", "确认购买", "确定"}):
@@ -39,10 +76,14 @@ def read_rewards(base: Screen, region: Region, nav_lit: bool, cues: frozenset[st
 
     if ("宾果任务" in main or ("任务" in main and any(w.text == "宾果任务" for w in region("park_bingo_tab", 0.95))
                                and not any(w.text == "每日任务" for w in region("park_daily_header", 0.84)))):
-        if not any(re.search("宾果卡|宾果奖励|连线奖励|达成宾果|宾果一览|宾果任务一览|已结束|剩余时间", s)
-                   for s in labels):
+        # The plaza's grid has no separate bingo title or countdown. These
+        # landmarks identify a route back only, never a completed reward.
+        grid = ("全收集奖励" in labels and len(labels & {"1列", "2列", "3列", "4列"}) >= 3
+                and sum(w.score >= .95 and bool(re.fullmatch(r"\d+/\d+", w.text)) for w in body) >= 6)
+        if not grid and not any(re.search("宾果卡|宾果奖励|连线奖励|达成宾果|宾果一览|宾果任务一览|已结束|剩余时间", s)
+                                for s in labels):
             return None
-        if unsafe or labels & {"确认", "取消", "购买"}:
+        if unsafe or labels & {"确认", "取消", "购买", "确定", "关闭"}:
             return replace(base, page="blocked")
         back = unique_button(region("park_tasks_tab", 0.95), {"乐园任务"})
         return replace(base, page="park_bingo", button=back)

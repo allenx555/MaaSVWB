@@ -36,6 +36,7 @@ class _DailyActions:
     VERIFIED_ACTIONS = frozenset({
         "continue_session", "reconnect", "close_notice", "close_login",
         "defer_legacy_progress", "close_beginner_mission", "defer_account_link",
+        "close_special_login", "close_beginner_preview", "close_pass_intro", "close_pass_notice",
         "home", "missions", "shop", "packs", "solo", "computer", "dungeon",
         "dungeon_first", "challenge_stage", "select_deck", "play_dungeon",
         "change_random", "confirm_free_change",
@@ -235,6 +236,10 @@ class Replay(_DailyActions):
 
 class Navigator:
     DISMISSIBLE = {
+        "special_login": ("close_special_login", 1),
+        "pass_intro": ("close_pass_intro", 1),
+        "pass_notice": ("close_pass_notice", 1),
+        "beginner_preview": ("close_beginner_preview", 1),
         "legacy_progress": ("defer_legacy_progress", 1),
         "beginner_mission": ("close_beginner_mission", 3),
         "account_link": ("defer_account_link", 1),

@@ -953,6 +953,26 @@ class DailyTests(DailyReplayCase):
         self.assertEqual(io.actions, ["close_key_receipt", "leave_park_tasks", "home"])
         self.assertEqual(run.results["park_key"].reason, "park_recorded")
 
+    def test_full_screen_park_key_receipt_requires_park_source_and_pending_claim(self):
+        labels = [word(120, 32, "任务"), word(102, 137, "乐园任务"), word(450, 140, "宾果任务"),
+                  word(640, 82, "领取结果"), word(640, 145, "已领取以下奖励。"),
+                  word(605, 675, "60"), word(640, 468, "宝箱钥匙"), word(640, 651, "点击")]
+        receipt = dict(ocr=[word(80, 708, "ID 000000000001"), *labels], nav_lit=False,
+                       expect="close_key_receipt", point=(640, 651))
+        self.assertEqual(Replay(self.reader, [receipt]).read().page, "park_receipt")
+        for sample in (labels[2:], labels[:-2] + [labels[-1]], labels[:-1], labels + [labels[-1]],
+                       labels[:4] + labels[5:], labels[:3] + labels[4:],
+                       labels[:-2] + [word(1110, 300, "宝箱钥匙"), labels[-1]],
+                       labels + [word(610, 430, "开启宝箱")], labels + [word(680, 510, "消耗")]):
+            with self.subTest(sample=sample):
+                self.assertIsNone(Replay(self.reader, [dict(receipt, ocr=sample)]).read().button)
+        _, io = self.play("park_key", [receipt], code=3)
+        self.assertEqual(io.actions, [])
+        _, io = self.play("park_key", [park_card("park_key", "领取"), step("home", lit=False)], code=3)
+        self.assertEqual(io.actions, ["park_key"])
+        _, io = self.play("park_key", [receipt, park_card("leave_park_tasks"), lobby("home"), step("home")])
+        self.assertEqual(io.actions, ["close_key_receipt", "leave_park_tasks", "home"])
+
     def test_partial_login_pack_offer_does_not_confirm_a_purchase(self):
         for extra in ([word(655, 572, "免费购买")], [word(655, 572, "购买")],
                       [word(938, 546, "购买", 0.8)], [word(938, 546, "购买"), word(655, 572, "免费", 0.6)],
@@ -969,6 +989,27 @@ class DailyTests(DailyReplayCase):
         with closing(Journal(self.folder, run.plan, "test")) as journal:
             journal.bind(digest("000000000001"))
             self.assertEqual(journal.operations(), {"free_pack": "pending"})
+
+    def test_login_pack_fade_and_three_purchase_options_after_receipt(self):
+        fade = step("home", extra=[word(640, 70, "获得卡牌"), word(637, 635, "好的"),
+                                   word(753, 548, "卡包券购买"), word(995, 575, "500")], lit=False)
+        scene = Replay(self.reader, [fade]).read()
+        self.assertEqual((scene.page, scene.button), ("unknown", None))
+        options = [word(721, 546, "用卡包券购买"), word(938, 546, "购买"), word(1156, 546, "1天1次"),
+                   word(654, 576, "消费"), word(871, 576, "消费"), word(994, 576, "500"),
+                   word(1100, 576, "限购1包"), word(1219, 576, "50"), word(783, 575, "图", 0.35)]
+
+        def read(labels):
+            return Replay(self.reader, [step("packs", extra=labels)]).read()
+
+        page = read(options)
+        self.assertEqual((page.page, page.status, page.button), ("packs", "regular_purchase", None))
+        for sample in (options[1:], options[2:], options[:1] + options[2:], options + [options[0]],
+                       options[:2] + options[3:], options + [word(781, 576, "免", 0.25)],
+                       options + [word(652, 568, "免费购买", 0.25)], options + [word(675, 543, "登录奖励")],
+                       [word(721, 546, "用卡包券购买", 0.8), *options[1:]],
+                       [word(920, 546, "用卡包券购买"), *options[1:]]):
+            self.assertNotIn(read(sample).status, {"used", "regular_purchase"})
 
     def test_recover_login_pack_receipt_never_reopens_offer(self):
         offer = [word(655, 543, "登录奖励"), word(655, 572, "免费购买")]

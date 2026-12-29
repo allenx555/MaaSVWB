@@ -46,7 +46,54 @@ def beginner_popup(expect=None, *, button="好的") -> dict:
     ], lit=False)
 
 
+def special_login_popup() -> dict:
+    return step("home", "close_special_login", [
+        word(642, 199, "特別登录奖励", 0.949), word(639, 236, "开放期限：2027/01/16 23:59 为止"),
+        word(273, 402, "获得！"), word(402, 513, "第4天"), word(522, 513, "第5天"),
+        word(642, 513, "第6天"), word(639, 570, "关闭"),
+    ], lit=False)
+
+
+def beginner_preview() -> dict:
+    return dict(step("home", "close_beginner_preview", [
+        word(639, 71, "新手任务"), word(632, 165, "完成任务，获得虹卡吧！"),
+        word(639, 529, "完成所有任务可获得1套卡牌套装和价值5包卡包的奖励！"),
+        word(637, 634, "新手任务"), word(1174, 71, "X", 0.875),
+    ], lit=False), point=(1174, 71))
+
+
 class SessionTests(DailyReplayCase):
+    def test_beginner_preview_after_login_uses_only_the_header_close(self):
+        preview = beginner_preview()
+        _, io = self.play("login_rewards", [special_login_popup(), preview, step("home")], code=2)
+        self.assertEqual(io.actions, ["close_special_login", "close_beginner_preview"])
+        words = preview["ocr"]
+        for sample in (words[:-1], words[:-1] + [word(1174, 71, "X", 0.8)],
+                       words[:-1] + [word(637, 634, "X")], words + [word(1173, 69, "×")],
+                       words + [word(640, 340, "是否确认领取")], words[:-3] + words[-2:]):
+            with self.subTest(sample=sample):
+                self.assertIsNone(Replay(self.reader, [dict(preview, ocr=sample)]).read().button)
+
+    def test_special_login_calendar_is_dismissed_once_without_confirming_daily_rewards(self):
+        popup = special_login_popup()
+        _, io = self.play("login_rewards", [popup, step("home")], code=2)
+        self.assertEqual(io.actions, ["close_special_login"])
+        self.assertIn(io.actions[0], LiveScreen.VERIFIED_ACTIONS)
+        _, io = self.play("login_rewards", [popup, popup], code=3)
+        self.assertEqual(io.actions, ["close_special_login"])
+
+    def test_special_login_calendar_requires_a_unique_safe_close(self):
+        popup = special_login_popup()
+        words = popup["ocr"]
+        for sample in (words[:-1], words[:-1] + [word(639, 570, "领取")],
+                       words[:-1] + [word(639, 570, "关闭", 0.8)],
+                       words[:-1] + [word(840, 570, "关闭")], words + [word(490, 570, "关闭")],
+                       words + [word(805, 570, "前往")], words + [word(640, 350, "消耗钻石")],
+                       words[:-5] + words[-1:], [w for w in words if "期限" not in w[2]]):
+            with self.subTest(sample=sample):
+                self.assertIsNone(Replay(self.reader, [dict(popup, ocr=sample)]).read().button)
+        self.assertIsNone(Replay(self.reader, [dict(popup, nav_lit=True)]).read().button)
+
     def test_exit_confirmation_never_uses_beginner_text_behind_it(self):
         dialog = [word(640, 159, "确认"), word(640, 342, "是否退出对战？"),
                   word(485, 526, "取消"), word(780, 526, "确定")]
@@ -104,7 +151,8 @@ class SessionTests(DailyReplayCase):
 
     def test_windows_startup_hands_safe_popups_to_daily_recovery(self):
         image = np.zeros((720, 1280, 3), dtype=np.uint8)
-        for page, frame in (("legacy_progress", legacy_popup()),
+        for page, frame in (("special_login", special_login_popup()), ("beginner_preview", beginner_preview()),
+                            ("legacy_progress", legacy_popup()),
                             ("beginner_mission", beginner_popup())):
             with self.subTest(page=page):
                 scene = windows_ready.classify([Word.from_ocr(*entry) for entry in frame["ocr"]], image, self.reader)
