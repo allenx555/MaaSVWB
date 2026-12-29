@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
+import numpy as np
+
 from battle_engine.models import CardCatalog, ObservedCard
 from battle_engine.observer import (
     CardNameIndex, HandText, ObservedHandCard, normalize_card_name, parse_hand_texts,
@@ -58,8 +60,14 @@ class HandObserver:
             minimum_score=0.72, minimum_margin=0.08, crowded=crowded, index=self.names,
         )
 
-    def read_titles(self, frame) -> tuple[HandText, ...] | None:
-        detail = self.backend.recognize(BATTLE_HAND_NAMES, frame=frame)
+    def read_titles(self, frame, *, crowded: bool = False) -> tuple[HandText, ...] | None:
+        if crowded:
+            # Include both ends of a wide fan even as it reflows after a play.
+            roi = self.backend.layout.region("crowded_hand_titles")
+            detail = self.backend.recognize(BATTLE_HAND_NAMES, frame=frame,
+                                            override={BATTLE_HAND_NAMES: {"roi": list(roi)}})
+        else:
+            detail = self.backend.recognize(BATTLE_HAND_NAMES, frame=frame)
         if detail is None:
             return None
         return recognition_results_to_hand_texts(detail.all_results if detail.hit else ())
@@ -134,6 +142,23 @@ class HandObserver:
                                hand_count=count)
 
 
+def unchanged_unselected_slot(old: ObservedHandCard, new: ObservedHandCard, before, now) -> bool:
+    """Tolerate a clipped title only on an untouched, visually identical card."""
+    if (not old.cost_center or not new.cost_center or old.cost_center[0] != new.cost_center[0]
+            or abs(old.cost_center[1] - new.cost_center[1]) > 7 or old.card.observed_cost is None
+            or (old.card.card_id is None) == (new.card.card_id is None)
+            or replace(old.card, card_id=new.card.card_id) != new.card
+            or not isinstance(before, np.ndarray) or not isinstance(now, np.ndarray)
+            or before.shape != now.shape or before.ndim != 3):
+        return False
+    # In a crowded fan, use the visible art between the stat badges and the
+    # next card. Never infer an identity from a blank, clipped or changed crop.
+    x, y = old.cost_center
+    left = before[y+23:y+84, x+22:x+67, :3]
+    right = now[y+23:y+84, x+22:x+67, :3]
+    return left.shape == (61, 45, 3) and bool(left.std() >= 20) and np.array_equal(left, right)
+
+
 class CostHandObserver(HandObserver):
     """The gem supplies position and live cost. A title can add known effects."""
 
@@ -149,7 +174,10 @@ class CostHandObserver(HandObserver):
         # Preflight/confirmation request all identities. During selection a
         # wholly unaffordable hand needs no name OCR or fuzzy matching.
         need_names = max_cost is None or any(c is not None and c <= max_cost for c in costs)
-        names = self.parse_battle_cards(self.read_titles(frame) or (), energy) if need_names else ()
+        names = ()
+        if need_names:
+            titles = self.read_titles(frame, crowded=True) if len(gems) >= 5 else self.read_titles(frame)
+            names = self.parse_battle_cards(titles or (), energy)
         result: list[ObservedHandCard] = []
         for index, (x, y, follower) in enumerate(gems, 1):
             cost = costs[index - 1]

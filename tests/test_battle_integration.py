@@ -536,6 +536,23 @@ class BattleIntegrationTests(unittest.TestCase):
             self.assertFalse(runner._deck_tracker.played_total)
             self.assertEqual(device.sources, [200])
 
+    def test_self_damage_uses_the_post_play_hand_layout(self):
+        catalog = catalog_data()
+        catalog["cards"][0]["effects"] = {"self_damage": 1}
+        for remaining in ([], ["leader_burn"]):
+            with self.subTest(remaining=remaining), self.runner(
+                ["basic_follower", *remaining], catalog=catalog, energy=1
+            ) as (runner, device, session):
+                def health(*, hand_expanded=False):
+                    if not device.played:
+                        return LeaderHealth(20, 10)
+                    return LeaderHealth(19, 10) if hand_expanded == bool(remaining) else None
+
+                with patch.object(device, "read_leader_health", side_effect=health):
+                    runner._run_actions(session)
+                self.assertEqual(device.played, ["basic_follower"])
+                self.assertEqual(runner._deck_tracker.played_total, {"basic_follower": 1})
+
     def test_target_damage_observed_without_settlement_records_one_play(self):
         catalog = catalog_data()
         catalog["cards"][2]["effects"] = {"leader_damage": 3, "self_damage": 2}

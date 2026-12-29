@@ -482,7 +482,11 @@ class MaaBackend:
             b, g, r = frame[y+30:y+98, x-16:x+16, :3].astype(np.int16).transpose(2, 0, 1)
             attack = ((b > 100) & (b > g * 1.15) & (b > r * 1.6))[:34]
             defence = ((r > 100) & (r > b * 1.6) & (r > g * 1.6))[34:]
-            gems.append((x, y, bool(attack.sum() >= 200 and defence.sum() >= 200)))
+            # Spell artwork can supply enough blue and red at the edges
+            # (混沌诅咒). Both stat badges must also line up under the gem.
+            follower = all(mask.sum() >= 200 and mask[:, 11:23].sum() >= 90
+                           for mask in (attack, defence))
+            gems.append((x, y, follower))
         if len(gems) > 9 or any(right[0] - left[0] < 65 for left, right in zip(gems, gems[1:])):
             return ()
         return tuple(gems)
