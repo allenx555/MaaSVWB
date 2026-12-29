@@ -631,7 +631,12 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
         except (RuntimeError, OSError, subprocess.SubprocessError) as error:
             raise Transient("模拟器连接或截图失败") from error
     else:
-        controller = connect_daily_controller(device) if args.task == "daily" else connect_controller(device)
+        # A MuMu instance can have another game on its default display.
+        # Standalone battle and tracking need the same display as daily combat.
+        if args.task in ("daily", "dungeon", "tracker"):
+            controller = connect_daily_controller(device, stop_event.is_set)
+        else:
+            controller = connect_controller(device)
         screenshot_size = save_screenshot(controller, save=run is None, for_input=for_input)
 
     if not args.execute:

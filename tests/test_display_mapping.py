@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+from argparse import Namespace
 from contextlib import closing
 import json
 from io import BytesIO
@@ -84,6 +85,23 @@ class DisplayMappingTests(unittest.TestCase):
         self.assertTrue(controller.post_screencap().wait().succeeded)
         for self.logical, self.size in ((18, (1280, 720)), (1, (1600, 900))):
             with self.subTest(logical=self.logical, size=self.size):
+                self.assertFalse(controller.post_click(640, 360).wait().succeeded)
+        self.assertFalse(self.inputs)
+
+    def test_standalone_battle_and_tracker_probe_use_the_game_display(self):
+        self.set_frame(Image.new("RGB", self.size, "gray"))
+        for task in ("dungeon", "tracker"):
+            args = Namespace(task=task, platform="android", execute=False)
+            stop = threading.Event()
+            device = Mock(address="offline")
+            with (self.subTest(task=task), patch("run_android.connect_controller") as default,
+                  patch("run_android.save_screenshot", return_value=self.size) as save):
+                self.assertEqual(run_android.run_device(args, device, None, stop, None), 0)
+                default.assert_not_called()
+                controller = save.call_args.args[0]
+                self.assertEqual(controller.display, (1, "88"))
+                self.assertTrue(controller.post_screencap().wait().succeeded)
+                stop.set()
                 self.assertFalse(controller.post_click(640, 360).wait().succeeded)
         self.assertFalse(self.inputs)
 
