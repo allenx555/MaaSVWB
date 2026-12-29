@@ -211,7 +211,7 @@ internal static partial class Program
             && !android.Contains("--exit-assistant"), "Android finish options were routed incorrectly");
         Check(!queue.Valid(windowsHd: true), "The Android-only 1600x900 fallback was accepted for HD");
         var hdRequest = request with { DailyQueue = queue with { Resolution = DailyQueue.HdDefault, Emulator = null } };
-        var hd = hdRequest.BuildArguments(new(Platform: RunnerPlatform.Windows, Startup: new("launcher", "", Close: true)), "stop");
+        var hd = hdRequest.BuildArguments(new(Platform: RunnerPlatform.Windows, Startup: new("launcher", Close: true)), "stop");
         Check(hd.Contains("--windows-close") && !hd.Contains("--close-game") && !hd.Contains("--auto-start")
             && hd.Contains("--restore-resolution"), "Close-only-new was widened or Android flags leaked");
 

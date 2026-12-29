@@ -26,7 +26,7 @@ def parse_args() -> argparse.Namespace:
     mode.add_argument("--probe-launcher", action="store_true", help="只读检查已经打开的官方启动器")
     parser.add_argument("--hwnd", type=lambda value: int(value, 0), help="游戏窗口句柄，支持十进制或 0x 前缀")
     parser.add_argument("--window-pid", type=int, help="核对所选游戏窗口的进程")
-    parser.add_argument("--windows-start", choices=("running", "launcher", "steam"),
+    parser.add_argument("--windows-start", choices=windows_launcher.ROUTES,
                         help="指定 Windows 启动方式，Steam 国际服仅可使用 steam")
     parser.add_argument("--launcher-foreground", action="store_true", help="允许官方启动器短暂使用前台鼠标")
     parser.add_argument("--windows-restart", action="store_true", help="允许确认游戏更新并重新连接一次")

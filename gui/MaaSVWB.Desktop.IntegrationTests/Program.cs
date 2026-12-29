@@ -383,13 +383,14 @@ internal static partial class Program
         Check(view.Options.Select(x => x.Id).SequenceEqual([0, 1, 2]), "Unexpected HD launch route");
         foreach (var id in new[] { 3, 4, 5, 6, 99 })
         {
-            var saved = new FrontendSettings { WindowsStartupIndex = id, SevoPath = path,
+            var saved = new FrontendSettings { WindowsStartupIndex = id, WindowsEntry = path, SevoPath = path,
                 MuMuCli = cli, MuMuIndex = "4", SteamAutoStart = true };
             var legacy = new WindowsStartupViewModel(saved);
             Check(legacy.ForDaily() is null && legacy.Selected.Id == 0, "Hidden legacy entry enabled a launch");
             legacy.SaveTo(saved);
             Check(saved.WindowsStartupIndex == 0 && saved.SteamAutoStart && saved.SevoPath == path
-                && saved.MuMuCli == cli, "Retiring a route erased unrelated settings");
+                && saved.WindowsEntry == path && saved.MuMuCli == cli && saved.MuMuIndex == "4",
+                "Retiring a route erased unrelated settings");
         }
         static List<string> Title(WindowsStartup startup) =>
             new Launch().BuildArguments(new(Platform: RunnerPlatform.Windows, Startup: startup), "title.stop");
@@ -403,7 +404,6 @@ internal static partial class Program
                 ["--platform", "windows", "--windows-start", "launcher", "--launcher-foreground",
                  "--task", "launch", "--execute", "--stop-file", "title.stop"]), "Title route changed with daily settings");
         }
-        var sevo = new WindowsStartup("sevo", path);
         foreach (var platform in new[] { "android", "ios", "current" })
         {
             view.LoginPlatform = view.LoginPlatforms.Single(x => x.Id == platform);
@@ -426,16 +426,11 @@ internal static partial class Program
         }
         Check(new WindowsStartupViewModel(new FrontendSettings { WindowsLoginPlatform = "unknown" })
             .LoginPlatform.Id == "current", "Unknown setting changed server");
-        foreach (var invalid in new[] { sevo with { Entry = "" }, sevo with { Entry = Path.ChangeExtension(path, ".lnk") },
-            sevo with { LoginPlatform = "ios" },
-            sevo with { Instance = "0" }, sevo with { Foreground = true }, sevo with { Restart = true },
-            sevo with { Close = true }, new WindowsStartup("mumu", cli), new WindowsStartup("mumu", path, "0"),
-            new WindowsStartup("mumu", Instance: "0"), new WindowsStartup("mumu", cli, "-1"),
-            new WindowsStartup("entry", path) })
+        foreach (var route in new[] { "entry", "mumu", "sevo" })
         {
             try
             {
-                Title(invalid);
+                new WindowsStartup(route).AddArguments([]);
                 throw new InvalidOperationException("Invalid launch configuration accepted");
             }
             catch (ArgumentException) { }

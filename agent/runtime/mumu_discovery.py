@@ -3,13 +3,10 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 import json
-import os
 from pathlib import Path
 import re
-import sys
 
 
-HD_PACKAGE = "com.netease.yzs.hd"
 _VERSION = r"[0-9]+(?:\.[0-9]+)+"
 _INSTANCE = re.compile(rf"MuMuPlayer-({_VERSION})-(0|[1-9][0-9]{{0,9}})", re.IGNORECASE)
 _CONFIG_ERRORS = (OSError, ValueError, TypeError, KeyError, RecursionError)
@@ -46,51 +43,6 @@ def _instances(root: Path) -> Iterator[tuple[int, str, dict]]:
 
 def _local(path: Path) -> bool:
     return path.is_absolute() and not str(path).startswith(("\\\\", "//")) and ".." not in path.parts
-
-
-def _registered_roots() -> set[Path]:
-    """An elevated HD runner must not take executable paths from per-user usage records."""
-    roots: set[Path] = set()
-    if sys.platform == "win32":
-        import winreg
-
-        key = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\MuMuPlayer"
-        for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
-            try:
-                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key, 0, winreg.KEY_READ | view) as handle:
-                    location, kind = winreg.QueryValueEx(handle, "InstallLocation")
-                if kind == winreg.REG_SZ and isinstance(location, str) and location:
-                    roots.add(Path(location))
-            except OSError:
-                continue
-    return roots
-
-
-def detect_hd_mumu() -> tuple[Path, int] | None:
-    """HD uses a Windows game window, so an ADB path, address or active VM is unnecessary."""
-    try:
-        roots = _registered_roots()
-        if not roots and (base := os.environ.get("ProgramFiles")):
-            roots = {Path(base) / "Netease" / "MuMuPlayer-12.0"}
-        installs = [root for root in roots if _local(root) and (root / "nx_main" / "mumu-cli.exe").is_file()]
-        if len(installs) != 1:
-            return None
-        root = installs[0]
-        indices = [index for index, _, _ in _instances(root)]
-        if len(indices) > 1:
-            # History can only disambiguate existing instances. The value can be zero.
-            profile = Path(os.environ["APPDATA"])
-            if not _local(profile):
-                return None
-            history = _read_config(profile / "Netease/MuMuPlayer/data/RunningData/AppRunningData.json")["running_app"]
-            if not isinstance(history, dict) or any(not isinstance(apps, dict) for apps in history.values()):
-                return None
-            indices = [index for index in indices if HD_PACKAGE in history.get(str(index), {})]
-        if len(indices) == 1:
-            return root / "nx_main" / "mumu-cli.exe", indices[0]
-    except _CONFIG_ERRORS:
-        return None
-    return None
 
 
 def detect_mumu(adb: Path | None, serial: str) -> tuple[Path, int] | None:

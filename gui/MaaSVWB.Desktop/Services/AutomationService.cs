@@ -15,12 +15,12 @@ public sealed record GameWindow(long Handle, int Pid)
                           : windows.FirstOrDefault(window => window == preferred);
 }
 
-public sealed record WindowsStartup(string Route, string Entry = "", string Instance = "",
-    bool Foreground = false, bool Restart = false, bool Close = false, string LoginPlatform = "current")
+public sealed record WindowsStartup(string Route, bool Foreground = false, bool Restart = false,
+    bool Close = false, string LoginPlatform = "current")
 {
     public void AddArguments(ICollection<string> args)
     {
-        if (Route is not ("running" or "launcher" or "steam") || Entry != "" || Instance != "")
+        if (Route is not ("running" or "launcher" or "steam"))
             throw new ArgumentException("不支持该 Windows 启动方式。");
         if (Route == "steam" && (Foreground || LoginPlatform != "current"))
             throw new ArgumentException("Steam 不使用国服启动器和登录平台。");

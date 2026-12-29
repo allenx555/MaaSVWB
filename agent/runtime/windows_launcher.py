@@ -1,16 +1,14 @@
-"""Explicit Windows HD launch routes. Only the MuMu route may discover an instance."""
+"""Connect to a running client or launch through the official launcher or Steam."""
 from __future__ import annotations
 
 from collections.abc import Callable
 import _ctypes
 import ctypes
 from ctypes import wintypes
-from dataclasses import dataclass, replace
+from dataclasses import KW_ONLY, dataclass
 from importlib import import_module
-import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 import time
 from typing import Any
@@ -20,7 +18,6 @@ from maa.pipeline import JOCR, JRecognitionType
 
 from routine.device import Blocked, Cancelled
 from runtime import windows_hd as hd
-from runtime.mumu_discovery import HD_PACKAGE, detect_hd_mumu
 from runtime.session import create_tasker
 from runtime.windows_steam import APP_ID
 
@@ -28,9 +25,9 @@ TITLE = "MuMu模拟器影之诗高清版启动器"
 LAUNCHER = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / (
     "MuMuGamePartnership/Shadowverse/launcher.exe"
 )
-TITLE_ROUTES = ("launcher", "mumu", "sevo", "steam")
+TITLE_ROUTES = ("launcher", "steam")
 STEAM_URI = f"steam://rungameid/{APP_ID}"
-ROUTES = ("running", "entry", *TITLE_ROUTES)
+ROUTES = ("running", *TITLE_ROUTES)
 _COM_ERROR = getattr(_ctypes, "COMError", OSError)
 
 
@@ -41,8 +38,7 @@ class LauncherNotReady(RuntimeError):
 @dataclass(frozen=True)
 class Startup:
     route: str
-    entry: Path | None = None
-    instance: int | None = None
+    _: KW_ONLY
     foreground: bool = False
     invoke_only: bool = False
 
@@ -51,25 +47,7 @@ class Startup:
             raise ValueError("未知的高清版启动方式")
         if self.invoke_only and (self.route != "launcher" or self.foreground):
             raise ValueError("仅 Invoke 模式只支持已打开的官方启动器，不能使用前台鼠标。")
-        if self.route == "mumu":
-            if (self.entry is None) != (self.instance is None):
-                raise ValueError("MuMu 自动检测需同时省略 --windows-entry 和 --mumu-index，手动指定时请同时填写。")
-            if self.instance is not None and not 0 <= self.instance <= 2147483647:
-                raise ValueError("请指定有效的 MuMu 实例编号。")
-        elif self.instance is not None:
-            raise ValueError("只有 MuMu 方式可指定 --mumu-index")
-        elif (self.route in ("entry", "sevo")) != (self.entry is not None):
-            raise ValueError("请检查本机入口或 SEVO 的 --windows-entry 设置。")
-        if self.entry and (not self.entry.is_absolute() or str(self.entry).startswith("\\\\")):
-            raise ValueError("请指定本机启动入口的完整路径。")
-        if self.route == "entry" and self.entry and (
-                self.entry.suffix.lower() not in (".lnk", ".exe") or self.entry == LAUNCHER):
-            raise ValueError("请选择本机快捷方式或程序。该网易启动器不支持直接运行。")
-        if self.entry and self.route in ("mumu", "sevo"):
-            executable = "mumu-cli.exe" if self.route == "mumu" else "sevo.exe"
-            if self.entry.name.casefold() != executable:
-                raise ValueError(f"请指定本机安装目录下的 {executable} 完整路径。")
-        if self.route in ("sevo", "steam") and self.foreground:
+        if self.route == "steam" and self.foreground:
             raise ValueError("独立启动不使用官方启动器的前台鼠标。")
         if self.route == "running" and self.foreground:
             raise ValueError("仅连接已运行游戏时不能操作启动器")
@@ -105,38 +83,6 @@ def find_launcher() -> hd.GameWindow | None:
     if len(targets) > 1:
         raise Blocked("存在多个官方启动器，请只保留一个。")
     return targets[0] if targets else None
-
-
-def open_entry(config: Startup) -> None:
-    config.validate()
-    if config.route == "steam":
-        try:
-            os.startfile(STEAM_URI)
-        except OSError as exc:
-            raise Blocked("无法启动 Steam，请确认已安装 Steam 并可正常启动游戏。") from exc
-        print("已通过 Steam 请求启动国际服，正在等待游戏窗口。", flush=True)
-        return
-    path = config.entry
-    if not path or not path.is_file():
-        raise Blocked("未找到配置的本机启动入口，请检查完整路径。")
-    try:
-        if config.route == "entry":
-            os.startfile(str(path))
-        elif config.route == "sevo":
-            # SEVO may exit before Unity appears. Only the game window confirms startup.
-            os.startfile(str(path), arguments="--skip", cwd=str(path.parent))
-            print("已请求 SEVO 独立启动，等待高清版游戏窗口。", flush=True)
-        elif config.route == "mumu":
-            result = subprocess.run(
-                [str(path), "control", "-v", str(config.instance), "app", "launch", "-pkg", HD_PACKAGE],
-                timeout=15, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW,
-            )
-            if result.returncode or json.loads(result.stdout).get("errcode") != 0:
-                raise Blocked("MuMu 高清版入口启动失败。")
-        else:
-            raise Blocked("当前模式不允许启动外部程序。")
-    except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired) as exc:
-        raise Blocked("本机入口启动失败或超时，请先检查该入口能否正常启动。") from exc
 
 
 def start_button(tasker, image) -> tuple[int, int]:
@@ -359,7 +305,11 @@ def acquire(root: Path, config: Startup, hwnd: int | None, pid: int | None,
         if hwnd is not None or hd.game_windows(steam=True):
             return hd.choose_window(hwnd, pid, steam=True), False
         check_stop(stopped)
-        open_entry(config)
+        try:
+            os.startfile(STEAM_URI)
+        except OSError as exc:
+            raise Blocked("无法启动 Steam，请确认已安装 Steam 并可正常启动游戏。") from exc
+        print("已通过 Steam 请求启动国际服，正在等待游戏窗口。", flush=True)
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
             check_stop(stopped)
@@ -369,34 +319,15 @@ def acquire(root: Path, config: Startup, hwnd: int | None, pid: int | None,
         raise Blocked("等待国际服-Steam 窗口超时，请检查 Steam 登录、安装和更新状态。")
     if hwnd is not None or config.route == "running" or hd.game_windows():
         return hd.choose_window(hwnd, pid), False
-    # An open official launcher must never intercept an explicit SEVO request.
-    sevo = config.route == "sevo"
-    existing_launcher = None if sevo else find_launcher()
-    if not existing_launcher and config.route == "mumu" and config.entry is None:
-        match = detect_hd_mumu()
-        check_stop(stopped)
-        # A game or launcher may have appeared while reading the instance files.
-        if hd.game_windows():
-            return hd.choose_window(), False
-        existing_launcher = find_launcher()
-        if not existing_launcher:
-            if match is None:
-                raise Blocked("无法唯一匹配 MuMu 高清版实例。请先打开官方启动器，或在启动设置中手动指定 MuMu。")
-            cli, index = match
-            config = replace(config, entry=cli, instance=index)
-            print(f"自动检测到 MuMu 实例 {index}，正在请求启动高清版。", flush=True)
-    if not existing_launcher:
-        if config.route == "launcher":
-            raise Blocked("请先打开官方高清版启动器，或选择有效的本机入口。")
-        check_stop(stopped)
-        open_entry(config)
+    if not find_launcher():
+        raise Blocked("请先打开官方高清版启动器。")
     deadline = time.monotonic() + 90
     requested = False
     while time.monotonic() < deadline:
         check_stop(stopped)
         if hd.game_windows():
-            return hd.choose_window(), requested or existing_launcher is None
-        if not sevo and not requested and (target := find_launcher()):
+            return hd.choose_window(), requested
+        if not requested and (target := find_launcher()):
             # The launcher might still be checking for updates. Wait for the
             # first stable button before requesting the launch, at most once.
             pause(5, stopped)
@@ -408,18 +339,14 @@ def acquire(root: Path, config: Startup, hwnd: int | None, pid: int | None,
                 if requested:
                     print("已发送启动请求，等待官方高清版游戏窗口。", flush=True)
         pause(0.5, stopped)
-    if sevo:
-        raise Blocked("未等到高清版游戏窗口。请检查 SEVO 的安装和更新状态，退出已打开的 SEVO 后重试。")
     raise Blocked("等待高清版游戏窗口超时，请检查启动器是否要求更新、登录或人工操作。")
 
 
 def after_update(root: Path, config: Startup, stopped: Callable[[], bool]) -> hd.GameWindow:
-    """Wait for a returning client or an eligible launcher. Never switch MuMu again."""
+    """Wait for a returning client or an eligible launcher."""
     for _ in range(40):
         pause(0.5, stopped)
-        if hd.game_windows(steam=config.route == "steam") or (config.route not in ("sevo", "steam") and find_launcher()):
+        if hd.game_windows(steam=config.route == "steam") or (config.route != "steam" and find_launcher()):
             break
-    if config.route == "mumu":
-        config = Startup("launcher", foreground=config.foreground)
     window, _ = acquire(root, config, None, None, stopped)
     return window

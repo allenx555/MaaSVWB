@@ -1,16 +1,14 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent"))
 
-from runtime.mumu_discovery import HD_PACKAGE, detect_hd_mumu, detect_mumu
+from runtime.mumu_discovery import detect_mumu
 
 
 class MuMuDiscoveryTests(unittest.TestCase):
@@ -23,9 +21,6 @@ class MuMuDiscoveryTests(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.touch()
         self.serial = "127.0.0.1:23456"
-        self.roots = self.enterContext(patch("runtime.mumu_discovery._registered_roots", return_value={self.root}))
-        self.enterContext(patch.dict(os.environ, APPDATA=str(self.root / "user"), ProgramFiles=str(self.root)))
-        self.history = self.root / "user/Netease/MuMuPlayer/data/RunningData/AppRunningData.json"
 
     def configure(self, index: str, port: object, version: str = "12.0", **options) -> Path:
         path = self.root / "vms" / f"MuMuPlayer-{version}-{index}" / "configs" / "vm_config.json"
@@ -45,65 +40,6 @@ class MuMuDiscoveryTests(unittest.TestCase):
                 self.assertEqual(detect_mumu(adb, self.serial), (self.cli, 7))
                 self.assertEqual(detect_mumu(adb, "127.0.0.1:12345"), (self.cli, 0))
                 self.assertIsNone(detect_mumu(adb, "127.0.0.1:16384"))
-
-    def test_hd_single_vm_uses_actual_index_without_adb_or_run_history(self):
-        self.assertIsNone(detect_hd_mumu())
-        self.adb.unlink()
-        self.main.unlink()
-        path = self.configure("7", 23456)
-        path.write_text('{"vm":{}}', encoding="utf-8")
-        self.assertIsNone(detect_hd_mumu())
-        path.write_text('{"vm":{"cpu":4}}', encoding="utf-8")
-        self.assertEqual(detect_hd_mumu(), (self.cli, 7))
-        self.cli.unlink()
-        self.assertIsNone(detect_hd_mumu())
-
-    def test_hd_uses_only_one_local_installation_and_known_default_if_unregistered(self):
-        self.configure("4", 23456)
-        self.roots.return_value = set()
-        self.assertIsNone(detect_hd_mumu())
-        default = self.root / "Netease/MuMuPlayer-12.0"
-        cli = default / "nx_main/mumu-cli.exe"
-        cli.parent.mkdir(parents=True)
-        cli.touch()
-        vm = default / "vms/MuMuPlayer-12.0-0/configs/vm_config.json"
-        vm.parent.mkdir(parents=True)
-        vm.write_text('{"vm":{"cpu":4}}', encoding="utf-8")
-        self.assertEqual(detect_hd_mumu(), (cli, 0))
-        self.roots.return_value = {self.root}
-        self.assertEqual(detect_hd_mumu(), (self.cli, 4))
-        self.roots.return_value = {default, self.root}
-        self.assertIsNone(detect_hd_mumu())
-        for invalid in (Path("relative"), default / ".." / default.name):
-            self.roots.return_value = {invalid}
-            self.assertIsNone(detect_hd_mumu())
-
-    def test_hd_multi_vm_needs_one_exact_package_record_for_an_existing_vm(self):
-        self.configure("0", 23456)
-        self.configure("5", 23457)
-        self.assertIsNone(detect_hd_mumu())
-        self.history.parent.mkdir(parents=True)
-        for records in ({}, {"0": {"com.netease.yzs": 1}, "5": {HD_PACKAGE + ".other": 1}},
-                        {"8": {HD_PACKAGE: 1}}, {"0": {HD_PACKAGE: 1}, "5": {HD_PACKAGE: 0}},
-                        {"0": [HD_PACKAGE], "5": {HD_PACKAGE: 0}}, None):
-            self.history.write_text(json.dumps({"running_app": records}), encoding="utf-8")
-            self.assertIsNone(detect_hd_mumu())
-        records = {"0": {"com.netease.yzs": 1}, "5": {HD_PACKAGE: 0}}
-        self.history.write_text(json.dumps({"running_app": records}), encoding="utf-8-sig")
-        self.assertEqual(detect_hd_mumu(), (self.cli, 5))
-        self.assertEqual(detect_mumu(self.main, self.serial), (self.cli, 0))
-
-    def test_hd_does_not_guess_after_corrupt_config_or_duplicate_instance(self):
-        self.configure("3", 23456)
-        path = self.configure("6", 23457)
-        for value in ("{", "[]", "{}", '{"vm": null}', '{"vm": {}, "vm": {}}'):
-            path.write_text(value, encoding="utf-8")
-            self.assertIsNone(detect_hd_mumu())
-        self.configure("6", 23457)
-        self.configure("3", 24567, "13.0")
-        self.history.parent.mkdir(parents=True)
-        self.history.write_text(json.dumps({"running_app": {"6": {HD_PACKAGE: 1}}}), encoding="utf-8")
-        self.assertIsNone(detect_hd_mumu())
 
     def test_unknown_installation_or_missing_executable_never_selects_a_vm(self):
         self.configure("0", "23456")

@@ -248,7 +248,7 @@ def replay_daily(plan: Plan, path: Path, platform: Platform = Platform.ANDROID) 
 
 def launch_windows_game(config: windows_launcher.Startup, stop_file: Path | None = None) -> int:
     """Stop at the title screen without sending any input to the game."""
-    if config.route not in ("launcher", "steam"):
+    if config.route not in windows_launcher.TITLE_ROUTES:
         raise ValueError("只启动到标题页仅支持国服官方启动器或 Steam。")
 
     def stopped() -> bool:

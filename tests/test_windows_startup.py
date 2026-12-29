@@ -238,15 +238,11 @@ class WindowsStartupTests(unittest.TestCase):
                 tap.assert_not_called()
                 self.assertEqual(ready.classify(words[:-1], image, reader).name, ready.UNKNOWN)
 
-    def test_launch_requires_explicit_windows_and_rejects_daily_or_incomplete_mumu_options(self):
+    def test_launch_requires_explicit_windows_and_rejects_daily_options(self):
         launch = ["--platform", "windows", "--task", "launch", "--execute"]
         for args in (launch[:-1], launch[2:], [*launch, "--windows-restart"], [*launch, "--windows-close"],
                      [*launch, "--windows-start", "launcher", "--windows-login-platform", "ios"],
-                     [*launch, "--serial", "other-session"], [*launch, "--daily-tasks", "scan_missions"],
-                     [*launch, "--windows-start", "entry", "--windows-entry", "game.lnk"],
-                     [*launch, "--windows-start", "mumu", "--mumu-index", "0"],
-                     [*launch, "--windows-start", "mumu", "--windows-entry", str(Path.cwd() / "mumu-cli.exe")],
-                     [*launch, "--windows-start", "mumu", "--windows-entry", "mumu-cli.exe", "--mumu-index", "0"]):
+                     [*launch, "--serial", "other-session"], [*launch, "--daily-tasks", "scan_missions"]):
             with self.subTest(args=args), patch.object(sys, "argv", ["run", *args]), redirect_stderr(io.StringIO()):
                 self.assertRaises(SystemExit, runner.parse_args)
 
@@ -276,56 +272,11 @@ class WindowsStartupTests(unittest.TestCase):
                     argv = ["run", "--platform", "windows", "--task", task, "--execute", *flags]
                     with self.subTest(argv=argv), patch.object(sys, "argv", argv):
                         self.assertRaises(SystemExit, runner.parse_args)
+            for route in ("entry", "mumu", "sevo"):
+                self.assertRaises(ValueError, launcher.Startup(route).validate)
             with patch.object(sys, "argv", ["tool", "--start-game", "--sevo", str(Path.cwd() / "sevo.exe")]):
                 self.assertRaises(SystemExit, hd_tool.main)
             start.assert_not_called()
-
-    def test_sevo_waits_for_unity_without_touching_the_official_launcher_or_mumu(self):
-        with tempfile.TemporaryDirectory() as temp, ExitStack() as stack:
-            path = Path(temp) / "独立 启动器" / "Sevo.exe"
-            path.parent.mkdir()
-            path.touch()
-            config = launcher.Startup("sevo", path)
-            start = stack.enter_context(patch.object(launcher.os, "startfile", create=True))
-            cli = stack.enter_context(patch.object(launcher.subprocess, "run"))
-            find = stack.enter_context(patch.object(launcher, "find_launcher", return_value=LAUNCHER))
-            click = stack.enter_context(patch.object(launcher, "start_once"))
-            stack.enter_context(patch.object(launcher, "pause"))
-            stack.enter_context(redirect_stdout(io.StringIO()))
-            games = stack.enter_context(patch.object(hd, "game_windows", side_effect=[[], [], [GAME], [GAME]]))
-            self.assertEqual(launcher.acquire(Path(), config, None, None, running), (GAME, True))
-            start.assert_called_once_with(str(path), arguments="--skip", cwd=str(path.parent))
-            games.side_effect = None
-            games.return_value = [GAME]
-            self.assertEqual(launcher.acquire(Path(), config, None, None, running), (GAME, False))
-            self.assertRaises(RuntimeError, launcher.acquire, Path(), config, GAME.hwnd, 99, running)
-            games.side_effect = [[], [RELAUNCHED], [RELAUNCHED], [RELAUNCHED]]
-            self.assertEqual(launcher.after_update(Path(), config, running), RELAUNCHED)
-            self.assertEqual(start.call_count, 1)
-            find.assert_not_called()
-            click.assert_not_called()
-            cli.assert_not_called()
-
-    def test_sevo_errors_and_timeout_do_not_trigger_fallback_or_a_second_start(self):
-        with tempfile.TemporaryDirectory() as temp, patch.object(launcher.os, "startfile", create=True) as start, \
-                patch.object(hd, "game_windows", return_value=[]), patch.object(launcher, "pause"), \
-                patch.object(launcher, "find_launcher") as find, redirect_stdout(io.StringIO()):
-            path = Path(temp) / "sevo.exe"
-            config = launcher.Startup("sevo", path)
-            self.assertRaises(Blocked, launcher.open_entry, config)
-            self.assertRaises(ValueError, launcher.open_entry, launcher.Startup("sevo", Path("sevo.exe")))
-            self.assertRaises(ValueError, launcher.open_entry, launcher.Startup("sevo", path.with_suffix(".lnk")))
-            path.touch()
-            self.assertRaises(Cancelled, launcher.acquire, Path(), config, None, None, lambda: True)
-            start.assert_not_called()
-            with patch.object(launcher.time, "monotonic", side_effect=[0, 1, 91]):
-                with self.assertRaisesRegex(Blocked, "SEVO"):
-                    launcher.acquire(Path(), config, None, None, running)
-            start.assert_called_once()
-            start.side_effect = OSError()
-            self.assertRaises(Blocked, launcher.acquire, Path(), config, None, None, running)
-            self.assertEqual(start.call_count, 2)
-            find.assert_not_called()
 
     def test_launch_stops_at_two_title_frames_or_manual_prompt_without_game_input(self):
         with ExitStack() as stack:
@@ -368,7 +319,7 @@ class WindowsStartupTests(unittest.TestCase):
                 patch.object(runner, "configure_utf8_stdio"), patch.object(hd.Toolkit, "init_option"), \
                 patch.object(launcher, "find_launcher", return_value=LAUNCHER), \
                 patch.object(launcher, "start_once") as check, patch.object(hd, "integrity_level", side_effect=[8192, 12288]), \
-                patch.object(launcher, "open_entry") as start, patch.object(runner, "choose_device") as adb, \
+                patch.object(launcher, "acquire") as start, patch.object(runner, "choose_device") as adb, \
                 patch.object(runner, "emit_event") as emit:
             self.assertEqual(runner.main(), 0)
             self.assertFalse(check.call_args.kwargs["click"])
@@ -382,94 +333,35 @@ class WindowsStartupTests(unittest.TestCase):
         base = ["--platform", "windows", "--task", "daily", "--execute"]
         for args in (["--windows-start", "launcher"], ["--platform", "windows", "--windows-start", "running"],
                      [*base, "--windows-login-platform", "ios"],
-                     ["--windows-entry", "game.lnk"], [*base, "--windows-start", "entry"],
-                     [*base, "--windows-start", "mumu", "--windows-entry", "mumu-cli.exe"],
+                     ["--windows-entry", "game.lnk"],
                      [*base, "--windows-start", "launcher", "--mumu-index", "0"],
                      [*base, "--windows-start", "running", "--windows-restart"],
-                     [*base, "--windows-close"], [*base, "--windows-start", "entry", "--self-check"],
+                     [*base, "--windows-close"], [*base, "--windows-start", "launcher", "--self-check"],
                      ["--probe-launcher"], ["--platform", "windows", "--probe-launcher", "--execute"]):
             with self.subTest(args=args), patch.object(sys, "argv", ["run", *args]), redirect_stderr(io.StringIO()):
                 self.assertRaises(SystemExit, runner.parse_args)
 
-    def test_live_and_stale_selections_never_start_any_entry(self):
-        config = launcher.Startup("mumu", Path.cwd() / "mumu-cli.exe", 8)
-        with patch.object(hd, "game_windows", return_value=[GAME]), patch.object(launcher, "find_launcher") as find, \
-                patch.object(launcher, "open_entry") as open_entry:
+    def test_live_and_stale_selections_never_start_the_launcher(self):
+        config = launcher.Startup("launcher")
+        with patch.object(hd, "game_windows", return_value=[GAME]), patch.object(launcher, "find_launcher") as find:
             self.assertEqual(launcher.acquire(Path(), config, None, None, running), (GAME, False))
             self.assertRaises(RuntimeError, launcher.acquire, Path(), config, GAME.hwnd, 99, running)
             find.assert_not_called()
-            open_entry.assert_not_called()
 
-    def test_existing_launcher_does_not_launch_mumu(self):
-        with patch.object(hd, "game_windows", side_effect=[[], [], [], [GAME], [GAME]]), \
-                patch.object(launcher, "find_launcher", return_value=LAUNCHER), \
-                patch.object(launcher, "start_once", return_value=True) as request, \
-                patch.object(launcher, "pause"), patch.object(launcher, "open_entry") as entry:
-            config = launcher.Startup("mumu", Path.cwd() / "mumu-cli.exe", 2)
-            self.assertEqual(launcher.acquire(Path(), config, None, None, running), (GAME, True))
-            request.assert_called_once()
-            entry.assert_not_called()
-
-    def test_hd_mumu_discovery_runs_only_if_both_game_and_launcher_are_absent(self):
-        with (patch.object(hd, "game_windows", return_value=[GAME]) as games,
+    def test_existing_launcher_receives_one_foreground_request(self):
+        with (patch.object(hd, "game_windows", side_effect=[[], [], [], [GAME], [GAME]]),
               patch.object(launcher, "find_launcher", return_value=LAUNCHER),
-              patch.object(launcher, "pause"), patch.object(launcher, "detect_hd_mumu") as detect,
-              patch.object(launcher, "start_once", return_value=True) as click,
-              patch.object(launcher, "open_entry") as dispatch):
-            config = launcher.Startup("mumu", foreground=True)
-            self.assertEqual(launcher.acquire(Path(), config, None, None, running), (GAME, False))
-            games.side_effect = [[], [], [], [GAME], [GAME]]
+              patch.object(launcher, "start_once", return_value=True) as request, patch.object(launcher, "pause")):
+            config = launcher.Startup("launcher", foreground=True)
             self.assertEqual(launcher.acquire(Path(), config, None, None, running), (GAME, True))
-            self.assertTrue(click.call_args.kwargs["foreground"])
-            detect.assert_not_called()
-            dispatch.assert_not_called()
-
-    def test_hd_mumu_automatic_cold_start_reaches_the_hd_package_once_without_adb(self):
-        with (tempfile.TemporaryDirectory() as tmp, patch.object(launcher, "find_launcher", return_value=None),
-              patch.object(launcher, "pause"), patch.object(launcher.subprocess, "CREATE_NO_WINDOW", 0, create=True),
-              patch.object(launcher.subprocess, "run", return_value=Mock(returncode=0, stdout=b'{"errcode":0}')) as call,
-              patch.object(hd, "game_windows", side_effect=lambda: [GAME] if call.called else []),
-              patch.object(runner, "choose_device") as adb, redirect_stdout(io.StringIO())):
-            root = Path(tmp) / "MuMu 模拟器"
-            cli = root / "nx_main/mumu-cli.exe"
-            cli.parent.mkdir(parents=True)
-            cli.touch()
-            vm = root / "vms/MuMuPlayer-12.0-5/configs/vm_config.json"
-            vm.parent.mkdir(parents=True)
-            vm.write_text('{"vm":{"cpu":4}}', encoding="utf-8")
-            with patch("runtime.mumu_discovery._registered_roots", return_value={root}):
-                result = launcher.acquire(Path(), launcher.Startup("mumu"), None, None, running)
-            self.assertEqual(result, (GAME, True))
-            call.assert_called_once()
-            self.assertEqual(call.call_args.args[0], [str(cli), "control", "-v", "5", "app", "launch",
-                                                     "-pkg", "com.netease.yzs.hd"])
-            adb.assert_not_called()
-
-    def test_hd_mumu_no_match_stop_or_new_window_during_discovery_never_dispatch(self):
-        config = launcher.Startup("mumu")
-        with (patch.object(hd, "game_windows", return_value=[]) as games,
-              patch.object(launcher, "find_launcher", return_value=None) as find,
-              patch.object(launcher, "detect_hd_mumu", return_value=None) as detect,
-              patch.object(launcher, "open_entry") as dispatch, patch.object(launcher, "pause"),
-              patch.object(launcher, "start_once", return_value=True) as click):
-            with self.assertRaisesRegex(Blocked, "MuMu"):
-                launcher.acquire(Path(), config, None, None, running)
-            detect.return_value = (Path.cwd() / "mumu-cli.exe", 4)
-            self.assertRaises(Cancelled, launcher.acquire, Path(), config, None, None, Mock(side_effect=[False, True]))
-            games.side_effect = [[], [GAME], [GAME]]
-            self.assertEqual(launcher.acquire(Path(), config, None, None, running), (GAME, False))
-            games.side_effect = [[], [], [], [], [GAME], [GAME]]
-            find.side_effect = [None, LAUNCHER, LAUNCHER, LAUNCHER]
-            self.assertEqual(launcher.acquire(Path(), config, None, None, running), (GAME, True))
-            click.assert_called_once()
-            dispatch.assert_not_called()
+            request.assert_called_once_with(Path(), LAUNCHER, click=True, foreground=True, stopped=running, invoke_only=False)
 
     def test_no_launcher_means_no_implicit_fallback(self):
         with patch.object(hd, "game_windows", return_value=[]), patch.object(launcher, "find_launcher", return_value=None), \
-                patch.object(launcher, "open_entry") as entry:
+                patch.object(launcher, "start_once") as click:
             self.assertRaises(Blocked, launcher.acquire, Path(), launcher.Startup("launcher"), None, None, running)
             self.assertRaises(RuntimeError, launcher.acquire, Path(), launcher.Startup("running"), None, None, running)
-            entry.assert_not_called()
+            click.assert_not_called()
 
     def test_launcher_update_rebinds_before_dispatch_only(self):
         replacement = hd.GameWindow(2121, 3434)
@@ -488,7 +380,6 @@ class WindowsStartupTests(unittest.TestCase):
             stub(launcher, "screen_point", return_value=(1402, 793))
             stub(launcher, "invoke_pattern", return_value=None)
             stub(launcher, "start_button", side_effect=[launcher.LauncherNotReady(), (1074, 608), (1074, 608)])
-            entry = stub(launcher, "open_entry")
 
             def wait(seconds, stopped):
                 if seconds == 1:
@@ -502,47 +393,27 @@ class WindowsStartupTests(unittest.TestCase):
             self.assertEqual([c.args[0] for c in connect.call_args_list], [LAUNCHER, replacement])
             old.post_click.assert_not_called()
             new.post_click.assert_called_once_with(1074, 608)
-            entry.assert_not_called()
 
-    def test_after_update_can_reuse_new_client_but_never_switches_mumu(self):
-        config = launcher.Startup("mumu", Path.cwd() / "mumu-cli.exe", 2)
+    def test_after_update_can_reuse_new_client_without_restarting(self):
+        config = launcher.Startup("launcher")
         with patch.object(hd, "game_windows", return_value=[]) as windows, \
                 patch.object(launcher, "find_launcher", return_value=None), \
-                patch.object(launcher, "pause"), patch.object(launcher, "open_entry") as entry:
+                patch.object(launcher, "pause"), patch.object(launcher, "start_once") as click:
             self.assertRaises(Blocked, launcher.after_update, Path(), config, running)
             windows.return_value = [RELAUNCHED]
             self.assertEqual(launcher.after_update(Path(), config, running), RELAUNCHED)
-            entry.assert_not_called()
+            click.assert_not_called()
 
     def test_stop_requested_before_launch_or_after_recognition_prevents_input(self):
-        with patch.object(launcher, "open_entry") as entry:
+        with patch.object(launcher, "start_once") as click:
             self.assertRaises(Cancelled, launcher.acquire, Path(), launcher.Startup("launcher"), None, None, lambda: True)
-            entry.assert_not_called()
+            click.assert_not_called()
         stopped = Mock(side_effect=[False, False, False, True])
         tap = Mock()
         with patch.object(ready, "pause"):
             self.assertRaises(Cancelled, ready.wait_for_daily, Mock(return_value=ready.boot_scene(TITLE)),
                               tap, stopped, Mock(), True)
         tap.assert_not_called()
-
-    def test_custom_shortcut_and_explicit_mumu_routes_are_separate(self):
-        with tempfile.TemporaryDirectory() as temp, patch.object(launcher.os, "startfile", create=True) as start, \
-                patch.object(launcher.subprocess, "CREATE_NO_WINDOW", 0, create=True), \
-                patch.object(launcher.subprocess, "run") as call:
-            shortcut = Path(temp) / "Windows HD.lnk"
-            shortcut.touch()
-            launcher.open_entry(launcher.Startup("entry", shortcut))
-            start.assert_called_once_with(str(shortcut))
-            call.assert_not_called()
-            cli = Path(temp) / "mumu-cli.exe"
-            cli.touch()
-            call.return_value = Mock(returncode=0, stdout=b'{"errcode":0}')
-            launcher.open_entry(launcher.Startup("mumu", cli, 7))
-            self.assertEqual(call.call_args.args[0], [str(cli), "control", "-v", "7", "app", "launch",
-                                                     "-pkg", "com.netease.yzs.hd"])
-            call.return_value.stdout = b'{"errcode":1}'
-            self.assertRaises(Blocked, launcher.open_entry, launcher.Startup("mumu", cli, 7))
-            self.assertRaises(ValueError, launcher.open_entry, launcher.Startup("mumu", shortcut, 0))
 
     def test_launcher_race_and_ambiguous_result_never_double_click(self):
         with ExitStack() as stack:
