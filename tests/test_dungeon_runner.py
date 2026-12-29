@@ -14,7 +14,7 @@ sys.path.insert(0, str(PROJECT_ROOT / "agent"))
 
 from pipeline_nodes import (  # noqa: E402
     BATTLE_INTERRUPTION, DUNGEON_BLOCKED, DUNGEON_CHALLENGE, DUNGEON_DECK_CONFIRM, DUNGEON_FIRST,
-    DUNGEON_LIST, DUNGEON_REPLAY, DUNGEON_RETURN,
+    DUNGEON_LIST, DUNGEON_REPLAY, DUNGEON_RETURN, DUNGEON_SHIFTED,
 )
 from runtime.battle_runner import BattleOutcome  # noqa: E402
 from runtime.dungeon_runner import DungeonRunner  # noqa: E402
@@ -29,22 +29,27 @@ class DungeonRunnerTests(unittest.TestCase):
         self.backend.is_stopping.return_value = False
         signals = {
             "list": {DUNGEON_LIST, DUNGEON_FIRST},
+            "shifted": {DUNGEON_LIST, DUNGEON_SHIFTED},
+            "other": {DUNGEON_SHIFTED},
             "incomplete": {DUNGEON_LIST},
             "selected": {DUNGEON_LIST, DUNGEON_CHALLENGE},
             "paid": {DUNGEON_LIST, DUNGEON_CHALLENGE, DUNGEON_BLOCKED},
             "pvp": {DUNGEON_DECK_CONFIRM, DUNGEON_BLOCKED},
             "challenge": {DUNGEON_CHALLENGE},
             "deck": {DUNGEON_DECK_CONFIRM},
+            "deck_over_list": {DUNGEON_LIST, DUNGEON_CHALLENGE, DUNGEON_DECK_CONFIRM},
             "settlement": {DUNGEON_REPLAY, DUNGEON_RETURN},
             "replay": {DUNGEON_REPLAY},
         }
         self.backend.verify.side_effect = lambda node, frame: node in signals.get(frame, set())
         self.backend.probe.side_effect = self.backend.verify.side_effect
-        self.backend.recognize.side_effect = lambda node, *, frame: SimpleNamespace(
-            hit=node in signals.get(frame, set()),
-            box=SimpleNamespace(x=920 if node == DUNGEON_CHALLENGE else 756,
-                                y=520 if node == DUNGEON_CHALLENGE else 619, w=20, h=20),
-        )
+        positions = {DUNGEON_CHALLENGE: (920, 520), DUNGEON_SHIFTED: (143, 424)}
+
+        def recognize(node, *, frame):
+            x, y = positions.get(node, (756, 619))
+            return SimpleNamespace(hit=node in signals.get(frame, set()), box=SimpleNamespace(x=x, y=y, w=20, h=20))
+
+        self.backend.recognize.side_effect = recognize
         self.backend.tap.return_value = True
         self.battle = MagicMock()
         self.battle.is_start_state.side_effect = lambda frame: frame in {"mulligan", "battle"}
@@ -55,7 +60,7 @@ class DungeonRunnerTests(unittest.TestCase):
         self.addCleanup(sleep_patch.stop)
 
     def test_generic_screens_never_authorize_a_new_or_interrupted_session(self) -> None:
-        for frame in ("battle", "mulligan", "replay", "settlement", "challenge", "deck"):
+        for frame in ("battle", "mulligan", "replay", "settlement", "challenge", "deck", "deck_over_list"):
             with self.subTest(frame=frame):
                 self.backend.capture_frame.side_effect = [frame, "battle"]
                 with self.assertRaises(SolutionError):
@@ -86,6 +91,15 @@ class DungeonRunnerTests(unittest.TestCase):
         with self.assertRaises(SolutionError):
             self.runner.play_one()
         self.backend.tap.assert_called_once_with(930, 530)
+        self.battle.run.assert_not_called()
+
+    def test_shifted_list_uses_verified_first_label_once_and_cold_restart_rejects_deck(self):
+        self.backend.capture_frame.side_effect = ["other", "shifted", "shifted", "selected", "pvp", "deck"]
+        with self.assertRaises(SolutionError):
+            self.runner.play_one()
+        with self.assertRaisesRegex(SolutionError, "未确认地城模式"):
+            self.runner.play_one()
+        self.assertEqual(self.backend.tap.call_args_list, [call(153, 434), call(930, 530)])
         self.battle.run.assert_not_called()
 
     def test_list_proof_requires_dungeon_title_and_solo_evidence_in_same_frame(self) -> None:

@@ -1114,6 +1114,23 @@ class DailyTests(DailyReplayCase):
             callback.assert_called_once()
             self.assertNotIn("challenge_stage", io.actions)
 
+    def test_shifted_android_list_requires_three_labels_and_the_lock_on_stage_two(self):
+        anchors = [word(149, 50, "地城试炼"), word(269, 678, "单人模式"), word(526, 210, "第1层")]
+        row = [word(153, 434, "关卡1"), word(595, 434, "关卡2"), word(1061, 434, "关卡3"),
+               word(774, 392, "完成上一关卡后解锁")]
+
+        def read(labels, lit=True):
+            return Replay(self.reader, [step("home", extra=anchors + labels, lit=lit)]).read()
+
+        self.assertEqual(read(row).button, (153, 434))
+        Replay(self.reader, []).validate("dungeon_first", (153, 434))
+        with self.assertRaises(Blocked):
+            Replay(self.reader, []).validate("dungeon_first", (595, 434))
+        self.assertIsNone(read(row, lit=False).button)
+        for bad in (row[:-1], row[1:], row + [row[0]], row + [word(674, 300, "消耗钥匙")],
+                    row + [word(410, 405, "通关奖励")], [word(153, 434, "关卡1", .91), *row[1:]]):
+            self.assertIsNone(read(bad).button)
+
     def test_hd_cleared_stage_at_left_never_clicks_the_center_stage_two(self):
         reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=Platform.WINDOWS)
         anchors = [word(149, 50, "地城试炼"), word(269, 678, "单人模式"), word(418, 209, "第1层")]

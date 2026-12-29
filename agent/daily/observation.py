@@ -310,6 +310,15 @@ class Reader:
                 return screen("stage", "ready", unique_button(region("dungeon_challenge"), {"挑战"}))
             if nav_lit and has("first_stage", "关卡1") and not has("first_stage", ".*解锁.*"):
                 return screen("dungeon", "ready", self.points["dungeon_first"])
+            # Closing the stage panel can leave the list scrolled. The old
+            # centre point now lies on locked stage 2.
+            if (nav_lit and not self.windows_hd and not re.search("通关奖励|挑战", middle)
+                    and len([w for w in all_words if re.fullmatch(r"关卡\d+", w.text)]) == 3
+                    and unique_button(region("shifted_stage_lock"), {"完成上一关卡后解锁"})
+                    and unique_button(region("shifted_stage_2"), {"关卡2"})
+                    and unique_button(region("shifted_stage_3"), {"关卡3"})
+                    and (left := unique_button(region("shifted_stage_1"), {"关卡1"}))):
+                return screen("dungeon", "ready", left)
             # A cleared stage can scroll to the left, leaving stage 2 in
             # the normal stage-1 slot. Use only the verified first label.
             if self.windows_hd and nav_lit and not re.search("解锁|通关奖励|挑战", middle):

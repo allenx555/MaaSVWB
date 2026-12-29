@@ -18,6 +18,7 @@ from pipeline_nodes import (
     DUNGEON_LIST,
     DUNGEON_REPLAY,
     DUNGEON_RETURN,
+    DUNGEON_SHIFTED,
 )
 from solution_engine.layout import BoardLayout
 from solution_engine.models import SolutionError
@@ -138,6 +139,10 @@ class DungeonRunner:
                     deck_confirmed = True
                     time.sleep(4.0)
                     continue
+            elif self.backend.probe(DUNGEON_DECK_CONFIRM, frame) is not False:
+                # The stage and challenge button can still be visible behind
+                # the dialog. They do not prove this session opened it.
+                raise SolutionError("未确认地城模式，请返回地城关卡列表重新开始")
             elif self.backend.verify(DUNGEON_LIST, frame):
                 # The stage and the button must belong to this exact frame.
                 challenge = self.backend.recognize(DUNGEON_CHALLENGE, frame=frame)
@@ -146,18 +151,26 @@ class DungeonRunner:
                     challenged = True
                     time.sleep(1.0)
                     continue
-                if not stage_clicked and self.backend.verify(DUNGEON_FIRST, frame):
-                    LOGGER.info("[入口] 选择当前第一个地城关卡")
-                    if not self.backend.tap(*self.layout.fixed_point("dungeon_stage_first")):
-                        raise SolutionError("点击地城关卡失败")
+                if not stage_clicked and self._select_first_stage(frame):
                     stage_clicked = True
                     time.sleep(1.0)
                     continue
-            elif (self.backend.verify(DUNGEON_DECK_CONFIRM, frame)
-                  or self.backend.verify(DUNGEON_CHALLENGE, frame)):
+            elif self.backend.verify(DUNGEON_CHALLENGE, frame):
                 raise SolutionError("未确认地城模式，请返回地城关卡列表重新开始")
             time.sleep(0.5)
         raise SolutionError("120 秒内未能进入地城战斗")
+
+    def _select_first_stage(self, frame) -> bool:
+        if self.backend.verify(DUNGEON_FIRST, frame):
+            LOGGER.info("[入口] 选择当前第一个地城关卡")
+            if not self.backend.tap(*self.layout.fixed_point("dungeon_stage_first")):
+                raise SolutionError("点击地城关卡失败")
+            return True
+        shifted = self.backend.recognize(DUNGEON_SHIFTED, frame=frame)
+        if not shifted or not shifted.hit:
+            return False
+        self._tap_button(shifted.box, "选择左侧地城关卡1")
+        return True
 
     def _tap_button(self, box, action: str) -> None:
         if box is None or not self.backend.tap(box.x + box.w // 2, box.y + box.h // 2):

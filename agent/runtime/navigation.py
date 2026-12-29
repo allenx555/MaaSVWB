@@ -55,8 +55,9 @@ class _DailyActions:
         return action in self.VERIFIED_ACTIONS
 
     def validate(self, action: str, point: Point) -> None:
-        if action == "dungeon_first" and self.reader.windows_hd:
-            x, y, w, h = self.reader.regions["windows_first_stage"]
+        if action == "dungeon_first":
+            key = "windows_first_stage" if self.reader.windows_hd else "shifted_stage_1"
+            x, y, w, h = self.reader.regions[key]
             if x <= point[0] < x + w and y <= point[1] < y + h:
                 return
         if not self.supports(action) or (action in self.reader.points and self.reader.points[action] != point):
