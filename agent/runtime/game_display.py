@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from io import BytesIO
 from collections.abc import Callable
+import os
 import re
 import subprocess
 import time
@@ -12,6 +13,7 @@ import numpy as np
 from PIL import Image
 
 from routine.device import Blocked, Cancelled, Transient
+from runtime.events import emit_event
 from runtime.session import connect_controller, matches_input_area
 
 
@@ -80,6 +82,7 @@ class DisplayController(CustomController):
         self.stopped = stopped
         self.address = str(device.address)
         self.device = device
+        self.profile_capture = os.environ.get("MAASVWB_CAPTURE_TIMING") == "1"
         self._input_size: tuple[int, int] | None = None
         self.display = self.locate()
 
@@ -109,14 +112,22 @@ class DisplayController(CustomController):
 
     def screencap(self) -> np.ndarray:
         self._input_size = None
+        start = time.perf_counter()
         if self.display is None or self.locate() != self.display:
             raise Blocked("游戏显示屏已变化")
+        located = time.perf_counter()
         raw = self.command("exec-out", "screencap", "-d", self.display[1], "-p")
+        received = time.perf_counter()
         with Image.open(BytesIO(raw)) as image:
             frame = np.ascontiguousarray(np.asarray(image.convert("RGB"))[:, :, ::-1])
             if matches_input_area(frame, image.size):
                 self._input_size = image.size
-            return frame
+        if self.profile_capture:
+            emit_event("capture_timing", "安卓独立显示屏截图耗时（毫秒）",
+                       locate_ms=round((located - start) * 1000, 2),
+                       capture_ms=round((received - located) * 1000, 2),
+                       decode_ms=round((time.perf_counter() - received) * 1000, 2))
+        return frame
 
     def click(self, x: int, y: int) -> bool:
         return self._input("tap", x, y)

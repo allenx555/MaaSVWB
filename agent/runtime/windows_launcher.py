@@ -131,11 +131,15 @@ def screen_point(window: hd.GameWindow, image, point: tuple[int, int]) -> tuple[
     return p.x, p.y
 
 
-def unobstructed(window: hd.GameWindow, image, point: tuple[int, int]) -> bool:
+def window_at(window: hd.GameWindow, image, point: tuple[int, int]) -> int:
     user = ctypes.windll.user32
     screen = wintypes.POINT(*screen_point(window, image, point))
-    return (user.GetForegroundWindow() == window.hwnd
-            and user.GetAncestor(user.WindowFromPoint(screen), 2) == window.hwnd)
+    return user.GetAncestor(user.WindowFromPoint(screen), 2)
+
+
+def unobstructed(window: hd.GameWindow, image, point: tuple[int, int]) -> bool:
+    return (ctypes.windll.user32.GetForegroundWindow() == window.hwnd
+            and window_at(window, image, point) == window.hwnd)
 
 
 def focus_window(window: hd.GameWindow) -> bool:

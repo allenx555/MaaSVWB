@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 import logging
@@ -129,7 +130,12 @@ class RoutineRunner:
                 self.record(name, Outcome("skipped", "未执行", state))
         self.results = {name: self.results[name] for name in self.plan.tasks}
         message = LABELS[state]
-        if self.reason and message != self.reason:
+        if len(self.results) > 1 and state != "succeeded":
+            counts = Counter(item.state for item in self.results.values())
+            labels = {"succeeded": "已核实", "partial": "未确认", "blocked": "受阻",
+                      "failed": "失败", "skipped": "未执行", "cancelled": "停止"}
+            message += " · " + "，".join(f"{label} {counts[key]}" for key, label in labels.items() if counts[key])
+        if self.reason and LABELS[state] != self.reason:
             message += " · " + self.reason
         result: dict = dict(state=state, reason=self.reason, mission_summary=self.missions, matches=self.matches,
                             items={name: asdict(value) for name, value in self.results.items()})

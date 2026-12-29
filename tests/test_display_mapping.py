@@ -5,6 +5,7 @@ import ctypes
 from argparse import Namespace
 from contextlib import closing
 import json
+import os
 from io import BytesIO
 from pathlib import Path
 import sys
@@ -78,6 +79,20 @@ class DisplayMappingTests(unittest.TestCase):
                         ("shell", "input", "-d", "1", "tap", right, str(h // 2)),
                         ("shell", "input", "-d", "1", "swipe", left, str(3 * h // 4), right, str(h // 4), "120"),
                     ])
+
+    def test_capture_timings_are_opt_in_and_exclude_device_and_pixels(self):
+        self.set_frame(Image.new("RGB", self.size, "gray"))
+        for enabled in ("0", "1"):
+            with patch.dict(os.environ, MAASVWB_CAPTURE_TIMING=enabled), patch.object(game_display, "emit_event") as emit:
+                controller = game_display.DisplayController(Mock(address="offline"))
+                controller.screencap()
+                if enabled == "1":
+                    self.assertEqual(emit.call_args.args[0], "capture_timing")
+                    self.assertEqual(set(emit.call_args.kwargs), {"locate_ms", "capture_ms", "decode_ms"})
+                    self.assertTrue(all(ms >= 0 for ms in emit.call_args.kwargs.values()))
+                else:
+                    emit.assert_not_called()
+        self.assertEqual(self.inputs, [])
 
     def test_display_changed_after_capture_rejects_input(self):
         self.set_frame(Image.new("RGB", self.size, "gray"))

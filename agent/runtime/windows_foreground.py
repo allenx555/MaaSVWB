@@ -6,6 +6,7 @@ from contextlib import contextmanager
 import ctypes
 from ctypes import wintypes
 from math import ceil, dist
+from pathlib import Path
 from threading import Lock
 import time
 
@@ -15,7 +16,7 @@ from routine.device import Blocked
 from runtime import windows_hd as hd
 from runtime import windows_hdr
 from runtime.session import matches_input_area
-from runtime.windows_launcher import check_stop, focus_window, pause, unobstructed
+from runtime.windows_launcher import check_stop, focus_window, pause, unobstructed, window_at
 from runtime.windows_resolution import check_client_size
 
 # SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
@@ -168,14 +169,31 @@ class GameMouse:
                 or not user.IsWindowEnabled(hwnd) or hd.login_window(self.window)):
             raise Blocked("游戏已失去前台或不可用，已停止鼠标操作。")
 
-    def _visible(self, points: tuple[tuple[int, int], ...]) -> bool:
+    def _blocked_point(self, points: tuple[tuple[int, int], ...]) -> tuple[int, int] | None:
         if len(points) == 2:
             # Check along the drag path as well as both endpoints.
             (x, y), (tx, ty) = points
             steps = max(1, ceil(dist(*points) / 16))
             points = tuple((round(x + (tx - x) * i / steps), round(y + (ty - y) * i / steps))
                            for i in range(steps + 1))
-        return all(unobstructed(self.window, self.frame, point) for point in points)
+        return next((p for p in points if not unobstructed(self.window, self.frame, p)), None)
+
+    def _obstruction(self, point: tuple[int, int]) -> Blocked:
+        # Diagnostics cannot authorize a click. Never include arbitrary process names, paths or window titles.
+        generic = Blocked("游戏鼠标目标被遮挡或不在屏幕内，已停止操作。请移开悬浮窗并确保游戏完整可见。")
+        try:
+            hwnd = window_at(self.window, self.frame, point)
+            if not hwnd or hwnd == self.window.hwnd:
+                return generic
+            name = Path(hd.process_path(hd._owner(hwnd))).name.casefold()
+        except (Blocked, OSError):
+            return generic
+        label = {"explorer.exe": "Windows 任务栏或资源管理器", "maasvwb.exe": "助手窗口",
+                 "gameoverlayui.exe": "Steam 叠加层", "qqmusic.exe": "QQ 音乐",
+                 "cloudmusic.exe": "网易云音乐"}.get(name)
+        if label:
+            return Blocked(f"游戏鼠标目标被{label}遮挡，已停止操作。请移开窗口或关闭叠加层。")
+        return generic
 
     def _review(self, points: tuple[tuple[int, int], ...]) -> None:
         # Only the action thread may replace Maa's shared recognition frame.
@@ -206,21 +224,21 @@ class GameMouse:
                 self.steam_account()
             windows_hdr.require_sdr(self.window)
             check_client_size(self.window, self.size)
-            visible = self._visible(points)
-            if not visible and not self.window.steam:
+            blocked = self._blocked_point(points)
+            if blocked is not None and not self.window.steam:
                 self._verify_target()
                 self._check_active()
                 _raise_window(wintypes.HWND(self.window.hwnd))
                 pause(0.1, self.stopped)
                 self._check_active()
-                visible = self._visible(points)
-                self._needs_review = visible
-            if not visible:
-                raise Blocked("游戏鼠标目标被遮挡或不在屏幕内，已停止操作。")
+                blocked = self._blocked_point(points)
+                self._needs_review = blocked is None
+            if blocked is not None:
+                raise self._obstruction(blocked)
             if self._needs_review:
                 self._review(points)
-                if not self._visible(points):
-                    raise Blocked("游戏鼠标目标被遮挡或不在屏幕内，已停止操作。")
+                if (blocked := self._blocked_point(points)) is not None:
+                    raise self._obstruction(blocked)
                 if time.monotonic() - started > 4:
                     raise Blocked("恢复前台用时过长，操作画面已过期。")
                 self._needs_review = False

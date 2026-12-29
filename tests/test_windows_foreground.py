@@ -136,12 +136,23 @@ class WindowsForegroundTests(unittest.TestCase):
         self.controller.post_click.assert_not_called()
         self.controller.post_touch_move.assert_not_called()
 
+    def test_occlusion_diagnosis_keeps_unknown_process_names_private(self):
+        self.user.GetForegroundWindow.return_value = self.game.hwnd
+        self.visible.return_value = False
+        for name, expected in (("GameOverlayUI.exe", "Steam 叠加层"), ("private-user.exe", "悬浮窗")):
+            with (patch.object(fg, "window_at", return_value=12345),
+                  patch.object(hd, "process_path", return_value=f"C:/private/{name}"),
+                  self.assertRaisesRegex(Blocked, expected) as error):
+                self.mouse.check((700, 450))
+            self.assertNotIn("private", str(error.exception))
+        self.controller.post_click.assert_not_called()
+
     def test_prepared_pc_input_cannot_run_as_touch_without_mouse_guard(self):
         args = Mock(execute=True, platform="windows", task="daily", stop_file=None)
         self.lease.pointer_guard = None
         with patch.object(ready, "check_no_login"), self.assertRaisesRegex(Blocked, "前台鼠标"):
             runner.run_device(args, self.game, None, threading.Event(), None,
-                              lease=self.lease, prepared=self.controller)
+                              lease=self.lease, prepared=Mock(controller=self.controller))
         self.controller.post_click.assert_not_called()
 
     def test_poll_restores_before_minimized_check_and_action_revalidates_once(self):

@@ -655,6 +655,7 @@ class DailyTests(DailyReplayCase):
                 self.assertEqual(failed.state, "blocked")
                 self.assertIn("未能连续确认目标页面", failed.message)
                 self.assertIn(failed.message, run.reason)
+                self.assertIn("已核实 1，受阻 1", self.events[-1]["message"])
                 self.assertEqual(run.results["scan_missions"].state, "succeeded")
                 self.assertEqual(io.actions, ["solo", "computer", "dungeon"]
                                  + (["home"] if needs_home else []) + ["missions", "home"])
@@ -668,6 +669,7 @@ class DailyTests(DailyReplayCase):
         play.assert_called_once()
         self.assertEqual(run.results["dungeon_once"].state, "failed")
         self.assertEqual(run.reason, "地城准备失败")
+        self.assertIn("已核实 1，失败 1 · 地城准备失败", self.events[-1]["message"])
         self.assertEqual(run.results["scan_missions"].state, "succeeded")
         self.assertEqual(io.actions, ["home", "missions", "home"])
 
