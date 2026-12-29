@@ -75,6 +75,8 @@ Python 启动进程，因此需要覆盖至少两层后代。未响应停止请�
 
 ## 发布包验证
 
+在已安装 `requirements-build.txt` 的环境中，先按[开发指南](./how_to_develop.md)构建 `install/`，再运行以下命令。
+
 ```powershell
 python tools/archive_release.py --source install --output build/release/local.zip
 python tools/smoke_release.py --archive build/release/local.zip
@@ -85,15 +87,27 @@ python tools/smoke_release.py --archive build/release/local.zip
 Artifact，解压到独立临时目录；只有冒烟通过后，构建
 job 才成功，发布 job 才能继续。不会修改 GitHub 上已有的发布包。
 
-发布包保留 `runtime/MaaSVWB.Runner.exe` 和单文件 `runtime/MaaSVWB.Agent.exe`。
-Runner 依赖位于 `runtime/_runner/`，升级时请将整个 ZIP 解压到新目录。
+资源复制、ZIP 创建和下载后的解压都会检查文件范围。出现日志、备份或额外截图时，错误会指出路径。
+`local.manifest.json` 和 ZIP 同目录，记录各文件及组件占用，包含 ZIP 头部开销。
+CI 单独上传各架构的清单，在作业摘要中对比上个已发布祖先版本的同架构 ZIP。缺少基准时只报当前大小。
+
+发布包保留 `runtime/MaaSVWB.Runner.exe` 和 `runtime/MaaSVWB.Agent.exe`。
+两个入口共用 `runtime/_runner/`，不能单独复制 EXE。升级时请将整个 ZIP 解压到新目录。
 桌面程序的 `--check-runtime` 在读取设置和启动界面前检查本包的目录与 Runner。
 Runner 与 Agent 均支持 `--self-check`，运行过程中不发现设备、不连接模拟器、不发出输入。
 两个程序都会从解法中的 `replay_mumu_script` 找到引用的录制，使用回放时的解析器检查
 `resource/recordings/` 中的文件。缺失、无法解析或没有可回放手势时，自检失败。
 Runner 检查模型文件、布局、卡牌、策略、解法、目录及 Interface，并由真实 MaaFramework
-加载资源、注册动作；Agent 检查相同静态资源，并加载自己的原生服务库。Agent 的检查
-不启动 socket 服务，不代表客户端与 Agent 的通信已验证。
+加载资源、注册动作。Agent 检查相同静态资源，并加载自己的原生服务库。两者都在内存中检查 PNG 读写。
+
+`tools/smoke_release.py` 还会启动独立的 Agent 进程，通过本机 TCP 连接检查四个动作并断开，
+再确认进程正常退出。离线画面测试用源码仓库中的[样本](../../../tests/fixtures/screens/README.md)
+和解压目录中的 MaaFramework 原生库、模型、Pipeline 及游戏资源。样本不会进入 ZIP。
+设置 `MAASVWB_CARD_PACK` 后，冒烟测试还会逐字节比对卡包。
+
+`tools/setup_ocr.py` 按 SHA-256 校验模型、字典和说明文件，缓存命中后也会核验。
+CI 设置 `MAASVWB_REQUIRE_OCR=1`，缺模型时测试失败。本地可先运行 `python tools/setup_ocr.py`
+再执行 `python -m unittest discover -s tests -p test_game_screens.py -v`。
 
 CI 在 Windows 上运行桌面进程测试；发布流水线在 Windows x64/ARM64 上运行最终归档冒烟。
 
@@ -105,6 +119,16 @@ CI 在 Windows 上运行桌面进程测试；发布流水线在 Windows x64/ARM6
 正式 Release，预发布版也可采用已发布的预发布 Release；草稿、当前版本自身和其他分支
 上的 Release 不作为起点。中间仅有 tag、没有成功发布 Release 的修改会合并到当前版本
 说明中。首次发布包含全部历史；获取 Release 列表失败时终止生成，避免误用比较范围。
+
+## 平台和性能检查
+
+Windows 高清版和 Steam 在 `resource/layouts/daily.json` 的基础上加载 `daily_pc.json` 的账号标记、
+楼层和关卡区域。必需区域缺失时停止。启动识别和任务执行复用同一窗口的 Tasker，重启游戏会重新绑定。
+记牌器只在同一帧、识别区域和 OCR 配置兼容时复用回合候选，胜负和异常提示仍单独检查。
+
+设置环境变量 `MAASVWB_CAPTURE_TIMING=1` 后，安卓独立显示屏路径每次成功截图都会发出
+`capture_timing` 事件。三个数值依次记录活动与显示屏核验、ADB 截图传输、PNG 解码与输入区域检查的毫秒数。
+默认关闭。计时不会省略输入前的显示屏和尺寸复查。
 
 ## 授权实机验收
 

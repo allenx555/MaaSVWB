@@ -59,8 +59,10 @@ class ReleaseNotesTests(unittest.TestCase):
         cls.git("tag", tag)
 
     def test_failed_tags_and_prereleases_are_folded_into_stable_release(self):
-        result = prepare([published("v1.0.0"), published("v1.1.1-rc.1", prerelease=True),
+        assets = [{"name": "MaaSVWB-win-x86_64-v1.0.0.zip", "size": 42}]
+        result = prepare([published("v1.0.0", assets=assets), published("v1.1.1-rc.1", prerelease=True),
                           published("v1.1.1")], "v1.1.1", False)
+        self.assertEqual(json.loads(result["previous_sizes"]), {"x86_64": 42, "aarch64": 0})
         self.assertEqual(result["base"], "v1.0.0")
         self.assertEqual(len(self.git("rev-list", result["range"]).splitlines()), 3)
         self.assertEqual(result["tag_pattern"], r"^v1\.1\.1$")

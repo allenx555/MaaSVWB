@@ -101,8 +101,13 @@ def prepare(releases: list[dict[str, Any]], tag: str, prerelease: bool,
     # Resolve the endpoint so a moving branch cannot change the selected history.
     target_commit = git("rev-parse", "--verify", f"{target}^{{commit}}")
     base = select_base(releases, tag, prerelease, target_commit)
+    assets = next((item.get("assets", []) for item in releases if item["tag_name"] == base), [])
+    sizes = {arch: next((asset["size"] for asset in assets
+                         if asset["name"] == f"MaaSVWB-win-{arch}-{base}.zip"), 0)
+             for arch in ("x86_64", "aarch64")}
     return {
         "base": base or "",
+        "previous_sizes": json.dumps(sizes),
         "range": f"{base}..{target_commit}" if base else target_commit,
         # Only the current version divides history into a changelog section.
         "tag_pattern": f"^{re.escape(tag)}$",

@@ -6,6 +6,7 @@ import shutil
 import sys
 from importlib.metadata import PackageNotFoundError, distribution
 
+from archive_release import release_files
 from setup_ocr import ensure_ocr_model
 from generate_interface import build_interface
 
@@ -38,22 +39,11 @@ def install_resource():
 
     ensure_ocr_model()
 
-    shutil.copytree(
-        working_dir / "assets" / "resource",
-        install_path / "resource",
-        dirs_exist_ok=True,
-    )
-    shutil.copytree(
-        working_dir / "assets" / "catalog",
-        install_path / "catalog",
-        dirs_exist_ok=True,
-    )
-    shutil.copytree(
-        working_dir / "assets" / "battle",
-        install_path / "battle",
-        dirs_exist_ok=True,
-    )
-    (install_path / "battle" / "profiles").mkdir(parents=True, exist_ok=True)
+    for folder in ("resource", "catalog", "battle"):
+        for source, name in release_files(working_dir / "assets" / folder, prefix=folder):
+            target = install_path / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
     install_cards()
 
     interface = build_interface()

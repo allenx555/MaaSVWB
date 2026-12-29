@@ -1,8 +1,13 @@
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
+import json
+import os
+from pathlib import Path, PurePosixPath
+import stat
 from zipfile import ZIP_DEFLATED, ZipFile
+
+from setup_ocr import OCR_SHA256
 
 
 def executable_paths() -> tuple[str, ...]:
@@ -13,9 +18,48 @@ def executable_paths() -> tuple[str, ...]:
     )
 
 
+def release_group(name: str) -> str:
+    """Classify the outer ZIP only. Keep user data and build products out of releases."""
+    path = PurePosixPath(name)
+    if path.is_absolute() or ".." in path.parts or "\\" in name or ":" in name or path.as_posix() != name:
+        raise ValueError(f"Release entry escapes extraction directory: {name}")
+    if name in executable_paths():
+        return path.stem
+    if name in ("README.md", "LICENSE", "interface.json", "control.ps1", "icon.png"):
+        return "Desktop assets"
+    if path.parent == PurePosixPath("licenses") and path.suffix in (".md", ".txt"):
+        return "Licenses"
+    if name in ("cards/index.json", "cards/cards.zip"):
+        return "Cards"
+    if path.parent == PurePosixPath("resource/model/ocr") and path.name in OCR_SHA256:
+        return "OCR"
+    if name in ("catalog/puzzle_catalog.json", "catalog/tutorial_catalog.json", "catalog/automation_tasks.json",
+                "battle/card_catalog.json", "resource/default_pipeline.json", "resource/image/battle/extra_energy_available.png"):
+        return "Game resources"
+    if (path.parent.as_posix() in ("resource/solutions", "resource/pipeline", "resource/layouts", "battle/profiles")
+            and path.suffix == ".json" and path.stem.isidentifier()):
+        return "Game resources"
+    if path.parent == PurePosixPath("resource/recordings") and path.suffix == ".mmor":
+        return "Game resources"
+    if name.startswith("runtime/_runner/"):
+        package = path.parts[2]
+        if package == "MaaAgentBinary" and path.name in {
+            "LICENSE", "README.md", "maatouch", "minicap", "minicap-nopie", "minicap.so", "minitouch", "minitouch-nopie",
+        }:
+            return "Android helpers"
+        if path.suffix in (".pyd", ".dll") or name == "runtime/_runner/base_library.zip":
+            return "Shared runtime"
+        if package.endswith(".dist-info") and path.suffix in ("", ".md", ".txt"):
+            return "Shared runtime"
+    raise ValueError(f"Unexpected release file: {name}")
+
+
 def validate_archive(path: Path) -> None:
     """Check final ZIP integrity and required release executables."""
     with ZipFile(path) as archive:
+        for item in archive.infolist():
+            if not item.is_dir():
+                release_group(item.filename)
         damaged = archive.testzip()
         if damaged is not None:
             raise ValueError(f"Corrupt release entry: {damaged}")
@@ -28,6 +72,23 @@ def validate_archive(path: Path) -> None:
                 raise ValueError(f"Release executable is a directory: {name}")
 
 
+def release_files(source: Path, *, prefix: str = "") -> list[tuple[Path, str]]:
+    """Apply the same scope before staging assets and before creating a ZIP."""
+    files = []
+    if not source.is_dir():
+        raise ValueError(f"Release directory does not exist: {source}")
+    for path in (source, *sorted(source.rglob("*"))):
+        name = (PurePosixPath(prefix) / path.relative_to(source).as_posix()).as_posix()
+        if path.is_symlink() or getattr(path.lstat(), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError(f"Unexpected release link: {name}")
+        if prefix and name == "resource/model/.gitignore":
+            continue
+        if path.is_file():
+            release_group(name)
+            files.append((path, name))
+    return files
+
+
 def archive_release(source: Path, output: Path) -> None:
     source = source.resolve()
     output = output.resolve()
@@ -38,19 +99,49 @@ def archive_release(source: Path, output: Path) -> None:
     for name in executable_paths():
         if not (source / name).is_file():
             raise ValueError(f"Missing release executable: {name}")
+    files = release_files(source)
     output.parent.mkdir(parents=True, exist_ok=True)
     with ZipFile(output, "w", compression=ZIP_DEFLATED) as archive:
-        for path in sorted(source.rglob("*")):
-            archive.write(path, path.relative_to(source).as_posix())
+        for path, name in files:
+            archive.write(path, name)
     validate_archive(output)
+
+
+def write_report(path: Path, previous_bytes: int = 0) -> None:
+    files = []
+    groups: dict[str, int] = {}
+    with ZipFile(path) as archive:
+        for item in archive.infolist():
+            if item.is_dir():
+                continue
+            group = release_group(item.filename)
+            groups[group] = groups.get(group, 0) + item.compress_size
+            files.append(dict(path=item.filename, group=group, bytes=item.file_size, zip_bytes=item.compress_size))
+    size = path.stat().st_size
+    groups["ZIP headers"] = size - sum(groups.values())
+    report = dict(archive=path.name, zip_bytes=size, previous_bytes=previous_bytes or None, groups=groups, files=files)
+    path.with_suffix(".manifest.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    mib = 1024 ** 2
+    delta = f" ({(size - previous_bytes) / mib:+.2f} MiB vs previous release)" if previous_bytes else ""
+    lines = [f"### {path.name}", f"{size / mib:.2f} MiB{delta}, {len(files)} files", "",
+             "| Component | MiB |", "| --- | ---: |"]
+    lines.extend(f"| {group} | {amount / mib:.2f} |" for group, amount in
+                 sorted(groups.items(), key=lambda pair: -pair[1]))
+    summary = "\n".join(lines) + "\n"
+    print(summary)
+    if output := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with Path(output).open("a", encoding="utf-8") as stream:
+            stream.write(summary)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Archive a release before Artifact upload")
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--previous-bytes", type=int, default=0)
     args = parser.parse_args()
     archive_release(args.source, args.output)
+    write_report(args.output, args.previous_bytes)
     print(f"Release archive verified: {args.output}")
 
 

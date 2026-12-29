@@ -32,7 +32,7 @@ jobs:
       contents: read
 
   install:
-    needs: [meta, validation]
+    needs: [meta, validation, changelog]
     runs-on: ${{ matrix.runner }}
     strategy:
       matrix:
@@ -66,6 +66,11 @@ jobs:
       - name: Install build dependencies
         run: python -m pip install -r requirements-build.txt
 
+      - uses: actions/cache/restore@v4
+        with:
+          path: assets/resource/model/ocr
+          key: maasvwb-ocr-${{ hashFiles('tools/setup_ocr.py') }}
+
       - name: Fetch pinned tracker resources
         shell: pwsh
         run: |
@@ -93,7 +98,14 @@ jobs:
         run: >-
           python tools/archive_release.py
           --source install
+          --previous-bytes ${{ fromJSON(needs.changelog.outputs.previous_sizes)[matrix.arch] }}
           --output "build/release/MaaSVWB-${{ matrix.os }}-${{ matrix.arch }}-${{ needs.meta.outputs.tag }}.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: inventory-${{ matrix.os }}-${{ matrix.arch }}
+          path: "build/release/*.manifest.json"
+          if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
         with:
@@ -119,6 +131,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       release_body: ${{ steps.git-cliff.outputs.content }}
+      previous_sizes: ${{ steps.release-base.outputs.previous_sizes }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4

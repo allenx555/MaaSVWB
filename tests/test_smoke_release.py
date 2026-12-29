@@ -32,14 +32,20 @@ class ReleaseSmokeTests(unittest.TestCase):
                     if content is not None:
                         output.writestr("cards/cards.zip", content)
                 with (patch.dict(os.environ, MAASVWB_CARD_PACK=str(pack)),
+                      patch("smoke_release.check_agent") as ipc,
+                      patch("smoke_release.check_ocr") as ocr,
                       patch("smoke_release.check_executables") as check):
                     if content == b"pinned":
                         smoke_release(archive)
                         check.assert_called_once()
+                        ocr.assert_called_once()
+                        ipc.assert_called_once()
                     else:
                         with self.assertRaisesRegex(RuntimeError, "tracker resource pack"):
                             smoke_release(archive)
                         check.assert_not_called()
+                        ocr.assert_not_called()
+                        ipc.assert_not_called()
 
     def test_self_checks_run_outside_checkout_without_development_environment(self):
         with tempfile.TemporaryDirectory() as temporary:
