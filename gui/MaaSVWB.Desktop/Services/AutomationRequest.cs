@@ -25,8 +25,12 @@ public static class RunnerPlatforms
     };
 }
 
-public sealed record RunnerTarget(string AdbPath = "", string Serial = "", bool WindowsHd = false,
-    GameWindow? Window = null, WindowsStartup? Startup = null, bool Steam = false);
+public sealed record RunnerTarget(string AdbPath = "", string Serial = "", RunnerPlatform Platform = RunnerPlatform.Android,
+    GameWindow? Window = null, WindowsStartup? Startup = null)
+{
+    public bool IsPc => Platform != RunnerPlatform.Android;
+    public bool Steam => Platform == RunnerPlatform.Steam;
+}
 
 public abstract record AutomationRequest
 {
@@ -40,27 +44,30 @@ public abstract record AutomationRequest
 
     public bool IsExecution => this is Execute or Launch;
 
+    public bool UsesForeground(RunnerTarget target) => target.IsPc &&
+        (this is Execute { Category: not "tracker" } || this is Launch && target.Startup?.Foreground == true);
+
     public List<string> BuildArguments(RunnerTarget target, string stopFile, bool saveDraw = false)
     {
         var args = new List<string>();
         if (this is SelfCheck)
         {
-            if (target != new RunnerTarget(WindowsHd: target.WindowsHd) || saveDraw)
+            if (target != new RunnerTarget(Platform: target.Platform) || saveDraw)
                 throw new ArgumentException("环境自检不能包含设备、启动或截图选项。");
             return ["--self-check"];
         }
-        if (target.Steam && (!target.WindowsHd || target.AdbPath != "" || target.Serial != ""))
+        if (target.Steam && (target.AdbPath != "" || target.Serial != ""))
             throw new ArgumentException("国际服-Steam 只能连接 Windows 游戏窗口。");
-        if (target.Startup is { } startup && (!target.WindowsHd || target.Steam != (startup.Route == "steam")
+        if (target.Startup is { } startup && (!target.IsPc || target.Steam != (startup.Route == "steam")
             || this is not (Launch or Execute { Category: "daily" })))
             throw new ArgumentException("启动方式与当前客户端或任务不匹配。");
-        if (this is Launch && (!target.WindowsHd || target.Window is not null ||
+        if (this is Launch && (!target.IsPc || target.Window is not null ||
             target.Startup is not { Route: "launcher" or "steam", Restart: false, Close: false,
                 LoginPlatform: "current" }))
             throw new ArgumentException("仅启动游戏需要独立的客户端启动操作。");
-        if (target.WindowsHd)
+        if (target.IsPc)
         {
-            args.AddRange(["--platform", target.Steam ? "steam" : "windows"]);
+            args.AddRange(["--platform", target.Platform.CliValue()]);
             target.Startup?.AddArguments(args);
             if (this is ListWindows)
             {
@@ -93,7 +100,7 @@ public abstract record AutomationRequest
             case Execute task: AddTask(args, task, target); break;
             default: throw new ArgumentException("未知操作。");
         }
-        if (saveDraw && (this is Execute || this is Probe && (!target.WindowsHd || target.Window is not null)))
+        if (saveDraw && (this is Execute || this is Probe && (!target.IsPc || target.Window is not null)))
             args.Add("--save-draw");
         if (IsExecution) args.AddRange(["--execute", "--stop-file", stopFile]);
         return args;
@@ -114,7 +121,7 @@ public abstract record AutomationRequest
         {
             case "daily":
                 var queue = task.DailyQueue;
-                if (queue is null || !queue.Valid(target.WindowsHd) || queue.Tasks.Length == 0)
+                if (queue is null || !queue.Valid(target.IsPc) || queue.Tasks.Length == 0)
                     throw new ArgumentException("请选择有效的日常任务。");
                 args.AddRange(["--daily-tasks", string.Join(",", queue.Tasks),
                     "--refresh-strategy", queue.RefreshStrategy,
@@ -123,11 +130,11 @@ public abstract record AutomationRequest
                 if (queue.RecoveryAttempts != 2)
                     args.AddRange(["--recovery-attempts", queue.RecoveryAttempts.ToString(CultureInfo.InvariantCulture)]);
                 if (queue.Finish != "home") args.AddRange(["--finish", queue.Finish]);
-                if (queue.AutoStart && !target.WindowsHd) args.Add("--auto-start");
+                if (queue.AutoStart && !target.IsPc) args.Add("--auto-start");
                 if (queue.Emulator is { } emulator)
                 {
                     var local = AndroidEmulator.ValidSerial(target.Serial);
-                    if (target.WindowsHd || !local && !emulator.AutoDetect)
+                    if (target.IsPc || !local && !emulator.AutoDetect)
                         throw new ArgumentException("请指定安卓 MuMu 实例的设备序列号（127.0.0.1:端口）。");
                     if (local)
                     {
@@ -140,7 +147,7 @@ public abstract record AutomationRequest
                 }
                 if (queue.Resolution is not null)
                 {
-                    if (target.WindowsHd ? target.Startup is null : !queue.AutoStart)
+                    if (target.IsPc ? target.Startup is null : !queue.AutoStart)
                         throw new ArgumentException("自动调整分辨率需要启用自动启动。");
                     args.AddRange(["--resolution", queue.Resolution]);
                 }

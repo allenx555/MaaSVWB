@@ -9,9 +9,9 @@ public enum HdrCheck { Unknown, DisplayOff, AutoOff, Enabled }
 // format log lines, runner events, exception messages, or history objects here.
 internal static class DiagnosticReport
 {
-    public static string Format(DateTimeOffset collected, string version, bool android,
+    public static string Format(DateTimeOffset collected, string version, RunnerPlatform platform,
         string category, string? state, RuntimeCheck check, DateTimeOffset? checkedAt,
-        bool steam = false, HdrCheck hdr = HdrCheck.Unknown)
+        HdrCheck hdr = HdrCheck.Unknown)
     {
         var build = ReleaseTag.Parse(version) is { } tag
             ? $"v{tag.Number}" + (tag.Suffix.Length > 0 ? "（预发布）" : "")
@@ -42,7 +42,7 @@ internal static class DiagnosticReport
             RuntimeCheck.Unavailable => "未完成，自检无法运行",
             _ => "未执行，依赖与资源状态未知"
         };
-        var display = android ? "不适用" : hdr switch
+        var display = platform == RunnerPlatform.Android ? "不适用" : hdr switch
         {
             HdrCheck.DisplayOff => "游戏所在屏幕 HDR 已关闭",
             HdrCheck.AutoOff => "屏幕 HDR 已开启，游戏自动 HDR 已关闭",
@@ -55,7 +55,7 @@ internal static class DiagnosticReport
             程序版本  {build}
             系统架构  Windows {RuntimeInformation.OSArchitecture}
             进程架构  {RuntimeInformation.ProcessArchitecture}
-            运行模式  {(android ? "国服-安卓（后台）" : steam ? "国际服-Steam（前台）" : "国服-高清客户端（前台）")}
+            运行模式  {platform.Title()}
             HDR 检查  {display}
             自检时间（UTC）  {checkedAt?.UtcDateTime.ToString("O") ?? "无"}
             Runner 离线自检  {result}

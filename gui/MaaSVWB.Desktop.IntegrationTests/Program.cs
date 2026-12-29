@@ -33,6 +33,7 @@ internal static partial class Program
             ("Windows HD admin flags and launch-only command", WindowsAdmin),
             ("Windows HD daily route selection without a running client", WindowsStartupRoutes),
             ("Steam listing, read-only probe, title, puzzle and daily requests", SteamRequests),
+            ("desktop arguments to Python replay and result", PlatformRoundTrip),
             ("HD and Android daily resolution, finish options and export", DailyResolutionOptions),
             ("HD settings preserve the selected route and isolate title-only launches", WindowsTitleRoutes),
         };
@@ -205,7 +206,7 @@ internal static partial class Program
         string? summary = null;
         var service = fixture.Service;
         var runtime = (fixture.Root, _python);
-        var windows = new RunnerTarget("ignored.exe", "android", WindowsHd: true);
+        var windows = new RunnerTarget("ignored.exe", "android", Platform: RunnerPlatform.Windows);
         var result = await service.RunAsync(runtime, windows, new ListWindows(), _ => { }, saveDraw: true, onWindow: found.Add);
         Check(result == 0 && found.Single() == new GameWindow(0x12345, 234), "Window event lost");
         using var search = fixture.Arguments();
@@ -251,7 +252,7 @@ internal static partial class Program
         }
         catch (InvalidOperationException) { }
         var result = await fixture.Service.RunAsync((fixture.Root, _python),
-            new("ignored.exe", "other-session", WindowsHd: true, Startup: new("launcher", Foreground: true)),
+            new("ignored.exe", "other-session", Platform: RunnerPlatform.Windows, Startup: new("launcher", Foreground: true)),
             new Launch(), _ => { }, saveDraw: true);
         using var received = fixture.Arguments();
         var args = received.RootElement;
@@ -264,7 +265,7 @@ internal static partial class Program
 
     private static Task WindowsStartupRoutes()
     {
-        var target = new RunnerTarget(WindowsHd: true, Startup: new("launcher"));
+        var target = new RunnerTarget(Platform: RunnerPlatform.Windows, Startup: new("launcher"));
         var queue = new DailyQueue(["scan_missions"], "random_only", 1, 15, AutoStart: true);
         var daily = new Execute("daily", DailyQueue: queue);
         try
@@ -289,11 +290,30 @@ internal static partial class Program
         return Task.CompletedTask;
     }
 
+    private static async Task PlatformRoundTrip()
+    {
+        using var fixture = new Fixture("platform");
+        var request = new Execute("daily", DailyQueue: new(["scan_missions"], "never", 1, 1));
+        foreach (var platform in Enum.GetValues<RunnerPlatform>())
+        {
+            var target = platform == RunnerPlatform.Android ? new RunnerTarget(Serial: "offline")
+                : new RunnerTarget(Platform: platform, Window: new(123, 456));
+            Check(!new Probe().UsesForeground(target) && !new Execute("tracker").UsesForeground(target)
+                && request.UsesForeground(target) == target.IsPc, "Incorrect foreground access");
+            var progress = new DailyProgress();
+            var code = await fixture.Service.RunAsync((fixture.Root, _python), target, request, fixture.Output.Enqueue,
+                onDaily: update => progress.Accept(update));
+            Check(code == 0 && progress.MatchesExit(code) && progress.Final?.Platform == platform.CliValue()
+                && progress.Final.Region == (target.Steam ? "global" : "cn"),
+                $"Platform mismatch for {platform} {string.Join(Environment.NewLine, fixture.Output)}");
+        }
+    }
+
     private static async Task SteamRequests()
     {
         using var fixture = new Fixture("normal");
         var selected = new GameWindow(0x12345, 234);
-        var steam = new RunnerTarget(WindowsHd: true, Steam: true);
+        var steam = new RunnerTarget(Platform: RunnerPlatform.Steam);
         var view = new WindowsStartupViewModel(new FrontendSettings
         {
             WindowsStartupIndex = 2, WindowsLoginPlatform = "ios", LauncherForeground = true,
@@ -331,8 +351,8 @@ internal static partial class Program
                 && args.GetProperty("serial").ValueKind == JsonValueKind.Null
                 && !args.GetProperty("detect_mumu").GetBoolean(), "Steam got Android or HD flags");
         }
-        var report = DiagnosticReport.Format(DateTimeOffset.Now, "开发版", false, "puzzle", "blocked",
-            RuntimeCheck.NotRun, null, steam: true, hdr: HdrCheck.Enabled);
+        var report = DiagnosticReport.Format(DateTimeOffset.Now, "开发版", RunnerPlatform.Steam, "puzzle", "blocked",
+            RuntimeCheck.NotRun, null, hdr: HdrCheck.Enabled);
         Check(report.Contains("国际服-Steam（前台）") && report.Contains("请关闭自动 HDR 后重启游戏")
             && !report.Contains(fixture.Root), "Incorrect or unsafe Steam HDR report");
         Check(ActivityLine.Parse("[警告] 检测到自动 HDR 已开启，已停止任务。", DateTimeOffset.Now).Tone == "warning",
@@ -340,7 +360,7 @@ internal static partial class Program
         foreach (var invalid in new (AutomationRequest request, RunnerTarget target)[] {
             (new Probe(), steam), (new ListWindows(), steam with { Serial = "127.0.0.1:16384" }),
             (new Launch(), steam with { Startup = new("launcher") }),
-            (new Launch(), steam with { Steam = false, Startup = new("steam") }),
+            (new Launch(), steam with { Platform = RunnerPlatform.Windows, Startup = new("steam") }),
             (new Launch(), steam with { Startup = new("steam", Foreground: true) }),
             (new Launch(), steam with { Startup = new("steam", LoginPlatform: "ios") }) })
         {
@@ -372,7 +392,7 @@ internal static partial class Program
                 && saved.MuMuCli == cli, "Retiring a route erased unrelated settings");
         }
         static List<string> Title(WindowsStartup startup) =>
-            new Launch().BuildArguments(new(WindowsHd: true, Startup: startup), "title.stop");
+            new Launch().BuildArguments(new(Platform: RunnerPlatform.Windows, Startup: startup), "title.stop");
         foreach (var choice in view.Options)
         {
             view.Selected = choice;
@@ -398,7 +418,7 @@ internal static partial class Program
                 Check(!Title(restored.ForTitle()).Contains("--windows-login-platform"), "Title launch selected a server");
                 if (restored.ForDaily() is not { } config) continue;
                 var args = new Execute("daily", DailyQueue: new(["login_rewards"], "never", 1, 1))
-                    .BuildArguments(new(WindowsHd: true, Startup: config), "daily.stop");
+                    .BuildArguments(new(Platform: RunnerPlatform.Windows, Startup: config), "daily.stop");
                 var index = args.IndexOf("--windows-login-platform");
                 Check(platform == "current" ? index == -1 : index > 0 && args[index + 1] == platform,
                     "Wrong login platform for " + config.Route);
@@ -502,14 +522,14 @@ internal static partial class Program
         Check(!restored.HasSelection, "Empty queue was still enabled");
         var empty = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }), fixture.Root);
         Check(!empty.HasSelection, "Empty queue unexpectedly restored defaults");
-        var windows = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }), fixture.Root, true);
+        var windows = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }), fixture.Root, RunnerPlatform.Windows);
         Check(windows.RunMinutes == 10 && windows.Snapshot().Tasks.SequenceEqual(
                 ["login_rewards", "free_pass", "park_guild_emote", "park_spectate"]),
             "Android choices leaked into Windows");
         windows.Items.Single(i => i.Id == "park_weekly").Enabled = false;
         windows.Items.Single(i => i.Id == "rewards").Options.Single(i => i.Task.Id == "free_pass").Selected = false;
         windows.Items.Single(i => i.Id == "rewards").Options.Single(i => i.Task.Id == "daily_free_pack").Selected = true;
-        var saved = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }), fixture.Root, true);
+        var saved = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }), fixture.Root, RunnerPlatform.Windows);
         Check(saved.Snapshot().Tasks.SequenceEqual(["login_rewards", "daily_free_pack"]),
             "Windows defaults replaced the saved selection");
         await fixture.AssertStopped();

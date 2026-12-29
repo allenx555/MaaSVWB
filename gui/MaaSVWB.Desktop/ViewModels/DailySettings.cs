@@ -7,7 +7,6 @@ public sealed partial class DailyViewModel
     private readonly Action<int>? _switchPlatform;
     private readonly Action? _saveStartup;
     private bool _autoStart;
-    public bool Steam => !Android && Startup.Steam;
 
     public RelayCommand ConfigureStartup { get; }
     public RelayCommand ConfigureClose { get; }
@@ -180,7 +179,7 @@ public sealed partial class DailyViewModel
         ? [LaunchMode] : WindowsStartupViewModel.Clients;
     public WindowsStartupChoice LaunchMode
     {
-        get => WindowsStartupViewModel.Clients[Android ? 0 : Steam ? 2 : 1];
+        get => WindowsStartupViewModel.Clients[(int)Platform];
         set
         {
             if (!Idle || value is null || value == LaunchMode || !LaunchModes.Contains(value)) return;

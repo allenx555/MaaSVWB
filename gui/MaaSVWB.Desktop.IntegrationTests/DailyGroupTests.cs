@@ -13,7 +13,7 @@ internal static partial class Program
         var switches = new List<int>();
         var startup = new WindowsStartupViewModel(new FrontendSettings());
         DailyViewModel Open(bool hd = false) => new(_source, queue => { ran = queue; return Task.CompletedTask; },
-            new RelayCommand(() => { }), fixture.Root, windowsHd: hd, startup: startup, switchPlatform: switches.Add);
+            new RelayCommand(() => { }), fixture.Root, platform: hd ? RunnerPlatform.Windows : RunnerPlatform.Android, startup: startup, switchPlatform: switches.Add);
         static DailyOption Find(DailyItem row, string id) => row.Options.Single(o => o.Task.Id == id);
         var view = Open();
         var weekly = view.Items.Single(i => i.Id == "park_weekly");
@@ -100,7 +100,7 @@ internal static partial class Program
         Check(startup.ForDaily() is null && !hd.AutoStart, "Disabling HD startup still launched the game");
         hd.LaunchMode = hd.LaunchModes[2];
         var steam = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }),
-            fixture.Root, windowsHd: true, startup: new WindowsStartupViewModel(new FrontendSettings(), steam: true),
+            fixture.Root, platform: RunnerPlatform.Steam,
             switchPlatform: switches.Add);
         Check(steam.Steam && steam.LaunchMode == steam.LaunchModes[2] && !steam.HasSelection &&
             steam.Snapshot().Tasks.Length == 0 && !steam.RestoredList, "Steam imported a CN daily queue");
@@ -110,7 +110,7 @@ internal static partial class Program
         steam.LaunchMode = steam.LaunchModes[0];
         Check(switches.SequenceEqual([1, 2, 0]), "Wrong client switch order");
         var dedicated = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }),
-            fixture.Root, windowsHd: true);
+            fixture.Root, platform: RunnerPlatform.Windows);
         Check(dedicated.LaunchModes.Single().Id == 1, "Dedicated HD switched clients");
         return Task.CompletedTask;
     }
@@ -121,7 +121,7 @@ internal static partial class Program
         using var fixture = new Fixture("normal");
         var startup = new WindowsStartupViewModel(new FrontendSettings());
         DailyViewModel Open(bool hd = true) => new(_source, _ => Task.CompletedTask,
-            new RelayCommand(() => { }), fixture.Root, windowsHd: hd, startup: startup);
+            new RelayCommand(() => { }), fixture.Root, platform: hd ? RunnerPlatform.Windows : RunnerPlatform.Android, startup: startup);
         var view = Open();
         Check(!view.AutoStart && view.SpecifyResolution && view.Resolution == "1920x1080" && view.RestoreResolution && !view.ExitAssistant
             && view.Snapshot() is { Resolution: null, RestoreResolution: false },
@@ -139,7 +139,7 @@ internal static partial class Program
             "HD-only size was lost on reload or allowed for Android");
         var request = new AutomationRequest.Execute("daily", DailyQueue: queue);
         var result = await fixture.Service.RunAsync((fixture.Root, _python),
-            new(WindowsHd: true, Startup: startup.ForDaily()), request, fixture.Output.Enqueue);
+            new(Platform: RunnerPlatform.Windows, Startup: startup.ForDaily()), request, fixture.Output.Enqueue);
         using var args = fixture.Arguments();
         Check(result == 0 && args.RootElement.GetProperty("resolution").GetString() == "2560x1440"
             && args.RootElement.GetProperty("restore_resolution").GetBoolean()
@@ -149,7 +149,7 @@ internal static partial class Program
         view.RestoreResolution = false;
         view = Open();
         Check(!view.RestoreResolution && !new AutomationRequest.Execute("daily", DailyQueue: view.Snapshot())
-            .BuildArguments(new(WindowsHd: true, Startup: startup.ForDaily()), "stop").Contains("--restore-resolution"),
+            .BuildArguments(new(Platform: RunnerPlatform.Windows, Startup: startup.ForDaily()), "stop").Contains("--restore-resolution"),
             "Explicit opt-out was lost on reload or ignored by the Runner");
         view.SpecifyResolution = false;
         var off = Open();
@@ -188,7 +188,7 @@ internal static partial class Program
         using var fixture = new Fixture("normal");
         DailyQueue? sent = null;
         DailyViewModel Open(bool hd = false) => new(_source, queue => { sent = queue; return Task.CompletedTask; },
-            new RelayCommand(() => { }), fixture.Root, windowsHd: hd);
+            new RelayCommand(() => { }), fixture.Root, platform: hd ? RunnerPlatform.Windows : RunnerPlatform.Android);
         var view = Open();
         view.AutoStart = true;
         view.SpecifyResolution = true;
@@ -211,7 +211,7 @@ internal static partial class Program
             && !android.Contains("--exit-assistant"), "Android finish options were routed incorrectly");
         Check(!queue.Valid(windowsHd: true), "The Android-only 1600x900 fallback was accepted for HD");
         var hdRequest = request with { DailyQueue = queue with { Resolution = DailyQueue.HdDefault, Emulator = null } };
-        var hd = hdRequest.BuildArguments(new(WindowsHd: true, Startup: new("launcher", "", Close: true)), "stop");
+        var hd = hdRequest.BuildArguments(new(Platform: RunnerPlatform.Windows, Startup: new("launcher", "", Close: true)), "stop");
         Check(hd.Contains("--windows-close") && !hd.Contains("--close-game") && !hd.Contains("--auto-start")
             && hd.Contains("--restore-resolution"), "Close-only-new was widened or Android flags leaked");
 
@@ -261,7 +261,7 @@ internal static partial class Program
         activity.Append(time.AddSeconds(5), "截图已保存: smoke.png");
         var live = activity.CaptureExport()!;
         VerifyZip(live, "debug/vision/本轮.png", "debug/on_error/error.png", "debug/smoke.png");
-        VerifyZip(live with { Android = false }, "debug/windows/debug/vision/hd.png");
+        VerifyZip(live with { Platform = RunnerPlatform.Windows }, "debug/windows/debug/vision/hd.png");
         activity.BrowsingHistory = true;
         activity.Selected = new ActivityRun(view.History[1]);
         var archived = activity.CaptureExport()!;

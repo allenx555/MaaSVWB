@@ -16,7 +16,7 @@ from daily.observation import Point, Reader, Word
 from daily.session import (
     ACCOUNT_LINK, BLOCKED, DOWNLOAD, LOGIN, OPTIMIZE, READY, RECONNECT, RESTART, TITLE, UNKNOWN, Scene, boot_scene,
 )
-from routine.device import Blocked
+from routine.device import Blocked, DeviceLease
 from runtime import windows_hd as hd
 from runtime import windows_hdr
 from runtime.paths import find_resource_root
@@ -187,9 +187,19 @@ def connect_for_start(window: hd.GameWindow, stopped: Callable[[], bool], *, for
             pause(1, stopped)
 
 
+def bind_mouse(window: hd.GameWindow, controller, lease: DeviceLease, stopped: Callable[[], bool]) -> GameMouse:
+    """Lend the same verified input guard to startup, the monitor and all hosted callbacks."""
+    if not lease.matches(window.address):
+        raise Blocked("当前任务未持有目标设备锁")
+    mouse = GameMouse(window, controller, lambda: lease.revoked or stopped())
+    mouse.steam_account = lease.steam_account
+    lease.pointer_guard = mouse.check
+    return mouse
+
+
 def scene_reader(root: Path, window: hd.GameWindow, controller, login_platform: str = "current") -> Callable[[], Scene]:
     tasker = create_tasker(root, controller, extra_actions={})
-    reader = Reader(find_resource_root(root) / "layouts" / "daily.json", windows_hd=True, steam=window.steam)
+    reader = Reader(find_resource_root(root) / "layouts" / "daily.json", platform=window.platform)
 
     def observe() -> Scene:
         hd.check_window(window)

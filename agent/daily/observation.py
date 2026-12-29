@@ -10,7 +10,7 @@ from daily.park_pages import read_activity
 from daily.reward_pages import read_rewards
 from daily.screen import Mission, Point, Screen, Word, unique_button
 from daily.session import ACCOUNT_LINK, DOWNLOAD, OPTIMIZE, RECONNECT, TITLE, boot_scene
-from routine import digest
+from routine import Platform, digest
 from solution_engine.layout import BoardLayout
 
 COMPUTER_LABELS = {"电脑对战", "电脑對战"}
@@ -104,12 +104,19 @@ def park_key_status(words: list[Word], card: Point, active: bool) -> tuple[str, 
 
 
 class Reader:
-    def __init__(self, layout: Path, *, windows_hd: bool = False, steam: bool = False) -> None:
-        self.windows_hd = windows_hd
-        self.steam = steam
+    def __init__(self, layout: Path, *, platform: Platform = Platform.ANDROID) -> None:
+        self.platform = Platform(platform)
         self.layout = BoardLayout.load(layout)
         self.regions = self.layout.regions
         self.points = self.layout.fixed
+
+    @property
+    def windows_hd(self) -> bool:
+        return self.platform.pc
+
+    @property
+    def steam(self) -> bool:
+        return self.platform == Platform.STEAM
 
     def read(self, words: Iterable[Word], frame: int, captured: float, nav_lit: bool,
              park_card_active: bool = False, cues: frozenset[str] = frozenset()) -> Screen:

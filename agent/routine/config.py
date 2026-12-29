@@ -6,6 +6,8 @@ import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from routine import Platform
+
 SOLO_MODES = ("practice", "quest", "dungeon")
 DEFAULT_MODES = ("dungeon",)
 REFRESH_OPTIONS = ("random_only", "low_coins", "never")
@@ -98,9 +100,10 @@ class Catalog:
 
     def manual_defaults(self, platform: str) -> list[str]:
         """Only used when a manual run or replay omits its task list."""
-        if platform == "steam":
+        client = Platform(platform)
+        if client == Platform.STEAM:
             return ["scan_missions"]
-        return list(self.defaults) if platform == "android" else ["login_rewards", "free_pass"]
+        return list(self.defaults) if not client.pc else ["login_rewards", "free_pass"]
 
     def queue(self, raw: dict, *, platform: str = "android") -> Plan:
         if not isinstance(raw, dict) or set(raw) - {"tasks", "refresh_strategy", "max_matches", "run_minutes",
@@ -111,7 +114,7 @@ class Catalog:
         size = options.pop("resolution", None)
         close = options.pop("close_game", False)
         restore = options.pop("restore_resolution", False)
-        sizes = WINDOWS_RESOLUTIONS if platform in ("windows", "steam") else RESOLUTIONS
+        sizes = WINDOWS_RESOLUTIONS if Platform(platform).pc else RESOLUTIONS
         if ((size is not None and size not in sizes) or type(close) is not bool or type(restore) is not bool
                 or (restore and size is None)):
             raise ValueError("日常分辨率或关闭选项无效")

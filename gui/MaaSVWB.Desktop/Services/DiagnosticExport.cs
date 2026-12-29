@@ -21,11 +21,9 @@ internal static class DiagnosticPaths
     }
 }
 
-public sealed record DiagnosticExport(string? ProjectRoot, bool Android, DateTimeOffset Started,
-    DateTimeOffset Finished, string Text, DateTimeOffset? ProbeSaved = null, bool Steam = false)
+public sealed record DiagnosticExport(string? ProjectRoot, RunnerPlatform Platform, DateTimeOffset Started,
+    DateTimeOffset Finished, string Text, DateTimeOffset? ProbeSaved = null)
 {
-    private RunnerPlatform Platform => Android ? RunnerPlatform.Android : Steam ? RunnerPlatform.Steam : RunnerPlatform.Windows;
-
     public string WriteZip(Stream output)
     {
         using var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true, Encoding.UTF8);

@@ -164,8 +164,8 @@ public sealed class ActivityViewModel : ViewModelBase
         {
             var text = string.Join(Environment.NewLine, Lines.Select(line => $"[{line.Time}] {line.Message}"));
             var probe = Lines.LastOrDefault(line => line.Message.StartsWith("截图已保存: ", StringComparison.Ordinal));
-            return new(_projectRoot, Daily.Android, Lines[0].Timestamp,
-                Daily.Idle ? Lines[^1].Timestamp : DateTimeOffset.Now, text, probe?.Timestamp, Daily.Steam);
+            return new(_projectRoot, Daily.Platform, Lines[0].Timestamp,
+                Daily.Idle ? Lines[^1].Timestamp : DateTimeOffset.Now, text, probe?.Timestamp);
         }
         var entry = Selected!.Entry;
         var report = new StringBuilder()
@@ -176,6 +176,6 @@ public sealed class ActivityViewModel : ViewModelBase
         foreach (var match in entry.Matches) report.AppendLine(match.Title).AppendLine(match.Details);
         report.AppendLine().AppendLine("运行日志")
             .AppendLine(string.IsNullOrWhiteSpace(entry.LogText) ? "该次运行仅保存了结果，没有逐行日志。" : entry.LogText);
-        return new(_projectRoot, Daily.Android, entry.Started, entry.Finished, report.ToString(), Steam: Daily.Steam);
+        return new(_projectRoot, Daily.Platform, entry.Started, entry.Finished, report.ToString());
     }
 }

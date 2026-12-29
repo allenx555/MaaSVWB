@@ -47,7 +47,7 @@ class RoutineRunner:
         self.seq += 1
         emit_event(name, message, protocol=1, run_id=self.journal.run_id, seq=self.seq,
                    timestamp=datetime.now(timezone.utc).isoformat(), task_id=self.task_id,
-                   replay=self.replay, **details)
+                   replay=self.replay, platform=self.journal.platform, region=self.journal.region, **details)
 
     def record(self, name: str, outcome: Outcome) -> None:
         self.results[name] = outcome

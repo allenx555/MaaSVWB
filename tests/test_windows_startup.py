@@ -714,7 +714,7 @@ class WindowsStartupTests(unittest.TestCase):
                 stub(runner, "input_allowed", return_value=True)
                 stub(hd, "login_window", return_value=None)
                 connect = stub(ready, "connect_for_start", return_value=MagicMock())
-                mouse = stub(runner, "GameMouse")
+                mouse = stub(ready, "GameMouse")
                 stub(runner, "restore_game")
                 prepare = stub(ready, "prepare_game", side_effect=[True] * restarts + [False])
                 stub(ready, "wait_closed", return_value=True)
@@ -763,7 +763,7 @@ class WindowsStartupTests(unittest.TestCase):
                 stub(runner, "verify_input_area", return_value=(1920, 1080))
                 stub(runner, "save_screenshot", return_value=(1280, 720))
                 stub(runner, "restore_game")
-                stub(runner, "GameMouse")
+                stub(ready, "GameMouse")
                 connect = stub(runner, "connect_windows")
                 session = stub(runner, "DailyGameSession")
                 tasker = stub(runner, "create_tasker").return_value

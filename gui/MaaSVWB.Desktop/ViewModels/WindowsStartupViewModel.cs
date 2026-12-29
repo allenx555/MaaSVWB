@@ -18,9 +18,9 @@ public sealed class WindowsStartupViewModel : ViewModelBase
     // Both selectors use these same three clients. A launch policy is local to one client.
     public static IReadOnlyList<WindowsStartupChoice> Clients { get; } =
     [
-        new(0, "国服-安卓（后台）", "通过 ADB 在所选的安卓设备上启动游戏。请先打开模拟器。"),
-        new(1, "国服-高清客户端（前台）", "先打开网易官方启动器，助手会接管启动器或复用已有游戏。"),
-        new(2, "国际服-Steam（前台）", "请登录 Steam 并将游戏设为简体中文。首次登录或账号关联请手动处理。"),
+        new(0, RunnerPlatform.Android.Title(), "通过 ADB 在所选的安卓设备上启动游戏。请先打开模拟器。"),
+        new(1, RunnerPlatform.Windows.Title(), "先打开网易官方启动器，助手会接管启动器或复用已有游戏。"),
+        new(2, RunnerPlatform.Steam.Title(), "请登录 Steam 并将游戏设为简体中文。首次登录或账号关联请手动处理。"),
     ];
 
     private static readonly WindowsStartupChoice Manual = new(0, "只连接当前画面", "请先手动进入游戏");
@@ -107,11 +107,11 @@ public sealed class WindowsStartupViewModel : ViewModelBase
 
     public WindowsStartup ForTitle() => Steam ? new("steam") : new("launcher", Foreground: LauncherForeground);
 
-    public WindowsStartup? ForDaily() => Selected.Id switch
+    public WindowsStartup? ForDaily(bool closeGame = true) => Selected.Id switch
     {
         1 => new("running", LoginPlatform: LoginPlatform.Id),
-        2 => ForTitle() with { Restart = WindowsRestart, Close = WindowsClose, LoginPlatform = LoginPlatform.Id },
-        6 => ForTitle() with { Restart = WindowsRestart, Close = WindowsClose },
+        2 => ForTitle() with { Restart = WindowsRestart, Close = WindowsClose && closeGame, LoginPlatform = LoginPlatform.Id },
+        6 => ForTitle() with { Restart = WindowsRestart, Close = WindowsClose && closeGame },
         _ => null,
     };
 }

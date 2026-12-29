@@ -61,7 +61,7 @@ internal static partial class Program
         var cli = Path.Combine(fixture.Root, "MuMu 模拟器", "mumu-cli.exe");
         int starts = 0;
         DailyViewModel Open(bool hd = false) => new(_source, _ => { starts++; return Task.CompletedTask; },
-            new RelayCommand(() => { }), fixture.Root, windowsHd: hd, target: () => target);
+            new RelayCommand(() => { }), fixture.Root, platform: hd ? RunnerPlatform.Windows : RunnerPlatform.Android, target: () => target);
         var original = JsonSerializer.Deserialize<DailyQueue>(
             """{"tasks":["park_key"],"refresh_strategy":"never","max_matches":1,"run_minutes":10,"auto_start":true}""",
             DailyEvent.Json);
@@ -154,7 +154,7 @@ internal static partial class Program
         Check(view.Snapshot().Emulator is { Close: false }, "Re-enabling MuMu revived an old shutdown permission");
         var request = new AutomationRequest.Execute("daily", DailyQueue: queue);
         foreach (var rejected in new[] { new RunnerTarget(Serial: "other"),
-                                         new RunnerTarget(WindowsHd: true, Startup: new("launcher")) })
+                                         new RunnerTarget(Platform: RunnerPlatform.Windows, Startup: new("launcher")) })
         {
             try { request.BuildArguments(rejected, "stop"); throw new Exception("Wrong emulator target accepted"); }
             catch (ArgumentException) { }

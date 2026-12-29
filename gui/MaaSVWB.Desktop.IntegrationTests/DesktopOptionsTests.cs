@@ -50,7 +50,7 @@ internal static partial class Program
             "Login entry did not distinguish old installations from unrelated commands");
         using var fixture = new Fixture("normal");
         DailyViewModel Open(bool hd = false) => new(_source, _ => throw new Exception("Preset ran a task"),
-            new RelayCommand(() => { }), fixture.Root, windowsHd: hd);
+            new RelayCommand(() => { }), fixture.Root, platform: hd ? RunnerPlatform.Windows : RunnerPlatform.Android);
         var daily = Open();
         Check(!daily.RestoredList, "Missing saved list reported as restored");
         var initial = daily.Snapshot();

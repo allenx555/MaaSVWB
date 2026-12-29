@@ -47,7 +47,7 @@ public sealed partial class MainWindowViewModel
     // All reads and actions are serialized with local button clicks on the desktop dispatcher.
     internal object HandleControl(ControlRequest request, bool closing)
     {
-        var platform = Steam ? "steam" : WindowsHd ? "windows" : "android";
+        var platform = _platform.CliValue();
         var pid = Environment.ProcessId;
         switch (request.Command)
         {

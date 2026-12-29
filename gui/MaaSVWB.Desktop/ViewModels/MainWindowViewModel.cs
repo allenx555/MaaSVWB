@@ -10,7 +10,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 {
     private readonly AutomationService _automation = new();
     private readonly bool _windowsProfile;
-    private int _platformIndex;
+    private RunnerPlatform _platform;
     private readonly WindowsStartupViewModel _hdStartup;
     private readonly WindowsStartupViewModel _steamStartup;
     private readonly Lazy<TrackerViewModel> _cnTracker;
@@ -33,7 +33,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _windowsProfile = windowsProfile;
         ElevatedHd = windowsProfile && WindowsHdAdmin.IsElevated();
         var settings = SettingsStore.Load(windowsProfile);
-        _platformIndex = windowsProfile ? 1 : settings.Steam ? 2 : settings.WindowsHd ? 1 : 0;
+        _platform = windowsProfile ? RunnerPlatform.Windows : settings.Steam ? RunnerPlatform.Steam
+            : settings.WindowsHd ? RunnerPlatform.Windows : RunnerPlatform.Android;
         _hdStartup = new WindowsStartupViewModel(settings);
         _steamStartup = new WindowsStartupViewModel(settings, steam: true);
         _projectRoot = settings.ProjectRoot;
@@ -136,7 +137,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private (string Root, string Runner) Runtime => ProjectLocator.ActiveRuntime(_catalogRoot, ProjectRoot, PythonPath);
 
     private DailyViewModel CreateDailyView() =>
-        new(_catalogRoot, RunDailyAsync, StopCommand, windowsHd: WindowsHd, target: () =>
+        new(_catalogRoot, RunDailyAsync, StopCommand, platform: _platform, target: () =>
         {
             var runtime = Runtime;
             return new ScheduleTarget(runtime.Root, runtime.Runner, AdbPath, DeviceSerial);
@@ -175,9 +176,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     public IReadOnlyList<WindowsStartupChoice> Platforms => WindowsStartupViewModel.Clients;
     public ObservableCollection<GameWindow> Windows { get; } = [];
-    public bool WindowsHd => PlatformIndex is 1 or 2;
-    public bool NetEaseHd => PlatformIndex == 1;
-    public bool Steam => PlatformIndex == 2;
+    public bool WindowsHd => _platform != RunnerPlatform.Android;
+    public bool NetEaseHd => _platform == RunnerPlatform.Windows;
+    public bool Steam => _platform == RunnerPlatform.Steam;
     private string ClientName => Platforms[PlatformIndex].Title;
     public WindowsStartupViewModel Startup => Steam ? _steamStartup : _hdStartup;
     public bool CanChangePlatform => !_windowsProfile && !IsBusy;
@@ -190,11 +191,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         : "设置保存在当前 Windows 用户的 AppData/Roaming/MaaSVWB/settings.json。";
     public int PlatformIndex
     {
-        get => _platformIndex;
+        get => (int)_platform;
         set
         {
             var wasSteam = Steam;
-            if (!CanChangePlatform || value < 0 || value >= Platforms.Count || !SetProperty(ref _platformIndex, value)) return;
+            if (!CanChangePlatform || value < 0 || value >= Platforms.Count
+                || !SetProperty(ref _platform, (RunnerPlatform)value)) return;
             SelectedWindow = null;
             _missingWindow = null;
             Windows.Clear();
@@ -400,7 +402,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     private async Task RefreshWindowsAsync(CancellationToken cancellationToken = default)
     {
-        var found = await _automation.FindWindowsAsync(Runtime, AppendLog, cancellationToken, Steam);
+        var found = await _automation.FindWindowsAsync(Runtime, AppendLog, cancellationToken, _platform);
         UpdateGameWindows(found);
     }
 
@@ -549,19 +551,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         try
         {
             StatusText = $"正在启动并检查{ClientName}标题页…";
-            string? scene = null;
-            var runtime = Runtime;
-            using var log = WindowsHdAdmin.CreateLaunchLog(runtime.Root, Steam);
-            void Write(string message)
-            {
-                lock (log) log.WriteLine($"[{DateTime.Now:HH:mm:ss}] {message}");
-                AppendLog(message);
-            }
-            Write($"{ClientName} elevated={ElevatedHd} foreground={startup.Foreground} route={startup.Route}");
-            var code = await _automation.RunAsync(runtime, new(WindowsHd: true, Startup: startup, Steam: Steam),
-                new AutomationRequest.Launch(), Write, onProbe: message => scene = message,
-                onHdr: state => Activity.LastHdr = state);
-            Write($"exit={code}");
+            var (code, scene) = await _automation.LaunchAsync(Runtime, _platform, startup, ElevatedHd,
+                AppendLog, state => Activity.LastHdr = state);
             var stopped = _automation.WasStopped;
             if (!ShowHdrWarning(stopped))
             {
@@ -605,9 +596,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         var exitAfterClose = request is AutomationRequest.Execute { Category: "daily", DailyQueue.CloseGame: true }
             && Daily.ExitAssistant;
         var windowsDaily = WindowsHd && category == "daily";
-        var startup = windowsDaily ? Startup.ForDaily() : null;
-        if (startup is { Close: true } && request is AutomationRequest.Execute { DailyQueue.CloseGame: false })
-            startup = startup with { Close = false };
+        var startup = windowsDaily ? Startup.ForDaily(request is AutomationRequest.Execute { DailyQueue.CloseGame: true }) : null;
         if (!WindowsHd && execute && string.IsNullOrWhiteSpace(DeviceSerial))
         {
             StatusText = "请先选择安卓设备。";
@@ -655,7 +644,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                     : $"正在连接游戏窗口 {SelectedWindow}");
             }
             string? probe = null;
-            var target = WindowsHd ? new RunnerTarget(WindowsHd: true, Window: SelectedWindow, Startup: startup, Steam: Steam)
+            var target = WindowsHd ? new RunnerTarget(Platform: _platform, Window: SelectedWindow, Startup: startup)
                                    : new RunnerTarget(AdbPath, DeviceSerial);
             var exitCode = await _automation.RunAsync(Runtime, target, request, AppendLog, SaveDraw,
                 onDaily: update => Dispatcher.UIThread.Invoke(() => ApplyDailyEvent(update)),
@@ -774,10 +763,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     private void Stop()
     {
-        CancelDiscovery();
-        _automation.Stop();
+        _ = RequestStopAsync();
         StatusText = "正在停止…";
         AppendLog("已请求停止当前任务。");
+    }
+
+    private Task RequestStopAsync()
+    {
+        CancelDiscovery();
+        return _automation.StopAsync();
     }
 
     private void SaveSettings(bool savePreferences = false)

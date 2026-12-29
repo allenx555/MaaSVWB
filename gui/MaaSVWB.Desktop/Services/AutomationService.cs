@@ -78,12 +78,30 @@ public sealed class AutomationService : IDisposable
 
     public event EventHandler<TrackerSnapshot>? TrackerUpdated;
 
+    public async Task<(int Code, string? Scene)> LaunchAsync(
+        (string Root, string Runner) runtime, RunnerPlatform platform, WindowsStartup startup,
+        bool elevated, Action<string> onOutput, Action<HdrCheck> onHdr)
+    {
+        using var log = WindowsHdAdmin.CreateLaunchLog(runtime.Root, platform);
+        void Write(string message)
+        {
+            lock (log) log.WriteLine($"[{DateTime.Now:HH:mm:ss}] {message}");
+            onOutput(message);
+        }
+        Write($"{platform.Title()} elevated={elevated} foreground={startup.Foreground} route={startup.Route}");
+        string? scene = null;
+        var code = await RunAsync(runtime, new(Platform: platform, Startup: startup),
+            new AutomationRequest.Launch(), Write, onProbe: message => scene = message, onHdr: onHdr);
+        Write($"exit={code}");
+        return (code, scene);
+    }
+
     public async Task<IReadOnlyList<GameWindow>> FindWindowsAsync(
         (string Root, string Runner) runtime, Action<string> onOutput, CancellationToken cancellationToken,
-        bool steam = false)
+        RunnerPlatform platform = RunnerPlatform.Windows)
     {
         var found = new List<GameWindow>();
-        var code = await RunAsync(runtime, new(WindowsHd: true, Steam: steam), new AutomationRequest.ListWindows(),
+        var code = await RunAsync(runtime, new(Platform: platform), new AutomationRequest.ListWindows(),
             onOutput, cancellationToken: cancellationToken, onWindow: found.Add);
         cancellationToken.ThrowIfCancellationRequested();
         if (WasStopped) throw new OperationCanceledException();
@@ -148,7 +166,7 @@ public sealed class AutomationService : IDisposable
         }
         if (!bundledRunner)
         {
-            if (target.WindowsHd)
+            if (target.IsPc)
             {
                 // Isolated mode ignores PYTHONUTF8 and PYTHONIOENCODING.
                 startInfo.ArgumentList.Add("-I");
@@ -200,8 +218,7 @@ public sealed class AutomationService : IDisposable
                 _process = process;
                 // Give only this foreground-enabled child the right to ask for
                 // focus. Python still verifies the actual foreground and hit target.
-                if (target.WindowsHd && (target.Startup?.Foreground == true
-                    || request is AutomationRequest.Execute { Category: not "tracker" }))
+                if (request.UsesForeground(target))
                     AllowSetForegroundWindow(process.Id);
                 _stopFile = request.IsExecution ? stopFile : null;
                 _stopFallback = fallback;

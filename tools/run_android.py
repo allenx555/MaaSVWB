@@ -29,13 +29,12 @@ from maa.tasker import Tasker  # noqa: E402
 from maa.toolkit import Toolkit  # noqa: E402
 
 from daily.observation import Reader  # noqa: E402
-from routine.batch import batch_plan  # noqa: E402
 from routine import Platform, digest  # noqa: E402
+from routine.batch import batch_plan  # noqa: E402
 from routine.schedule import Schedule  # noqa: E402
 from routine.scheduled import execute_slot  # noqa: E402
-from routine.config import (  # noqa: E402
-    REFRESH_STRATEGIES, RESOLUTIONS, WINDOWS_RESOLUTIONS, Catalog, Plan, data_directory,
-)
+from routine.config import Catalog, Plan, data_directory  # noqa: E402
+from runtime.runner_cli import parse_args, requests_input, task_entry  # noqa: E402
 from routine.device import Blocked, Cancelled, DeviceLease, Transient, device_lock  # noqa: E402
 from routine.journal import Journal  # noqa: E402
 from routine.runner import RoutineRunner  # noqa: E402
@@ -50,9 +49,9 @@ from battle_engine.deck_tracker import DeckTracker  # noqa: E402
 from card_data import load_tracker_catalog  # noqa: E402
 from battle_engine.repository import BattleProfileRepository, CardCatalogRepository  # noqa: E402
 from runtime.events import JsonContextEventSink, JsonTaskEventSink, emit_event  # noqa: E402
-from runtime.session import choose_device, connect_controller, create_tasker, matches_input_area  # noqa: E402
+from runtime.session import choose_device, connect_controller, create_tasker, matches_input_area, prepare_platform  # noqa: E402
 from runtime.windows_resolution import check_client_size, verify_input_area  # noqa: E402
-from runtime.windows_foreground import GameMouse, foreground_lock, restore_game  # noqa: E402
+from runtime.windows_foreground import foreground_lock, restore_game  # noqa: E402
 from runtime.windows_steam import SteamSession  # noqa: E402
 from runtime import windows_hdr, windows_launcher, windows_login, windows_ready  # noqa: E402
 from runtime.windows_hd import (  # noqa: E402
@@ -72,213 +71,9 @@ def configure_utf8_stdio() -> None:
             reconfigure(encoding="utf-8", errors="replace")
 
 
-def parse_args() -> argparse.Namespace:
-    def file_path(value: str) -> Path:
-        if not value.strip() or Path(value).is_dir():
-            raise argparse.ArgumentTypeError("请指定文件路径，不能使用空值或目录")
-        return Path(value)
-
-    parser = argparse.ArgumentParser(description="连接国服安卓、国服高清客户端或国际服 Steam（简中）",
-                                     allow_abbrev=False)
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--self-check", action="store_true", help="检查运行依赖和资源，不发现或连接设备")
-    parser.add_argument("--platform", choices=("android", "windows", "steam"))
-    mode.add_argument("--list-windows", action="store_true", help="只列出所选客户端的游戏窗口")
-    mode.add_argument("--probe-launcher", action="store_true", help="只读检查已经打开的官方启动器")
-    parser.add_argument("--hwnd", type=lambda value: int(value, 0), help="游戏窗口句柄，支持十进制或 0x 前缀")
-    parser.add_argument("--window-pid", type=int, help="核对所选游戏窗口的进程")
-    parser.add_argument("--windows-start", choices=("running", "launcher", "steam"),
-                        help="指定 Windows 启动方式，Steam 国际服仅可使用 steam")
-    parser.add_argument("--launcher-foreground", action="store_true", help="允许官方启动器短暂使用前台鼠标")
-    parser.add_argument("--windows-restart", action="store_true", help="允许确认游戏更新并重新连接一次")
-    parser.add_argument("--windows-login-platform", choices=("current", "android", "ios"),
-                        help="高清版自动日常遇到平台选择时使用的区服，默认沿用本次登录平台")
-    parser.add_argument("--windows-close", action="store_true", help="日常全部成功后正常关闭本次启动的游戏")
-    parser.add_argument("--adb", type=file_path, help="模拟器 adb.exe 的完整路径")
-    parser.add_argument("--serial", help="设备地址/序列号；仅发现一台设备时可以省略")
-    parser.add_argument(
-        "--task",
-        choices=("tutorial", "puzzle", "dungeon", "tracker", "daily", "launch"),
-        help="执行的任务类型",
-    )
-    selection = parser.add_mutually_exclusive_group()
-    selection.add_argument("--preset", help=argparse.SUPPRESS)
-    selection.add_argument("--schedule", help="按已保存的定时计划触发一次日常")
-    parser.add_argument("--batch", help="同类解法 ID 列表，逗号分隔，共用一个连接")
-    selection.add_argument("--daily-tasks", help="按顺序选择日常任务 ID，逗号分隔")
-    parser.add_argument("--refresh-strategy", choices=REFRESH_STRATEGIES, help="每日任务的变更策略")
-    parser.add_argument("--max-matches", type=int, choices=range(1, 11), help="本轮地城对局上限")
-    parser.add_argument("--run-minutes", type=int, choices=range(1, 31), help="日常时限（分钟）")
-    parser.add_argument("--recovery-attempts", type=int, choices=range(6), help="日常单轮重连或读图恢复次数")
-    parser.add_argument("--finish", choices=("home", "stay"), help="日常结束后返回主页或停留当前页面")
-    parser.add_argument("--auto-start", action="store_true", help="在已连接的安卓设备上启动影之诗并沿用当前登录")
-    emulator = parser.add_mutually_exclusive_group()
-    emulator.add_argument("--detect-mumu", action="store_true", help="按所选 ADB 地址匹配 MuMu，连接失败且实例未运行时启动")
-    emulator.add_argument("--android-mumu-cli", help="安卓日常启动模拟器使用的本机 mumu-cli.exe")
-    parser.add_argument("--android-mumu-index", type=int, help="安卓日常专用 MuMu 实例编号")
-    parser.add_argument("--emulator-timeout", type=int, help="等待 MuMu 和 ADB 就绪的秒数（默认 120）")
-    parser.add_argument("--close-emulator", action="store_true", help="成功关闭游戏后仅关闭本轮启动的 MuMu")
-    parser.add_argument("--resolution", choices=sorted(set(RESOLUTIONS) | set(WINDOWS_RESOLUTIONS)),
-                        help="自动启动时仅在尺寸不受支持时调整，1600x900 限安卓，2560x1440 限 Windows 客户端")
-    parser.add_argument("--close-game", action="store_true", help="日常全部成功后关闭所选游戏")
-    parser.add_argument("--restore-resolution", action="store_true", help="日常结束时恢复本轮调整前的游戏尺寸")
-    mode.add_argument("--plan-only", type=Path, help="使用现有 OCR 回放文件推演日常，不连接设备")
-    parser.add_argument("--solution", help="解法 ID；盘面解密默认使用 puzzle_001")
-    parser.add_argument("--profile", help="地城对战策略 ID")
-    parser.add_argument("--battle-count", type=int, help="地城目标胜利场数")
-    parser.add_argument("--deck-code", help="独立记牌必填，地城可选，需完整的 40 张牌组长码")
-    mode.add_argument(
-        "--execute",
-        action="store_true",
-        help="启动任务（tracker 仅截图识别）；不加此参数时只连接并截图",
-    )
-    parser.add_argument(
-        "--skip-completed",
-        action="store_true",
-        help="从列表启动时跳过已完成的解谜，常规盘面还需显示已领取",
-    )
-    parser.add_argument(
-        "--reset-before-execute",
-        action="store_true",
-        help="调试用：当前在关卡内时先点击左侧重置按钮",
-    )
-    parser.add_argument(
-        "--start-step",
-        type=int,
-        help="调试用：从解法的指定步骤开始执行（从 1 开始）",
-    )
-    parser.add_argument("--stop-file", type=file_path, help="前端用于请求优雅停止的控制文件")
-    parser.add_argument(
-        "--save-draw",
-        action="store_true",
-        help="保存 Maa 识别绘制图到 debug/vision",
-    )
-    args = parser.parse_args()
-    # No option is repeatable. Never let the last target or queue silently win.
-    flags = [arg.partition("=")[0] for arg in sys.argv[1:] if arg.startswith("--")]
-    if len(flags) != len(set(flags)):
-        parser.error("同一选项不能重复指定")
-    # Check explicit choices before filling in defaults. Zero and empty strings
-    # are supplied values, even when they are invalid for the requested task.
-    supplied = {key for key, value in vars(args).items() if value is not None and value is not False}
-    args.platform = args.platform or "android"
-    args.task = args.task or "puzzle"
-    windows = args.platform in ("windows", "steam")
-    steam = args.platform == "steam"
-    if steam:
-        if args.probe_launcher or args.windows_start not in (None, "steam"):
-            parser.error("国际服只能通过 Steam 启动，不支持国服启动器")
-        if args.task == "launch":
-            args.windows_start = "steam"
-    elif args.windows_start == "steam":
-        parser.error("通过 Steam 启动需指定 --platform steam")
-    if windows and args.resolution is not None and args.resolution not in WINDOWS_RESOLUTIONS:
-        parser.error("1600x900 仅用于安卓模拟器")
-    if not windows and args.resolution is not None and args.resolution not in RESOLUTIONS:
-        parser.error("2560x1440 仅用于 Windows 客户端")
-    allowed = {"platform", "task"}
-    if args.self_check:
-        allowed = {"self_check"}
-    elif args.list_windows or args.probe_launcher:
-        if not windows or args.task != "puzzle":
-            parser.error("窗口列表和启动器检查仅用于 Windows 只读查询")
-        allowed.update(("list_windows", "probe_launcher"))
-    elif args.plan_only:
-        if args.task != "daily":
-            parser.error("--plan-only 仅用于离线日常回放")
-        allowed.add("plan_only")
-    else:
-        if args.execute:
-            allowed.update(("execute", "stop_file"))
-        if args.task == "launch":
-            if not windows or not args.execute:
-                parser.error("只启动游戏需要 --platform windows 或 steam，并指定 --task launch --execute")
-        elif args.schedule is None:
-            allowed.update(("hwnd", "window_pid") if windows else ("adb", "serial"))
-            allowed.add("save_draw")
-        if not args.execute and not windows and args.task == "daily":
-            allowed.add("preset")  # Legacy Android screenshot-only invocation.
-
-    if args.execute and args.task in ("puzzle", "tutorial"):
-        if args.batch is not None:
-            allowed.add("batch")
-        else:
-            allowed.update(("solution", "start_step", "skip_completed", "reset_before_execute"))
-    if args.execute and args.task in ("tracker", "dungeon"):
-        allowed.add("deck_code")
-        if args.task == "dungeon":
-            allowed.update(("profile", "battle_count"))
-    if args.task == "daily" and (args.execute or args.plan_only):
-        allowed.add("daily_tasks")
-        if not steam:
-            allowed.add("preset")
-        if args.execute and not windows:
-            allowed.add("schedule")
-        if args.schedule is None and args.preset is None:
-            allowed.update(("refresh_strategy", "max_matches", "run_minutes", "recovery_attempts", "finish"))
-            if args.execute:
-                allowed.add("close_game")
-                if (windows and args.windows_start) or (not windows and args.auto_start):
-                    allowed.add("resolution")
-                    if args.resolution:
-                        allowed.add("restore_resolution")
-            if not windows:
-                allowed.add("auto_start")
-                if args.execute and args.auto_start and (args.detect_mumu or args.android_mumu_cli is not None):
-                    allowed.update(("detect_mumu", "emulator_timeout", "close_emulator"))
-                    if not args.detect_mumu:
-                        allowed.update(("android_mumu_cli", "android_mumu_index"))
-    if windows and args.execute and args.task in ("launch", "daily"):
-        allowed.add("windows_start")
-        if not steam and (args.windows_start or args.task == "launch"):
-            allowed.add("launcher_foreground")
-        if args.windows_start:
-            if not steam and args.task == "daily":
-                allowed.add("windows_login_platform")
-            if args.task == "daily" and args.windows_start != "running":
-                allowed.update(("windows_restart", "windows_close"))
-
-    if args.close_game and args.windows_close:
-        parser.error("请选择一种关闭游戏的方式")
-    if invalid := supplied - allowed:
-        parser.error("当前模式不接受 " + " ".join("--" + key.replace("_", "-") for key in sorted(invalid)))
-    args.emulator = None
-    if args.detect_mumu or args.android_mumu_cli is not None:
-        try:
-            args.emulator = AndroidEmulator.parse(
-                dict(cli="" if args.detect_mumu else args.android_mumu_cli,
-                     index=-1 if args.detect_mumu else args.android_mumu_index,
-                     auto_detect=args.detect_mumu, close=args.close_emulator,
-                     timeout_seconds=120 if args.emulator_timeout is None else args.emulator_timeout),
-                args.serial, auto_start=args.auto_start, close_game=args.close_game)
-        except ValueError as error:
-            parser.error(str(error))
-    if args.windows_start:
-        if args.task == "launch" and args.windows_start not in windows_launcher.TITLE_ROUTES:
-            parser.error("所选方式不支持只启动到标题页")
-        try:
-            windows_launcher.Startup(args.windows_start,
-                                     foreground=args.launcher_foreground).validate()
-        except ValueError as error:
-            parser.error(str(error))
-    if args.serial is not None and not args.serial.strip():
-        parser.error("--serial 不能为空")
-    if args.hwnd is not None and args.hwnd <= 0:
-        parser.error("--hwnd 必须是正整数")
-    if args.window_pid is not None and (args.hwnd is None or args.window_pid <= 0):
-        parser.error("--window-pid 需要正整数和对应的 --hwnd")
-    if args.start_step is None:
-        args.start_step = 1
-    if args.profile is None:
-        args.profile = "aggro_nightmare"
-    if args.battle_count is None:
-        args.battle_count = 1
-    return args
-
-
-def save_screenshot(controller, *, save: bool = True, windows: bool = False, steam: bool = False,
+def save_screenshot(controller, *, save: bool = True, platform: Platform = Platform.ANDROID,
                     for_input: bool = False) -> tuple[int, int]:
-    if windows:
+    if platform.pc:
         # Reuse the same nonblank probe frame selected by connect_windows.
         image = controller.cached_image
         if not valid_frame(image):
@@ -294,7 +89,7 @@ def save_screenshot(controller, *, save: bool = True, windows: bool = False, ste
     print(f"截图成功: {width} x {height}；设备原始分辨率: {controller.resolution}")
     if not save:
         return width, height
-    output_path = PROJECT_ROOT / "debug" / ("steam" if steam else "windows" if windows else "") / "smoke.png"
+    output_path = platform.folder(PROJECT_ROOT / "debug") / "smoke.png"
     output_path.parent.mkdir(parents=True, exist_ok=True)
     if image.ndim == 3 and image.shape[2] >= 3:
         Image.fromarray(image[:, :, :3][:, :, ::-1]).save(output_path)
@@ -314,7 +109,7 @@ def probe_windows_ocr(controller, window: GameWindow) -> tuple[int, str]:
     words = windows_ready.words_on_screen(tasker, image)
     if login_window(window):
         return 0, windows_ready.NETEASE_LOGIN
-    reader = Reader(find_resource_root(PROJECT_ROOT) / "layouts" / "daily.json", windows_hd=True, steam=window.steam)
+    reader = Reader(find_resource_root(PROJECT_ROOT) / "layouts" / "daily.json", platform=window.platform)
     scene = windows_ready.classify(words, image, reader)
     # Keep raw identifiers, account names and login text out of the event stream.
     return len(words), scene.name
@@ -439,7 +234,7 @@ def replay_daily(plan: Plan, path: Path, platform: Platform = Platform.ANDROID) 
     from daily.tasks import execute_daily
 
     platform = Platform(platform)
-    reader = Reader(find_resource_root(PROJECT_ROOT) / "layouts" / "daily.json", windows_hd=platform.pc, steam=platform == Platform.STEAM)
+    reader = Reader(find_resource_root(PROJECT_ROOT) / "layouts" / "daily.json", platform=platform)
     io = Replay.load(reader, path, steam_account=digest("replay/steam") if reader.steam else "")
     with tempfile.TemporaryDirectory() as directory, closing(
             Journal(platform.folder(Path(directory)), plan, "replay", platform=platform)) as journal:
@@ -459,10 +254,9 @@ def launch_windows_game(config: windows_launcher.Startup, stop_file: Path | None
     def stopped() -> bool:
         return stop_requested(stop_file)
 
-    windows_launcher.prepare_dpi()
-    platform = "steam" if config.route == "steam" else "windows"
-    Toolkit.init_option(str(PROJECT_ROOT / "debug" / platform))
-    folder = data_directory() / platform
+    platform = Platform.STEAM if config.route == "steam" else Platform.WINDOWS
+    prepare_platform(PROJECT_ROOT, platform, for_input=True)
+    folder = platform.folder(data_directory())
     try:
         with foreground_lock(), device_lock(folder, "win32:startup"):
             window, started = windows_launcher.acquire(PROJECT_ROOT, config, None, None, stopped)
@@ -524,7 +318,7 @@ def _run(args: argparse.Namespace) -> int:
             DeckTracker.from_validated_code(args.deck_code, cards)
 
     plan = batch_plan(PROJECT_ROOT, args.task, args.batch) if args.batch is not None else None
-    if args.task == "daily" and (args.platform == "android" or args.execute or args.plan_only):
+    if args.task == "daily" and (args.platform == Platform.ANDROID or args.execute or args.plan_only):
         from daily.tasks import HANDLERS
 
         catalog = Catalog(PROJECT_ROOT, set(HANDLERS))
@@ -555,10 +349,9 @@ def _run(args: argparse.Namespace) -> int:
         if args.plan_only:
             return replay_daily(plan, args.plan_only, args.platform)
 
-    windows = args.platform in ("windows", "steam")
-    if windows and args.execute and args.task != "tracker":
-        windows_launcher.prepare_dpi()
-    Toolkit.init_option(str(PROJECT_ROOT / "debug" / args.platform if windows else PROJECT_ROOT))
+    platform: Platform = args.platform
+    for_input = requests_input(args)
+    prepare_platform(PROJECT_ROOT, platform, for_input=for_input)
     if args.probe_launcher:
         target = windows_launcher.find_launcher()
         if target is None:
@@ -568,9 +361,9 @@ def _run(args: argparse.Namespace) -> int:
         emit_event("window_probe", f"启动器 · 已识别开始游戏按钮{hint}", scene="启动器")
         return 0
     if args.list_windows:
-        matches = game_windows(steam=args.platform == "steam")
+        matches = game_windows(steam=platform == Platform.STEAM)
         if not matches:
-            print("未发现国际服-Steam 游戏窗口。" if args.platform == "steam" else "未发现影之诗高清版游戏窗口。")
+            print("未发现国际服-Steam 游戏窗口。" if platform == Platform.STEAM else "未发现影之诗高清版游戏窗口。")
         for window in matches:
             emit_event("game_window", window.name, hwnd=window.hwnd, pid=window.pid)
         return 0
@@ -581,7 +374,7 @@ def _run(args: argparse.Namespace) -> int:
     def stopped() -> bool:
         return stop_event.is_set() or stop_requested(args.stop_file)
 
-    folder = data_directory() / args.platform if windows else data_directory()
+    folder = platform.folder(data_directory())
     if args.windows_start and plan:
         return run_windows_daily(args, plan, folder, stop_event, stopped)
     try:
@@ -589,22 +382,23 @@ def _run(args: argparse.Namespace) -> int:
             # A cold VM has no live ADB device yet. Lock its explicitly selected address first.
             device, address = None, args.serial
         else:
-            if args.platform == "steam":
+            if platform == Platform.STEAM:
                 device = choose_window(args.hwnd, args.window_pid, steam=True)
             else:
-                device = choose_window(args.hwnd, args.window_pid) if windows else choose_device(args.adb, args.serial, print)
+                device = choose_window(args.hwnd, args.window_pid) if platform.pc else choose_device(args.adb, args.serial, print)
             address = str(device.address)
     except RuntimeError as error:
         if not plan or not args.execute:
             raise
-        with closing(Journal(folder, plan, "win32:unavailable" if windows else args.serial or "unavailable")) as journal:
+        unavailable = "win32:unavailable" if platform.pc else args.serial or "unavailable"
+        with closing(Journal(folder, plan, unavailable, platform=platform)) as journal:
             run = RoutineRunner(plan, journal, stopped)
             run.state, run.reason = "blocked", str(error)
             return run.finish(False)
     if not args.execute:
         return run_device(args, device, solution_id, stop_event, None)
     try:
-        mouse = foreground_lock() if windows and args.task != "tracker" else nullcontext()
+        mouse = foreground_lock() if platform.pc and for_input else nullcontext()
         with mouse, device_lock(folder, address) as lease:
             if plan is None:
                 try:
@@ -613,7 +407,7 @@ def _run(args: argparse.Namespace) -> int:
                     # Restoring the window can be cancelled before the monitor starts.
                     emit_event("run", "任务已由用户停止", state="stopped")
                     return 130
-            with closing(Journal(folder, plan, address)) as journal:
+            with closing(Journal(folder, plan, address, platform=platform)) as journal:
                 journal.recover_interrupted()
                 run = RoutineRunner(plan, journal, stopped)
                 try:
@@ -632,7 +426,7 @@ def _run(args: argparse.Namespace) -> int:
     except Blocked as error:
         if plan is None:
             raise
-        with closing(Journal(folder, plan, address)) as journal:
+        with closing(Journal(folder, plan, address, platform=platform)) as journal:
             run = RoutineRunner(plan, journal, stopped)
             run.state, run.reason = "blocked", str(error)
             return run.finish(False)
@@ -643,7 +437,7 @@ def run_windows_daily(args: argparse.Namespace, plan: Plan, folder: Path, stop_e
     """Hold the startup lock through launch, any one restart, and task handoff."""
     config = windows_launcher.Startup(args.windows_start,
                                       foreground=args.launcher_foreground)
-    with closing(Journal(folder, plan, "win32:startup")) as journal:
+    with closing(Journal(folder, plan, "win32:startup", platform=Platform(args.platform))) as journal:
         run = RoutineRunner(plan, journal, stopped)
 
         def status(message: str) -> None:
@@ -677,9 +471,7 @@ def run_windows_daily(args: argparse.Namespace, plan: Plan, folder: Path, stop_e
                                 raise Blocked("游戏截图与已确认的窗口尺寸不一致，未操作游戏。")
                             run.event("window_state", f"已连接 {window.name}", state="connected",
                                       hwnd=window.hwnd, pid=window.pid)
-                            mouse = GameMouse(window, controller, lambda owner=lease: owner.revoked or stopped())
-                            mouse.steam_account = lease.steam_account
-                            lease.pointer_guard = mouse.check
+                            mouse = windows_ready.bind_mouse(window, controller, lease, stopped)
                             restarting = windows_ready.prepare_game(
                                 PROJECT_ROOT, window, controller, stopped, status, args.windows_restart and attempt == 0,
                                 on_login=(lambda: login.enter(window)) if login else None, mouse=mouse,
@@ -712,11 +504,11 @@ def run_scheduled(args: argparse.Namespace, schedule: Schedule, plan: Plan) -> i
     def stopped() -> bool:
         return stop_event.is_set() or stop_requested(args.stop_file)
 
-    with closing(Journal(folder, plan, schedule.serial, schedule.trigger())) as journal:
+    with closing(Journal(folder, plan, schedule.serial, schedule.trigger(), platform=Platform.ANDROID)) as journal:
         run = RoutineRunner(plan, journal, stopped)
 
         def attempt(lease: DeviceLease) -> int:
-            Toolkit.init_option(str(PROJECT_ROOT))
+            prepare_platform(PROJECT_ROOT, Platform.ANDROID, for_input=True)
             if isinstance(args.emulator, AndroidEmulator):
                 return run_mumu_daily(args, args.emulator, Path(schedule.adb) if schedule.adb else None,
                                       schedule.serial, stop_event, run, lease, schedule)
@@ -783,7 +575,7 @@ def run_daily_device(args: argparse.Namespace, device, solution_id: str | None, 
         return run_device(args, device, solution_id, stop_event, run, lease=lease)
     if not lease.matches(str(device.address)):
         raise Blocked("当前任务未持有目标设备锁")
-    windows = args.platform in ("windows", "steam")
+    windows = run.journal.platform.pc
     if not windows and run.plan.auto_start:
         run.event("window_state", "正在确认安卓游戏前台和登录状态")
         try:
@@ -807,12 +599,12 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
     if args.execute and (lease is None or not lease.matches(str(device.address))):
         raise Blocked("当前任务未持有目标设备锁")
     print(f"连接设备: {device.name} ({device.address})")
-    windows = args.platform in ("windows", "steam")
-    window = device if windows else None
-    if windows and (not isinstance(window, GameWindow) or window.steam != (args.platform == "steam")):
+    platform = Platform(args.platform)
+    window = device if platform.pc else None
+    if platform.pc and (not isinstance(window, GameWindow) or window.platform != platform):
         raise RuntimeError("游戏窗口与所选客户端不符，请重新连接。")
+    for_input = requests_input(args)
     if window is not None:
-        for_input = args.execute and args.task != "tracker"
         windows_hdr.require_sdr(window, report=prepared is None)
         if args.execute and window.steam and args.task == "daily" and lease is not None:
             if lease.steam_account is None:
@@ -834,7 +626,7 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
         controller = prepared if prepared is not None else connect_windows(
             window, mouse=Input.Seize if for_input else Input.PostMessage)
         check_window(window)
-        screenshot_size = save_screenshot(controller, save=run is None, windows=True, steam=window.steam)
+        screenshot_size = save_screenshot(controller, save=run is None, platform=platform)
     elif run and args.task == "daily":
         try:
             controller = connect_daily_controller(device, run.stopped)
@@ -843,7 +635,7 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
             raise Transient("模拟器连接或截图失败") from error
     else:
         controller = connect_daily_controller(device) if args.task == "daily" else connect_controller(device)
-        screenshot_size = save_screenshot(controller, save=run is None, for_input=args.execute and args.task != "tracker")
+        screenshot_size = save_screenshot(controller, save=run is None, for_input=for_input)
 
     if not args.execute:
         if window is not None:
@@ -870,14 +662,11 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
             f"{screenshot_size[0]}x{screenshot_size[1]}，必须将模拟器设为 1280x720 后再执行"
         )
 
-    if window is not None and args.task != "tracker" and not input_allowed(window):
+    if window is not None and for_input and not input_allowed(window):
         raise RuntimeError("无法确认游戏窗口输入权限，请检查 Runner 和游戏进程的权限级别。")
-    if window is not None and args.task != "tracker" and prepared is None:
+    if window is not None and for_input and prepared is None:
         assert lease is not None
-        mouse = GameMouse(window, controller, stopped)
-        mouse.steam_account = lease.steam_account
-        mouse.focus()
-        lease.pointer_guard = mouse.check
+        windows_ready.bind_mouse(window, controller, lease, stopped).focus()
     if window is not None and run and args.task == "daily" and prepared is None:
         run.event("window_state", f"已连接 {window.name}", state="connected", hwnd=window.hwnd, pid=window.pid)
     if window is None and run and args.task == "daily":
@@ -887,40 +676,7 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
     tasker = create_tasker(PROJECT_ROOT, controller, extra_actions=instances(run, lease=lease))
     tasker.add_sink(JsonTaskEventSink())
     tasker.add_context_sink(JsonContextEventSink())
-    if run:
-        entry = "执行计划"
-        display_target = run.plan.id
-        override = {entry: {"custom_action_param": {"tasks": list(run.plan.tasks)}}}
-    elif args.task == "tracker":
-        entry = "运行记牌器"
-        display_target = "独立只读记牌"
-        override = {entry: {"custom_action_param": {"deck_code": args.deck_code}}}
-    elif args.task == "dungeon":
-        entry = "执行地城试炼"
-        display_target = f"{args.profile} / {args.battle_count} 场胜利"
-        override = {
-            entry: {
-                "custom_action_param": {
-                    "profile": args.profile,
-                    "battle_count": args.battle_count,
-                    "deck_code": args.deck_code,
-                }
-            }
-        }
-    else:
-        entry = "执行解法"
-        display_target = str(solution_id)
-        override = {
-            entry: {
-                "custom_action_param": {
-                    "solution": solution_id,
-                    "category": args.task,
-                    "skip_completed": args.skip_completed,
-                    "reset_before_execute": args.reset_before_execute,
-                    "start_step": args.start_step,
-                }
-            }
-        }
+    entry, display_target, override = task_entry(args, solution_id, run.plan if run else None)
     done_event = threading.Event()
     submission_lock = threading.Lock()
     assert lease is not None
@@ -928,12 +684,12 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
     monitor = start_stop_monitor(tasker, args.stop_file, done_event, stop_event, submission_lock, lease)
     try:
         input_size = None
-        if window is not None and args.task != "tracker":
+        if window is not None and for_input:
             if lease.pointer_guard:
                 lease.pointer_guard()
             input_size = verify_input_area(window, controller, stop_event.is_set)
             print("PC 鼠标模式 · 悬停显示卡牌信息，拖动选择。请保持游戏内对应设置。", flush=True)
-        elif args.task != "tracker":
+        elif for_input:
             print("安卓触屏模式 · 点按显示卡牌信息，滑动出牌。", flush=True)
         print(f"即将执行: {args.task} / {display_target}")
         emit_event("run", f"即将执行：{args.task} / {display_target}", state="starting")

@@ -97,9 +97,8 @@ public sealed partial class MainWindowViewModel
 
     public async Task StopAndWaitAsync()
     {
-        CancelDiscovery();
+        await RequestStopAsync();
         if (!IsBusy) return;
-        await _automation.StopAsync();
         // Wait for the UI continuation to commit the terminal state and history.
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         while (IsBusy) await Task.Delay(40, timeout.Token);

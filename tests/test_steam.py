@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import run_android as runner  # noqa: E402
 from daily.observation import Reader, Word  # noqa: E402
 from daily.session import ACCOUNT_LINK, BLOCKED, LOGIN, TITLE, Scene, boot_scene  # noqa: E402
-from routine import digest  # noqa: E402
+from routine import Platform, digest  # noqa: E402
 from routine.config import Plan  # noqa: E402
 from routine.device import Blocked, DeviceLease  # noqa: E402
 from routine.journal import Journal  # noqa: E402
@@ -104,7 +104,7 @@ class SteamTests(unittest.TestCase):
         self.assertEqual(boot_scene(ambiguous, steam=True), Scene(LOGIN))
 
     def test_reader_exposes_only_the_safe_defer_action_for_complete_link_prompt(self):
-        reader = Reader(ROOT / "assets/resource/layouts/daily.json", windows_hd=True, steam=True)
+        reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=Platform.STEAM)
         screen = reader.read(LINK_WORDS, 1, 0, False)
         self.assertEqual((screen.page, screen.status, screen.button),
                          ("account_link", "defer", (509, 556)))
@@ -157,7 +157,7 @@ class SteamTests(unittest.TestCase):
         backend = Mock()
         backend.capture_frame.return_value = np.zeros((720, 1280, 3), dtype=np.uint8)
         backend.recognize.return_value = None
-        reader = Reader(ROOT / "assets/resource/layouts/daily.json", windows_hd=True, steam=True)
+        reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=Platform.STEAM)
         with patch.object(LiveScreen, "_windows_account") as badge:
             self.assertRaises(Blocked, LiveScreen(backend, reader).read)
             screen = LiveScreen(backend, reader, steam_account=lambda: "active").read()

@@ -28,7 +28,9 @@ public sealed partial class DailyViewModel : ViewModelBase
     private int _runMinutes = 10;
     private string[] _order = [];
     private readonly Dictionary<string, DailyOption> _options = [];
-    public bool Android { get; }
+    public RunnerPlatform Platform { get; }
+    public bool Android => Platform == RunnerPlatform.Android;
+    public bool Steam => Platform == RunnerPlatform.Steam;
     private DailyProgress _progress = new();
     public ObservableCollection<DailyItem> Items { get; } = [];
     public DailyRefresh[] RefreshStrategies { get; } = [];
@@ -75,14 +77,16 @@ public sealed partial class DailyViewModel : ViewModelBase
     }
 
     public DailyViewModel(string root, Func<DailyQueue, Task> start, RelayCommand stop,
-        string? folder = null, bool windowsHd = false, Func<ScheduleTarget>? target = null,
+        string? folder = null, RunnerPlatform platform = RunnerPlatform.Android, Func<ScheduleTarget>? target = null,
         WindowsStartupViewModel? startup = null, Action<int>? switchPlatform = null, Action? saveStartup = null)
     {
         _start = start;
-        Android = !windowsHd;
+        Platform = platform;
+        var windowsHd = !Android;
         _resolution = windowsHd ? DailyQueue.HdDefault : Resolutions[0];
         _specifyResolution = windowsHd;
-        Startup = startup ?? new WindowsStartupViewModel(new FrontendSettings());
+        Startup = startup ?? new WindowsStartupViewModel(new FrontendSettings(), steam: Steam);
+        if (Startup.Steam != Steam) throw new ArgumentException("启动设置与当前客户端不匹配。");
         _closeGame = OnlyNew;
         _switchPlatform = switchPlatform;
         _saveStartup = saveStartup;
@@ -90,7 +94,7 @@ public sealed partial class DailyViewModel : ViewModelBase
         ConfigureClose = new RelayCommand(() => Configure(null, close: !CloseExpanded));
         SaveStartup = new RelayCommand(SaveLaunchSettings);
         var baseFolder = folder ?? Path.GetDirectoryName(SettingsStore.SettingsPath)!;
-        _folder = windowsHd ? Path.Combine(baseFolder, Steam ? "steam" : "windows") : baseFolder;
+        _folder = Android ? baseFolder : Path.Combine(baseFolder, Platform.CliValue());
         Stop = stop;
         Start = new AsyncCommand(() => Begin(Snapshot()));
         try
@@ -312,7 +316,8 @@ public sealed partial class DailyViewModel : ViewModelBase
 
     public bool Apply(DailyEvent update)
     {
-        var accepted = ValidDetails(update) && _progress.Accept(update);
+        var accepted = (update.Platform is null || update.Platform == Platform.CliValue())
+            && ValidDetails(update) && _progress.Accept(update);
         lock (_logGate) _capture?.AddEvent(update, accepted);
         if (accepted && update.Event == "game_closed") GameClosed = true;
         if (accepted) Show(update);

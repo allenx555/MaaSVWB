@@ -10,6 +10,7 @@ from maa.custom_action import CustomAction
 from actions.device_action import DeviceAction
 from daily.observation import Reader
 from daily.tasks import HANDLERS, execute_daily
+from routine import Platform
 from routine.batch import execute_batch
 from routine.config import Catalog, data_directory
 from routine.device import DeviceLease, NotSubmitted
@@ -29,8 +30,7 @@ def run_callback(root: Path, context: Context, argv: CustomAction.RunArg, run: R
     if run.plan.category != "daily":
         return execute_batch(context, run, stopped)
     layouts = find_resource_root(root) / "layouts"
-    reader = Reader(layouts / "daily.json", windows_hd=bool(lease and lease.device.startswith("win32:")),
-                    steam=run.journal.region == "global")
+    reader = Reader(layouts / "daily.json", platform=run.journal.platform)
 
     def before_input() -> None:
         # The host may have stopped even if Maa did not accept post_stop.
@@ -60,7 +60,7 @@ class ExecuteRoutine(DeviceAction):
             plan = catalog.queue(request)
             folder = data_directory()
             with self.device(context) as device:
-                journal = Journal(folder, plan, device)
+                journal = Journal(folder, plan, device, platform=Platform.ANDROID)
                 try:
                     journal.recover_interrupted()
                     run = RoutineRunner(plan, journal, lambda: context.tasker.stopping)

@@ -11,6 +11,15 @@ from maa.resource import Resource
 from maa.tasker import Tasker
 from maa.toolkit import Toolkit
 
+from routine import Platform
+
+
+def prepare_platform(root: Path, platform: Platform, *, for_input: bool) -> None:
+    if platform.pc and for_input:
+        from runtime.windows_launcher import prepare_dpi
+        prepare_dpi()
+    Toolkit.init_option(str(platform.folder(root / "debug") if platform.pc else root))
+
 
 def matches_input_area(frame: np.ndarray, size: tuple[int, int]) -> bool:
     """Reject a mismatched raw aspect ratio or clear opposing black bars. Never rescale input."""

@@ -14,6 +14,8 @@ from maa.controller import Win32Controller
 from maa.define import MaaWin32InputMethodEnum as Input, MaaWin32ScreencapMethodEnum as Capture
 from maa.toolkit import Toolkit
 
+from routine import Platform
+
 
 GAME_TITLE = "MuMu模拟器x影之诗高清版"
 STEAM_TITLE = "ShadowverseWB"
@@ -26,6 +28,10 @@ class GameWindow:
     hwnd: int
     pid: int
     steam: bool = False
+
+    @property
+    def platform(self) -> Platform:
+        return Platform.STEAM if self.steam else Platform.WINDOWS
 
     @property
     def address(self) -> str:

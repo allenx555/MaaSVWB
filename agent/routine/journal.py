@@ -384,7 +384,7 @@ class Journal:
         if export:
             results = self.folder / "results"
             results.mkdir(parents=True, exist_ok=True)
-            document = dict(schema_version=1, run_id=self.run_id, started=self.started,
+            document = dict(schema_version=1, run_id=self.run_id, started=self.started, platform=self.platform,
                             finished=datetime.now(timezone.utc).isoformat(), plan=asdict(self.plan),
                             schedule_id=self.trigger.schedule_id if self.trigger else None,
                             scheduled_for=self.trigger.scheduled_for if self.trigger else None, **result)

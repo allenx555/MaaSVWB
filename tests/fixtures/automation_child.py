@@ -60,6 +60,13 @@ def main() -> int:
         cwd_matches_project_root=project_root is not None and root.samefile(project_root),
     )
     (root / "arguments.json").write_text(json.dumps(data, default=str), encoding="utf-8")
+    if mode == "platform":
+        import run_android
+        from daily.tasks import HANDLERS
+        from routine.config import Catalog
+        run_android.PROJECT_ROOT = source
+        plan = Catalog(source, set(HANDLERS)).queue({"tasks": args.daily_tasks.split(",")}, platform=args.platform)
+        return run_android.replay_daily(plan, source / "tests/fixtures/daily_scan.json", args.platform)
     if mode == "history":
         from contextlib import closing
         from routine.batch import batch_plan

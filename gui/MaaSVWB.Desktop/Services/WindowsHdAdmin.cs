@@ -91,9 +91,10 @@ public static class WindowsHdAdmin
         return (root, runner);
     }
 
-    public static StreamWriter CreateLaunchLog(string root, bool steam = false)
+    public static StreamWriter CreateLaunchLog(string root, RunnerPlatform platform)
     {
-        var folder = Directory.CreateDirectory(Path.Combine(root, "debug", steam ? "steam" : "windows"));
+        if (platform == RunnerPlatform.Android) throw new ArgumentException("只支持 Windows 客户端。");
+        var folder = Directory.CreateDirectory(DiagnosticPaths.For(root, platform).Platform);
         var path = Path.Combine(folder.FullName, $"startup-{DateTime.Now:yyyyMMdd-HHmmssfff}-{Environment.ProcessId}.log");
         return new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
             { AutoFlush = true };

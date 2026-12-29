@@ -20,7 +20,7 @@ from daily.observation import Reader
 from daily.planner import candidates, choose_refresh, forced_random
 from daily.tasks import DailyTasks, HANDLERS, execute_daily
 from routine.config import Catalog
-from routine import digest
+from routine import Platform, digest
 from routine.device import Blocked, Transient, device_lock
 from routine.journal import Journal
 from routine.runner import RoutineRunner
@@ -170,7 +170,7 @@ class DailyReplayCase(unittest.TestCase):
 
 class DailyTests(DailyReplayCase):
     def test_hd_account_requires_a_labelled_same_frame_badge(self):
-        reader = Reader(ROOT / "assets/resource/layouts/daily.json", windows_hd=True)
+        reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=Platform.WINDOWS)
         image = np.full((720, 1280, 3), 255, dtype=np.uint8)
         labels = [word(640, 680, "主界面"), word(887, 680, "商店"), word(134, 72, "收藏等级"),
                   word(170, 216, "对战通行证 第2赛季"), word(1236, 4, "000000000001")]
@@ -1074,7 +1074,7 @@ class DailyTests(DailyReplayCase):
             self.assertNotIn("challenge_stage", io.actions)
 
     def test_hd_cleared_stage_at_left_never_clicks_the_center_stage_two(self):
-        reader = Reader(ROOT / "assets/resource/layouts/daily.json", windows_hd=True)
+        reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=Platform.WINDOWS)
         anchors = [word(149, 50, "地城试炼"), word(269, 678, "单人模式"), word(418, 209, "第1层")]
         row = [word(45, 292, "完成"), word(45, 435, "关卡1", .971),
                word(480, 434, "关卡2"), word(956, 434, "关卡3")]
@@ -1096,7 +1096,7 @@ class DailyTests(DailyReplayCase):
         self.assertIsNone(observe(row, layout=self.reader).button)
 
     def test_hd_solo_verifies_badge_before_rereading_computer_label(self):
-        reader = Reader(ROOT / "assets/resource/layouts/daily.json", windows_hd=True)
+        reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=Platform.WINDOWS)
         backend = MagicMock()
         backend.capture_frame.return_value = np.full((720, 1280, 3), 255, dtype=np.uint8)
         backend.recognize.side_effect = [

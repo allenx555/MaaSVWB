@@ -52,7 +52,7 @@ def main() -> int:
     print(f"已找到 {window.name}{hd.input_restriction(window)}")
     windows_hdr.require_sdr(window, report=True)
     controller = windows_ready.connect_for_start(window, stopped)
-    runner.save_screenshot(controller, save=False, windows=True)
+    runner.save_screenshot(controller, save=False, platform=window.platform)
     count, scene = runner.probe_windows_ocr(controller, window)
     detail = "" if scene == windows_ready.NETEASE_LOGIN else f" · OCR 识别到 {count} 处文字"
     print(f"{scene}{detail}，未向游戏发送输入。")

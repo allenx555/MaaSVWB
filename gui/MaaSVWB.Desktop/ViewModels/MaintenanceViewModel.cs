@@ -220,7 +220,7 @@ public sealed class MaintenanceViewModel : ViewModelBase, IDisposable
             var runtime = Runtime;
             _checkedRuntime = runtime;
             var expected = Path.TrimEndingDirectorySeparator(Path.GetFullPath(runtime.Root));
-            var exit = await _runner.RunAsync(runtime, new RunnerTarget(WindowsHd: _elevated),
+            var exit = await _runner.RunAsync(runtime, new RunnerTarget(Platform: _elevated ? RunnerPlatform.Windows : RunnerPlatform.Android),
                 new AutomationRequest.SelfCheck(path => passed = expected.Equals(
                     Path.TrimEndingDirectorySeparator(path), StringComparison.OrdinalIgnoreCase)),
                 line => { if (!string.IsNullOrWhiteSpace(line)) last = line[..Math.Min(500, line.Length)]; },
@@ -250,8 +250,8 @@ public sealed class MaintenanceViewModel : ViewModelBase, IDisposable
             try { if (_checkedRuntime is { } previous && previous != Runtime) check = RuntimeCheck.NotRun; }
             catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException)
             { check = RuntimeCheck.NotRun; }
-            var text = DiagnosticReport.Format(now, CurrentVersion, _activity.Daily.Android, category, state,
-                check, check == RuntimeCheck.NotRun ? null : _checkedAt, _activity.Daily.Steam,
+            var text = DiagnosticReport.Format(now, CurrentVersion, _activity.Daily.Platform, category, state,
+                check, check == RuntimeCheck.NotRun ? null : _checkedAt,
                 _activity.BrowsingHistory ? HdrCheck.Unknown : _activity.LastHdr);
             var stream = await open($"MaaSVWB-diagnostic-{now:yyyyMMdd-HHmmss}.txt");
             if (stream is null) { Diagnostics = "已取消导出。"; return; }
