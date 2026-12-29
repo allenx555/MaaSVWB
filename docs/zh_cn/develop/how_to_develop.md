@@ -102,4 +102,6 @@ powershell -ExecutionPolicy Bypass -File .\tools\setup_gui.ps1
 
 完成后运行 `.\.venv\Scripts\python.exe tools/validate_versions.py`，并按
 [本地验证范围](./testing.md#本地运行)检查受影响的功能。Schema 同步工作流会从 MaaFramework 获取固定版本的
-Schema；不要手工修改 `deps/tools/*.schema.json`。
+Schema。仅在内容变化时向 `main` 提交 PR，同一版本有进行中的同步 PR 时会跳过。
+在 PR 页面批准工作流运行，确认校验通过并审阅差异后再压缩合并。不要手工修改
+`deps/tools/*.schema.json`。

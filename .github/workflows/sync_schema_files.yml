@@ -6,136 +6,76 @@ env:
 
 on:
   schedule:
-    - cron: "10 0 * * *" # UTC 00:10 每天运行
-
+    - cron: "10 0 * * *"
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
+
+concurrency:
+  group: sync-maaframework-schemas
+  cancel-in-progress: false
 
 jobs:
-  check-repository:
-    runs-on: ubuntu-latest
-    outputs:
-      should_run: ${{ steps.check.outputs.should_run }}
-    steps:
-      - id: check
-        run: |
-          if [[ "${{ github.repository }}" == "allenx555/MaaSVWB" ]]; then
-            echo "Repository is allenx555/MaaSVWB, proceeding with sync"
-            echo "should_run=true" >> $GITHUB_OUTPUT
-          else
-            echo "Repository is not allenx555/MaaSVWB, skipping sync"
-            echo "should_run=false" >> $GITHUB_OUTPUT
-          fi
-
   sync-schema-files:
-    needs: check-repository
-    if: needs.check-repository.outputs.should_run == 'true'
+    if: github.repository == 'allenx555/MaaSVWB' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
-      - name: Check Out Repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
 
-      - name: Download JSON schema files from MaaFramework
+      - name: Download and validate the pinned schemas
+        id: schemas
+        shell: bash
         run: |
-          echo "Current Date and Time (UTC): $(date -u '+%Y-%m-%d %H:%M:%S')"
-
-          # 确保目标目录存在
-          mkdir -p deps/tools
-
-          # 下载四个JSON schema文件
-          base="https://raw.githubusercontent.com/MaaXYZ/MaaFramework/${MAAFW_VERSION}/tools"
-          curl -fsSL -o deps/tools/interface.schema.json "$base/interface.schema.json"
-          curl -fsSL -o deps/tools/interface_config.schema.json "$base/interface_config.schema.json"
-          curl -fsSL -o deps/tools/interface_import.schema.json "$base/interface_import.schema.json"
-          curl -fsSL -o deps/tools/pipeline.schema.json "$base/pipeline.schema.json"
-
-          # 检查文件是否成功下载
-          echo "Checking downloaded files:"
-          ls -la deps/tools/*.schema.json
-
-      - name: Check for changes with git status
-        id: check_status
-        run: |
-          # 确保git能看到未跟踪的文件
-          git add -N deps/tools/
-
-          # 检查是否有任何更改（修改、新增、删除）
-          if [[ -n "$(git status --porcelain deps/tools/*.schema.json)" ]]; then
-            echo "Changes detected in JSON schema files"
-            git status --porcelain deps/tools/*.schema.json
-            echo "changes_detected=true" >> $GITHUB_OUTPUT
-
-            # 检查哪些文件发生了变化
-            if [[ -n "$(git status --porcelain deps/tools/interface.schema.json)" ]]; then
-              echo "interface_changed=true" >> $GITHUB_OUTPUT
-            else
-              echo "interface_changed=false" >> $GITHUB_OUTPUT
-            fi
-            if [[ -n "$(git status --porcelain deps/tools/interface_config.schema.json)" ]]; then
-              echo "interface_config_changed=true" >> $GITHUB_OUTPUT
-            else
-              echo "interface_config_changed=false" >> $GITHUB_OUTPUT
-            fi
-            if [[ -n "$(git status --porcelain deps/tools/interface_import.schema.json)" ]]; then
-              echo "interface_import_changed=true" >> $GITHUB_OUTPUT
-            else
-              echo "interface_import_changed=false" >> $GITHUB_OUTPUT
-            fi
-            if [[ -n "$(git status --porcelain deps/tools/pipeline.schema.json)" ]]; then
-              echo "pipeline_changed=true" >> $GITHUB_OUTPUT
-            else
-              echo "pipeline_changed=false" >> $GITHUB_OUTPUT
-            fi
+          set -euo pipefail
+          base="https://raw.githubusercontent.com/MaaXYZ/MaaFramework/$MAAFW_VERSION/tools"
+          for name in interface interface_config interface_import pipeline; do
+            file="$name.schema.json"
+            curl -fsSL --retry 3 --max-time 60 -o "$RUNNER_TEMP/$file" "$base/$file"
+            jq -e 'type == "object" and length > 0' "$RUNNER_TEMP/$file" >/dev/null
+            cp "$RUNNER_TEMP/$file" "deps/tools/$file"
+            git add -- "deps/tools/$file"
+          done
+          if git diff --cached --quiet; then
+            echo "Schemas already match $MAAFW_VERSION."
           else
-            echo "No changes detected in JSON schema files"
-            echo "changes_detected=false" >> $GITHUB_OUTPUT
-            echo "interface_changed=false" >> $GITHUB_OUTPUT
-            echo "interface_config_changed=false" >> $GITHUB_OUTPUT
-            echo "interface_import_changed=false" >> $GITHUB_OUTPUT
-            echo "pipeline_changed=false" >> $GITHUB_OUTPUT
+            git diff --cached --stat
+            echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Commit and Push Changes
-        id: commit_changes
-        if: steps.check_status.outputs.changes_detected == 'true'
+      - name: Propose the update for maintainer review
+        if: steps.schemas.outputs.changed == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+          branch="chore/sync-schemas-$MAAFW_VERSION"
+          query="repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&head=$GITHUB_REPOSITORY_OWNER:$branch"
+          open=$(gh api "$query" --jq 'length')
+          if [[ "$open" != 0 ]]; then
+            echo "An update PR is already open for $MAAFW_VERSION."
+            exit 0
+          fi
+          title="chore(deps): update MaaFramework schemas to $MAAFW_VERSION"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          git add deps/tools/*.schema.json
-
-          if git diff-index --quiet HEAD --; then
-            echo "No changes to commit"
+          git commit -m "$title" -m "[skip changelog]"
+          # A previous run may have pushed this branch before PR creation failed.
+          # Never overwrite another update or propose a branch with unexpected content.
+          ref="refs/heads/$branch"
+          remote=$(git ls-remote --heads origin "$ref")
+          if [[ -n "$remote" ]]; then
+            git fetch --no-tags --depth=1 origin "$ref"
+            git diff --quiet HEAD FETCH_HEAD || { echo "Existing sync branch differs. Inspect it before retrying." >&2; exit 1; }
           else
-            # 创建定制的提交消息
-            changed_files=""
-            if [[ "${{ steps.check_status.outputs.interface_changed }}" == "true" ]]; then
-              changed_files+="interface "
-            fi
-            if [[ "${{ steps.check_status.outputs.interface_config_changed }}" == "true" ]]; then
-              changed_files+="interface_config "
-            fi
-            if [[ "${{ steps.check_status.outputs.interface_import_changed }}" == "true" ]]; then
-              changed_files+="interface_import "
-            fi
-            if [[ "${{ steps.check_status.outputs.pipeline_changed }}" == "true" ]]; then
-              changed_files+="pipeline "
-            fi
-
-            # 去除末尾空格
-            changed_files=$(echo "$changed_files" | xargs)
-
-            git commit -m "chore: update $changed_files schema files from MaaFramework" -m "Triggered by ${{github.sha}}" -m "[skip changelog]"
-            git pull origin $(git rev-parse --abbrev-ref HEAD) --unshallow --rebase
-            git push
-            echo "have_commits=True" >> $GITHUB_OUTPUT
-
-            echo "JSON schema files successfully synchronized"
+            git push origin "HEAD:$ref"
           fi
+          gh pr create --base main --head "$branch" --title "$title" --body "Sync the four pinned schemas from MaaFramework $MAAFW_VERSION. All downloads parsed as JSON objects. Please approve the CI runs and review the schema changes before merging.
 
-      - name: No changes detected
-        if: steps.check_status.outputs.changes_detected != 'true'
-        run: echo "No changes detected in JSON schema files"
+          [skip changelog]"
