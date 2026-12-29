@@ -14,7 +14,7 @@
 
 ## Commit 规范
 
-提交标题和合并压缩（squash）后的标题使用 `type: summary`。沿用仓库的英文标题习惯，
+PR 标题、提交标题和压缩合并（Squash）后的标题使用 `type: summary`。沿用仓库的英文标题习惯，
 采用 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/v1.0.0/)
 的结构，文档类统一用单数 `doc:`。
 
@@ -60,6 +60,18 @@ BREAKING CHANGE: Add a target to every select_target step before loading old sol
 文档提交统一写 `doc:`。发布脚本兼容历史写法。
 仅对无需进入发布说明的自动同步等维护提交，在正文单独一行写 `[skip changelog]`。
 
+## 合并与检查
+
+外部贡献从 Fork 向 `main` 提交 PR。一个 PR 只保留一个主题，合并时使用 PR 标题进行
+Squash。可以在同一分支追加修复提交，自动标题检查只检查 PR 标题，不要求重写中间提交。
+
+- **PR Title** 校验上表的类型、可选小写作用域、可选 `!`、冒号空格和英文摘要格式。
+  请用小写英文动词开头并写清改动对象，末尾不加句号。修改标题后会重新检查。
+- **CI Required** 汇总文件检查及本次改动需要的 Windows 测试。失败、取消或意外跳过时
+  请查看对应任务。首次外部贡献可能需要维护者批准运行 Actions。
+- 合并前请解决讨论并取得代码所有者批准。追加代码后需要重新审阅。
+  维护者可直接推送常规改动到 `main`。不要强制推送、删除受保护分支或移动已有版本标签。
+
 ## PR 描述
 
 至少包含：
@@ -75,8 +87,10 @@ BREAKING CHANGE: Add a target to every select_target step before loading old sol
 - [ ] 修改 Pipeline 或接口配置时，`npx @nekosu/maa-tools check` 通过；
 - [ ] 修改 GUI 时，Avalonia 构建通过；
 - [ ] 修改目录或解法后，`assets/interface.json` 已重新生成；
-- [ ] 修改真实操作流程后，已在授权模拟器上验证；
+- [ ] 修改真实操作流程后，已说明授权设备、客户端和实测结果，或在草稿中标明待验项；
 - [ ] 没有混入 `debug/`、`install/`、模型或本机配置。
+
+截图和诊断材料请按[贡献指南](../../../CONTRIBUTING.md)脱敏。
 
 坐标和 ROI 统一以横屏 1280×720 为基准。关卡解法优先使用 `play_card`、`attack`、
 `select_target` 等语义动作；原始坐标应保留在布局或必要的底层后备步骤中。

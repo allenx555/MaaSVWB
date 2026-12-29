@@ -1,21 +1,32 @@
-# Pull Request
+<!-- 请读 https://github.com/allenx555/MaaSVWB/blob/main/docs/zh_cn/develop/pull_request_guidelines.md -->
+<!-- 英文标题示例：fix: stop tracking when the game closes -->
 
-提交前请阅读 [PR 规范](../docs/zh_cn/develop/pull_request_guidelines.md)。
+## 关联 Issue 和改动原因
 
-## 关联 Issue
-
-<!-- Closes #123 / Fixes #123 / Related #123；没有 Issue 时请说明需求来源。 -->
+<!-- Closes #123，或说明需求来源和原有问题。 -->
 
 ## 变更摘要
 
-<!-- 用 2～5 条 bullet 说明改了什么。 -->
+<!-- 简述行为变化和可能的影响。涉及关卡时注明名称或 ID。 -->
 
-## 验证
+## 影响范围
 
-<!-- 请写清楚执行了什么验证、结果如何。不要只写“已测试”。 -->
+- [ ] 国服安卓
+- [ ] 国服高清客户端
+- [ ] 国际服 Steam
+- [ ] 桌面 GUI
+- [ ] 文档、CI 或开发工具
 
-- [ ] 我已阅读并遵守 [PR 规范](../docs/zh_cn/develop/pull_request_guidelines.md)
+## 验证结果
 
-## 截图 / 日志 / 说明
+<!-- 写出实际执行的命令、环境、结果和未覆盖的情况。界面或识别改动请补充复现步骤或已脱敏的证据。 -->
 
-<!-- 涉及界面、资源识别、工作流失败或 Bug 修复时，请提供截图、日志、Actions 链接或复现步骤。 -->
+- [ ] 已在授权设备上验证，已说明客户端和结果
+- [ ] 尚待实机验证，已说明原因和待验证项
+- [ ] 不涉及实机行为
+
+## 提交者确认
+
+- [ ] 我理解并能解释本次改动，包括 AI 辅助生成的部分
+- [ ] 没有包含个人信息、本机配置、原始日志或无关文件
+- [ ] 已如实说明测试结果和未验证的范围

@@ -43,6 +43,19 @@ npx @nekosu/maa-tools check
 程序，任何失败都返回非零退出码。测试子进程使用真实 `run_android.parse_args` 与
 `runtime.events`，不连接设备，也不加载用户设置。
 
+## 拉取请求检查
+
+每个 PR 都检查标题、变更文件的空白问题及已修改 Markdown 中的相对文件链接。链接检查
+不请求外站，不校验标题锚点。仅修改说明和表单时跳过 Windows 测试。仅修改 GUI 时运行
+桌面构建与集成测试。仅修改识别资源或上游 Schema 时运行资源与 Python 检查。
+跨模块变更按涉及的范围组合执行。手动触发和发版仍运行完整检查。
+
+修改贡献流程时，可在仓库根目录运行以下离线用例。
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s .github/scripts -p 'test_*.py' -v
+```
+
 ## 验证范围
 
 | 链路                                                  | 验证内容                                                                                                              | 文件                                                          |

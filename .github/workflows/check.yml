@@ -2,61 +2,54 @@ name: check
 
 on:
   push:
-    branches:
-      - "**"
-    paths:
-      - ".github/workflows/check.yml"
-      - ".github/workflows/install.yml"
-      - ".agents/**"
-      - "AGENTS.md"
-      - "CLAUDE.md"
-      - "assets/**"
-      - "agent/**"
-      - "docs/**"
-      - "gui/**"
-      - "tests/**"
-      - "tools/**"
-      - "**.py"
-      - "**.cs"
-      - "**.axaml"
-      - "package*.json"
-      - "requirements*.txt"
-      - "maatools.config.mts"
+    branches: [main]
   pull_request:
-    branches:
-      - "**"
-    paths:
-      - ".github/workflows/check.yml"
-      - ".github/workflows/install.yml"
-      - ".agents/**"
-      - "AGENTS.md"
-      - "CLAUDE.md"
-      - "assets/**"
-      - "agent/**"
-      - "docs/**"
-      - "gui/**"
-      - "tests/**"
-      - "tools/**"
-      - "**.py"
-      - "**.cs"
-      - "**.axaml"
-      - "package*.json"
-      - "requirements*.txt"
-      - "maatools.config.mts"
   workflow_dispatch:
   workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # Match tools/test.ps1 when Windows redirects Chinese test and validation output.
   PYTHONIOENCODING: utf-8
 
 jobs:
+  changes:
+    name: Files and checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      resource: ${{ steps.plan.outputs.resource }}
+      desktop: ${{ steps.plan.outputs.desktop }}
+      maa: ${{ steps.plan.outputs.maa }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
+          persist-credentials: false
+      - name: Test contribution checks
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
+      - name: Check whitespace and local links, select affected tests
+        id: plan
+        env:
+          # Reusable release validation and manual builds always run every job.
+          BASE_SHA: ${{ github.event.pull_request.base.sha || (github.event_name == 'push' && github.ref_type == 'branch' && github.event.before) || '' }}
+        run: python3 -I .github/scripts/ci_scope.py
+
   resource:
+    needs: changes
+    if: needs.changes.outputs.resource == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Use Node
         uses: actions/setup-node@v4
@@ -77,6 +70,7 @@ jobs:
         run: npm ci
 
       - name: Run maa-checker
+        if: needs.changes.outputs.maa == 'true'
         run: npx @nekosu/maa-tools check
 
       - name: Install Python dependencies
@@ -115,13 +109,14 @@ jobs:
         run: |
           python tools/validate_schema.py --schema-dir deps/tools --resource-dirs assets/resource --exclude-dirs assets/resource/solutions assets/resource/layouts --interface-files assets/interface.json
 
-      - name: Build desktop GUI
-        run: dotnet build gui/MaaSVWB.Desktop/MaaSVWB.Desktop.csproj
-
   desktop-integration:
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -130,6 +125,27 @@ jobs:
           dotnet-version: "10.0.x"
       - name: Install runtime dependencies
         run: python -m pip install -r requirements.txt
+      - name: Build desktop GUI
+        run: dotnet build gui/MaaSVWB.Desktop/MaaSVWB.Desktop.csproj
       - name: Test GUI service with real Python child processes
         shell: pwsh
         run: ./tools/test_gui.ps1
+
+  required:
+    name: CI Required
+    if: ${{ always() }}
+    needs: [changes, resource, desktop-integration]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require all selected checks
+        env:
+          PLAN: ${{ needs.changes.result }}
+          RESOURCE: ${{ needs.changes.outputs.resource }}:${{ needs.resource.result }}
+          DESKTOP: ${{ needs.changes.outputs.desktop }}:${{ needs.desktop-integration.result }}
+        run: |
+          echo "plan=$PLAN resource=$RESOURCE desktop=$DESKTOP"
+          [[ "$PLAN" == success ]] || exit 1
+          for result in "$RESOURCE" "$DESKTOP"; do
+            [[ "$result" == true:success || "$result" == false:skipped ]] || exit 1
+          done
