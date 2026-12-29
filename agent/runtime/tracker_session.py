@@ -91,7 +91,7 @@ class DeckTrackingSession:
         strong: Counter[str] = Counter()
         for item in observation.cards:
             confidence = item.title.confidence if item.title else 1.0
-            if item.score < .75 or confidence < .80:
+            if item.card.card_id is None or item.score < .75 or confidence < .80:
                 continue
             visible[item.card.card_id] += 1
             if item.score == 1 or confidence >= .95:
@@ -112,7 +112,10 @@ class DeckTrackingSession:
             self._visible.clear()
             self._strong.clear()
         stable = self._stable_cards(observation) if independent else Counter()
-        counts = dict(Counter(c.card.card_id for c in observation.cards))
+        counts = dict(Counter(c.card.card_id for c in observation.cards if c.card.card_id is not None))
+        if observation.complete and sum(counts.values()) != len(observation.cards):
+            self.invalidate("手牌身份不完整，保留上次记牌结果")
+            return False
         sample = counts, observation.deck_count
         if not observation.complete or sample != self._candidate:
             self._candidate = sample if observation.complete else None

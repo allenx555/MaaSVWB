@@ -154,6 +154,7 @@ class CardDefinition:
     aliases: tuple[str, ...] = ()
     deck_code_id: str | None = None
     effects: CardEffects = field(default_factory=CardEffects)
+    name_only: bool = False
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any], label: str) -> "CardDefinition":
@@ -171,6 +172,7 @@ class CardDefinition:
                 "aliases",
                 "deck_code_id",
                 "effects",
+                "name_only",
             },
             label,
         )
@@ -229,8 +231,19 @@ class CardDefinition:
             traits=traits,
             aliases=aliases,
             deck_code_id=deck_code_id,
+            name_only=_optional_bool(data, "name_only", False, label),
             effects=CardEffects.from_dict(_as_object(data.get("effects", {}), f"{label}.effects"), f"{label}.effects"),
         )
+
+
+@dataclass(frozen=True)
+class UnknownFollower:
+    """Evidence from a hand slot only. Never inserted in a catalog or a deck."""
+    id: None = None
+    type: str = "follower"
+    name_only: bool = True
+    effects: CardEffects = CardEffects()
+    default_target: Target = Target("none")
 
 
 @dataclass(frozen=True)
@@ -238,6 +251,10 @@ class CardCatalog:
     cards: Mapping[str, CardDefinition]
     schema_version: int = 1
     deck_code_aliases: Mapping[str, str] = field(default_factory=dict)
+
+    def played_card(self, card_id: str | None) -> CardDefinition | UnknownFollower:
+        # The only anonymous action allowed by the midrange policy is a verified follower.
+        return self.cards[card_id] if card_id is not None else UnknownFollower()
 
     @property
     def by_deck_code(self) -> dict[str, str]:
@@ -636,13 +653,14 @@ class BattleProfile:
 
 @dataclass(frozen=True)
 class ObservedCard:
-    card_id: str
+    card_id: str | None
     hand_index: int
     playable: bool
     observed_cost: int | None = None
+    observed_type: str | None = None
 
     def __post_init__(self) -> None:
-        if not VALID_ID.fullmatch(self.card_id):
+        if self.card_id is not None and not VALID_ID.fullmatch(self.card_id):
             raise ValueError(f"非法观测卡牌 ID: {self.card_id!r}")
         if self.hand_index < 1:
             raise ValueError("hand_index 必须是正整数")
@@ -656,7 +674,9 @@ class BattleState:
     board_slots: int
     enemy_has_ward: bool
     hand: tuple[ObservedCard, ...]
-    played_counts: Mapping[str, int] = field(default_factory=dict)
+    # Counts are compared for equality but the mapping itself is not hashable.
+    # A projection always copies it; per-decision searches can cache the state.
+    played_counts: Mapping[str, int] = field(default_factory=dict, hash=False)
     ally_health: int | None = None
     enemy_health: int | None = None
     remaining_actions: int | None = None
@@ -687,7 +707,7 @@ class BattleState:
 
 @dataclass(frozen=True)
 class PlannedCardPlay:
-    card_id: str
+    card_id: str | None
     target: Target
     hand_index: int
 

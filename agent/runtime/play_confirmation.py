@@ -5,9 +5,8 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from battle_engine.models import CardCatalog, CardDefinition
+from battle_engine.models import CardCatalog, CardDefinition, UnknownFollower
 from battle_engine.observer import ObservedHandCard
-from battle_engine.strategies import UNNAMED, UNNAMED_FOLLOWER
 from .backend import MaaBackend
 
 
@@ -29,14 +28,14 @@ class PlayObservation:
             return None
         return cls(energy, hand, backend.read_deck_count(frame=frame), board.ally_count)
 
-    def matches(self, before: PlayObservation, card: CardDefinition, cost: int) -> bool:
+    def matches(self, before: PlayObservation, card: CardDefinition | UnknownFollower, cost: int) -> bool:
         if self.energy != (before.energy[0] - cost, before.energy[1]):
             return False
         added = self.allies - before.allies
         minimum = int(card.type == "follower")
         # An unidentified follower may bring tokens. Only the observed bodies
         # count, never an assumed number of summons in the decision engine.
-        maximum = 5 - before.allies if card.id == UNNAMED_FOLLOWER else minimum + card.effects.summon_count
+        maximum = 5 - before.allies if card.name_only else minimum + card.effects.summon_count
         if not minimum <= added <= maximum:
             return False
 
@@ -56,16 +55,16 @@ class PlayObservation:
             if len(visible) != self.hand:
                 return False
             if (source.cost_center and len(hand) == before.hand == self.hand + 1
-                    and any(item.card.card_id in UNNAMED for item in hand)):
+                    and any(item.card.card_id is None for item in hand)):
                 # Removing one card can uncover a previously truncated title.
                 # Check the surviving slots in order, not just the number of
                 # cards sharing a generic "unidentified" label.
                 kept = [item.card for item in hand if item.card.hand_index != source.card.hand_index]
                 return all(
-                    (old.card_id == item.card.card_id and old.card_id not in UNNAMED)
-                    or (old.card_id in UNNAMED and old.observed_cost is not None
+                    (old.card_id == item.card.card_id and old.card_id is not None)
+                    or (old.card_id is None and old.observed_cost is not None
                         and old.observed_cost == item.card.observed_cost
-                        and (old.card_id == UNNAMED_FOLLOWER) == (catalog.cards[item.card.card_id].type == "follower"))
+                        and old.observed_type == item.card.observed_type)
                     for old, item in zip(kept, visible, strict=True)
                 )
             left = Counter(item.card.card_id for item in visible)
@@ -82,11 +81,11 @@ class PlayObservation:
             return False
         paid = before.energy[0] - self.energy[0]
         for item in hand:
-            if item.card.card_id == selected:
+            if item.card.hand_index == source.card.hand_index or (selected is not None and item.card.card_id == selected):
                 continue
-            other = catalog.cards[item.card.card_id]
+            other = catalog.played_card(item.card.card_id)
             # OCR-only entries with a placeholder zero have no reliable effects.
-            if other.base_cost and not self.matches(before, other, paid):
+            if not other.name_only and not self.matches(before, other, paid):
                 continue
             if cost_before(item) in (None, paid):
                 return False

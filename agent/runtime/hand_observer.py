@@ -3,9 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from battle_engine.models import CardCatalog, ObservedCard
-from battle_engine.strategies import UNNAMED_CARD, UNNAMED_FOLLOWER
 from battle_engine.observer import (
-    HandText, ObservedHandCard, normalize_card_name, parse_hand_texts,
+    CardNameIndex, HandText, ObservedHandCard, normalize_card_name, parse_hand_texts,
     recognition_results_to_hand_texts,
 )
 from pipeline_nodes import BATTLE_HAND_COST, BATTLE_HAND_NAMES
@@ -35,6 +34,13 @@ class HandObservation:
     hand_count: int | None = None
 
 
+@dataclass(frozen=True)
+class BattleHand:
+    """An expanded fan may have no readable names. Only a folded fan warrants a tap."""
+    expanded: bool
+    cards: tuple[ObservedHandCard, ...] = ()
+
+
 class HandObserver:
     """Read-only hand recognition; never taps or changes the device state."""
 
@@ -42,13 +48,14 @@ class HandObserver:
         self.sight = sight
         self.backend = backend
         self.catalog = catalog
+        self.names = CardNameIndex(catalog)
 
     def parse_battle_cards(self, texts: tuple[HandText, ...], energy: int) -> tuple[ObservedHandCard, ...]:
         titles = tuple(t for t in texts if 560 <= t.y <= 610 and t.height >= 14 and not t.text.isdigit())
         crowded = sum(len(t.text) >= 2 and t.confidence >= 0.5 for t in titles) >= 7
         return parse_hand_texts(
             (t for t in titles if t.confidence >= 0.8), self.catalog, energy,
-            minimum_score=0.72, minimum_margin=0.08, crowded=crowded,
+            minimum_score=0.72, minimum_margin=0.08, crowded=crowded, index=self.names,
         )
 
     def read_titles(self, frame) -> tuple[HandText, ...] | None:
@@ -57,19 +64,26 @@ class HandObserver:
             return None
         return recognition_results_to_hand_texts(detail.all_results if detail.hit else ())
 
-    def battle_cards(self, frame, energy: int) -> tuple[ObservedHandCard, ...] | None:
-        """None means failed or undecipherable OCR. A folded hand has no visible titles."""
+    def battle_cards(self, frame, energy: int, *, hand_count: int | None = None) -> tuple[ObservedHandCard, ...] | None:
+        """For confirmation, unreadable visible cards are not evidence of a folded hand."""
+        hand = self.read_battle_hand(frame, energy, hand_count=hand_count)
+        if hand is None or hand.expanded and not hand.cards:
+            return None
+        return hand.cards
+
+    def read_battle_hand(self, frame, energy: int, *, hand_count: int | None = None,
+                         max_cost: int | None = None) -> BattleHand | None:
         texts = self.read_titles(frame)
         if texts is None:
             return None
         if not hand_is_expanded(texts):
-            return ()
-        return self.parse_battle_cards(texts, energy) or None
+            return BattleHand(False)
+        return BattleHand(True, self.parse_battle_cards(texts, energy))
 
     def card_cost(self, frame, card: ObservedHandCard) -> int | None:
         """The cost gem is left of the expanded title, even in an overlapping hand."""
         if card.cost_center:
-            return self._cost_at(frame, *card.cost_center)
+            return card.card.observed_cost  # Gems were read on this same frame.
         title = card.title
         if title is None:
             return None
@@ -113,7 +127,7 @@ class HandObserver:
             extra = self.sight.exact_cards(texts)
             candidates = CardCatalog({**candidates.cards, **extra.cards})
         cards = parse_hand_texts(texts, candidates, energy=20, minimum_score=0.72,
-                                 minimum_margin=0.08)
+                                 minimum_margin=0.08, index=self.names if candidates is self.catalog else None)
         complete = len(cards) == count
         return HandObservation(cards, complete,
                                "手牌已识别" if complete else f"只识别到 {len(cards)}/{count} 张，等待完整手牌",
@@ -123,28 +137,33 @@ class HandObserver:
 class CostHandObserver(HandObserver):
     """The gem supplies position and live cost. A title can add known effects."""
 
-    def battle_cards(self, frame, energy: int) -> tuple[ObservedHandCard, ...] | None:
+    def read_battle_hand(self, frame, energy: int, *, hand_count: int | None = None,
+                         max_cost: int | None = None) -> BattleHand | None:
         gems = self.backend.hand_cost_gems(frame)
         if not gems:
-            return ()
-        if len(gems) != self.backend.read_hand_count(frame=frame):
+            return BattleHand(False)
+        count = hand_count if hand_count is not None else self.backend.read_hand_count(frame=frame)
+        if len(gems) != count:
             return None
-        names = self.parse_battle_cards(self.read_titles(frame) or (), energy)
+        costs = [self._cost_at(frame, x, y) for x, y, _ in gems]
+        # Preflight/confirmation request all identities. During selection a
+        # wholly unaffordable hand needs no name OCR or fuzzy matching.
+        need_names = max_cost is None or any(c is not None and c <= max_cost for c in costs)
+        names = self.parse_battle_cards(self.read_titles(frame) or (), energy) if need_names else ()
         result: list[ObservedHandCard] = []
         for index, (x, y, follower) in enumerate(gems, 1):
-            cost = self._cost_at(frame, x, y)
+            cost = costs[index - 1]
             hits = [item for item in names if item.title and 8 <= item.title.x - x <= 64
                     and abs(item.title.y + item.title.height // 2 - y) <= 16]
             hit = hits[0] if len(hits) == 1 else None
             cid = hit.card.card_id if hit else None
-            # A zero in the name-only catalog is not evidence of a free
-            # follower. Use the two stat badges for cards without mechanics.
-            if cid is None or self.catalog.cards[cid].base_cost == 0:
-                cid = UNNAMED_FOLLOWER if follower else UNNAMED_CARD
+            kind = "follower" if follower else "other"
+            if cid is not None and not self.catalog.cards[cid].name_only:
+                kind = self.catalog.cards[cid].type
             result.append(ObservedHandCard(
-                card=ObservedCard(cid, index, cost is not None and cost <= energy, cost),
-                name=hit.name if hit else self.catalog.cards[cid].name,
+                card=ObservedCard(cid, index, cost is not None and cost <= energy, cost, kind),
+                name=hit.name if hit else ("未识别随从" if follower else "未识别卡牌"),
                 source=(x + 48, 665), score=hit.score if hit else 0.0,
                 title=hit.title if hit else None, cost_center=(x, y),
             ))
-        return tuple(result)
+        return BattleHand(True, tuple(result))

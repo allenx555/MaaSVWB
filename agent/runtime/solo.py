@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 
 from battle_engine.policy import BattlePolicy
+from battle_engine.strategies import BattleOptions
 from battle_engine.objectives import BattleGoals
 from battle_engine.repository import BattleProfileRepository, CardCatalogRepository
 from daily.screen import Point, Word
@@ -30,6 +31,16 @@ DUNGEON_SUPPLEMENTS = frozenset({
     "10051120", "10052110", "10052120",  # 黑夜鬼人、魅惑的魅魔、多情的唤灵师
     "11152310",  # 怪物的复活
 })
+
+
+DAILY_DUNGEON_OPTIONS = BattleOptions(
+    extra_cards=DUNGEON_SUPPLEMENTS,
+    trust_profile_deck=False,
+    strict_mulligan=True,
+    keep_extra_one_drops=True,
+    require_self_damage_hp=True,
+    skip_targeted_evolution=True,
+)
 
 
 def enter_dungeon(nav: Navigator, before_start: Callable[[], str]) -> None:
@@ -110,7 +121,7 @@ def play_one(nav: Navigator, mode: str, before_start: Callable[[], str], *,
         backend = MaaBackend(nav.io.backend.context, layout, checkpoint=nav.check)
         cards = CardCatalogRepository.for_project(root).load()
         profile = BattleProfileRepository.for_project(root, cards).load("aggro_nightmare")
-        policy = BattlePolicy(profile, cards, supplemental_cards=DUNGEON_SUPPLEMENTS)
+        policy = BattlePolicy(profile, cards, options=DAILY_DUNGEON_OPTIONS)
         battle = BattleRunner(backend, layout, cards, policy, goals=goals)
         outcome = DungeonRunner(backend, layout, battle, DungeonSession(1)).play_one(enter=enter)
     elif isinstance(nav.io, Replay):

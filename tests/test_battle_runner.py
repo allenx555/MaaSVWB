@@ -21,6 +21,7 @@ from battle_engine.repository import (  # noqa: E402
 )
 from runtime.backend import MaaBackend, ObservedBoardState  # noqa: E402
 from runtime.battle_runner import BattleOutcome, BattleRunner, Settlement, _TurnSession  # noqa: E402
+from battle_engine.turn_board import Attack, Follower, TurnBoard  # noqa: E402
 from runtime.hand_observer import HandObservation, hand_is_expanded  # noqa: E402
 from battle_engine.observer import HandText, parse_hand_texts  # noqa: E402
 from solution_engine.layout import BoardLayout  # noqa: E402
@@ -66,7 +67,6 @@ class _AttackBackend:
         self.swipes: list[tuple[int, int, int, int, int]] = []
         self._states = iter(
             (
-                ObservedBoardState(3, 0, ()),
                 ObservedBoardState(3, 0, ()),
                 ObservedBoardState(2, 0, ()),
                 ObservedBoardState(2, 0, ()),
@@ -252,7 +252,7 @@ class BattleRunnerTests(unittest.TestCase):
             patch("runtime.battle_runner.time.sleep"),
             patch("runtime.tracker_session.emit_deck_update") as events,
         ):
-            runner._play_cards(_TurnSession(2))
+            runner._run_actions(_TurnSession(2))
         self.assertEqual(runner._deck_tracker.total_remaining, 39)
         self.assertEqual(runner._deck_tracker.hand_snapshot.get("10251120"), 0)
         self.assertEqual(runner._deck_tracker.played_total.get("10251120"), 1)
@@ -456,7 +456,7 @@ class BattleRunnerTests(unittest.TestCase):
         runner = self._runner_with_backend(backend)
 
         with patch("runtime.battle_runner.time.sleep"):
-            evolved = runner._try_evolve_existing_follower()
+            evolved = runner._try_evolve(_TurnSession(1), opening=True)
 
         self.assertTrue(evolved)
         self.assertEqual(backend.taps, [(550, 465), (730, 465)])
@@ -487,9 +487,9 @@ class BattleRunnerTests(unittest.TestCase):
         runner = self._runner_with_backend(backend)
 
         with patch("runtime.battle_runner.time.sleep"):
-            evolved = runner._try_evolve_played_followers(
-                _TurnSession(1), ("10251120", "10253120")
-            )
+            evolved = runner._try_evolve(_TurnSession(1, board=TurnBoard([
+                Follower("10251120", False, Attack.BLOCKED), Follower("10253120", False),
+            ])))
 
         self.assertTrue(evolved)
         self.assertEqual(backend.taps, [(730, 465)])
@@ -498,51 +498,40 @@ class BattleRunnerTests(unittest.TestCase):
             [("识别_进化按钮", 900, 150)],
         )
 
-    def test_successful_start_evolution_skips_post_play_evolution(self) -> None:
-        runner = self._runner_with_backend(_EvolutionBackend(0, ()))
-        runner.policy = BattlePolicy(replace(runner.policy.profile, evolution=replace(
-            runner.policy.profile.evolution, after_play=False,
-        )), runner.catalog)
+    def test_opening_evolution_only_retries_on_new_candidates(self) -> None:
+        for succeeds in (True, False):
+            with self.subTest(succeeds=succeeds):
+                backend = _EvolutionBackend(1, (succeeds, True))
+                runner = self._runner_with_backend(backend)
+                runner.policy = BattlePolicy(replace(runner.policy.profile, evolution=replace(
+                    runner.policy.profile.evolution, after_play=False,
+                )), runner.catalog)
 
-        with (
-            patch.object(
-                runner, "_try_evolve_existing_follower", return_value=True
-            ) as existing,
-            patch.object(
-                runner, "_play_cards", return_value=("10051130",)
-            ) as play_cards,
-            patch.object(runner, "_try_evolve_played_followers") as post_play,
-            patch.object(runner, "_attack_phase") as attack,
-        ):
-            runner._execute_turn()
+                def add_body(session):
+                    if backend.ally_count == 2:
+                        return False
+                    backend.ally_count = 2
+                    session.board.after_play(runner.catalog.cards["10251120"], 1, 2, runner.catalog, set())
+                    session.evolution_due = True
+                    session.remaining_actions -= 1
+                    return True
 
-        existing.assert_called_once_with(play_cards.call_args.args[0])
-        play_cards.assert_called_once()
-        post_play.assert_not_called()
-        attack.assert_called_once()
-        session = play_cards.call_args.args[0]
-        self.assertIs(session, attack.call_args.args[0])
-        self.assertTrue(session.evolved)
+                with (
+                    patch.object(backend, "dismiss_card_details", create=True, return_value=True),
+                    patch.object(runner, "_play_one", side_effect=add_body),
+                    patch.object(runner, "_attack_once", return_value=False),
+                    patch("runtime.battle_runner.time.sleep"),
+                ):
+                    runner._execute_turn()
+                self.assertEqual(backend.taps, [(640, 465)] if succeeds else [(640, 465), (730, 465)])
 
-    def test_failed_start_evolution_retries_after_playing_followers(self) -> None:
-        runner = self._runner_with_backend(_EvolutionBackend(0, ()))
-        runner.policy = BattlePolicy(replace(runner.policy.profile, evolution=replace(
-            runner.policy.profile.evolution, after_play=False,
-        )), runner.catalog)
-
-        with (
-            patch.object(
-                runner, "_try_evolve_existing_follower", return_value=False
-            ),
-            patch.object(runner, "_play_cards", return_value=("10051130",)) as play,
-            patch.object(
-                runner, "_try_evolve_played_followers", return_value=True
-            ) as post_play,
-            patch.object(runner, "_attack_phase"),
-        ):
-            runner._execute_turn()
-
-        post_play.assert_called_once_with(play.call_args.args[0], ("10051130",))
+    def test_spent_storm_is_not_preferred_over_an_unused_attacker(self):
+        backend = _EvolutionBackend(2, (True,))
+        runner = self._runner_with_backend(backend)
+        board = TurnBoard([Follower("10253120", False, Attack.SPENT), Follower()])
+        with patch("runtime.battle_runner.time.sleep"):
+            runner._try_evolve(_TurnSession(1, board=board))
+        self.assertEqual(backend.taps, [(730, 465)])
 
     def test_attack_recalculates_source_layout_after_follower_dies(self) -> None:
         catalog = CardCatalogRepository.for_project(PROJECT_ROOT).load()
@@ -561,7 +550,9 @@ class BattleRunnerTests(unittest.TestCase):
         )
 
         with patch("runtime.battle_runner.time.sleep"):
-            runner._attack_phase(_TurnSession(3))
+            session = _TurnSession(3)
+            while runner._attack_once(session):
+                pass
 
         enemy_leader = layout.fixed_point("enemy_leader")
         self.assertEqual(
@@ -577,14 +568,12 @@ class BattleRunnerTests(unittest.TestCase):
         runner = self._runner_with_backend(_EvolutionBackend(0, ()))
         calls: list[str] = []
         with (
-            patch.object(runner, "_play_cards", side_effect=lambda session: calls.append("play")),
-            patch.object(runner, "_try_evolve_after_play", side_effect=lambda session: calls.append("evolve")),
-            patch.object(runner, "_try_evolve_existing_follower") as before,
-            patch.object(runner, "_attack_phase", side_effect=lambda session: calls.append("attack")),
+            patch.object(runner, "_play_one", side_effect=lambda session: calls.append("play")),
+            patch.object(runner, "_try_evolve", side_effect=lambda session: calls.append("evolve")),
+            patch.object(runner, "_attack_once", side_effect=lambda session: calls.append("attack")),
         ):
             runner._execute_turn()
         self.assertEqual(calls, ["play", "evolve", "attack"])
-        before.assert_not_called()
 
     def test_mulligan_order_ignores_ocr_heading_and_conflicting_labels(self):
         for labels, expected in ((("先手",), False), (("后手",), True), (("先手", "后手"), None), ((), None)):
@@ -614,8 +603,8 @@ class BattleRunnerTests(unittest.TestCase):
                 runner.policy = BattlePolicy(replace(runner.policy.profile, evolution=replace(
                     runner.policy.profile.evolution, type_order=("super", "normal"),
                 )), runner.catalog)
-                with (patch.object(runner, "_play_cards", return_value=()),
-                      patch.object(runner, "_attack_phase"), patch("runtime.battle_runner.time.sleep")):
+                with (patch.object(runner, "_play_one", return_value=False),
+                      patch.object(runner, "_attack_once", return_value=False), patch("runtime.battle_runner.time.sleep")):
                     runner._execute_turn(maximum)
                 self.assertEqual([node for node, *_ in backend.recognitions], expected)
                 self.assertEqual(len(backend.taps), len(expected))
@@ -623,13 +612,13 @@ class BattleRunnerTests(unittest.TestCase):
     def test_summons_do_not_shift_the_known_storm_identity_to_a_token(self) -> None:
         backend = _EvolutionBackend(ally_count=4, recognition_results=(True,))
         runner = self._runner_with_backend(backend)
-        session = _TurnSession(1, followers=[("10253120", False)])
-        runner._record_follower_positions(session, "10851130", before_count=1)
-        self.assertEqual(session.followers, [
-            ("10253120", False), ("10851130", False), ("90051120", False), ("90051120", False),
+        session = _TurnSession(1, board=TurnBoard([Follower("10253120", False)]))
+        session.board.after_play(runner.catalog.cards["10851130"], 1, 4, runner.catalog, set())
+        self.assertEqual([body.card_id for body in session.board.followers or ()], [
+            "10253120", "10851130", "90051120", "90051120",
         ])
         with patch("runtime.battle_runner.time.sleep"):
-            self.assertTrue(runner._try_evolve_after_play(session))
+            self.assertTrue(runner._try_evolve(session))
         self.assertEqual(backend.taps, [(400, 465)])
 
     def test_new_bats_only_attack_with_storm_grant(self):
@@ -639,10 +628,10 @@ class BattleRunnerTests(unittest.TestCase):
                 backend.probe.return_value = backend.verify.return_value = False
                 backend.observe_board_state.return_value = ObservedBoardState(bodies, 0, (), (1,) * bodies)
                 runner = self._runner_with_backend(backend)
-                session = _TurnSession(3, followers=[], attack_flags=[])
-                runner._record_follower_positions(session, card_id, before_count=0)
+                session = _TurnSession(3)
+                session.board.after_play(runner.catalog.cards[card_id], 0, bodies, runner.catalog, set())
                 with patch("runtime.battle_runner.time.sleep"):
-                    runner._attack_phase(session)
+                    runner._attack_once(session)
                 self.assertEqual([call.args[:2] for call in backend.swipe.call_args_list], [
                     runner.layout.indexed_point("ally_followers", bodies, i) for i in expected_indexes
                 ])
@@ -650,39 +639,38 @@ class BattleRunnerTests(unittest.TestCase):
     def test_existing_body_is_preferred_over_new_conditional_storm(self) -> None:
         backend = _EvolutionBackend(ally_count=2, recognition_results=(True,))
         runner = self._runner_with_backend(backend)
-        session = _TurnSession(1, followers=[(None, True), ("10051130", False)])
+        session = _TurnSession(1, board=TurnBoard([Follower(), Follower("10051130", False, Attack.UNCERTAIN)]))
         with patch("runtime.battle_runner.time.sleep"):
-            runner._try_evolve_after_play(session)
+            runner._try_evolve(session)
         self.assertEqual(backend.taps, [(550, 465)])
 
     def test_known_storm_can_receive_evolution_before_existing_body(self) -> None:
         backend = _EvolutionBackend(ally_count=2, recognition_results=(True,))
         runner = self._runner_with_backend(backend)
-        session = _TurnSession(1, followers=[(None, True), ("10253120", False)])
+        session = _TurnSession(1, board=TurnBoard([Follower(), Follower("10253120", False)]))
         with patch("runtime.battle_runner.time.sleep"):
-            runner._try_evolve_after_play(session)
+            runner._try_evolve(session)
         self.assertEqual(backend.taps, [(730, 465)])
 
     def test_uncertain_body_changes_invalidate_evolution_identity(self) -> None:
         backend = _EvolutionBackend(ally_count=2, recognition_results=(True,))
         runner = self._runner_with_backend(backend)
-        session = _TurnSession(1, followers=[("10253120", False), (None, True)])
-        runner._record_follower_positions(session, "10253120", before_count=2)
-        self.assertEqual(session.followers, [(None, False), (None, False)])
+        session = _TurnSession(1, board=TurnBoard([Follower("10253120", False), Follower()]))
+        session.board.after_play(runner.catalog.cards["10253120"], 2, 2, runner.catalog, set())
+        self.assertEqual(session.board.followers, [Follower(None, False, Attack.SPENT)] * 2)
 
     def test_attack_order_uses_stats_and_reindexes_after_middle_attacker_dies(self) -> None:
         backend = MagicMock(spec=MaaBackend)
         backend.probe.return_value = backend.verify.return_value = False
         backend.swipe.return_value = True
         backend.observe_board_state.side_effect = [
-            ObservedBoardState(3, 1, (1,)),
             ObservedBoardState(3, 1, (1,), (5, 1, 3)),
-            ObservedBoardState(2, 0, (), (5, 3)),
-            ObservedBoardState(2, 0, (), (5, 3)),
-        ]
+        ] + [ObservedBoardState(2, 0, (), (5, 3))] * 5
         runner = self._runner_with_backend(backend)
         with patch("runtime.battle_runner.time.sleep"):
-            runner._attack_phase(_TurnSession(3))
+            session = _TurnSession(3)
+            while runner._attack_once(session):
+                pass
         self.assertEqual([call.args[:2] for call in backend.swipe.call_args_list], [
             (640, 465), (730, 465), (550, 465),
         ])
@@ -701,7 +689,7 @@ class BattleRunnerTests(unittest.TestCase):
                     runner.policy.profile.attack, attacker_order=order, otherwise="enemy_follower",
                 )), runner.catalog)
                 with patch("runtime.battle_runner.time.sleep"):
-                    runner._attack_phase(_TurnSession(1))
+                    runner._attack_once(_TurnSession(1))
                 backend.swipe.assert_called_once()
                 self.assertEqual(backend.swipe.call_args_list[0].args, (first_x, 465, 640, 265, 350))
 
@@ -713,7 +701,7 @@ class BattleRunnerTests(unittest.TestCase):
         runner.policy = BattlePolicy(replace(runner.policy.profile, attack=replace(
             runner.policy.profile.attack, clear_ward=False,
         )), runner.catalog)
-        runner._attack_phase(_TurnSession(3))
+        runner._attack_once(_TurnSession(3))
         backend.swipe.assert_not_called()
 
 

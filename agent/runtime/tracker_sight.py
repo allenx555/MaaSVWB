@@ -78,7 +78,9 @@ class TrackerSight:
         cards = parse_hand_texts(titles, catalog, 20, minimum_score=1, minimum_margin=.01)
         if len(cards) != 4:
             return {}
-        counts = Counter(item.card.card_id for item in cards)
+        counts = Counter(item.card.card_id for item in cards if item.card.card_id is not None)
+        if counts.total() != 4:
+            return {}
         # Another card may rule out the deck we used to resolve a shared title.
         if used_deck and not counts <= Counter(initial_counts):
             return {}

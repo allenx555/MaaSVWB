@@ -320,14 +320,16 @@ class MaaBackend:
         )
         return tuple(peaks)
 
-    def read_follower_attacks(self, ally_count: int, *, frame=None, indexes: tuple[int, ...] | None = None) -> tuple[int | None, ...]:
+    def read_follower_attacks(self, ally_count: int, *, frame=None, indexes: tuple[int, ...] | None = None,
+                              peaks: tuple[int, ...] | None = None) -> tuple[int | None, ...]:
         """Read attack digits at the detected blue stat anchors, never defense digits."""
         if ally_count == 0:
             return ()
         frame = self.capture_frame() if frame is None else frame
         if frame is None:
             return ()
-        peaks = self._follower_stat_peaks("ally", frame=frame)
+        if peaks is None:
+            peaks = self._follower_stat_peaks("ally", frame=frame)
         if peaks is None or len(peaks) != ally_count:
             return ()
         _, y, _, height = self.layout.region("ally_follower_stats")
@@ -403,10 +405,11 @@ class MaaBackend:
             frame = self.capture_frame()
         if not isinstance(frame, np.ndarray) or frame.ndim < 3:
             return None
-        ally_count = self.read_follower_count("ally", frame=frame)
+        ally_peaks = self._follower_stat_peaks("ally", frame=frame)
         enemy_peaks = self._follower_stat_peaks("enemy", frame=frame)
-        if ally_count is None or enemy_peaks is None:
+        if ally_peaks is None or enemy_peaks is None:
             return None
+        ally_count = len(ally_peaks)
         # An amulet between followers occupies a slot but has no attack stat.
         # Use the same observed centres for both shield detection and targeting.
         centers = tuple(x + 46 for x in enemy_peaks)
@@ -416,7 +419,7 @@ class MaaBackend:
         wards = self.read_ward_indexes(enemy_count, frame=frame, centers=centers)
         attacks: tuple[int | None, ...] = ()
         if include_attacks and not (face_only and wards):
-            attacks = self.read_follower_attacks(ally_count, frame=frame, indexes=attack_indexes) if attack_indexes is not None else self.read_follower_attacks(ally_count, frame=frame)
+            attacks = self.read_follower_attacks(ally_count, frame=frame, indexes=attack_indexes, peaks=ally_peaks)
         return ObservedBoardState(
             ally_count=ally_count,
             enemy_count=enemy_count,

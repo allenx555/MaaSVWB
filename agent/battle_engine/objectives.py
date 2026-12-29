@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .models import CardDefinition
+    from .models import CardDefinition, UnknownFollower
 
 
 @dataclass(frozen=True)
@@ -21,7 +21,7 @@ class BattleGoals:
     def active(self) -> bool:
         return any((self.followers, self.spells, self.amulets, self.plays, self.draws, self.evolutions))
 
-    def route_score(self, cards: tuple[CardDefinition, ...], *, empty_board: bool) -> tuple[int, ...]:
+    def route_score(self, cards: tuple[CardDefinition | UnknownFollower, ...], *, empty_board: bool) -> tuple[int, ...]:
         """Prefer covering several goals, then scarce spells and more useful plays.
 
         Playing a body is only an opportunity to evolve. A Last Words draw is
@@ -36,7 +36,7 @@ class BattleGoals:
         body = int(self.evolutions > 0 and empty_board and followers > 0)
         return sum(n > 0 for n in direct), spells, sum(direct), body, draw
 
-    def after_play(self, card: CardDefinition) -> BattleGoals:
+    def after_play(self, card: CardDefinition | UnknownFollower) -> BattleGoals:
         """Cap the local bias once enough plays have been attempted in this battle."""
         if not self.active:
             return self

@@ -108,7 +108,7 @@ class RuntimeBackendTests(unittest.TestCase):
         frame = np.zeros((720, 1280, 3), dtype=np.uint8)
         with (
             patch.object(backend, "capture_frame", return_value=frame) as capture,
-            patch.object(backend, "read_follower_count", return_value=2),
+            patch.object(backend, "_follower_stat_peaks", side_effect=[(300, 500), (500,)] * 2),
             patch.object(backend, "read_ward_indexes", return_value=()),
             patch.object(backend, "read_follower_attacks", return_value=(1, 4)) as attacks,
         ):
@@ -119,15 +119,14 @@ class RuntimeBackendTests(unittest.TestCase):
             board = backend.observe_board_state(include_attacks=True)
             assert board is not None
             self.assertEqual(board.ally_attacks, (1, 4))
-            attacks.assert_called_once_with(2, frame=frame)
+            attacks.assert_called_once_with(2, frame=frame, indexes=None, peaks=(300, 500))
             self.assertEqual(capture.call_count, 2)
 
     def test_ward_skips_face_damage_ocr_but_allows_attack_sorting(self) -> None:
         backend = self.backend()
         frame = np.zeros((720, 1280, 3), dtype=np.uint8)
         with (
-            patch.object(backend, "read_follower_count", return_value=2),
-            patch.object(backend, "_follower_stat_peaks", return_value=(500,)),
+            patch.object(backend, "_follower_stat_peaks", side_effect=[(300, 500), (500,)] * 2),
             patch.object(backend, "read_ward_indexes", return_value=(1,)),
             patch.object(backend, "read_follower_attacks", return_value=(1, 4)) as attacks,
         ):
@@ -136,7 +135,7 @@ class RuntimeBackendTests(unittest.TestCase):
             self.assertEqual(board.enemy_ward_indexes, (1,))
             attacks.assert_not_called()
             backend.observe_board_state(frame=frame, include_attacks=True)
-            attacks.assert_called_once_with(2, frame=frame)
+            attacks.assert_called_once_with(2, frame=frame, indexes=None, peaks=(300, 500))
 
     def test_energy_text_with_visible_separator(self) -> None:
         self.assertEqual(MaaBackend._parse_energy_text("2/3"), (2, 3))

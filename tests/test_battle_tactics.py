@@ -119,6 +119,25 @@ class BattleTacticsTests(unittest.TestCase):
         with patch("runtime.battle_runner.time.sleep"), patch("runtime.tracker_session.emit_deck_update"):
             return runner._execute_turn()
 
+    def test_failed_first_board_read_recovers_without_losing_an_attack(self):
+        for resume in (True, False):
+            runner, device = self.make_runner([], bodies=1, energy=0, resume=resume)
+            device.ward = device.die_on_first_attack = False
+            observe = device.observe_board_state
+            with patch.object(device, "observe_board_state",
+                              side_effect=lambda **kw: None if probe.call_count == 1 else observe(**kw)) as probe:
+                self.run_turn(runner)
+            self.assertEqual(device.attack_attempts, [0])
+
+    def test_uncertain_attack_result_cannot_reopen_an_exhausted_slot(self):
+        runner, device = self.make_runner([], bodies=2, energy=0)
+        device.ward = device.die_on_first_attack = False
+        observe = device.observe_board_state
+        with patch.object(device, "observe_board_state",
+                          side_effect=lambda **kw: None if device.attack_attempts else observe(**kw)):
+            self.run_turn(runner)
+        self.assertEqual(device.attack_attempts, [0])
+
     def test_attack_opens_slot_then_only_storm_can_hit_leader_without_repeating_old_ones(self):
         for traits in ((), ("rush",), ("storm",), ("conditional_storm",)):
             with self.subTest(traits=traits):
@@ -196,12 +215,28 @@ class BattleTacticsTests(unittest.TestCase):
         self.run_turn(runner)
         self.assertEqual(device.attack_attempts, [0])
 
+    def test_storm_lethal_does_not_spend_last_attack_on_evolution(self):
+        runner, device = self.make_runner(["basic_follower"], bodies=0, energy=1, enemy_health=1,
+                                          limit=2, traits=("storm",))
+        device.ward = device.die_on_first_attack = False
+        body = runner.catalog.cards["basic_follower"]
+        device.catalog = replace(runner.catalog, cards={
+            **runner.catalog.cards, body.id: replace(body, effects=replace(body.effects, storm_attack=1)),
+        })
+        profile = replace(runner.policy.profile, evolution=replace(
+            runner.policy.profile.evolution, enabled=True, after_play=True,
+        ))
+        runner = BattleRunner(cast(MaaBackend, device), device.layout, device.catalog, BattlePolicy(profile, device.catalog))
+        with patch.object(runner, "_try_evolve", return_value=True):
+            self.assertEqual(self.run_turn(runner), BattleOutcome.VICTORY)
+        self.assertEqual(device.actions, ["basic_follower", "attack:0"])
+
     def test_interleaved_turn_evolves_at_most_once(self):
         runner, device = self.make_runner(["basic_follower"], bodies=2)
         runner.policy = BattlePolicy(replace(runner.policy.profile, evolution=replace(
             runner.policy.profile.evolution, enabled=True, after_play=True,
         )), runner.catalog)
-        with patch.object(runner, "_try_evolve_after_play", return_value=True) as evolve:
+        with patch.object(runner, "_try_evolve", return_value=True) as evolve:
             self.run_turn(runner)
         evolve.assert_called_once()
 

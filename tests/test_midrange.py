@@ -13,12 +13,14 @@ sys.path.insert(0, str(ROOT / "agent"))
 from battle_engine.models import BattleProfile, BattleProfileError, BattleState, ObservedCard
 from battle_engine.policy import BattlePolicy
 from battle_engine.repository import BattleProfileRepository, CardCatalogRepository
-from battle_engine.strategies import UNNAMED_CARD, UNNAMED_FOLLOWER
+from battle_engine.models import CardRule
+from runtime.hand_observer import CostHandObserver
 from runtime.backend import MaaBackend, ObservedBoardState
 from runtime.battle_runner import BattleRunner, _TurnSession
 from runtime.paths import load_layout
 from runtime.runner_cli import parse_args, task_entry
 from test_battle_integration import _BattleDevice
+from test_battle_tactics import _TacticsDevice
 
 
 class MidrangeTests(unittest.TestCase):
@@ -57,8 +59,8 @@ class MidrangeTests(unittest.TestCase):
         self.assertEqual(plan.steps[0].hand_index, 2)
 
     def test_no_guessing_at_unknown_spell_target_cost_or_self_damage(self):
-        hand = (ObservedCard(UNNAMED_CARD, 1, True, 1), ObservedCard("10052310", 2, True, 2),
-                ObservedCard("10551310", 3, True, 2), ObservedCard(UNNAMED_FOLLOWER, 4, True),
+        hand = (ObservedCard(None, 1, True, 1, "other"), ObservedCard("10052310", 2, True, 2),
+                ObservedCard("10551310", 3, True, 2), ObservedCard(None, 4, True, None, "follower"),
                 ObservedCard("10153310", 5, True, 2))
         state = BattleState(2, 5, False, hand)
         self.assertIsNone(self.policy.choose_play_plan(state, extra_available=True))
@@ -66,24 +68,27 @@ class MidrangeTests(unittest.TestCase):
     def test_unknown_follower_uses_live_cost_and_never_creates_a_named_deck(self):
         device = _BattleDevice(self.cards, ["10001110", "10001130"], energy=3)
         runner = BattleRunner(cast(MaaBackend, device), load_layout(ROOT), self.cards, self.policy)
-        session = _TurnSession(4, followers=[], attack_flags=[])
+        session = _TurnSession(4)
         self.assertEqual(runner._deck_tracker.initial_counts, {})
         self.assertEqual(runner._deck_tracker.total_remaining, 40)
         with (
             patch.object(device, "hand_cost_gems", create=True,
                          side_effect=lambda frame: tuple((165 + 200 * i, 595, True) for i in range(len(device.hand)))),
             patch.object(runner._play_observer, "read_titles", return_value=None),
+            patch.object(device, "read_hand_count", wraps=device.read_hand_count) as counts,
             patch("runtime.battle_runner.time.sleep"),
         ):
-            runner._play_cards(session)
+            runner._run_actions(session)
         self.assertEqual(device.played, ["10001110"])
         self.assertEqual(device.energy, 1)
+        frames = [call.kwargs["frame"] for call in counts.call_args_list if "frame" in call.kwargs]
+        self.assertEqual(len(frames), len(set(frames)))
         self.assertEqual(runner._deck_tracker.played_total, {})
 
     def test_summons_and_a_newly_visible_title_do_not_repeat_the_play(self):
         device = _BattleDevice(self.cards, ["10001110", "10001130"], energy=3)
         runner = BattleRunner(cast(MaaBackend, device), load_layout(ROOT), self.cards, self.policy)
-        session = _TurnSession(4, followers=[], attack_flags=[])
+        session = _TurnSession(4)
         titles = runner._play_observer.read_titles
         with (
             patch.object(device, "hand_cost_gems", create=True, side_effect=lambda frame:
@@ -93,9 +98,66 @@ class MidrangeTests(unittest.TestCase):
                          ObservedBoardState(2 if device.played else 0, 0, ())),
             patch("runtime.battle_runner.time.sleep"),
         ):
-            runner._play_cards(session)
+            runner._run_actions(session)
         self.assertEqual(device.played, ["10001110"])
-        self.assertEqual(len(session.followers or []), 2)
+        self.assertEqual(len(session.board.followers or []), 2)
+
+    def test_recognized_title_keeps_its_rule_without_assuming_mechanics(self):
+        key = "10001120"
+        profile = replace(self.profile, cards={key: CardRule(enabled=False)})
+        policy = BattlePolicy(profile, self.cards)
+        device = _BattleDevice(self.cards, [key], energy=2)
+        observer = CostHandObserver(cast(MaaBackend, device), self.cards)
+        for follower in (True, False):
+            with patch.object(device, "hand_cost_gems", create=True, return_value=((120, 590, follower),)), \
+                    patch.object(observer, "_cost_at", return_value=2):
+                hand = observer.battle_cards(object(), 2)
+            assert hand
+            self.assertEqual(hand[0].card.card_id, key)
+            state = BattleState(2, 5, False, (hand[0].card,))
+            self.assertIsNone(policy.choose_play_plan(state))
+            self.assertEqual(self.policy.choose_play_plan(state) is not None, follower)
+
+    def test_verified_zero_cost_card_is_not_a_name_only_entry(self):
+        key = "10153310"
+        definition = replace(self.cards.cards[key], base_cost=0)
+        catalog = replace(self.cards, cards={key: definition})
+        device = _BattleDevice(catalog, [key], energy=0)
+        observer = CostHandObserver(cast(MaaBackend, device), catalog)
+        with patch.object(device, "hand_cost_gems", create=True, return_value=((120, 590, False),)):
+            cards = observer.battle_cards(object(), 0)
+        assert cards
+        state = BattleState(0, 5, False, (cards[0].card,), ally_health=4, enemy_health=3)
+        plan = BattlePolicy(self.profile, catalog).choose_play_plan(state)
+        self.assertEqual(plan and plan.reason, "lethal:direct_damage")
+
+    def test_zero_energy_observes_once_until_a_draw_or_combat_changes_the_board(self):
+        for changes in ("none", "combat", "draw"):
+            with self.subTest(changes=changes):
+                d = _TacticsDevice(self.cards, ["10001110", "10001130"], 4, 0)
+                d.ward = d.die_on_first_attack = changes == "combat"
+                d.deck_count = 20
+                runner = BattleRunner(cast(MaaBackend, d), d.layout, self.cards, self.policy)
+                original = d.swipe
+
+                def attack(*args):
+                    ok = original(*args)
+                    if changes == "draw" and len(d.attack_attempts) == 1:
+                        d.hand.append("10001110")
+                        d.deck_count = 19
+                    return ok
+
+                with (
+                    patch.object(d, "swipe", side_effect=attack),
+                    patch.object(d, "hand_cost_gems", create=True, side_effect=lambda frame:
+                                 tuple((120 + i * 200, 590, True) for i in range(len(d.hand)))),
+                    patch.object(runner._play_observer, "read_titles", return_value=None) as titles,
+                    patch("runtime.battle_runner.time.sleep"), patch("runtime.tracker_session.emit_deck_update"),
+                ):
+                    runner._execute_turn(3)
+                self.assertEqual(len(d.attack_attempts), 4)
+                titles.assert_not_called()
+                self.assertEqual(len(d.taps), 1 if changes == "none" else 2)
 
     def test_live_cost_overrides_base_and_is_rechecked_before_swiping(self):
         device = _BattleDevice(self.cards, ["10001110"], energy=3)
@@ -103,6 +165,6 @@ class MidrangeTests(unittest.TestCase):
         with (patch.object(device, "hand_cost_gems", create=True, return_value=((120, 590, True),)),
               patch.object(runner._play_observer, "_cost_at", side_effect=[1, 4, 4]),
               patch("runtime.battle_runner.time.sleep")):
-            runner._play_cards(_TurnSession(4))
+            runner._run_actions(_TurnSession(4))
         self.assertEqual(device.sources, [])
         self.assertEqual(device.energy, 3)

@@ -155,7 +155,8 @@ class DeckTracker:
         A disappearance may be a discard, return or play. The session can log
         it separately, but only confirmed plays belong in played_total.
         """
-        return self.update_counts(Counter(card.card_id for card in hand))
+        known = Counter(card.card_id for card in hand if card.card_id is not None)
+        return self.update_counts(known) if known.total() == len(hand) else Counter()
 
     def update_counts(self, snapshot: Counter[str]) -> Counter[str]:
         """Apply a hand snapshot already reconciled with any partial reads."""

@@ -19,8 +19,10 @@ from battle_engine.repository import BattleProfileRepository, CardCatalogReposit
 from daily.observation import Mission
 from daily.planner import MatchChoice, choose_match
 from runtime.backend import MaaBackend, ObservedBoardState
+from battle_engine.turn_board import Attack, Follower, TurnBoard
 from runtime.battle_runner import BattleRunner, _TurnSession
-from runtime.solo import DUNGEON_SUPPLEMENTS
+from runtime.solo import DAILY_DUNGEON_OPTIONS, DUNGEON_SUPPLEMENTS
+from battle_engine.strategies import BattleOptions
 from solution_engine.layout import BoardLayout
 
 
@@ -38,7 +40,7 @@ class MissionStrategyTests(unittest.TestCase):
         cls.cards = CardCatalogRepository.for_project(ROOT).load()
         cls.profile = BattleProfileRepository.for_project(ROOT, cls.cards).load("aggro_nightmare")
         cls.plain = BattlePolicy(cls.profile, cls.cards)
-        cls.daily = BattlePolicy(cls.profile, cls.cards, supplemental_cards=DUNGEON_SUPPLEMENTS)
+        cls.daily = BattlePolicy(cls.profile, cls.cards, options=DAILY_DUNGEON_OPTIONS)
         cls.layout = BoardLayout.load(ROOT / "assets/resource/layouts/default.json")
 
     def choose(self, goals, energy, *ids, policy=None, **changes):
@@ -130,6 +132,16 @@ class MissionStrategyTests(unittest.TestCase):
             runner.reset_tracker()
         self.assertEqual(runner._goals, BattleGoals(spells=2))
 
+    def test_extra_card_pool_alone_does_not_change_mulligan_tracker_or_self_damage(self):
+        policy = BattlePolicy(self.profile, self.cards, options=BattleOptions(extra_cards=DUNGEON_SUPPLEMENTS))
+        runner = BattleRunner(MagicMock(), self.layout, self.cards, policy)
+        self.assertTrue(runner._deck_tracker.initial_counts)
+        self.assertIn("10051120", policy.playable_ids)
+        self.assertIsNotNone(policy.choose_play_plan(BattleState(3, 5, False, hand("10051120"))))
+        self.assertIsNone(self.daily.choose_play_plan(BattleState(3, 5, False, hand("10051120"))))
+        self.assertEqual(policy.choose_mulligan_replacements(hand("10052110")), (1,))
+        self.assertEqual(self.daily.choose_mulligan_replacements(hand("10052110")), ())
+
     def test_crowded_hand_accepts_only_unique_high_confidence_prefixes(self):
         runner = BattleRunner(MagicMock(), self.layout, self.cards, self.daily)
         texts = tuple(HandText(name, 250 + i * 95, 570, 68, 18, score)
@@ -169,10 +181,11 @@ class MissionStrategyTests(unittest.TestCase):
     def test_skip_evolution_needing_manual_enemy_selection(self):
         backend = MagicMock()
         runner = BattleRunner(backend, self.layout, self.cards, self.daily, goals=BattleGoals(evolutions=1))
-        session = _TurnSession(1, followers=[("10751120", False), ("10001130", False)])
+        session = _TurnSession(1, board=TurnBoard([Follower("10751120", False, Attack.BLOCKED),
+                                                  Follower("10001130", False, Attack.BLOCKED)]))
         backend.observe_board_state.return_value = ObservedBoardState(2, 1, ())
         with patch("runtime.battle_runner.time.sleep"):
-            self.assertTrue(runner._try_evolve_after_play(session))
+            self.assertTrue(runner._try_evolve(session))
         backend.open_card_details.assert_called_once_with(*self.layout.indexed_point("ally_followers", 2, 2))
         self.assertEqual(runner._goals.evolutions, 0)
 
@@ -182,5 +195,5 @@ class MissionStrategyTests(unittest.TestCase):
         backend.probe.return_value = backend.verify.return_value = False
         backend.observe_board_state.return_value = ObservedBoardState(1, 4, (3,), (2,), (340, 490, 790, 940))
         with patch("runtime.battle_runner.time.sleep"):
-            self.assertTrue(runner._attack_phase(_TurnSession(1)))
+            self.assertTrue(runner._attack_once(_TurnSession(1)))
         self.assertEqual(backend.swipe.call_args.args[2], 790)

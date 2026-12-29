@@ -103,6 +103,7 @@ class AggroNightmareProfileTests(unittest.TestCase):
         assert plan is not None
         # Optimization must not turn a speculative route into a locked combo.
         self.assertEqual(len(plan.steps), 1)
+        assert plan.steps[0].card_id is not None
         return plan.steps[0].card_id
 
     def test_five_energy_chooses_three_plus_two_instead_of_four(self) -> None:
@@ -286,6 +287,25 @@ class AggroNightmareProfileTests(unittest.TestCase):
         self.assertIsNone(policy.choose_lethal_plan(replace(state, remaining_actions=1)))
         self.assertIsNone(policy.choose_lethal_plan(replace(state, played_counts={"10153310": 2})))
         self.assertIsNone(policy.choose_lethal_plan(self.lethal_state(4, ("10253120", "10051130"))))
+
+    def test_attacks_cannot_enable_an_earlier_lowest_hp_spell_without_resume(self):
+        state = self.lethal_state(2, ("10552310",), own=4, enemy=5, slots=4,
+                                  ally_attacks=(2,), remaining_actions=2)
+        profile = replace(self.profile, strategy="generic", attack=replace(self.profile.attack, resume_play=False))
+        policy = BattlePolicy(profile, self.catalog)
+        self.assertIsNone(policy.choose_lethal_plan(state))
+        self.assertIsNotNone(policy.choose_lethal_plan(replace(state, ally_health=6)))
+        plan = BattlePolicy(self.profile, self.catalog).choose_lethal_plan(state)
+        self.assertEqual(plan and plan.attack_index, 1)
+
+    def test_extra_energy_benefit_obeys_summon_order_even_when_hand_is_reversed(self):
+        state = self.lethal_state(4, ("10851130", "10153310"), own=10, enemy=10)
+        for prefer_burn, expected in ((True, 3), (False, 1)):
+            burn = replace(self.profile.cards["10153310"], play_priority=900 if prefer_burn else 100)
+            policy = BattlePolicy(replace(self.profile, cards={**self.profile.cards, "10153310": burn}), self.catalog)
+            plan, route = policy._ordinary_plan(state)
+            self.assertEqual(plan and plan.steps[0].hand_index, 2 if prefer_burn else 1)
+            self.assertEqual(policy._benefit(state, route), ((), 3, expected, 2))
 
     def test_generic_strategy_does_not_inherit_eyethela_order_or_anti_self_damage_preference(self) -> None:
         generic = BattlePolicy(replace(self.profile, strategy="generic"), self.catalog)

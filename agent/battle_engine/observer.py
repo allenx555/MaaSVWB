@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+from functools import cached_property, lru_cache
 from typing import Iterable
 
 from .models import CardCatalog, ObservedCard
@@ -15,43 +16,62 @@ def normalize_card_name(value: str) -> str:
     return _IGNORED_NAME_CHARACTERS.sub("", value).lower()
 
 
-def match_card_name(
-    observed_name: str,
-    catalog: CardCatalog,
-    *,
-    minimum_score: float = 0.52,
-    minimum_margin: float = 0.0,
-) -> tuple[str, float] | None:
-    normalized = normalize_card_name(observed_name)
-    if len(normalized) < 2:
-        return None
+class CardNameIndex:
+    """One normalized name table and bounded text cache per catalog, never per frame."""
 
-    candidates: list[tuple[float, str]] = []
-    for card_id, definition in catalog.cards.items():
-        score = 0.0
-        for candidate_name in (definition.name, *definition.aliases):
-            expected = normalize_card_name(candidate_name)
-            if normalized == expected:
-                candidate_score = 1.0
-            elif normalized in expected or expected in normalized:
-                candidate_score = min(len(normalized), len(expected)) / max(
-                    len(normalized), len(expected)
-                )
-            else:
-                candidate_score = SequenceMatcher(
-                    None, normalized, expected
-                ).ratio()
-            score = max(score, candidate_score)
-        candidates.append((score, card_id))
+    def __init__(self, catalog: CardCatalog) -> None:
+        self.catalog = catalog
+        self.names: dict[str, set[str]] = {}
+        for cid, card in catalog.cards.items():
+            for title in (card.name, *card.aliases):
+                self.names.setdefault(normalize_card_name(title), set()).add(cid)
+        self.match = lru_cache(maxsize=512)(self._match)
 
-    score, card_id = max(candidates, default=(0.0, ""))
-    if score < minimum_score:
-        return None
-    if minimum_margin > 0 and len(candidates) > 1:
-        runner_up = sorted(candidates, reverse=True)[1][0]
-        if score - runner_up < minimum_margin:
+    @cached_property
+    def prefixes(self) -> dict[str, tuple[str, float] | None]:
+        prefixes: dict[str, tuple[str, float] | None] = {}
+        for name, ids in self.names.items():
+            for length in range(3, min(len(name), 6) + 1):
+                key = name[:length]
+                for cid in ids:
+                    current = prefixes.get(key)
+                    if key not in prefixes or (current and current[0] == cid):
+                        prefixes[key] = (cid, max(length / len(name), current[1] if current else 0.0))
+                    else:
+                        prefixes[key] = None
+        return prefixes
+
+    def _match(self, name: str, minimum_score: float, minimum_margin: float) -> tuple[str, float] | None:
+        if len(name) < 2:
             return None
-    return card_id, score
+        exact = self.names.get(name)
+        if exact:
+            if len(exact) > 1 and minimum_margin > 0:
+                return None
+            # A different string of length n +/- 1 can match at most 2n/(2n+1).
+            # Longer names still need the ambiguity check, even on exact hits.
+            if minimum_margin <= 1 / (2 * len(name) + 1):
+                return max(exact), 1.0
+        scores: dict[str, float] = {}
+        for expected, ids in self.names.items():
+            shorter, longer = sorted((len(name), len(expected)))
+            if 2 * shorter / (shorter + longer) < minimum_score - minimum_margin:
+                continue
+            if name in expected or expected in name:
+                score = shorter / longer
+            else:
+                score = SequenceMatcher(None, name, expected).ratio()
+            for cid in ids:
+                scores[cid] = max(scores.get(cid, 0.0), score)
+        score, cid = max(((score, cid) for cid, score in scores.items()), default=(0.0, ""))
+        if score < minimum_score or any(score - v < minimum_margin for k, v in scores.items() if k != cid):
+            return None
+        return cid, score
+
+
+def match_card_name(observed_name: str, catalog: CardCatalog, *, minimum_score: float = 0.52,
+                    minimum_margin: float = 0.0) -> tuple[str, float] | None:
+    return CardNameIndex(catalog).match(normalize_card_name(observed_name), minimum_score, minimum_margin)
 
 
 @dataclass(frozen=True)
@@ -113,22 +133,6 @@ def recognition_results_to_hand_texts(results: Iterable[object]) -> tuple[HandTe
     return tuple(texts)
 
 
-def _crowded_prefixes(catalog: CardCatalog) -> dict[str, tuple[str, float] | None]:
-    """A second card with the same prefix disqualifies it, including aliases."""
-    prefixes: dict[str, tuple[str, float] | None] = {}
-    for card_id, definition in catalog.cards.items():
-        for title in (definition.name, *definition.aliases):
-            name = normalize_card_name(title)
-            for length in range(3, min(len(name), 6) + 1):
-                key = name[:length]
-                current = prefixes.get(key)
-                if key not in prefixes or (current and current[0] == card_id):
-                    prefixes[key] = (card_id, max(length / len(name), current[1] if current else 0.0))
-                else:
-                    prefixes[key] = None
-    return prefixes
-
-
 def parse_hand_texts(
     texts: Iterable[HandText],
     catalog: CardCatalog,
@@ -138,9 +142,11 @@ def parse_hand_texts(
     minimum_score: float = 0.52,
     minimum_margin: float = 0.0,
     crowded: bool = False,
+    index: CardNameIndex | None = None,
 ) -> tuple[ObservedHandCard, ...]:
     matches: list[tuple[HandText, str, float]] = []
-    prefixes = _crowded_prefixes(catalog) if crowded else {}
+    names = index or CardNameIndex(catalog)
+    prefixes = names.prefixes if crowded else {}
     for text in texts:
         name = normalize_card_name(text.text)
         if name in prefixes:
@@ -150,8 +156,7 @@ def parse_hand_texts(
             if not matched or (matched[1] < 1.0 and text.confidence < 0.95):
                 continue
         else:
-            matched = match_card_name(text.text, catalog, minimum_score=minimum_score,
-                                      minimum_margin=minimum_margin)
+            matched = names.match(name, minimum_score, minimum_margin)
         if matched is None:
             continue
         card_id, score = matched

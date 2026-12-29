@@ -22,7 +22,7 @@ from battle_engine.policy import BattlePolicy  # noqa: E402
 from battle_engine.repository import BattleProfileRepository, CardCatalogRepository  # noqa: E402
 from runtime.backend import LeaderHealth, MaaBackend, ObservedBoardState  # noqa: E402
 from runtime.battle_runner import BattleRunner, _TurnSession  # noqa: E402
-from runtime.solo import DUNGEON_SUPPLEMENTS  # noqa: E402
+from runtime.solo import DAILY_DUNGEON_OPTIONS  # noqa: E402
 from solution_engine.layout import BoardLayout  # noqa: E402
 from solution_engine.models import SolutionError  # noqa: E402
 from test_battle_engine import catalog_data, profile_data  # noqa: E402
@@ -86,6 +86,8 @@ class _BattleDevice:
         return ObservedBoardState(sum(self.catalog.cards[cid].type == "follower" for cid in self.played), 0, ())
 
     def swipe(self, x1, _y1, _x2, _y2, _duration):
+        if _y1 == 465:
+            return True  # Board attack, not another play from hand.
         index = (x1 - 200) // 200
         self.sources.append(x1)
         self.pending = self.hand[index]
@@ -122,7 +124,7 @@ class BattleIntegrationTests(unittest.TestCase):
     def nightmare(self, *, daily=False, with_code=False):
         catalog = CardCatalogRepository.for_project(PROJECT_ROOT).load()
         profile = BattleProfileRepository.for_project(PROJECT_ROOT, catalog).load("aggro_nightmare")
-        policy = BattlePolicy(profile, catalog, supplemental_cards=DUNGEON_SUPPLEMENTS if daily else frozenset())
+        policy = BattlePolicy(profile, catalog, options=DAILY_DUNGEON_OPTIONS) if daily else BattlePolicy(profile, catalog)
         code = "2.5." + ".".join(
             catalog.cards[item.card_id].deck_code_id or "" for item in profile.deck for _ in range(item.copies)
         ) if with_code else None
@@ -148,7 +150,7 @@ class BattleIntegrationTests(unittest.TestCase):
                     return board(**kwargs)
 
                 with patch.object(device, "observe_board_state", side_effect=swap):
-                    runner._play_cards(session)
+                    runner._run_actions(session)
                 # Both have priority 610. Replanning picks the new leftmost card.
                 self.assertEqual(device.played, ["10851120", "10251120"])
                 self.assertEqual(session.played_counts, {"10251120": 1, "10851120": 1})
@@ -177,7 +179,7 @@ class BattleIntegrationTests(unittest.TestCase):
                     patch.object(device, "recognize", side_effect=names),
                     self.assertRaisesRegex(SolutionError, "未确认出牌"),
                 ):
-                    runner._play_cards(session)
+                    runner._run_actions(session)
                 self.assertEqual(device.played, ["10851120"])
                 self.assertEqual(session.played_counts, {})
                 self.assertEqual(runner._deck_tracker.played_total, {})
@@ -192,7 +194,7 @@ class BattleIntegrationTests(unittest.TestCase):
                 return board(**kwargs)
 
             with patch.object(device, "observe_board_state", side_effect=replace_setup):
-                runner._play_cards(session)
+                runner._run_actions(session)
             self.assertEqual(device.played, ["basic_follower", "leader_burn"])
             self.assertEqual(session.played_counts, {"basic_follower": 1, "leader_burn": 1})
             self.assertEqual(runner._deck_tracker.played_total, session.played_counts)
@@ -207,7 +209,7 @@ class BattleIntegrationTests(unittest.TestCase):
                 return board(**kwargs)
 
             with patch.object(device, "observe_board_state", side_effect=shift):
-                runner._play_cards(session)
+                runner._run_actions(session)
             self.assertEqual(device.sources, [400, 200])
             self.assertEqual(device.played, ["setup_spell", "leader_burn"])
 
@@ -223,7 +225,7 @@ class BattleIntegrationTests(unittest.TestCase):
                 patch.object(device, "swipe", side_effect=uncertain),
                 self.assertRaisesRegex(SolutionError, "使用卡牌失败"),
             ):
-                runner._play_cards(session)
+                runner._run_actions(session)
             self.assertEqual(device.played, ["setup_spell"])
             self.assertEqual(session.played_counts, {})
             self.assertEqual(runner._deck_tracker.played_total, {})
@@ -262,7 +264,7 @@ class BattleIntegrationTests(unittest.TestCase):
                     patch.object(device, "is_stopping", side_effect=lambda: failure == "cancel" and checked is not None),
                     self.assertRaisesRegex(SolutionError, "停止"),
                 ):
-                    runner._play_cards(session)
+                    runner._run_actions(session)
                 self.assertEqual(device.sources, [])
                 self.assertEqual(session.played_counts, {})
 
@@ -288,7 +290,7 @@ class BattleIntegrationTests(unittest.TestCase):
                 return recognize(node, **kwargs)
 
             with patch.object(device, "recognize", side_effect=names):
-                runner._play_cards(session)
+                runner._run_actions(session)
             self.assertEqual(device.played, ["90051130"])
             self.assertEqual(session.played_counts, {"90051130": 1})
 
@@ -323,7 +325,7 @@ class BattleIntegrationTests(unittest.TestCase):
                     patch.object(device, "recognize", side_effect=read),
                     self.assertRaisesRegex(SolutionError, "未确认出牌"),
                 ):
-                    runner._play_cards(session)
+                    runner._run_actions(session)
                 self.assertEqual(device.played, ["10001130"])
                 self.assertEqual(session.played_counts, {})
                 self.assertEqual(runner._deck_tracker.played_total, {})
@@ -362,7 +364,7 @@ class BattleIntegrationTests(unittest.TestCase):
     def test_combo_finishes_before_higher_priority_single_and_rebinds_hand_indexes(self):
         with self.runner(["setup_spell", "basic_follower", "leader_burn"]) as (runner, device, session):
             device.targeted["leader_burn"] = "enemy_leader"
-            runner._play_cards(session)
+            runner._run_actions(session)
             self.assertEqual(device.played, ["setup_spell", "leader_burn"])
             self.assertEqual(device.sources, [200, 400])
             self.assertIn(runner.layout.fixed_point("enemy_leader"), device.taps)
@@ -375,7 +377,7 @@ class BattleIntegrationTests(unittest.TestCase):
         catalog["cards"][2]["allowed_targets"].append("ally_leader")
         with self.runner(["setup_spell", "leader_burn"], profile=profile, catalog=catalog) as (runner, device, session):
             device.targeted["leader_burn"] = "ally_leader"
-            runner._play_cards(session)
+            runner._run_actions(session)
             self.assertIn(runner.layout.fixed_point("ally_leader"), device.taps)
             self.assertNotIn(runner.layout.fixed_point("enemy_leader"), device.taps)
 
@@ -383,7 +385,7 @@ class BattleIntegrationTests(unittest.TestCase):
         with self.runner(["setup_spell", "basic_follower", "leader_burn"]) as (runner, device, session):
             device.energy_after_first = 1
             with self.assertRaisesRegex(SolutionError, "未确认出牌"):
-                runner._play_cards(session)
+                runner._run_actions(session)
             self.assertFalse(runner._deck_tracker.played_total)
             self.assertEqual(device.played, ["setup_spell"])
 
@@ -391,7 +393,7 @@ class BattleIntegrationTests(unittest.TestCase):
         profile = profile_data()
         profile["combos"][0]["steps"] = [{"card_id": "setup_spell"}, {"card_id": "setup_spell"}]
         with self.runner(["setup_spell", "basic_follower", "setup_spell"], profile=profile, energy=2) as (runner, device, session):
-            runner._play_cards(session)
+            runner._run_actions(session)
             self.assertEqual(device.played, ["setup_spell", "setup_spell"])
             self.assertEqual(device.sources, [200, 400])
 
@@ -399,7 +401,7 @@ class BattleIntegrationTests(unittest.TestCase):
         profile = profile_data()
         profile["safety"]["max_actions_per_turn"] = 1
         with self.runner(["setup_spell", "leader_burn"], profile=profile) as (runner, device, session):
-            runner._play_cards(session)
+            runner._run_actions(session)
             self.assertEqual(device.played, ["leader_burn"])
             self.assertEqual(session.played_counts, {"leader_burn": 1})
             self.assertEqual(session.remaining_actions, 0)
@@ -410,10 +412,10 @@ class BattleIntegrationTests(unittest.TestCase):
         with self.runner(["setup_spell", "leader_burn"], profile=profile) as (runner, device, session):
             observe = runner._observe_hand
             with (
-                patch.object(runner, "_observe_hand", side_effect=lambda energy: None if device.played else observe(energy)),
+                patch.object(runner, "_observe_hand", side_effect=lambda energy, **kw: None if device.played else observe(energy, **kw)),
                 self.assertRaisesRegex(SolutionError, "组合尚未完成"),
             ):
-                runner._play_cards(session)
+                runner._run_actions(session)
             self.assertEqual(device.played, ["setup_spell"])
             self.assertEqual(session.played_counts, {"setup_spell": 1})
             self.assertEqual(session.remaining_actions, 2)
@@ -424,7 +426,7 @@ class BattleIntegrationTests(unittest.TestCase):
         with self.runner(["setup_spell", "leader_burn"], profile=profile) as (runner, device, session):
             device.fail_observations_after_first = True
             with self.assertRaisesRegex(SolutionError, "未确认出牌"):
-                runner._play_cards(session)
+                runner._run_actions(session)
             self.assertFalse(runner._deck_tracker.played_total)
             self.assertEqual(device.played, ["setup_spell"])
 
@@ -456,7 +458,7 @@ class BattleIntegrationTests(unittest.TestCase):
                 patch.object(runner._tracker_session, "record_played") as record_played,
             ):
                 with self.assertRaisesRegex(SolutionError, "未确认出牌"):
-                    runner._play_cards(session)
+                    runner._run_actions(session)
                 record_played.assert_not_called()
                 probe.assert_called_once()
             self.assertEqual(runner._goals.spells, 2)
@@ -466,21 +468,21 @@ class BattleIntegrationTests(unittest.TestCase):
         with self.runner(["setup_spell", "leader_burn"]) as (runner, device, session):
             device.fail_changes = True
             with patch.object(runner._tracker_session, "record_played") as recorded:
-                runner._play_cards(session)
+                runner._run_actions(session)
             self.assertEqual([call.args[0] for call in recorded.call_args_list], ["setup_spell", "leader_burn"])
 
     def test_immediate_draw_of_same_card_requires_deck_and_energy_evidence(self):
         with self.runner(["setup_spell"], energy=1) as (runner, device, session):
             device.deck_count = 8
             device.draw = ["setup_spell"]
-            runner._play_cards(session)
+            runner._run_actions(session)
             self.assertEqual(runner._deck_tracker.played_total, {"setup_spell": 1})
             self.assertEqual(device.hand, ["setup_spell"])
             self.assertEqual(device.deck_count, 7)
         with self.runner(["setup_spell"], energy=1) as (runner, device, session):
             device.draw = ["setup_spell"]
             with self.assertRaisesRegex(SolutionError, "未确认出牌"):
-                runner._play_cards(session)
+                runner._run_actions(session)
             self.assertFalse(runner._deck_tracker.played_total)
 
     def test_energy_conflict_no_follower_or_missing_target_effect_do_not_count(self):
@@ -494,7 +496,7 @@ class BattleIntegrationTests(unittest.TestCase):
                     patch.object(device, "observe_board_state", return_value=ObservedBoardState(0, 0, ())),
                     self.assertRaisesRegex(SolutionError, "未确认出牌"),
                 ):
-                    runner._play_cards(session)
+                    runner._run_actions(session)
                 self.assertFalse(runner._deck_tracker.played_total)
                 self.assertEqual(device.played, [card])
 
@@ -504,7 +506,7 @@ class BattleIntegrationTests(unittest.TestCase):
                 patch.object(device, "is_stopping", side_effect=lambda: bool(device.played)),
                 self.assertRaisesRegex(SolutionError, "停止"),
             ):
-                runner._play_cards(session)
+                runner._run_actions(session)
             self.assertFalse(runner._deck_tracker.played_total)
             self.assertEqual(device.played, ["setup_spell"])
 
@@ -515,7 +517,7 @@ class BattleIntegrationTests(unittest.TestCase):
             device.deck_count = 8
             device.draw = ["setup_spell"]
             with self.assertRaisesRegex(SolutionError, "未确认出牌"):
-                runner._play_cards(session)
+                runner._run_actions(session)
             self.assertFalse(runner._deck_tracker.played_total)
             self.assertEqual(device.played, ["setup_spell"])
 
@@ -530,7 +532,7 @@ class BattleIntegrationTests(unittest.TestCase):
                 patch.object(device, "_commit", side_effect=wrong_card),
                 self.assertRaisesRegex(SolutionError, "未确认出牌"),
             ):
-                runner._play_cards(session)
+                runner._run_actions(session)
             self.assertFalse(runner._deck_tracker.played_total)
             self.assertEqual(device.sources, [200])
 
@@ -540,7 +542,7 @@ class BattleIntegrationTests(unittest.TestCase):
         with self.runner(["leader_burn"], catalog=catalog, energy=2) as (runner, device, session):
             device.targeted["leader_burn"] = "enemy_leader"
             with patch.object(device, "read_leader_health", side_effect=[LeaderHealth(20, 20), LeaderHealth(18, 17)]):
-                runner._play_cards(session)
+                runner._run_actions(session)
             self.assertEqual(runner._deck_tracker.played_total, {"leader_burn": 1})
             self.assertEqual(device.played, ["leader_burn"])
 
@@ -551,7 +553,7 @@ class BattleIntegrationTests(unittest.TestCase):
         catalog["cards"][2]["allowed_targets"].append("ally_leader")
         with self.runner(["leader_burn"], profile=profile, catalog=catalog, energy=2) as (runner, device, session):
             device.targeted["leader_burn"] = "ally_leader"
-            runner._play_cards(session)
+            runner._run_actions(session)
             self.assertEqual(device.played, ["leader_burn"])
             self.assertIn(runner.layout.fixed_point("ally_leader"), device.taps)
 
