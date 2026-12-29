@@ -36,7 +36,7 @@
     </tr>
     <tr>
       <td nowrap>📖 <a href="./docs/release/README.md#对战教程">对战教程</a></td>
-      <td>已收录 <strong>9/62</strong> 关，可指定教程或依次执行已收录的教程。</td>
+      <td>已收录 <strong>11/62</strong> 关，可指定教程或依次执行已收录的教程。</td>
     </tr>
     <tr>
       <td nowrap>⚔️ <a href="./docs/release/README.md#地城试炼">地城试炼</a></td>

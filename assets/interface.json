@@ -1280,6 +1280,30 @@
                     }
                 },
                 {
+                    "name": "tutorial_basic_01_fairy_elf",
+                    "label": "妖精精灵 · 传说揭幕（第1弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_basic_01_fairy_elf",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_basic_01_officer_royal",
+                    "label": "士兵皇家护卫 · 传说揭幕（第1弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_basic_01_officer_royal",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
                     "name": "tutorial_spec_latest_barbaros",
                     "label": "巴巴洛丝皇家护卫 · 复苏的阿兹弗特（第9弹）",
                     "pipeline_override": {

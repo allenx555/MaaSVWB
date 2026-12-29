@@ -1,6 +1,6 @@
 # 关卡解法进度列表
 
-更新于 2026-12-29。仓库目录共 **140** 关，已有正式解法 **87** 关，待制作 **53** 关。
+更新于 2026-12-29。仓库目录共 **140** 关，已有正式解法 **89** 关，待制作 **51** 关。
 
 [实机验证范围](#实机验证范围) · [常规盘面](#盘面解谜) · [独立解谜](#独立解谜) · [对战教程](#对战教程) · [如何贡献解法](./develop/how_to_develop.md#添加解法)
 
@@ -9,7 +9,7 @@
 | 盘面解谜 · 指定系列 | 36 | 36 | 0 |
 | 盘面解谜 · 无限制 | 35 | 35 | 0 |
 | 独立的“解谜”页 | 7 | 7 | 0 |
-| 对战教程 | 62 | 9 | 53 |
+| 对战教程 | 62 | 11 | 51 |
 
 “已完成”表示 [正式解法目录](../../assets/resource/solutions/) 中已有对应的 JSON。草稿、游戏账号的通关记录和各平台实测结果单独记录。
 
@@ -24,6 +24,7 @@
 | 国服安卓（MuMu） | 盘面解密 | 2026-12-28 在国服 11.11.0（206）、简体中文 1280×720 下完成 **78/78** 关。常规盘面 71 关均出现首通奖励。独立解谜 7 关按返回列表后的完成数核对，未出现奖励弹窗。 |
 | 国际服 Steam 简体中文版 | 盘面解密 | 从独立“解谜”页完成“善恶的抉择”（`puzzle_047`）。其他关卡尚未逐关验收。 |
 | 国服安卓（MuMu）和国际服 Steam 简体中文版 | 对战教程 | 2026-12-29 两端均完成“使用卡牌”“巴巴洛丝皇家护卫”“赛菲巫师”。其余六关基础教程在解锁牌组教程时做过实机调试，未逐关独立复验。 |
+| 国服安卓（MuMu） | 对战教程 | 2026-12-29 在国服 11.11.0 上分别完成基础系列的“妖精精灵”和“士兵皇家护卫”。 |
 
 国服高清版的登录、菜单导航和两个 Windows 客户端的日常验收进度见 [Windows 客户端实测](./windows-hd.md#实机验证范围)。执行步骤见用户手册中的[盘面解密](../release/README.md#盘面解密)和[对战教程](../release/README.md#对战教程)。
 
@@ -128,7 +129,7 @@
 
 新账号先按顺序完成“对战的基础”七关，再挑战牌组教程。第 9 弹的四关保留原有脚本 ID，名称和系列以当前菜单为准。
 
-### 已完成（9）
+### 已完成（11）
 
 | 系列 | 分组 | 关卡 | ID | 解法 |
 | --- | --- | --- | --- | --- |
@@ -139,15 +140,15 @@
 | 基础系列 | 对战的基础 | 额外能量点 | `tutorial_basic_battle_basics_extra_energy` | [JSON](../../assets/resource/solutions/tutorial_basic_battle_basics_extra_energy.json) |
 | 基础系列 | 对战的基础 | 进化 | `tutorial_basic_battle_basics_evolve` | [JSON](../../assets/resource/solutions/tutorial_basic_battle_basics_evolve.json) |
 | 基础系列 | 对战的基础 | 超进化 | `tutorial_basic_battle_basics_super_evolve` | [JSON](../../assets/resource/solutions/tutorial_basic_battle_basics_super_evolve.json) |
+| 基础系列 | — | 妖精精灵 · 传说揭幕（第1弹） | `tutorial_basic_01_fairy_elf` | [JSON](../../assets/resource/solutions/tutorial_basic_01_fairy_elf.json) |
+| 基础系列 | — | 士兵皇家护卫 · 传说揭幕（第1弹） | `tutorial_basic_01_officer_royal` | [JSON](../../assets/resource/solutions/tutorial_basic_01_officer_royal.json) |
 | 指定系列 | — | 巴巴洛丝皇家护卫 · 复苏的阿兹弗特（第9弹） | `tutorial_spec_latest_barbaros` | [JSON](../../assets/resource/solutions/tutorial_spec_latest_barbaros.json) |
 | 指定系列 | — | 赛菲巫师 · 复苏的阿兹弗特（第9弹） | `tutorial_spec_latest_sephie` | [JSON](../../assets/resource/solutions/tutorial_spec_latest_sephie.json) |
 
-### 未完成（53）
+### 未完成（51）
 
 | 系列 | 分组 | 关卡 | ID | 解法 |
 | --- | --- | --- | --- | --- |
-| 基础系列 | — | 妖精精灵 · 传说揭幕（第1弹） | `tutorial_basic_01_fairy_elf` | 待制作 |
-| 基础系列 | — | 士兵皇家护卫 · 传说揭幕（第1弹） | `tutorial_basic_01_officer_royal` | 待制作 |
 | 基础系列 | — | 法术巫师 · 传说揭幕（第1弹） | `tutorial_basic_01_spell_witch` | 待制作 |
 | 基础系列 | — | 秘术巫师 · 传说揭幕（第1弹） | `tutorial_basic_01_earth_rite_witch` | 待制作 |
 | 基础系列 | — | 跳费龙族 · 传说揭幕（第1弹） | `tutorial_basic_01_ramp_dragon` | 待制作 |
