@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 import json
+from io import BytesIO
 from pathlib import Path
 
 from maa.resource import Resource
+from PIL import Image
 
 from actions.registry import instances
 from daily.observation import Reader
 from daily.tasks import HANDLERS
+from routine import Platform
 from routine.config import Catalog
 from battle_engine.repository import BattleProfileRepository, CardCatalogRepository
 from solution_engine.layout import BoardLayout
@@ -20,6 +23,12 @@ from .paths import find_resource_root
 
 def check_runtime(project_root: Path, role: str) -> dict:
     root = project_root.resolve()
+    # Exercise the packaged PNG decoder and encoder used for ADB and diagnostics.
+    with BytesIO() as stream:
+        Image.new("RGB", (1, 1), (1, 2, 3)).save(stream, format="PNG")
+        with Image.open(stream) as image:
+            if image.convert("RGB").getpixel((0, 0)) != (1, 2, 3):
+                raise RuntimeError("PNG round trip failed")
     resource_root = find_resource_root(root)
     for name in ("det.onnx", "rec.onnx", "keys.txt"):
         path = resource_root / "model" / "ocr" / name
@@ -60,6 +69,7 @@ def check_runtime(project_root: Path, role: str) -> dict:
 
     Catalog(root, set(HANDLERS))
     Reader(resource_root / "layouts" / "daily.json")
+    Reader(resource_root / "layouts" / "daily.json", platform=Platform.WINDOWS)
     actions = instances()
     if role == "runner":
         resource = Resource()

@@ -296,8 +296,10 @@ $version = git describe --tags --always --dirty
 .\tools\package.ps1 -Version $version -RuntimeIdentifier win-x64
 ```
 
-成品位于 `install/`：桌面前端以单文件 `MaaSVWB.exe` 发布，
-资源、目录和内置运行器分别位于 `resource/`、`catalog/`与 `runtime/`。
+成品位于 `install/`。桌面前端以单文件 `MaaSVWB.exe` 发布，
+资源、目录和内置运行器分别位于 `resource/`、`catalog/` 与 `runtime/`。
+Runner 和 Agent 共用 `runtime/_runner/`，升级时请将整包解压到新目录。
+本地归档、体积清单和离线验收见[发布包验证](./docs/zh_cn/develop/testing.md#发布包验证)。
 推送 `v*` 标签后，GitHub Actions 会为 Windows x64/ARM64 架构生成 ZIP。
 
 反馈问题或参与开发请先阅读[贡献指南](./CONTRIBUTING.md)。安全问题请[私下报告](./SECURITY.md)。
