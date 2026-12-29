@@ -1,6 +1,6 @@
 # MaaSVWB 每日任务架构与验收
 
-V1～V5 分别对应第 6 节的 A～E。后续阶段在同一日常队列上扩展。下表保留各阶段的实现与验收记录，当前桌面端入口见[列表与入口](#列表与入口)。
+下表按阶段保留实现与当时的验收记录，V1～V5 分别对应第 6 节的 A～E。部分早期限制已在后续阶段解除。当前行为见[列表与入口](#列表与入口)、[运行边界](#运行边界)和[调度规则](#调度规则)。
 命令和当前限制见[每日任务使用说明](../daily.md)，功能取舍和待验证场景见[日常功能设计](daily-features.md)。
 
 | 阶段 | 阶段内容 | 验收边界 |
@@ -15,13 +15,13 @@ V1～V5 分别对应第 6 节的 A～E。后续阶段在同一日常队列上扩
 | V8 | [乐园全页识别](../../../agent/daily/park_board.py)与[视觉标记](../../../agent/daily/visual.py) | MuMu 实测广场内外。满分和未满分的留存画面均用 Maa OCR 核对。读数仅留在当前画面，不做跨周记录 |
 | V9 | [公会问候和公开观战](../../../agent/daily/park_activities.py) | 实机核对公会频道、问候表情位置及手动观战、退出路径。实际发送和任务从 0/1 变成 1/1 仅回放。欧丝仅识别卡片，桌面置灰，不生成执行入口 |
 | V10 | [礼物箱和通行证奖励](../../../agent/daily/rewards.py) | 实机自动识别空礼物箱、通行证暂无可领。领取和回执恢复仅离线回放 |
-| V11 | 入园钥匙、礼物箱和通行证奖励实机验收 | 等待可领取画面 |
+| V11 | 入园钥匙、礼物箱和通行证奖励实机验收 | 国服安卓已核对入园钥匙领取及重启后的回执。礼物箱和通行证免费档仍待可领取画面 |
 | V12 | [安卓游戏启动](../../../agent/runtime/game_display.py)、[会话识别](../../../agent/daily/session.py)、日常断线恢复 | MuMu 只读确认已运行的客户端和横屏截图。冷启动、登录、公告、重连、账号变化及停止用模拟数据验证 |
 | V13 | 乐园每周阶段奖励及宾果奖励 | 暂未开放自动领取，等待可领状态 |
 | V14 | [定时补跑](../../../agent/routine/scheduled.py)、[本机通知和计划摘要](../../../agent/routine/notifications.py) | 已测试配置、时段去重、补跑限制、通知失败和桌面端摘要。未注册真实计划，未验证通知可见性 |
 | V15 | 欧丝单人对战与快攻梦魇适配 | 保持禁用，等待任务未完成时验证 |
 
-乐园广场已在 MuMu 实测广场内外的任务入口、手动领取后显示「完成」的第一格及退出路径。已用真实 Maa OCR 和录制的已领页面回放通用入口。同一游戏日再次运行没有点击。可领取、弹窗、点击后断线分支仅用模拟数据回放。
+2026-12-29，国服安卓 11.11.0 已实测「进入乐园」从 0/1 变为 1/1、领取一次、重启任务核对「宝箱钥匙」回执及原格完成状态。同日重跑未重复领取。断网场景仍需单独验证。详见[领奖验收记录](./daily-features.md#已验收的领奖流程)。
 
 可执行的任务 ID 直接对应处理器白名单，列表使用有序的 ID 数组。目录中的 `available: false` 只保留桌面占位，计划解析和 Project Interface 生成均排除该项。
 乐园的两项可选操作要求先从当前任务格读到唯一、明确的未完成目标，再从该格取入口。确认前后的任务卡属于同一账号。发送表情和准备观战前写入当日操作记录，成功依据是原任务卡已完成。聊天内容和公会名不会写入日常结果。
@@ -41,7 +41,7 @@ V1～V5 分别对应第 6 节的 A～E。后续阶段在同一日常队列上扩
 | 桌面端开始日常 | 按顺序提交已勾选任务及组内子项的 ID 和选项。只执行一项时仅勾选该项，统一从「开始日常」提交 |
 | 安卓定时 | 在左下角「定时计划」弹层管理计划。按保存的任务快照和目标设备运行，手动调整不覆盖计划 |
 | 命令行 | 可用 `--daily-tasks` 指定一个或多个任务 ID。未指定任务或预设时按平台采用命令行默认值 |
-| 通用 Maa 前端 | 由前端排列单项，每次发起一项，按账号和游戏日共享记录 |
+| 通用 Maa 前端 | 生成的 Project Interface 按单项提交，由宿主提供控制器和排序。Agent 走安卓配置，按账号和游戏日共享记录 |
 
 首页保留盘面解密、对战教程、地城试炼和独立记牌入口。记牌监听是长时间占用设备的会话，
 不能插进有明确结束条件的日常队列。自动战斗内部的记牌继续复用同一设备。
@@ -52,75 +52,60 @@ V1～V5 分别对应第 6 节的 A～E。后续阶段在同一日常队列上扩
 
 ### 运行边界
 
-- 支持 Android ADB 和 Windows 高清版的中文横屏 1280×720，一个已登录的游戏账号。默认从可识别的日常页面开始。
-- 真人匹配、房间对战、阶位目标自动变更、付费购买、消耗卡包券、消耗钥匙、切换账号均不进入自动动作集合。
-  真人专属目标照常显示。明确的付费选项、未识别弹窗和登录验证都需要停止自动输入。
-- 安卓手动队列与计划快照支持 `auto_start`，默认关闭。只在已启动的模拟器上打开国服游戏，不管理模拟器进程。高清版沿用独立的启动和关闭选项。
+- 支持国服安卓 ADB、国服高清客户端和国际服 Steam 简中版。输入画面须为无黑边的 16:9 横屏，识别统一使用 1280×720。允许保留的分辨率和自动调整规则见[日常设置](../daily.md#自动调整分辨率与自动关闭)。
+- 安卓手动队列和计划快照分别保存自动启动选项。可按 ADB 地址匹配并启动 MuMu，优先复用已有实例。仅在授权关闭、整轮成功、游戏已关闭且实例身份复核通过时，才关闭本轮新启动的模拟器。高清版可通过 MuMu 打开官方启动器，结束时保留模拟器。Steam 走独立启动流程。
+- 「完成每日任务」可自动刷新明确要求阶位或随机对战的目标，也可选 70 金币策略或禁用刷新。对战只进入地城。真人匹配、房间对战、付费购买、消耗卡包券、消耗钥匙、切换账号均不在自动动作集合内。未识别弹窗和登录验证需人工处理。
 - [官方卡包说明](https://shadowverse-wb.com/cht/system/cardbattle/card/)区分商店每日免费开包与消耗道具的购买。
   [官方对战介绍](https://shadowverse-wb.com/chs/system/cardbattle/battle/)将练习和限时地城列为单人内容。
   不预设每种单人模式都能推进任意每日目标，登录奖励也可能已经包含免费包。不同入口指向同一份奖励时只执行一次。
 
 ## 2. 谁决定下一步
 
-借鉴 MaaEnd 的任务定义和可展开的选项。首版参考 BYD-MAA 的一键与单项入口、引擎会话复用和任务扫描。当前桌面端只保留「开始日常」入口。Runner 在一轮任务内常驻，队列结束后退出。
-先获得一次连接跑完多项的收益，保留现有进程退出、强制停止和无界面启动的边界。
+桌面端将勾选的任务和选项交给 Runner。每轮启动一个进程，队列内复用连接，结束后退出。队列顺序由请求决定，单项处理器根据每次观测决定下一步。
 
 ```mermaid
 flowchart TD
-    GUI["Avalonia 日常页"] --> Req["RunRequest · 冻结的运行请求"]
-    Timer["命令行 / Windows 定时触发"] --> Req
-    Req --> Host["Runner · 设备锁 / Controller / Resource / Tasker"]
-    Host --> Entry["执行计划 · ExecuteRoutine"]
-    PI["通用 Maa UI / Agent"] --> Entry
-    Entry --> Loop["RoutineRunner · 串行执行 / 停止 / 汇总"]
-    Loop --> Plan["DailyPlanner · 按观测选择下一项"]
-    Plan --> Job["TaskRegistry · 领取 / 开包 / 单人一局"]
-    Job --> Nav["Navigator · 页面识别与已知路径"]
-    Job --> Mode["单人玩法适配器 → BattleRunner"]
-    Nav --> IO["MaaBackend · 截图 / 识别 / 输入"]
-    Mode --> IO
-    IO --> Obs["Observation · 带时间和帧号的证据"]
-    Obs --> Loop
-    Loop --> Report["RunJournal · 事件与最终结果"]
-    Report --> GUI
+    GUI["Avalonia · DailyViewModel"] --> Req["AutomationRequest"]
+    Req --> Host["tools/run_android.py · runner_cli"]
+    CLI["命令行 / Windows 计划任务"] --> Host
+    Host --> Plan["Catalog → Plan"]
+    Plan --> Live["设备锁 · TaskSession · 执行计划"]
+    Live --> Callback["ExecuteRoutine.run → run_callback"]
+    PI["通用 Maa 前端 · Agent"] --> Callback
+    Callback --> Nav["Reader · LiveScreen → Navigator"]
+    Plan --> Replay["离线回放 · Reader + Replay → Navigator"]
+    Nav --> Daily["execute_daily · HANDLERS"]
+    Replay --> Daily
+    Daily --> Loop["RoutineRunner.execute"]
+    Loop --> Item["DailyTasks / 奖励 / 乐园活动"]
+    Item --> Decision["choose_refresh / choose_match"]
+    Decision --> Battle["solo.play_one → DungeonRunner → BattleRunner"]
+    Loop --> Result["Journal · 逐项结果与整轮事件"]
+    Result --> GUI
 ```
 
 ### 代码边界
 
-| 模块 | 拥有的职责 | 不应依赖 |
-| --- | --- | --- |
-| Avalonia `DailyViewModel` | 列表排序、任务选项、进度、停止、结果与历史 | OCR 文案、战斗决策、重试循环 |
-| `runtime/session.py` | 设备选择与独占、资源加载、注册动作、创建和释放 Tasker | 每日目标或奖励规则 |
-| `routine/runner.py` | 执行、停止、超时、重试、记录、恢复 | 某个游戏按钮的坐标 |
-| `daily/planner.py` | 根据选项和观测选择刷新目标和玩法，合并能共同推进的目标 | Maa、设备、文件、计时器 |
-| `daily/tasks.py` 与 `daily/park.py` | 单个任务的检查、动作、结果验证 | 下一项任务、跨任务循环 |
-| `runtime/navigation.py` | 识别当前页面、受控跳转、已知弹窗、回到安全页 | 领取资格和策略选择 |
-| `runtime/solo.py` 与 `battle_engine/` | 玩法进入与结算、单局战斗、策略和记牌 | 日常目标是否达成 |
-| `routine/journal.py` | 持久化动作意图、验证证据、运行摘要与事件序号 | 游戏操作 |
-
-上述目录均位于 `agent/` 下，前端除外。先按职责分模块，已有 `runtime/`、`solution_engine/`、
-`battle_engine/` 原位复用。避免先搬迁整个项目或开发通用脚本语言。
+| 入口 | 实际职责 |
+| --- | --- |
+| [DailyViewModel](../../../gui/MaaSVWB.Desktop/ViewModels/DailyViewModel.cs)、[AutomationRequest](../../../gui/MaaSVWB.Desktop/Services/AutomationRequest.cs) | 保存选择、生成命令行参数。由 [AutomationService](../../../gui/MaaSVWB.Desktop/Services/AutomationService.cs) 管理进程、停止和输出。 |
+| [run_android.py](../../../tools/run_android.py)、[runner_cli.py](../../../agent/runtime/runner_cli.py) | 三个平台共用入口。检查参数组合，解析手动请求或计划，分流到实机、定时或回放。 |
+| [设备锁](../../../agent/routine/device.py)、[前台鼠标锁](../../../agent/runtime/windows_foreground.py)、[日常会话](../../../agent/runtime/daily_session.py) | 约束并发，核对显示尺寸和恢复记录，处理结束时的恢复与关闭。 |
+| [session.py](../../../agent/runtime/session.py)、[动作注册表](../../../agent/actions/registry.py) | 绑定 Controller、Resource 和 Tasker，注册动作。Windows 启动检查与后续队列可以复用同一 `TaskSession`。 |
+| [ExecuteRoutine](../../../agent/actions/execute_routine.py)、[RoutineRunner](../../../agent/routine/runner.py) | 回调构造观测和导航对象。`execute` 串行调用处理器，记录结果。宿主在本轮结束时调用 `finish` 汇总。 |
+| [Reader](../../../agent/daily/observation.py)、[Navigator](../../../agent/runtime/navigation.py) | 从实机或回放取得页面，核对帧、身份、时限和按钮，沿已知路径移动，处理弹窗、重连及输入前复核。 |
+| [daily/tasks.py](../../../agent/daily/tasks.py)、[daily/planner.py](../../../agent/daily/planner.py) | `HANDLERS` 按任务 ID 分派。`choose_refresh` 选可变更的任务，`choose_match` 合并可由同一局推进的目标。 |
+| [solo.py](../../../agent/runtime/solo.py)、[DungeonRunner](../../../agent/runtime/dungeon_runner.py)、[BattleRunner](../../../agent/runtime/battle_runner.py) | 进入地城、执行单局、辨认结算。日常在离开结算前写入对局结果，回到任务页后再核对进度。 |
+| [Journal](../../../agent/routine/journal.py)、[accounts.py](../../../agent/routine/accounts.py) | 分别管理平台运行记录和按账号共享的限次操作、对局记录。 |
 
 ### 接入 MaaFramework
 
-1. 从 [run_android.py](../../../tools/run_android.py) 保留现有入口、停止文件和 Ctrl+C。
-   使用 `--task daily --daily-tasks advance_solo_missions,park_key --execute`。缺少 `--execute` 继续只连接截图。
-   `--plan-only` 只接受已有观测快照做离线推演。进入游戏任务页进行扫描也属于设备操作。
-2. Runner 独占指定设备，一轮只创建一套 Controller、Resource、Tasker。
-   每轮调用一次顶层 `post_task("执行计划", override)`，由新增 `ExecuteRoutine` 接收参数，
-   在该次回调的 Context 内调度各项。需要短 Pipeline 时使用 `context.run_task`，
-   读取状态使用 `context.run_recognition`。禁止在回调中再向同一 Tasker 排队并等待。
-   Context 只在该次回调存活期间使用，子任务之间重新识别页面。
-3. 将 [session.py](../../../agent/runtime/session.py)、[main.py](../../../agent/main.py) 和
-   [self_check.py](../../../agent/runtime/self_check.py) 的动作清单收敛到同一个注册表。
-   Runner 注册实例，Agent 注册类，保持原有加载方式隔离。通用 UI 只提交任务 ID 和支持的选项，
-   设备生命周期由宿主管理。自检、包内路径、并发限制未验证前不对外开放该入口。
-4. 现有解密、教程、地城和监听命令保持兼容。[GUI 批量执行](../../../gui/MaaSVWB.Desktop/ViewModels/MainWindowViewModel.cs)
-   一次提交一份有序清单，使用同一个 RoutineRunner 和简单顺序策略。解密与教程分别声明能否识别完成状态。
-5. 以后若需要跨轮常驻，在 Host 外增加 `--service`，通过标准输入接收带版本号和请求 ID 的
-   `status / start / stop / shutdown`，标准输出沿用事件协议。单设备同时只接受一轮。
-   停止、断线、切换设备或资源版本改变后销毁旧会话。桌面退出时回收子进程。
-   无界面定时执行始终可走单轮入口。
+1. 运行实机任务时传入 `--task daily --daily-tasks advance_solo_missions,park_key --execute`。仅测试连接时省略业务选项和 `--execute`。打开游戏任务页扫描也会产生输入。
+2. Windows 自动操作先获取同一登录会话的前台鼠标锁，再取得所需的启动锁和设备锁。高清版和 Steam 不能同时操作鼠标。安卓按目标设备独占。设备锁和绑定身份后取得的账号锁分别生效。
+3. Windows 自动启动完成就绪检查后，复用已绑定的 `TaskSession` 注册业务动作。若更新导致游戏重启，则重新定位窗口并绑定。日常队列时限从创建 `Navigator` 开始，启动检查和队列重连各自计数，见[登录与恢复](../daily.md#登录与恢复)。
+4. Runner 提交顶层任务 `执行计划`。`ExecuteRoutine.run` 在回调的 Context 中调用 `run_callback`，禁止向同一 Tasker 再次排队并等待。[批量解谜和教程](../../../agent/routine/batch.py)走 `execute_batch`，复用顺序执行和结果协议，只有解谜批量跳过符合条件的已完成项。
+5. 通用 Maa 客户端通过生成的单项入口传入任务 ID。Agent 自行校验队列、创建安卓运行记录并收尾，控制器由宿主管理。通用客户端联机行为仍待验收。
+6. 离线调试使用 `--task daily --plan-only <回放文件>`。`replay_daily` 使用临时数据库和 `Replay`，不连接设备、不写正式运行结果。只扫描时可显式传 `--daily-tasks scan_missions`。安卓和高清版也兼容 `--preset scan`，Steam 省略队列即为扫描。见[命令行和回放](../daily.md#命令行)。
 
 ## 3. 一份任务定义，三类运行数据
 
@@ -128,7 +113,7 @@ flowchart TD
 [Catalog](../../../agent/routine/config.py) 校验任务注册表和参数，拒绝重复、未知任务以及越界选项。通用 UI 的请求未明确指定任务时拒绝执行。
 旧命令和旧计划保留常规任务的只读扫描。独立乐园识别、宾果和限时活动提醒已移除，读取旧列表时仅保留其余任务，若无剩余任务则不执行。
 
-[桌面任务分组](../../../gui/MaaSVWB.Desktop/ViewModels/DailyItem.cs)将奖励归入「领取奖励」，将表情、观战和暂不可用的欧丝对战归入「乐园周常」。Runner 接收可用子项的原始 ID，在执行周常时自动读取相应任务卡。两端首次勾选通行证奖励，桌面端还会勾选表情和观战。已有列表和计划不会自动新增任务。
+[桌面任务分组](../../../gui/MaaSVWB.Desktop/ViewModels/DailyItem.cs)将奖励归入「领取奖励」，将表情、观战和暂不可用的欧丝对战归入「乐园周常」。Runner 接收可用子项的原始 ID，在执行周常时自动读取任务卡。国服两个客户端首次默认勾选通行证奖励、表情和观战，Steam 首次不勾选。已有列表和计划不会自动新增任务。命令行的[默认队列与时限](../daily.md#命令行)由 `Catalog.manual_defaults` 和 `Catalog.parse` 决定。
 
 桌面端在各平台的 `daily-queue.json` 记录所有子项的顺序、已勾选的队列和未启用组的子项选择。旧列表中交错的执行顺序保留到用户首次移动任务，此后按组连续执行。计划只保存执行所需的队列，示例如下。
 
@@ -149,14 +134,12 @@ flowchart TD
 
 ### 调度规则
 
-1. 校验配置、获取设备锁、检查分辨率和账号范围。识别当前页面，只处理白名单内的登录奖励与遮罩。
-2. 读取每日任务列表。分类为已完成、可领取、单人可推进、仅真人、未知。
-   只有验证过的「目标类型 × 玩法 × 客户端」组合才允许进入自动战斗。
-3. 默认刷新要求阶位对战的任务，兼容「随机对战」文案。也可选择只刷新明确奖励 70 金币的未完成目标，或不进行刷新。变更前按账号记入当日记录，最多一次。剩余多人目标全部跳过。
-4. **一次只安排一局**。确认结算后先写入对局记录，再退出并重读常规进度，按条件匹配。再次读取仍无进展时停刷。日常「地城试炼」只认胜场，明确落败后可在局数与时限内继续。若本轮只确认结算、无法判断胜负，则不再为该项补打。未决对局或只有进度证据时停止，避免重复开局。
-   每次由 `MatchChoice.battle_goals()` 生成本局的 `BattleGoals`，经单局接口传入战斗引擎。战斗引擎只接收剩余数量，无须了解任务文本、账号、SQLite 或页面导航。结算和进度分别保留，结果文件中 `matches` 包含 `focus`、`outcome`、`duration_seconds` 和可核对的 `progress`。
-5. [乐园钥匙](../../../agent/daily/park.py) 从大厅或广场的「乐园任务」进入，仅匹配右侧第一格「进入乐园」及「宝箱钥匙1把」。0/1 先进入广场，1/1 检查完成标记、唯一领取按钮或清晰的亮色卡片。看到完成时跳过。点击仍未确认则保留待核实，禁止重复点击。
-6. 其余勾选项按顺序独立运行。正常收尾回主页。用户停止时取消后续输入，跳过返回。
+1. 按请求顺序执行任务。首次分派前，如有待核对的回执，先尝试匹配当前队列和账号记录。仅在执行扫描或「完成每日任务」时读取常规任务卡，单独领奖无需先做全量扫描。
+2. 「完成每日任务」按 `refresh_strategy` 决定是否变更。默认 `random_only` 只处理明确要求阶位／随机对战的目标。`low_coins` 只选 70 金币且能由地城推进或明确要求阶位／随机对战的未完成目标。`never` 保留次数。存在未知任务卡时不变更。变更前保存三个目标及选中项，按账号每游戏日最多尝试一次。
+3. **一次只安排一局**。`MatchChoice.battle_goals()` 生成 `BattleGoals`，把目标剩余数量交给战斗引擎。日常固定使用 `aggro_nightmare` 与额外梦魇卡牌，入口只核对职业，记牌只跟踪总数。结算后先记账，再退出并按目标标识复查进度。再次读取仍无增长时停止该路线。结果中的 `matches` 保留 `focus`、`outcome`、`duration_seconds` 及可核对的 `progress`。
+4. 「地城试炼」只认胜场。明确落败后可在局数与时限内继续。只确认结算、无法判断胜负时不为该项补打。中断后若只能用目标增长核销上一局，「完成每日任务」可按剩余目标继续规划，这条记录不能抵扣胜场。
+5. [乐园钥匙](../../../agent/daily/park.py)从大厅或广场的「乐园任务」进入，仅匹配右侧第一格「进入乐园」及「宝箱钥匙1把」。0/1 先进入广场，1/1 检查完成标记、唯一领取按钮或清晰的亮色卡片。看到完成时跳过。点击后仍未确认则保留待核实记录，禁止重复点击。
+6. 正常收尾按 `finish` 选择回主页（`home`，默认）或停留原页（`stay`）。用户停止时取消后续输入，跳过返回。
 
 每日 Quest、任务面板条件、地城目标胜场分别建模。首版只展示未验证的 Quest 类型。
 正式执行和用户回放只允许地城。历史配置仍可读取练习和 Quest，未开放的目标提示手动完成。
@@ -164,30 +147,25 @@ flowchart TD
 独立地城由 DungeonSession 决定再战，[日常入口](../../../agent/runtime/solo.py) 则先记账再退出，每局回到计划器。
 「打满一局」和「取得一胜」分别计数。
 
-### 每项任务的接口
+### 单项执行与恢复
 
-| 步骤 | 输出 | 约束 |
-| --- | --- | --- |
-| `inspect` | 可执行、已满足、不适用、需人工、未知 | 只读当前页面，截图失败不能推断已领取 |
-| `execute` | 动作尝试、操作 ID | 有副作用的输入前写入意图，检查停止状态和新鲜的页面证据 |
-| `verify` | 已确认、明确失败、未确认及对应证据 | 返回值来自业务状态，不能只看点击成功、像素改变或框架成功 |
-| `recover` | 已回到已知页面或停止 | 仅沿已知页面路径恢复，禁止盲点、盲按返回或重放未知结果的动作 |
+`execute_daily` 将 `HANDLERS` 里的方法绑定到本轮 `DailyTasks`。每个处理器返回 `Outcome`，由 `RoutineRunner.execute` 记录并决定是否继续。
 
-计划器只读输入，输出一个决定，如执行任务、刷新观测、完成或阻塞。
-执行器每次把结果交还给计划器。观测失效、无进展、恢复次数和全局时间都有上限，
-每项都有唯一实例 ID，重复打同一种模式也可分别追踪。
+- `Navigator.observe` 读取页面。`Navigator.input` 检查当前帧、操作白名单和按钮。限次操作和开局在发送前先登记，再读取新帧复核。是否完成由业务证据决定。
+- 首次分派可通过 `DailyTasks.recover_receipt` 核对乐园钥匙、登录免费包、礼物箱或通行证免费档回执。项目须在本轮队列中，回执来源和待核对记录须匹配。[直接领取](../../../agent/daily/rewards.py)还需返回来源页，仍有剩余奖励时保留手动核对提示。
+- `succeeded` 和 `partial` 均可继续下一项。单项 `ItemBlocked` 转为 `blocked`，`SolutionError` 复查停止和时限后转为 `failed`。若还有未执行项，`recover_item` 在已绑定账号、没有待确认操作或未决对局的前提下尝试返回主页。成功后继续，否则停止。
+- 整轮的 `Blocked`、`Cancelled` 或其他未处理异常直接中止。账号变化、超过时限或失去输入权限时不会为完成后续项目而重放输入。
 
-例如用户允许最多三局，初次扫描发现两个可用同一单人模式推进的目标和一个阶位目标。
+例如设置最多三局并关闭刷新，初次扫描发现两个可用同一单人模式推进的目标和一个阶位目标。
 第一局后两个目标同时满足，计划器结束每日任务。阶位任务留给用户，余下两局额度不消耗。
 如果第一局只完成一个目标，则只按另一个目标的最新进度决定下一步。
 若任务页读数失败，先恢复并重新识别，绝不根据手牌、记牌器或预期伤害推算每日任务的完成度。
 
 ### 页面和证据
 
-导航只维护有限的已知路径，例如「主页 ↔ 任务页」「主页 ↔ 商店 ↔ 免费开包页」
-和「主页 ↔ 单人入口 ↔ 已验证玩法」。每条边声明起点、动作、目标页、超时与重试上限。
-未知页可以等待、重新截图，不能自动接管一场来源不明的对局。
-Pipeline 提供整帧 OCR，布局定义识别区域和低层坐标。Python 解释实际页面并选择动作。
+导航只维护有限的已知路径，例如「主页 ↔ 任务页」「主页 ↔ 商店 ↔ 免费开包页」和「主页 ↔ 单人入口 ↔ 已验证玩法」。未知页面可等待并重新截图，不能自动接管来源不明的对局。
+
+Pipeline 提供整帧 OCR。`Reader` 先载入 [daily.json](../../../assets/resource/layouts/daily.json)。高清版和 Steam 还必须载入 [daily_pc.json](../../../assets/resource/layouts/daily_pc.json)，覆盖 `account_badge`、`floor`、`shifted_stage_1`、`shifted_stage_clear`、`shifted_stage_3` 五个区域。缺少必需区域时不能回退到安卓坐标。
 
 同一决策尽量复用同一帧，记录帧号、采集时间、来源和置信度。每次输入后作废旧帧。
 同一观察接口提供实机和离线回放两种实现，回放按帧和预期动作推进，不能触碰真实设备。
@@ -205,17 +183,24 @@ Pipeline 提供整帧 OCR，布局定义识别区域和低层坐标。Python 解
 
 ### 避免重复操作
 
-本地用 Python 标准库 SQLite 保存 `runs`、`items`、`operations`、`matches`、`triggers`。
-数据库放在用户数据目录，日志和可分享的摘要独立导出。外部游戏 UI 无法和本地事务一起提交，
-因此采用「先记录意图、再输入、最后验证」。
+运行数据位于 `%APPDATA%\MaaSVWB\`。[Journal](../../../agent/routine/journal.py) 保存运行、分项、计划时段和分辨率恢复记录。[账号库](../../../agent/routine/accounts.py)保存限次操作与对局证据。
+
+| 平台 | 运行库 | 账号库 | 区服键 |
+| --- | --- | --- | --- |
+| 国服安卓 | `daily.sqlite3` | `accounts.sqlite3` | `cn` |
+| 国服高清 | `windows\daily.sqlite3` | `accounts.sqlite3` | `cn` |
+| 国际服 Steam | `steam\daily.sqlite3` | `steam\accounts.sqlite3` | `global` |
+
+`recover_interrupted` 在取得设备锁后将同设备旧轮次的 `running` 记录和未结束项目标为 `interrupted`，保留账号库里的待核对操作。若 `display_changes` 中仍有恢复记录，[日常会话](../../../agent/runtime/daily_session.py)会先检查本次恢复选项、目标身份和尺寸。不满足恢复条件时清除该条记录并提示手动核对。
+
+游戏输入和本地事务无法一起提交，因此按「先记录意图、再输入、最后验证」处理。
 
 - 操作键为「区服、账号摘要、游戏日、动作名」。同一免费包从不同入口访问也共用同一个键。
   场次使用独立尝试 ID 和累计预算。使用进程级设备锁，避免手动与定时并发。
 - 同一账号在整轮任务中独占运行。写入 `pending` 并提交后才截图和复核按钮，其他账号不必等待本轮 OCR。
   派发前复核失败会撤销本次登记。控制器接收输入后，收到明确结果才改为 `confirmed`。断线或崩溃可能留下 `pending`，
   下次先检查游戏。若已领则补记完成，若无法确认则停在该项。定时补跑不会重复发出已有记录的操作。
-- 游戏日按经验证的区服时区和重置点计算，配置时间只负责触发。未确认账号、重置点或发生跨日时，
-  不沿用旧快照发起领取。重新定位并复查。手动切号或更换设备后重新确认作用域。
+- 当前三个客户端都由 [game_day](../../../agent/routine/__init__.py) 按北京时间 04:00 划分本地记录，计划的 UTC 时差只影响触发时间。这个实现不能证明国际服的实际重置时刻。跨日或账号变化时停止，重新运行后再核对。
 - 明确未开放的可选活动可以跳过。已识别的真人任务只列入手动清单。
   启用项遇到未知目标或结果时保留未确认。只有已回到安全页且没有悬而未决的副作用时，才可继续独立项目。
 - 保留停止文件、Ctrl+C、Tasker 停止请求和 GUI 超时退出兜底。停止标记在本轮持续有效，
@@ -223,27 +208,23 @@ Pipeline 提供整帧 OCR，布局定义识别区域和低层坐标。Python 解
 
 ### 结果与定时触发
 
-沿用 `@maasvwb-event` 前缀。新增协议版本、`run_id`、`item_id`、`seq`、
-时间和原因码，关联可用的 Maa 任务 ID。事件顺序为 `run_started`、
-`missions_observed`、若干 `item_started / item_finished`、`run_finished`。
-GUI 按运行 ID 和序号去重，忽略旧进程迟到的事件。现有记牌事件继续兼容。
+[RoutineRunner.event](../../../agent/routine/runner.py) 通过 [emit_event](../../../agent/runtime/events.py) 在标准输出写入 `@maasvwb-event ` 前缀和一行 JSON。队列事件包含 `event`、`message`、`protocol=1`、`run_id`、`seq`、UTC `timestamp`、`task_id`、`platform`、`region` 和 `replay`。Maa 任务尚未绑定时 `task_id` 可为空。[DailyProgress](../../../gui/MaaSVWB.Desktop/Models/Daily.cs)按运行 ID 和递增序号接收事件。
 
-每次单轮运行由 Host 在提交前分配 `run_id`，回调将逐项结果与业务终态写回同一运行记录。
-回调只在业务成功时向 Maa 返回成功。Runner 等待顶层任务结束后再发布唯一的
-`run_finished`。框架失败不能覆盖已知的「部分完成」或「需要人工」原因，
-框架成功也不能替代缺失的业务结果。Agent 模式通过宿主的任务结果与本地运行记录关联，
-不假设通用 UI 能消费桌面 Runner 的标准输出。
+- 常规扫描的典型顺序为 `run_started → item_started → missions_observed → item_finished → run_finished`。任务项事件带 `item_id`。观测发生在处理器内部，一轮可能没有 `missions_observed`，也可能出现多次。
+- 核对回执、刷新和对战还可产生 `receipt_recovered`、`missions_rechecked`、`match_started` 和 `match_finished`。在「完成每日任务」中取得胜利时，可以提前为 `dungeon_once` 写入 `item_finished`。未执行项也会在收尾时写入 `skipped` 结果，不能要求每条结束事件都对应一条开始事件。
+- Runner 等待顶层任务结束后调用 `finish`。结果包含 `state`、`reason`、`items`、`mission_summary` 和 `matches`。多项队列未全部成功时，结束消息还会列出各状态数量。以 `run_finished.items` 为准，部分项目可能在后续被补记成功。通用 Maa 前端可通过宿主任务结果和本地运行记录核对。
 
-| 整轮状态 | 判定 | 新日常命令退出码 |
+| 整轮状态 | 判定 | 日常命令退出码 |
 | --- | --- | --- |
 | `succeeded` | 启用且适用的项目全部有完成或已满足证据，收尾成功 | 0 |
-| `partial` | 部分项目已确认，仍有启用项未完成、超出预算或无法验证 | 2 |
-| `blocked` | 无法确认设备、身份、页面或待确认操作，无法安全开工或继续 | 3 |
-| `failed` | 明确的运行故障或不可恢复错误 | 1 |
+| `partial` | 至少一项未完成、超出预算或无法验证，整轮无失败或阻塞 | 2 |
+| `blocked` | 设备、身份、页面或待确认操作等条件不满足，或有单项受阻后恢复并完成其余任务 | 3 |
+| `failed` | 执行故障、缺少业务结果或单项失败后恢复并完成其余任务 | 1 |
 | `cancelled` | 用户停止 | 130 |
 
-优先级为用户停止、明确故障、阻塞、部分完成、成功。每个已选项目都须有最终状态，
-未运行的项目写明原因。空队列在启动前拒绝。
+若单项失败或受阻后恢复并正常跑完队列，保留首个此类结果。后续若遇到必须终止的情况，按实际终止原因收尾。`finish` 保留已有的 `blocked`，即使此时收到停止请求。其他情况下先处理取消，再检查宿主错误、业务结果缺失或业务成功但框架失败。仅框架返回失败不会改写已有的 `partial`。
+
+空队列在启动前拒绝。每个已选项目都有最终状态，未执行项标为 `skipped` 并保留原因。
 游戏内目标在单独的 `mission_summary` 中标识已完成、剩余手动和未知。
 任务页无法读全时不得报告清空。进程异常消失且没有 `run_finished` 由调用方标为未确认。
 
@@ -252,7 +233,7 @@ Windows 任务计划程序按需触发与手动执行相同的 Runner。每条�
 同一计划时段的首次触发先占用唯一键。临时故障可在窗口内发出 `schedule_wait` 和 `schedule_retry`，重新获取设备并复用同一运行 ID。停止、换日、配置变化、未知弹窗、已有操作或结论不明时不再重试。
 实际触发结束只产生一个 `run_finished`。先写每轮结果，再请求可选的本机通知并更新 `schedule-results/<计划 ID>.json`。通知和摘要不影响业务状态。
 GUI 可编辑计划，避免同时再运行一套计时器。每轮原子写出独立的结果 JSON，
-外部巡检可按计划 ID、触发时间、运行 ID 和逐项结果判断。默认诊断导出排除账号、设备地址和截图。
+外部巡检可按计划 ID、触发时间、运行 ID 和逐项结果判断。可分享诊断 TXT 排除账号、设备地址和截图。原始日志和截图 ZIP 需另行检查并脱敏。
 
 ## 6. 实施和验收顺序
 
@@ -267,7 +248,7 @@ GUI 可编辑计划，避免同时再运行一套计时器。每轮原子写出�
 | E · 定时与复用 | 定时触发、结果导出、已有批量任务迁移 | 无 GUI 可执行，重叠触发不争用，发布包从任意工作目录可启动 |
 
 BattleRunner 统一回合预算和结算检查，各模式分别提供胜负识别。地城通用结算单独记录为 `settled`，不增加胜场。
-高清版接入的范围见 [Windows 高清版](../windows-hd.md)。
+两个 Windows 客户端的接入范围见 [Windows 客户端连接与启动](../windows-hd.md)。
 
 每项开放前准备可领取、已领取、识别失败和中断恢复样本。验收时区分离线回放、
 真实 Maa 资源加载、授权设备端到端操作。尤其记录目标区服的重置点、每日 Quest 入口、

@@ -1,30 +1,28 @@
 # 人工解法格式
 
-每个解法是 `assets/resource/solutions/` 下的独立 JSON 文件，文件名必须与
-`id` 一致。坐标以横屏 `1280 × 720` 为基准。
+源码中的解法保存在 `assets/resource/solutions/`，发行包中为 `resource/solutions/`。每个文件的名称为 `<id>.json`，坐标以横屏 `1280 × 720` 为基准。字段约束见 [Schema](../../assets/schemas/solution.schema.json) 和[解法模型](../../agent/solution_engine/models.py)。
 
 ## 基础字段
+
+`steps` 必须是非空数组。下面只摘录 [puzzle_001](../../assets/resource/solutions/puzzle_001.json) 的首步，用来说明必填字段。完整通关还需要后续动作，从列表进入时还需要 `navigation`。
 
 ```json
 {
     "id": "puzzle_001",
-    "name": "盘面解密 001",
+    "name": "同时学习【守护】【突进】【疾驰】吧！",
     "category": "puzzle",
-    "reference_resolution": [
-        1280,
-        720
-    ],
-    "points": {
-        "hand_1": [
-            390,
-            650
-        ],
-        "play_area": [
-            640,
-            420
-        ]
-    },
-    "steps": []
+    "reference_resolution": [1280, 720],
+    "steps": [
+        {
+            "action": "play_card",
+            "hand_index": 2,
+            "hand_count": 2,
+            "label": "使用第二张手牌部署",
+            "change_roi": "battle_board",
+            "post_timeout_ms": 5000,
+            "after_ms": 500
+        }
+    ]
 }
 ```
 
@@ -38,17 +36,16 @@
 
 ### 实时数量与重新排位
 
-每个语义动作中的 `count` 都描述该动作执行前的实时状态，而不是关卡初始状态：
+每一步的 `count` 都按动作执行前的实时状态填写。
 
 - `hand_count`：当前实际手牌数。卡牌效果抽牌或增加手牌后，下一步应填写变化后的数量。
 - `ally_count`：我方场上当前占用卡位的对象总数。随从、护符等都会影响卡位重新排列。
 - 随从目标的 `target.count`：目标一方场上当前占用卡位的对象总数。
 - `choice_count`：弹窗当前实际显示的选项数。
 
-`attack` 的 `ally_count` 与所有随从目标的 `target.count` 是可选字段。填写时直接
-使用对应数量的固定布局；省略时，执行器会在每次动作开始前重新截图，通过随从
-左下角的蓝色攻击力数字识别该侧实时随从数量，再计算当前卡位。识别结果不会在
-后续动作间复用，因此随机效果造成随从离场或数量变化时，应省略这些计数。
+`attack.ally_count` 和出牌、攻击、指定目标等动作中的随从 `target.count` 可以省略。填写时使用对应数量的固定布局。省略时，执行器会在每次动作开始前重新截图，通过随从左下角的蓝色攻击力数字识别该侧实时随从数量，再计算当前卡位。识别结果不会跨动作复用。随机效果可能改变随从数量时可省略这些计数。
+
+教程动作 `inspect_card` 是例外。查看场上随从必须同时提供 `target.index` 和 `target.count`，满足 `1 ≤ index ≤ count ≤ 5`。
 
 自动模式只统计随从，不能识别占用场上卡位的护符。若所计算的一侧仍有护符，
 必须显式填写包含随从、护符等所有占位对象的总数。`activate_amulet.ally_count`
@@ -323,14 +320,18 @@
 编号 1 到 4，不能重复。确认换牌页及“决定”按钮可用后，再由 `confirm_mulligan`
 确认。自动对战的选牌策略见[用户对战策略 JSON](./battle-profile.md)。
 
+下面的数组可用作 `steps` 的一段，两个动作按顺序执行。
+
 ```json
-{
-    "action": "mulligan",
-    "choice_indices": [1, 2, 4]
-},
-{
-    "action": "confirm_mulligan"
-}
+[
+    {
+        "action": "mulligan",
+        "choice_indices": [1, 2, 4]
+    },
+    {
+        "action": "confirm_mulligan"
+    }
+]
 ```
 
 `read_energy` 从结束回合按钮下方的玩家能量区域 OCR 读取“当前值/上限”。可以只
@@ -365,7 +366,7 @@
 
 ### 对战教程
 
-教程沿用盘面解谜的语义动作。在有操作指引的步骤上填写 `tutorial_prompt` 正则表达式。
+仅 `category: "tutorial"` 的解法可用 `tutorial_prompt`、`inspect_card` 和 `wait_free_play`。在有操作指引的步骤上填写 `tutorial_prompt`，它必须是有效且非空的正则表达式，也不能匹配空文本。
 程序只推进有继续箭头的讲解和已识别的“好的”，等操作指引文字稳定且匹配后才执行。
 识别文本会去掉标点和空白，优先选择触屏与鼠标文案共有的短语。等待对手回合时，
 将下一条指引写在下一步上。多次攻击可以共用同一条指引，后续攻击须按离场后的场位编号。
@@ -377,15 +378,15 @@
 ]
 ```
 
-`inspect_card` 查看手牌或通过 `target` 指定场上的随从。安卓点击、鼠标模式悬停。
+`inspect_card` 查看手牌时同时填写 `hand_index` 和 `hand_count`，查看场上随从时改用带 `type`、`index`、`count` 的 `target`，两种写法互斥。安卓点击，鼠标模式悬停。
 教学已经展开手牌时用 `expand_hand: false`。融合用 `fuse_card` 一步描述主体、素材和确认。
 游戏明确提示“自由操作”的教程要加入 `{"action": "wait_free_play"}`，等对白结束且恢复
 己方回合再执行人工核对的收尾动作。单纯回到可操作画面并不足以判定教学已结束。
 
-可从已解码的同版本数据表生成候选稿。去掉两个 `--id` 参数可导出全部教程：
+可从已解码的同版本数据表生成候选稿。将下例的 `.\decoded\tables` 换成本地表目录。去掉两个 `--id` 参数可导出全部教程。
 
 ```powershell
-.\.venv\Scripts\python.exe tools/tutorial_commands.py <decoded/tables目录> --id 921 --id 931
+.\.venv\Scripts\python.exe tools/tutorial_commands.py ".\decoded\tables" --id 921 --id 931
 ```
 
 工具核对 [教程目录](../../assets/catalog/tutorial_catalog.json) 中的 `tutorial_id` 与菜单叶节点、
@@ -407,18 +408,15 @@
 }
 ```
 
-`skip_dialogue` 识别到对话继续箭头或“好的”按钮后，才点击布局中的 `dialog_advance`。
+`skip_dialogue` 只在识别到可推进的提示时点击。安卓使用布局中的 `dialog_advance`，Windows 鼠标模式改用 `puzzle_prompt_blank`。
 盘面解谜的“目标”说明由入场流程单独关闭。
 `stable_hits` 表示需要连续命中多少帧后退出，默认 2，最大为 5。
-循环同时受 `max_clicks` 限制，超过上限仍未进入可操作状态会明确失败。
+循环还受 `max_clicks`（默认 30，最多 100）、连续未识别次数（15 次）和 60 秒超时限制。达到限制仍未确认可操作状态时失败。
 主战者框识别使用各职业共用的顶部金色外框，不依赖框内底色、职业文字或头像。
-
-默认点击点位于“好的”按钮中心。
 
 ### 回放 MuMu 操作录制
 
-将 MuMu 导出的 `.mmor` 文件放入 `assets/resource/recordings/`，建议使用与解法 ID
-相同的文件名。解法通过 `replay_mumu_script` 引用：
+`replay_mumu_script` 用于兼容旧录制，当前正式解法均未引用录制。下例使用仓库保留的[旧教程录制](../../assets/resource/recordings/tutorial_spec_latest_barbaros.mmor)。录制存放在 `assets/resource/recordings/`，`script_name` 只填写文件名，不含目录。
 
 ```json
 {
@@ -431,43 +429,46 @@
 起点、终点、持续时间和动作间隔，不会重放中间的手部抖动轨迹。录制画面必须使用与
 解法一致的横屏分辨率和起始状态。此动作保留给旧脚本，新教程采用上面的指引同步方式。
 
-为了稳定同步起点，可以先等待一个固定提示出现并消失，再开始回放：
+下面两个步骤依次等待同一个提示出现、消失，可放在回放动作之前同步起点。
 
 ```json
-{
-    "action": "wait",
-    "duration_ms": 0,
-    "wait_for": "识别_学习巴巴洛丝皇家护卫提示",
-    "post_timeout_ms": 15000
-},
-{
-    "action": "wait",
-    "duration_ms": 0,
-    "wait_until_gone": "识别_学习巴巴洛丝皇家护卫提示",
-    "post_timeout_ms": 15000
-}
+[
+    {
+        "action": "wait",
+        "duration_ms": 0,
+        "wait_for": "识别_学习巴巴洛丝皇家护卫提示",
+        "post_timeout_ms": 15000
+    },
+    {
+        "action": "wait",
+        "duration_ms": 0,
+        "wait_until_gone": "识别_学习巴巴洛丝皇家护卫提示",
+        "post_timeout_ms": 15000
+    }
+]
 ```
 
-实际触控位置统一维护在 `assets/resource/layouts/default.json`。进入真实战斗盘面后
-只需校准这个布局文件一次，不需要逐关填写坐标。
+语义动作的触控位置由 [default.json](../../assets/resource/layouts/default.json) 统一维护。需要调整通用位置时优先校准布局。
 
 ## 底层动作
 
-以下动作仅用于暂时无法用语义动作表达的特殊界面。
+以下动作仅用于暂时无法用语义动作表达的特殊界面。`tap.point`、`swipe.from` 和 `swipe.to` 可直接写 `[x, y]`。若使用字符串，[执行器](../../agent/solution_engine/executor.py)只在当前解法的 `points` 中查找，不会自动读取布局里的同名点。
 
 ### 点击
 
 ```json
 {
     "action": "tap",
-    "point": "end_turn",
+    "point": [1170, 320],
     "after_ms": 1000
 }
 ```
 
-`point` 也可以直接写成 `[x, y]`。
+上例展示坐标格式。正常结束回合请用 `end_turn`，由执行器处理可能出现的确认弹窗。
 
 ### 拖动
+
+若已在解法顶层声明 `"points": {"hand_1": [390, 650], "play_area": [640, 430]}`，可在拖动步骤中引用这两个名称。
 
 ```json
 {
@@ -504,14 +505,13 @@
 ```json
 {
     "action": "verify",
-    "pipeline_node": "校验_胜利界面",
+    "pipeline_node": "识别_基础战斗胜利结算",
     "retries": 5,
     "interval_ms": 1000
 }
 ```
 
-校验节点在 `assets/resource/pipeline/` 中定义。任何动作失败或校验超过重试次数，
-当前解法都会立即停止，以免继续误操作。
+校验节点须存在于 [Pipeline](../../assets/resource/pipeline/) 中。这里的[基础战斗胜利结算节点](../../assets/resource/pipeline/battle.json)只检查指定区域的 OCR 文本。解谜验收仍需核对目标关卡、完成状态及返回列表。任何动作失败或校验超过重试次数，当前解法都会立即停止。
 
 ### 动作后置条件
 
@@ -537,8 +537,8 @@
 ```json
 {
     "action": "end_turn",
-    "wait_for": "识别_对方回合",
-    "wait_until_gone": "识别_己方回合",
+    "wait_for": "识别_基础战斗对方回合",
+    "wait_until_gone": "识别_基础战斗玩家回合",
     "post_timeout_ms": 8000,
     "post_interval_ms": 300
 }
@@ -546,8 +546,7 @@
 
 ## 接入桌面前端
 
-新增 JSON 后，在对应的 `assets/catalog/*_catalog.json` 中加入同 ID 项即可。
-桌面前端以同名解法文件是否存在判断该项目能否选择：
+先在[解谜目录](../../assets/catalog/puzzle_catalog.json)或[教程目录](../../assets/catalog/tutorial_catalog.json)匹配关卡，优先复用已有 ID。只有目录中缺少该关时才新增条目。以下为解谜目录中的一项。
 
 ```json
 {
@@ -558,8 +557,15 @@
 }
 ```
 
-最后运行 `python tools/generate_interface.py`。`assets/interface.json` 是生成文件，目录与
-实际存在的解法文件才是任务清单的唯一数据源。
+桌面端根据对应解法文件是否存在决定能否选择。批量执行前还会[校验列表导航](../../agent/solution_engine/repository.py)，同一批的 ID 必须同类且不重复。新增 ID 建议使用 `[a-z][a-z0-9_]{0,63}`，如 `puzzle_001`。文件主名含连字符或以数字开头时，[发行包检查](../../tools/archive_release.py)会报错并中止打包。
+
+正式接入后同步[关卡进度](./solution-status.md)，分别记录已有 JSON 和授权实机验收结果。运行以下命令重新生成通用 Project Interface 并检查一致性，勿手工修改 `assets/interface.json`。
+
+```powershell
+.\.venv\Scripts\python.exe tools\generate_interface.py
+.\.venv\Scripts\python.exe tools\validate_content.py
+.\.venv\Scripts\python.exe tools\generate_interface.py --check
+```
 
 ## 本地运行与调试
 

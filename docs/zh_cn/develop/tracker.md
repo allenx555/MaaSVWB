@@ -2,7 +2,7 @@
 
 ## 更新公共卡牌目录
 
-独立记牌器和 Avalonia 预览读取同一份 `assets/cards/index.json`，安装版路径为 `cards/index.json`。本次来源为 [SVWBData](https://github.com/allenx555/SVWBData) 的 `2026-12-27-wizard2-11.11.0` 快照。2,178 个短码对应 2,177 个基础 ID，68 条缺中文名，按短码占位。异画共用基础 ID 计数，短码区分大小写。
+源码默认使用 `assets/cards/index.json`，安装版路径为 `cards/index.json`。当前索引来自 [SVWBData](https://github.com/allenx555/SVWBData) 的 `2026-12-27-wizard2-11.11.0` 快照。2,178 个短码对应 2,177 个基础 ID，68 条缺中文名，按短码占位。异画共用基础 ID 计数，短码区分大小写。
 
 SVWBData 提供短码、卡牌 ID 和名称。基础费用、类型及卡图 ID 取同版本的本地 Wizard2 普通卡变体表。更新前核对来源版本，更新时校验清单摘要、名称键、短码和基础 ID。索引中保留两个来源的 SHA-256，缺少本地 CSV 时仍可使用已提交的索引。
 
@@ -29,6 +29,8 @@ $snap = '..\SVWBData-dev\snapshots\2026-12-27_11.11.0'
 - 如需随新版程序内置，发布资源后将 `version.json` 复制为 `assets/cards/pack.json`，与同版 `index.json` 一起提交。CI 按固定版本和 SHA-256 获取资源，并对比最终发行包里的文件。本地打包前可将环境变量 `MAASVWB_CARD_PACK` 设为 `cards.zip` 的绝对路径。安装脚本要求内置索引与包内索引逐字节相同。
 - 在“设置 → 更新 → 记牌器资源”导入或更新。启动检查和自动下载可单独开启。已验证的包存放在 `%LOCALAPPDATA%\MaaSVWB\card-resources`。启动时选择缓存和内置包中版本最高的有效包，损坏时回退。独立监听启动时固定资源包路径和摘要，监听结束后才切换。手选卡图目录仍优先。
 
+桌面端选中有效资源包时，[AutomationService](../../../gui/MaaSVWB.Desktop/Services/AutomationService.cs) 通过 `MAASVWB_TRACKER_PACK` 和 `MAASVWB_TRACKER_PACK_SHA256` 向独立监听进程同时传递路径与摘要。[load_tracker_catalog](../../../agent/card_data/__init__.py) 校验后使用包内索引，与预览保持一致。直接运行命令行且未设置这两个变量时，读取默认索引。
+
 ## 对局状态
 
 - `agent/tracker/ledger.py` 保存具名数量和待确认的增减，按单卡计算上下界。总数由具名基数加待确认增长、减待确认损失得到。不可相加单卡下限求总数。自动战斗的旧导入路径保留兼容。
@@ -39,7 +41,21 @@ $snap = '..\SVWBData-dev\snapshots\2026-12-27_11.11.0'
 - 换牌阶段只在连续两次读到相同的四张牌后记录起手，不扣减牌库。卡名在目录中找不到时，`runtime/tracker_sight.py` 在同一帧内扩大文字框复读，要求置信度至少为 0.90 且完整匹配。多个基础 ID 共用卡名时，所选初始牌组必须能唯一确定 ID，且包含这四张牌的足够份数。
 - `deck_update` 事件中的 `total` 是唯一总数，`ranges` 按基础 ID 保存上下界，`pending_loss` 与 `pending_gain` 分别描述未归因的变化。保留旧的 `entries` 字段供兼容。每次更新携带当前对局 ID、递增序号、起手、时间线和可撤销状态。
 - 只有桌面独立监听子进程启用标准输入通道。每条 JSON 指令带对局 ID，读入队列后由监听线程依次处理。旧局指令丢弃。界面只展示子进程回传的快照，两个窗口共享同一个 `TrackerViewModel`。穿透仅修改悬浮窗自身的 Windows 扩展样式。
-- 保存的牌组、显示偏好和最近 30 局的事件保存在当前用户 `%APPDATA%\MaaSVWB\tracker` 下，独立高清版配置使用 `tracker.windows`。不会保存屏幕图像。关闭程序后重开默认恢复鼠标交互。
+- “本局切换”只在独立监听的当前对局、第 1 回合、允许切换且候选码与当前码不同的情况下可用。确认单张新牌、首次完整观测后手牌构成或牌库数变化、手动登记、进入后续回合都会锁定本局牌组。见 [TrackerRunner](../../../agent/runtime/tracker_runner.py) 和[候选牌组视图](../../../gui/MaaSVWB.Desktop/ViewModels/TrackerViewModel.Decks.cs)。
+- [BattleRunner](../../../agent/runtime/battle_runner.py) 优先用命令行显式传入的 `--deck-code` 记牌。未传码时，独立地城按策略的 `deck` 记牌，空牌表的通用中速只跟踪总数。日常地城只核对职业，禁用按策略牌表推算单卡余量。这两种地城都不读取独立记牌页的输入。
+
+## 配置与对局记录
+
+[TrackerStore](../../../gui/MaaSVWB.Desktop/Services/TrackerStore.cs) 在 `%APPDATA%\MaaSVWB\` 下分别保存牌组、显示偏好和最近 30 局有事件的记录。重启后悬浮窗默认恢复鼠标交互。
+
+| 客户端 | 配置文件 | 记牌器子目录 | 连接截图（相对项目或解压目录） |
+| --- | --- | --- | --- |
+| 国服安卓 | `settings.json` | `tracker` | `debug/smoke.png` |
+| 普通窗口切换至国服高清版 | `settings.json` | `tracker` | `debug/windows/smoke.png` |
+| 独立高清版助手（`--windows`、`--windows-admin`） | `settings.windows.json` | `tracker.windows` | `debug/windows/smoke.png` |
+| 国际服 Steam | `settings.json` | `tracker.steam` | `debug/steam/smoke.png` |
+
+对局历史只记录事件。即使未开启 `--save-draw`，[Runner](../../../tools/run_android.py) 在测试连接或启动独立监听时仍会把连接画面保存到上表路径。同平台再次保存会覆盖原文件。[调试文件清理](../../../gui/MaaSVWB.Desktop/Services/DiagnosticRetention.cs)保留 `smoke.png`，[导出日志 ZIP](../../../gui/MaaSVWB.Desktop/Services/DiagnosticExport.cs) 时若日志和时间范围匹配，可能包含该截图。反馈问题优先导出可分享诊断 TXT，分享原始日志和图片前请脱敏。
 
 ## 验证
 

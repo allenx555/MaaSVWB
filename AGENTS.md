@@ -2,9 +2,11 @@
 
 ## Project scope
 
-MaaSVWB automates Shadowverse: Worlds Beyond puzzle and battle tutorials on an Android
-emulator. The product uses MaaFramework pipelines for recognition and a Python Agent for
-semantic card and follower actions. The Avalonia application under `gui/` is the official
+MaaSVWB supports the Simplified Chinese clients of Shadowverse: Worlds Beyond on
+Android emulators (CN), Windows HD (CN) and Steam (global). It runs puzzles, battle
+tutorials, daily queues and dungeon battles, and offers a read-only deck tracker.
+MaaFramework provides recognition and input. Python handles navigation, semantic
+actions and battle decisions. The Avalonia application under `gui/` is the official
 desktop frontend.
 
 ## Find the relevant code
@@ -12,8 +14,22 @@ desktop frontend.
 - For puzzle or tutorial content, match the ID in `assets/catalog/` to
   `assets/resource/solutions/<id>.json`. Check `docs/zh_cn/solution-format.md`,
   `assets/schemas/solution.schema.json` and `agent/solution_engine/` for action semantics.
-- For dungeon decisions, start in `agent/battle_engine/`. For execution, stop requests
-  or desktop events, trace `tools/run_android.py`, `agent/runtime/` and the GUI service.
+- For daily queues, start with `assets/catalog/automation_tasks.json`, `agent/routine/`
+  and `agent/daily/tasks.py`. Check `agent/runtime/navigation.py` for input guards
+  and `agent/runtime/solo.py` for daily dungeon battles.
+- For standalone dungeon decisions, see `assets/battle/profiles/` and
+  `agent/battle_engine/`. Trace execution through `agent/runtime/dungeon_runner.py`,
+  `dungeon_session.py` and `battle_runner.py`.
+- For independent tracking, check `agent/runtime/tracker_runner.py`, `agent/tracker/`
+  and `agent/card_data/`. Dungeon combat uses `assets/battle/card_catalog.json`.
+- Trace desktop requests, stop handling and events through the GUI's
+  `Services/AutomationRequest.cs` and `Services/AutomationService.cs`,
+  `tools/run_android.py` and `agent/runtime/runner_cli.py`. The runner serves all
+  three clients. Windows HD and Steam share a foreground mouse lock per session.
+- `README.md` is the repository overview. `docs/release/README.md` ships as the
+  standalone user manual. Keep setup and behavior consistent across both.
+  Record solution coverage and platform-specific verification separately in
+  `docs/zh_cn/solution-status.md`.
 - `assets/interface.json` is generated. Change the relevant catalog, solution or
   `assets/interface.base.json`, then run `.venv/Scripts/python.exe tools/generate_interface.py`.
 

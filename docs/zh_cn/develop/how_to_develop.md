@@ -5,46 +5,94 @@
 
 ## 准备仓库
 
+在 Windows 上准备 Git 和 Python 3.12。项目使用的 Python 与 MaaFramework 版本见 [project_versions.json](../../../tools/project_versions.json)。以下命令在 PowerShell 中执行。
+
 ```powershell
 git clone git@github.com:allenx555/MaaSVWB.git
-cd MaaSVWB
+Set-Location MaaSVWB
 powershell -ExecutionPolicy Bypass -File .\tools\setup_dev.ps1 -SkipTests
 powershell -ExecutionPolicy Bypass -File .\tools\setup_gui.ps1
 ```
 
-`setup_dev.ps1` 会创建 `.venv/`、安装 Python 依赖并下载 OCR 模型；
-`setup_gui.ps1` 会将 .NET 10 SDK 安装到 `.dotnet/`。这些目录都不会提交到仓库。
+[setup_dev.ps1](../../../tools/setup_dev.ps1) 创建 `.venv/`、安装 `requirements-dev.txt` 并下载 OCR 模型。`-SkipTests` 跳过初始化后的全套测试。[setup_gui.ps1](../../../tools/setup_gui.ps1) 将 .NET 10 SDK 安装到 `.dotnet/`。
+
+做 Pyright 类型检查或 Maa 配置检查时，按 [package.json](../../../package.json) 使用 Node.js 20.19.0 或更高版本。首次运行 `npm ci` 安装锁定的开发依赖，再按改动范围选择 `npm run typecheck` 或 `npx @nekosu/maa-tools check`。
+
+启动开发版桌面端用下面的命令。需要独立高清版配置时在末尾加 `-WindowsHd`。
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tools\run_gui.ps1
+```
 
 ## 代码与资源边界
 
-- `assets/catalog/`：前端目录、分组、顺序和依赖；
-- `assets/resource/pipeline/`：MaaFramework Pipeline 与 OCR 识别节点；
-- `assets/resource/layouts/`：1280×720 统一布局；
-- `assets/resource/solutions/`：人工录入的语义解法；
-- `agent/`：Custom Action、选关导航和解法执行器；
-- `gui/MaaSVWB.Desktop/`：Avalonia 桌面前端；
-- `tools/`：环境、验证、调试和发布脚本。
+| 要查的行为 | 代码与资源入口 |
+| --- | --- |
+| 从桌面发起、停止和接收事件 | [Avalonia 前端](../../../gui/MaaSVWB.Desktop/)、[AutomationRequest](../../../gui/MaaSVWB.Desktop/Services/AutomationRequest.cs)、[AutomationService](../../../gui/MaaSVWB.Desktop/Services/AutomationService.cs) → [Runner](../../../tools/run_android.py) → [命令行校验](../../../agent/runtime/runner_cli.py)和[事件输出](../../../agent/runtime/events.py) |
+| 关卡选择与执行 | [关卡目录](../../../assets/catalog/)、[正式解法](../../../assets/resource/solutions/)、[解法模型和执行器](../../../agent/solution_engine/)、[列表导航与执行](../../../agent/runtime/runner.py) |
+| 识别与位置 | [Pipeline](../../../assets/resource/pipeline/)、[布局](../../../assets/resource/layouts/)、[项目 Schema](../../../assets/schemas/)。统一按 1280×720 识别，Windows 日常还需 `daily_pc.json`。 |
+| 日常队列 | [任务目录](../../../assets/catalog/automation_tasks.json)、[队列、记录和定时](../../../agent/routine/)、[任务处理器](../../../agent/daily/tasks.py)、[导航](../../../agent/runtime/navigation.py)和[单局入口](../../../agent/runtime/solo.py)。完整调用链见[日常架构](./daily-architecture.md)。 |
+| 地城对战 | [策略与卡牌注册表](../../../assets/battle/)、[决策引擎](../../../agent/battle_engine/)、[地城入口](../../../agent/runtime/dungeon_runner.py)、[连战计数](../../../agent/runtime/dungeon_session.py)和[单局战斗](../../../agent/runtime/battle_runner.py) |
+| 独立记牌 | [公共索引](../../../assets/cards/index.json)、[索引加载](../../../agent/card_data/)、[监听](../../../agent/runtime/tracker_runner.py)、[余量与历史](../../../agent/tracker/)。资源更新见[记牌器开发说明](./tracker.md)。 |
 
-不要提交 `.venv/`、`.dotnet/`、OCR 模型、`debug/`、`install/` 或其他构建产物。
+对战引擎的 `turn_board.py` 记录随从身份和攻击状态，`simulation.py` 负责单步推演，`policy.py` 选择动作，`strategies.py` 定义不同打法的偏好。自定义规则见[对战策略](../battle-profile.md)。可用 [import_battle_deck.py](../../../tools/import_battle_deck.py) 从外部 SVWBData 生成限定牌组的注册表和策略草稿。
+
+仓库首页面向首次使用者。[发行包手册](../../release/README.md)由 [install.py](../../../tools/install.py) 单独复制到 `install/README.md`，使用者解压后也要能独立阅读。避免从手册链接到未随包发布的源码和文档。
 
 ## 开发流程
 
-1. 从 `main` 创建范围明确的分支；
-2. 修改目录、解法或 Pipeline；
-3. 若目录或解法发生变化，运行：
+1. 从 `main` 创建范围明确的分支。目录、解法和接口配置有变动时，先更新相应源文件。[interface.base.json](../../../assets/interface.base.json) 是通用 Maa 客户端的基础配置，`assets/interface.json` 是生成文件。
+2. 按[本地验证范围](./testing.md#本地运行)选择最小回归用例及必要检查。只改文档时检查差异、受影响的命令和链接。大版本更新才在本地跑全套测试。
+3. 涉及实机行为时，仅在明确授权的设备上验证，分别记录运行环境和观察到的结果。提交前阅读 [PR 规范](./pull_request_guidelines.md)及 [AI 辅助开发说明](./ai-development.md)。
 
-    ```powershell
-    .\.venv\Scripts\python tools\generate_interface.py
-    ```
+不要提交 `.venv/`、`.dotnet/`、OCR 模型、完整解包数据、原始视频、调试截图或构建产物。
 
-4. 按[本地验证范围](./testing.md#本地运行)运行最小回归用例和必要检查，大版本更新才跑全套；
-5. 涉及模拟器行为时，在明确授权的设备上验证，并保留必要日志或识别截图；
-6. 按 [PR 规范](./pull_request_guidelines.md)提交变更。
+### 添加解法
 
-语义解法格式见[人工解法格式](../solution-format.md)。AI 辅助工具见
-[AI 辅助开发说明](./ai-development.md)。
-从录制的解谜视频制作解法，见[视频转解法流程与工具](./video-to-solution.md)。
-制作候选稿、进行授权实机验收或恢复进度，可直接使用[单关提示词](./video-solution-start.md)。
+1. 在 `assets/catalog/*_catalog.json` 匹配关卡并复用 ID。参考同类正式解法，在 `assets/resource/solutions/<id>.json` 编写列表导航和[语义动作](../solution-format.md)，按每一步的实际手牌与场上位置重新编号。教程用[操作指引](../solution-format.md#对战教程)同步，旧录制仍可用[回放动作](../solution-format.md#回放-mumu-操作录制)加载。
+2. 从视频制作时，先读[单关工作流程](./video-solution-start.md)，按[视频工具说明](./video-to-solution.md)准备环境、抽帧并整理候选稿。证据、进度和草稿留在本地 `artifacts/puzzle-video/`。只做候选稿时不接入正式目录、不连接设备。
+3. 正式接入时检查 JSON、从列表进入、通关和返回列表。把静态检查与实机结果分开写入[关卡进度](../solution-status.md)。目录、正式解法或基础接口变更后，重新生成并核对通用接口。
+
+```powershell
+.\.venv\Scripts\python.exe tools\generate_interface.py
+.\.venv\Scripts\python.exe tools\validate_content.py
+.\.venv\Scripts\python.exe tools\generate_interface.py --check
+```
+
+## 直接运行 Runner
+
+[run_android.py](../../../tools/run_android.py) 同时服务三个客户端，默认平台为安卓。自动发现失败时追加 `--adb "adb.exe 的完整路径"`，发现多台设备时用 `--serial` 指定目标。以下命令按需单独运行。
+
+只测试连接、保存 `debug/smoke.png`，不点击游戏。
+
+```powershell
+.\.venv\Scripts\python.exe tools\run_android.py
+```
+
+在游戏中打开盘面解密列表，运行指定解法。
+
+```powershell
+.\.venv\Scripts\python.exe tools\run_android.py --task puzzle --solution puzzle_001 --execute
+```
+
+先选好无限制牌组并停在地城关卡列表。下面两条命令分别使用通用中速和快梦，目标均为 3 胜。选择与游戏内牌组对应的一条。中断后需手动返回列表。
+
+```powershell
+.\.venv\Scripts\python.exe tools\run_android.py --task dungeon --battle-count 3 --execute
+.\.venv\Scripts\python.exe tools\run_android.py --task dungeon --profile aggro_nightmare --battle-count 3 --execute
+```
+
+独立记牌只读取画面。把示例中的占位文本换成含 40 张牌的完整长码，按 Ctrl+C 停止监听。独立地城也可传入 `--deck-code` 覆盖记牌所用的牌表，出牌策略仍由 `--profile` 指定。
+
+```powershell
+.\.venv\Scripts\python.exe tools\run_android.py --task tracker --deck-code "完整牌组长码" --execute
+```
+
+不连接设备即可用以下命令回放日常扫描，记录写入临时目录。其他队列见[日常命令行](../daily.md#命令行)，Windows 平台的窗口选择和启动选项见[高清版和 Steam](../windows-hd.md)。
+
+```powershell
+.\.venv\Scripts\python.exe tools\run_android.py --task daily --daily-tasks scan_missions --plan-only tests/fixtures/daily_scan.json
+```
 
 ## 本机控制接口
 
@@ -57,7 +105,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\setup_gui.ps1
 .\tools\control.ps1 logs -InstanceId 1234 -Tail 50 -Follow
 ```
 
-用 `status` 核对平台、设备、`busy` 和 `selection`。保持日志订阅，在另一个终端执行 `.\tools\control.ps1 start daily -InstanceId 1234` 可复现该窗口的日常任务。需要中止时执行 `.\tools\control.ps1 stop -InstanceId 1234`，也能停止从界面启动的任务。按 Ctrl+C 只结束订阅。
+用 `status` 核对平台、设备、`busy` 和 `selection`。顶层 `profile` 区分 `standard` 与 `windows` 配置。`selection.dungeonBattleCount` 提供目标胜场，策略 ID 和记牌器牌组码需在界面核对。保持日志订阅，在另一个终端执行 `.\tools\control.ps1 start daily -InstanceId 1234` 可按当前勾选启动日常。要停止任务可执行 `.\tools\control.ps1 stop -InstanceId 1234`，也能停止从界面启动的任务。按 Ctrl+C 只结束订阅。
 
 `accepted` 和 `stopping` 分别表示已受理启动和停止请求。等 `status` 返回 `busy=false` 后，结合日志和 `history` 中的日常结果判断是否成功。请求超时先查状态，避免重复启动。解谜、教程、地城和记牌器的命令见[完整命令表](../../release/README.md#本机控制)。
 
@@ -84,12 +132,23 @@ powershell -ExecutionPolicy Bypass -File .\tools\setup_gui.ps1
 
 ## 本地发布
 
+> [!WARNING]
+> [package.ps1](../../../tools/package.ps1) 在构建前会删除并重建整个 `install/`。请先备份放在其中的自定义策略和其他需要保留的文件。
+
+先完成环境准备，再给同一个 Python 环境安装 [requirements-build.txt](../../../requirements-build.txt) 中的 PyInstaller。以下命令用于本地 Windows x64 构建。
+
 ```powershell
-.\tools\package.ps1 -Version v0.1.0 -RuntimeIdentifier win-x64
+.\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
+$version = git describe --tags --always --dirty
+.\tools\package.ps1 -Version $version -RuntimeIdentifier win-x64
 ```
 
-脚本会清理并重新生成 `install/`，其中包含单文件 GUI、资源、目录、Runner、Agent 和
-第三方许可。推送 `v*` 标签后，GitHub Actions 会生成各平台 ZIP 并创建 Release。
+- `-RuntimeIdentifier` 可选 `win-x64` 或 `win-arm64`，只传给 `dotnet publish`。[build_runner.py](../../../tools/build_runner.py) 使用当前 Python 环境打包 Runner 与 Agent。构建完整 ARM64 包时也要使用对应架构的 Python 和依赖。
+- 本地默认复制 `cards/index.json`。如需内置卡图，打包前将 `MAASVWB_CARD_PACK` 设为有效 `cards.zip` 的绝对路径。包内索引必须与 `assets/cards/index.json` 逐字节一致。详见[记牌器资源](./tracker.md#生成和更新卡图资源)。
+- [资源和归档检查](../../../tools/archive_release.py)会拒绝额外文件。自定义解法与策略建议使用 `[a-z][a-z0-9_]{0,63}` 命名。运行时允许的连字符或数字开头 ID 会导致打包失败。
+- 成品包含 `MaaSVWB.exe`、`resource/`、`catalog/`、`battle/`、`cards/`、`runtime/` 和许可文件等。Runner 与 Agent 共用 `runtime/_runner/`，应整包使用。构建后按[发布包验证](./testing.md#发布包验证)生成 ZIP、体积清单并做离线验收。
+
+推送 `v*` 标签后，[发布工作流](../../../.github/workflows/install.yml) 在 Windows x64 和 Windows ARM64 环境分别构建，按 [pack.json](../../../assets/cards/pack.json) 获取固定版本的卡图并验证 SHA-256。
 
 ## 更新 MaaFramework
 
