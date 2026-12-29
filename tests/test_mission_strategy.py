@@ -173,7 +173,7 @@ class MissionStrategyTests(unittest.TestCase):
         backend.observe_board_state.return_value = ObservedBoardState(2, 1, ())
         with patch("runtime.battle_runner.time.sleep"):
             self.assertTrue(runner._try_evolve_after_play(session))
-        backend.tap.assert_called_once_with(*self.layout.indexed_point("ally_followers", 2, 2))
+        backend.open_card_details.assert_called_once_with(*self.layout.indexed_point("ally_followers", 2, 2))
         self.assertEqual(runner._goals.evolutions, 0)
 
     def test_attack_uses_observed_center_when_a_slot_is_missing(self):
