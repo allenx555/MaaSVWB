@@ -611,6 +611,8 @@ class WindowsStartupTests(unittest.TestCase):
                 mouse = stub(ready, "GameMouse")
                 stub(runner, "restore_game")
                 prepare = stub(ready, "prepare_game", side_effect=[True] * restarts + [False])
+                sessions = [MagicMock() for _ in range(restarts + 1)]
+                bind = stub(runner, "bind_tasker", side_effect=sessions)
                 stub(ready, "wait_closed", return_value=True)
                 close = stub(ready, "close_started_game", return_value=True)
                 adb = stub(runner, "choose_device", side_effect=AssertionError("ADB was called"))
@@ -618,6 +620,7 @@ class WindowsStartupTests(unittest.TestCase):
                     self.assertEqual(window, RELAUNCHED if restarts else GAME)
                     self.assertTrue(kwargs["lease"].matches(window.address))
                     self.assertIs(kwargs["lease"].pointer_guard, mouse.return_value.check)
+                    self.assertIs(kwargs["prepared"], sessions[-1])
                     run.state = "succeeded" if success else "partial"
                     run.record("scan_missions", Outcome(run.state, "offline", "fixture"))
                     return 0
@@ -625,6 +628,10 @@ class WindowsStartupTests(unittest.TestCase):
                 self.assertEqual(runner.main(), 0 if success else 2)
                 self.assertEqual(acquire.call_args.args[1], config)
                 self.assertEqual(prepare.call_count, restarts + 1)
+                self.assertEqual(bind.call_count, restarts + 1)
+                for call, bound in zip(prepare.call_args_list, sessions):
+                    self.assertIs(call.kwargs["tasker"], bound.tasker)
+                    bound.register.assert_not_called()
                 self.assertTrue(all(call.kwargs["for_input"] for call in connect.call_args_list))
                 self.assertTrue(all(call.kwargs["login_platform"] == "android" for call in prepare.call_args_list))
                 self.assertEqual(mouse.call_count, restarts + 1)

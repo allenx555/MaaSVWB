@@ -49,7 +49,9 @@ from battle_engine.deck_tracker import DeckTracker  # noqa: E402
 from card_data import load_tracker_catalog  # noqa: E402
 from battle_engine.repository import BattleProfileRepository, CardCatalogRepository  # noqa: E402
 from runtime.events import JsonContextEventSink, JsonTaskEventSink, emit_event  # noqa: E402
-from runtime.session import choose_device, connect_controller, create_tasker, matches_input_area, prepare_platform  # noqa: E402
+from runtime.session import (  # noqa: E402
+    TaskSession, bind_tasker, choose_device, connect_controller, create_tasker, matches_input_area, prepare_platform,
+)
 from runtime.windows_resolution import check_client_size, verify_input_area  # noqa: E402
 from runtime.windows_foreground import foreground_lock, restore_game  # noqa: E402
 from runtime.windows_steam import SteamSession  # noqa: E402
@@ -469,16 +471,19 @@ def run_windows_daily(args: argparse.Namespace, plan: Plan, folder: Path, stop_e
                             run.event("window_state", f"已连接 {window.name}", state="connected",
                                       hwnd=window.hwnd, pid=window.pid)
                             mouse = windows_ready.bind_mouse(window, controller, lease, stopped)
+                            # One binding per locked window attempt. No business actions during startup.
+                            prepared = bind_tasker(PROJECT_ROOT, controller)
                             restarting = windows_ready.prepare_game(
                                 PROJECT_ROOT, window, controller, stopped, status, args.windows_restart and attempt == 0,
                                 on_login=(lambda: login.enter(window)) if login else None, mouse=mouse,
-                                login_platform=args.windows_login_platform or "current")
+                                login_platform=args.windows_login_platform or "current", tasker=prepared.tasker)
                             if not restarting:
                                 windows_launcher.check_stop(stopped)
-                                code = run_device(args, window, None, stop_event, run, lease=lease, prepared=controller,
+                                code = run_device(args, window, None, stop_event, run, lease=lease, prepared=prepared,
                                                   expected_size=session.effective_size)
                                 session.complete(code, close=started if args.windows_close else plan.close_game)
                                 return run.finish(code == 0, cancelled=code == 130)
+                            del prepared
                             if attempt or not windows_ready.wait_closed(window, stopped):
                                 raise Blocked("无法确认已退出旧窗口，未再次启动。")
                             session.restarting = True
@@ -591,7 +596,7 @@ def run_daily_device(args: argparse.Namespace, device, solution_id: str | None, 
 
 
 def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_event: threading.Event,
-               run: RoutineRunner | None, *, lease: DeviceLease | None = None, prepared=None,
+               run: RoutineRunner | None, *, lease: DeviceLease | None = None, prepared: TaskSession | None = None,
                expected_size: tuple[int, int] | None = None) -> int:
     if args.execute and (lease is None or not lease.matches(str(device.address))):
         raise Blocked("当前任务未持有目标设备锁")
@@ -620,7 +625,7 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
             lease.pointer_guard()
         if for_input and prepared is None and input_allowed(window):
             restore_game(window, stopped)
-        controller = prepared if prepared is not None else connect_windows(
+        controller = prepared.controller if prepared is not None else connect_windows(
             window, mouse=Input.Seize if for_input else Input.PostMessage)
         check_window(window)
         screenshot_size = save_screenshot(controller, save=run is None, platform=platform)
@@ -675,7 +680,9 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
         run.event("window_state", "已连接所选安卓设备并确认游戏画面", state="android_connected")
     from actions.registry import instances
 
-    tasker = create_tasker(PROJECT_ROOT, controller, extra_actions=instances(run, lease=lease))
+    actions = instances(run, lease=lease)
+    tasker = (prepared.register(actions) if prepared is not None
+              else create_tasker(PROJECT_ROOT, controller, extra_actions=actions))
     tasker.add_sink(JsonTaskEventSink())
     tasker.add_context_sink(JsonContextEventSink())
     entry, display_target, override = task_entry(args, solution_id, run.plan if run else None)

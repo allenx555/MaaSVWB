@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from pathlib import Path
 from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable
 
 import numpy as np
@@ -12,6 +13,7 @@ from maa.tasker import Tasker
 from maa.toolkit import Toolkit
 
 from routine import Platform
+from runtime.paths import find_resource_root
 
 
 def prepare_platform(root: Path, platform: Platform, *, for_input: bool) -> None:
@@ -69,41 +71,40 @@ def connect_controller(device, short_side: int = 720) -> AdbController:
     return controller
 
 
+@dataclass(frozen=True)
+class TaskSession:
+    """Own one controller binding, including the Resource that keeps Python callbacks alive."""
+    controller: Controller
+    resource: Resource
+    tasker: Tasker
+
+    def register(self, actions: Mapping[str, CustomAction]) -> Tasker:
+        for name, action in actions.items():
+            if not self.resource.register_custom_action(name, action):
+                raise RuntimeError(f"注册 {name} 自定义动作失败")
+        return self.tasker
+
+
+def bind_tasker(project_root: Path, controller: Controller) -> TaskSession:
+    resource = Resource()
+    if not resource.post_bundle(str(find_resource_root(project_root))).wait().succeeded:
+        raise RuntimeError("资源加载失败，请检查 Pipeline 和 debug 日志")
+    tasker = Tasker()
+    if not tasker.bind(resource, controller) or not tasker.inited:
+        raise RuntimeError("MaaFramework Tasker 初始化失败")
+    return TaskSession(controller, resource, tasker)
+
+
 def create_tasker(
     project_root: Path,
     controller: Controller,
     action: CustomAction | None = None,
     extra_actions: Mapping[str, CustomAction] | None = None,
 ) -> Tasker:
-    resource_root = next(
-        (
-            candidate
-            for candidate in (
-                project_root / "assets" / "resource",
-                project_root / "resource",
-            )
-            if candidate.is_dir()
-        ),
-        None,
-    )
-    if resource_root is None:
-        raise RuntimeError("找不到 MaaSVWB resource 目录")
-    resource = Resource()
-    bundle = resource.post_bundle(str(resource_root)).wait()
-    if not bundle.succeeded:
-        raise RuntimeError("资源加载失败，请检查 Pipeline 和 debug 日志")
     if action is None and extra_actions is None:
         from actions.registry import instances
         extra_actions = instances()
     actions = dict(extra_actions or {})
     if action is not None:
         actions["ExecuteSolution"] = action
-    for name, extra_action in actions.items():
-        if not resource.register_custom_action(name, extra_action):
-            raise RuntimeError(f"注册 {name} 自定义动作失败")
-
-    tasker = Tasker()
-    tasker.bind(resource, controller)
-    if not tasker.inited:
-        raise RuntimeError("MaaFramework Tasker 初始化失败")
-    return tasker
+    return bind_tasker(project_root, controller).register(actions)

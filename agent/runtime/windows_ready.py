@@ -10,6 +10,7 @@ import time
 
 from maa.define import OCRResult
 from maa.pipeline import JOCR, JRecognitionType
+from maa.tasker import Tasker
 import numpy as np
 
 from daily.observation import Point, Reader, Word
@@ -198,8 +199,10 @@ def bind_mouse(window: hd.GameWindow, controller, lease: DeviceLease, stopped: C
     return mouse
 
 
-def scene_reader(root: Path, window: hd.GameWindow, controller, login_platform: str = "current") -> Callable[[], Scene]:
-    tasker = create_tasker(root, controller, extra_actions={})
+def scene_reader(root: Path, window: hd.GameWindow, controller, login_platform: str = "current",
+                 *, tasker: Tasker | None = None) -> Callable[[], Scene]:
+    if tasker is None:
+        tasker = create_tasker(root, controller, extra_actions={})
     reader = Reader(find_resource_root(root) / "layouts" / "daily.json", platform=window.platform)
 
     def observe() -> Scene:
@@ -247,8 +250,8 @@ def wait_for_title(observe: Callable[[], Scene], stopped: Callable[[], bool]) ->
 def prepare_game(root: Path, window: hd.GameWindow, controller, stopped: Callable[[], bool],
                  status: Callable[[str], None], can_restart: bool, *,
                  on_login: Callable[[], None] | None = None, login_platform: str = "current",
-                 mouse: GameMouse) -> bool:
-    read_scene = scene_reader(root, window, controller, login_platform)
+                 mouse: GameMouse, tasker: Tasker | None = None) -> bool:
+    read_scene = scene_reader(root, window, controller, login_platform, tasker=tasker)
 
     def observe() -> Scene:
         if mouse.recover() is True:
