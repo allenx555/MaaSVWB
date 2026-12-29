@@ -16,7 +16,7 @@ from runtime.battle_runner import BattleOutcome
 from runtime.solo import available_modes, play_one
 from routine.device import Blocked, ItemBlocked
 from routine.runner import Outcome, RoutineRunner
-from runtime.navigation import Navigator
+from runtime.navigation import Navigator, ParkSetupRequired
 from solution_engine.models import SolutionError
 
 
@@ -42,9 +42,11 @@ class DailyTasks:
               and self.journal.operations().get(screen.status) == "pending"):
             verify_reward(self.nav, screen.status, screen)
             self.run.event("receipt_recovered", "已核对上次直接领取的奖励")
-        elif (screen.page == "login_pack_result" and "daily_free_pack" in self.run.plan.tasks
+        elif ((screen.page == "login_pack_result" or
+               (screen.page == "pack_animation" and screen.status == "skip_verified"))
+              and "daily_free_pack" in self.run.plan.tasks
               and self.journal.pending_evidence("free_pack").get("offer") == "login_pack"):
-            self._verify_login_pack(screen)
+            self._finish_login_pack(screen)
             self.run.event("receipt_recovered", "已核对上次登录卡包结果")
 
     def login_rewards(self) -> Outcome:
@@ -132,13 +134,17 @@ class DailyTasks:
         self.nav.input(offer, "login_pack_offer", offer.button)
         confirm = self.nav.observe({"login_pack_confirm"})
         self.nav.input(confirm, "open_login_pack", confirm.button, "free_pack", evidence={"offer": "login_pack"})
-        result = self.nav.observe({"pack_animation", "login_pack_result"}, extra_reads=6)
+        # On a fast PC the initial animation can outlast twelve OCR frames.
+        result = self.nav.observe({"pack_animation", "login_pack_result"}, extra_reads=18)
+        return self._finish_login_pack(result)
+
+    def _finish_login_pack(self, result: Screen) -> Outcome:
         if result.page == "pack_animation":
             self.nav.input(result, "skip_pack_animation", result.button)
-            result = self.nav.observe({"login_pack_result"}, extra_reads=6)
-        return self._verify_login_pack(result)
-
-    def _verify_login_pack(self, result: Screen) -> Outcome:
+            # During the fade the paid shop is visible behind a still unreadable
+            # result. Wait for the overlay, keeping the normal payment guard.
+            self.nav.pause(4.5)
+            result = self.nav.observe({"login_pack_result"}, extra_reads=12)
         self.nav.input(result, "close_login_pack", result.button)
         checked = self.nav.observe({"packs"})
         if checked.status not in {"regular_purchase", "used"}:
@@ -343,12 +349,21 @@ HANDLERS = {
 
 def execute_daily(run: RoutineRunner, nav: Navigator) -> bool:
     tasks = DailyTasks(run, nav)
+    park_skip: Outcome | None = None
 
-    def dispatch(method) -> Outcome:
+    def dispatch(name, method) -> Outcome:
+        nonlocal park_skip
+        if park_skip and name.startswith("park_"):
+            return park_skip
         if not run.results:
             tasks.recover_receipt()
         try:
             return method(tasks)
+        except ParkSetupRequired as error:
+            if not name.startswith("park_"):
+                raise
+            park_skip = Outcome("partial", str(error), "park_setup_required", error.frame)
+            return park_skip
         except ItemBlocked as error:
             return Outcome("blocked", str(error), "item_blocked")
         except SolutionError as error:
@@ -356,5 +371,11 @@ def execute_daily(run: RoutineRunner, nav: Navigator) -> bool:
             nav.check()
             return Outcome("failed", str(error), "item_failed")
 
-    handlers = {key: partial(dispatch, method) for key, method in HANDLERS.items()}
-    return run.execute(handlers, nav.check, tasks.finish, recover=tasks.recover_item)
+    def finish() -> None:
+        # Do not try to navigate out of an editor. A subsequent non-park task
+        # may already have observed a fresh, navigable screen.
+        if park_skip is None or nav.last_frame:
+            tasks.finish()
+
+    handlers = {key: partial(dispatch, key, method) for key, method in HANDLERS.items()}
+    return run.execute(handlers, nav.check, finish, recover=tasks.recover_item)

@@ -31,6 +31,18 @@ def gift_icon(pixels: np.ndarray) -> bool:
                 and gold[5:9, 7:15].mean() > 0.6 and gold[5:9, 31:39].mean() > 0.6)
 
 
+def _pack_skip(pixels: np.ndarray) -> bool:
+    """Two white triangles followed by a vertical bar on the pack animation."""
+    if pixels.shape[:2] != (32, 48):
+        return False
+    white = pixels.min(axis=2) > 214
+    return bool(0.24 < white.mean() < 0.36 and white[4:28, 40:44].mean() > 0.85
+                and white[7:23, 18:20].mean() < 0.15
+                and all(white[9:24, x:x+3].mean() > 0.85 and white[14:19, x+7:x+11].mean() > 0.8
+                        and white[5:10, x+10:x+15].mean() < 0.1
+                        and white[23:28, x+10:x+15].mean() < 0.1 for x in (3, 22)))
+
+
 def _greeting(pixels: np.ndarray) -> bool:
     # The vertical green greeting has two centred characters and punctuation
     # underneath. Do not send another pack's first sticker or a scrolled row.
@@ -54,6 +66,8 @@ def visual_cues(image: np.ndarray, reader: Reader, words: list[Word]) -> frozens
 
     cues = set()
     labels = {word.text for word in words}
+    if any("点击" in label for label in labels) and _pack_skip(patch("pack_skip_icon")):
+        cues.add("pack_skip")
     if {"每周任务", "本周获得点数"} <= labels:
         for slot in range(1, 6):
             key = f"park_tick_{slot}"
