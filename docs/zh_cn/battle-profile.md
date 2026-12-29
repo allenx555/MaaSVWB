@@ -5,11 +5,12 @@ Battle Profile 是地城试炼自动对战使用的用户策略配置。它只�
 
 ## 文件位置
 
-内置策略随发布包放在 `battle/profiles/`。GUI 后续会把用户导入的配置复制到：
+桌面端启动时读取发布包的 `battle/profiles/`，源码运行时优先读取 `assets/battle/profiles/`。
+要添加策略，复制一个已有 JSON，修改 `id`、`name` 和 `description`，以 `<id>.json` 保存并重新启动。
+桌面端按 ID 恢复上次选择，策略不存在时优先回到通用中速。没有可用策略时无法启动地城。
+文件名和 ID 必须一致；菜单只读取展示信息，运行前由对战引擎校验完整规则。
 
-```text
-%APPDATA%\MaaSVWB\battle_profiles\
-```
+可选的 `recommended_deck_code` 只用于展示和复制推荐牌组码，不用于识别、切换牌组或决定出牌。
 
 配置必须是 UTF-8 编码的 JSON，大小不能超过 1 MiB。用户策略只能引用
 `battle/card_catalog.json` 已注册的卡牌 ID。
@@ -19,7 +20,7 @@ Battle Profile 是地城试炼自动对战使用的用户策略配置。它只�
 独立地城默认使用 [default_midrange.json](../../assets/battle/profiles/default_midrange.json)。
 桌面端在“地城试炼 → 对战策略”选择，命令行省略 `--profile` 即可。它直接使用游戏内已选牌组，
 不需要读取或匹配牌组码。未提供牌组码时只记录牌库张数，不假定手里有哪 40 张牌。
-使用专用牌组时可选“快攻梦魇”或指定 `--profile aggro_nightmare`。日常队列仍使用原有任务策略。
+使用专用牌组时可选“无限制快攻梦魇”或指定 `--profile aggro_nightmare`。日常队列仍使用原有任务策略。
 
 - `strategy: "midrange"` 使用空的 `deck` 和 `combos`，按 `priority` 每次选一张牌。默认不换起手。
 - 先尝试用场攻、已知疾驰和直伤斩杀。否则优先下能出的随从，同类优先高费，费用相同从左到右。

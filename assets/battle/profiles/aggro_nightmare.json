@@ -3,6 +3,7 @@
   "schema_version": 1,
   "id": "aggro_nightmare",
   "name": "无限制快攻梦魇",
+  "recommended_deck_code": "2.5.e3ls.e3ls.e3ls.d6jm.d6jm.d6jm.fPCm.fPCm.fPCm.eSAM.eSAM.eSAM.cLuw.cLuw.eeNc.eeNc.eeNc.f0oG.f0oG.f0oG.fPCw.fPCw.fPCw.fnd6.fnd6.fnd6.fndG.fndG.fndG.ckrU.ckrU.ckrU.eGFs.eGFs.eGFs.ckJ6.ckJ6.ckoq.d7D0.d7D0",
   "description": "起手有一费就全留，否则全换。优先用场攻和手牌斩杀，额外能量有收益时使用。其余情况尽量用满费用，同等费用按卡牌优先级出牌。普通进化优先疾驰随从。",
   "strategy": "aggro_nightmare",
   "play_mode": "maximize_energy",

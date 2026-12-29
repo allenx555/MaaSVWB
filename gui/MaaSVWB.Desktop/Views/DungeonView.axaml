@@ -17,10 +17,8 @@
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16">
               <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="对战策略" />
               <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" IsEnabled="{Binding !IsBusy}"
-                        SelectedIndex="{Binding DungeonStrategyIndex, Mode=TwoWay}" AutomationProperties.Name="对战策略">
-                <ComboBoxItem Content="通用中速（默认）" />
-                <ComboBoxItem Content="快攻梦魇（快梦）" />
-              </ComboBox>
+                        ItemsSource="{Binding DungeonProfiles}" SelectedItem="{Binding SelectedDungeonProfile, Mode=TwoWay}"
+                        DisplayMemberBinding="{Binding Label}" AutomationProperties.Name="对战策略" />
             </Grid>
             <Expander Classes="inline" IsExpanded="True">
               <Expander.Header>
@@ -38,11 +36,11 @@
               </Grid>
             </Expander>
 
-            <Expander Classes="inline" IsExpanded="True" IsVisible="{Binding UseNightmareStrategy}">
+            <Expander Classes="inline" IsExpanded="True" IsVisible="{Binding SelectedDungeonProfile.CanCopyDeck, FallbackValue=False}">
               <Expander.Header>
                 <StackPanel Orientation="Horizontal" Spacing="12">
                   <TextBlock FontWeight="SemiBold" Text="推荐牌组" />
-                  <TextBlock Classes="hint" VerticalAlignment="Center" Text="快攻梦魇（快梦）" />
+                  <TextBlock Classes="hint" VerticalAlignment="Center" Text="{Binding SelectedDungeonProfile.Name}" />
                 </StackPanel>
               </Expander.Header>
               <StackPanel Spacing="8">
@@ -51,7 +49,7 @@
                   <Button Grid.Column="1" Classes="secondary compact" Click="OnCopyDeckCode" Content="复制牌组码" />
                 </Grid>
                 <TextBox IsReadOnly="True" TextWrapping="Wrap" FontFamily="Cascadia Mono, Consolas" FontSize="12"
-                         Text="{Binding DungeonRecommendedDeckCode, Mode=OneWay}" AutomationProperties.Name="快梦牌组码" />
+                         Text="{Binding SelectedDungeonProfile.RecommendedCode, Mode=OneWay}" AutomationProperties.Name="推荐牌组码" />
               </StackPanel>
             </Expander>
 
@@ -68,10 +66,10 @@
 
         <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource SvBorderBrush}" Padding="0,12,0,0">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-            <TextBlock Classes="hint" VerticalAlignment="Center" IsVisible="{Binding UseNightmareStrategy}"
-                       Text="对战时自动记牌，可在“记牌器”查看。" />
-            <TextBlock Classes="hint" VerticalAlignment="Center" IsVisible="{Binding !UseNightmareStrategy}"
-                       Text="无需牌组码，只记录牌库剩余张数。" />
+            <TextBlock Classes="hint" VerticalAlignment="Center" IsVisible="{Binding HasDungeonProfiles}"
+                       Text="{Binding SelectedDungeonProfile.TrackerHint}" />
+            <TextBlock Classes="hint" VerticalAlignment="Center" IsVisible="{Binding !HasDungeonProfiles}"
+                       Text="未找到可用的地城策略，请检查策略文件后重新启动。" />
             <Button Grid.Column="1" Classes="primary" IsVisible="{Binding !IsBusy}"
                     Command="{Binding DungeonRunCommand}" Content="开始地城试炼" />
             <Button Grid.Column="1" Classes="secondary" IsVisible="{Binding IsBusy}"
@@ -85,21 +83,9 @@
       <StackPanel Margin="14" Spacing="12">
         <Border Classes="panel">
           <StackPanel Spacing="12">
-            <TextBlock Classes="panelTitle" Text="快梦对战策略" IsVisible="{Binding UseNightmareStrategy}" />
-            <TextBlock Classes="panelTitle" Text="通用中速策略" IsVisible="{Binding !UseNightmareStrategy}" />
+            <TextBlock Classes="panelTitle" Text="{Binding SelectedDungeonProfile.Name, FallbackValue=对战策略}" />
             <Border Height="1" Background="{DynamicResource SvDividerBrush}" />
-            <Grid RowDefinitions="Auto,Auto,Auto,Auto" ColumnDefinitions="Auto,*" RowSpacing="12" ColumnSpacing="14">
-              <TextBlock FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource SvAccentStrongBrush}" Text="起手" />
-              <TextBlock Grid.Column="1" Classes="hint" IsVisible="{Binding UseNightmareStrategy}" Text="识别到 1 费牌时保留整手，否则换掉所有已识别的牌。" />
-              <TextBlock Grid.Column="1" Classes="hint" IsVisible="{Binding !UseNightmareStrategy}" Text="保留全部起手，不要求使用指定牌组。" />
-              <TextBlock Grid.Row="1" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource SvAccentStrongBrush}" Text="出牌" />
-              <TextBlock Grid.Row="1" Grid.Column="1" Classes="hint" IsVisible="{Binding UseNightmareStrategy}" Text="优先斩杀，其余情况尽量用满能量。攻击后可以继续出牌。" />
-              <TextBlock Grid.Row="1" Grid.Column="1" Classes="hint" IsVisible="{Binding !UseNightmareStrategy}" Text="优先斩杀，否则先下能出的高费随从，再用其他可确认的牌。攻击后重新判断。" />
-              <TextBlock Grid.Row="2" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource SvAccentStrongBrush}" Text="进化" />
-              <TextBlock Grid.Row="2" Grid.Column="1" Classes="hint" Text="出牌后优先进化疾驰随从，只使用普通进化。" />
-              <TextBlock Grid.Row="3" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource SvAccentStrongBrush}" Text="攻击" />
-              <TextBlock Grid.Row="3" Grid.Column="1" Classes="hint" Text="优先处理敌方守护随从，其余情况攻击敌方主战者。" />
-            </Grid>
+            <TextBlock Classes="hint" TextWrapping="Wrap" Text="{Binding SelectedDungeonProfile.Description}" />
           </StackPanel>
         </Border>
         <Border Classes="panel">

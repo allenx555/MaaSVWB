@@ -553,6 +553,7 @@ class BattleProfile:
     play_mode: str = "priority"
     strategy: str = "generic"
     use_extra_energy: bool | None = None
+    recommended_deck_code: str | None = None
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "BattleProfile":
@@ -564,6 +565,7 @@ class BattleProfile:
                 "id",
                 "name",
                 "description",
+                "recommended_deck_code",
                 "deck",
                 "cards",
                 "combos",
@@ -611,6 +613,11 @@ class BattleProfile:
             raise BattleProfileError("combos 不能包含重复 id")
 
         description = data.get("description", "")
+        code = None
+        if "recommended_deck_code" in data:
+            code = _require_string(data["recommended_deck_code"], "recommended_deck_code")
+            if len(code) > 512:
+                raise BattleProfileError("recommended_deck_code 超过 512 个字符")
         if not isinstance(description, str):
             raise BattleProfileError("description 必须是字符串")
         play_mode = _require_string(data.get("play_mode", "priority"), "play_mode")
@@ -628,6 +635,7 @@ class BattleProfile:
             id=_require_id(data.get("id"), "id"),
             name=_require_string(data.get("name"), "name"),
             description=description,
+            recommended_deck_code=code,
             deck=tuple(deck),
             cards=cards,
             combos=combos,

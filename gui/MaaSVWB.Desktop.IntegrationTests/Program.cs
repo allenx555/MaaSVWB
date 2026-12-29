@@ -17,8 +17,8 @@ internal static partial class Program
 
     public static async Task<int> Main(string[] args)
     {
-        if (args.Length != 2 && (args.Length != 3 || args[2] is not ("--tracker" or "--control" or "--windows" or "--android")))
-            throw new ArgumentException("Expected source root and Python executable, optionally --tracker, --control, --windows or --android");
+        if (args.Length != 2 && (args.Length != 3 || args[2] is not ("--tracker" or "--control" or "--windows" or "--android" or "--dungeon")))
+            throw new ArgumentException("Expected source root and Python executable, optionally --tracker, --control, --windows, --android or --dungeon");
         _source = Path.GetFullPath(args[0]);
         _python = Path.GetFullPath(args[1]);
         var control = new (string Name, Func<Task> Run)[]
@@ -46,6 +46,11 @@ internal static partial class Program
             ("grouped daily options, legacy ordering and launch modes", DailyGroups),
             ("calendar trigger and one batch process", ScheduleAndBatch),
         };
+        var dungeon = new (string Name, Func<Task> Run)[]
+        {
+            ("profile discovery and saved selection", DungeonProfiles),
+            ("solution, dungeon and tracker CLI routing", CategoryRouting),
+        };
         var tests = new (string Name, Func<Task> Run)[]
         {
             ("release upgrades and custom runtime settings", ReleaseUpgrade),
@@ -54,7 +59,6 @@ internal static partial class Program
             ("settings maintenance and updates", MaintenanceTests.RunAsync),
             ("arguments and Python events", ArgumentsAndEvents),
             ("disable by schedule ID with missing paths and retry after access denial", DisableSchedule),
-            ("solution, dungeon and tracker CLI routing", CategoryRouting),
             ("stderr and nonzero exit", ErrorExit),
             ("malformed events do not break the output reader", MalformedEvents),
             ("graceful stop and marker cleanup", GracefulStop),
@@ -64,8 +68,8 @@ internal static partial class Program
             ("concurrent run is rejected", ConcurrentRun),
             ("failed start permits a later run", FailedStart),
         };
-        tests = args.Length == 2 ? [windows[0], .. control, .. tests, .. android, .. windows.Skip(1), .. TrackerTests]
-            : args[2] switch { "--control" => control, "--windows" => windows, "--android" => android, _ => TrackerTests };
+        tests = args.Length == 2 ? [windows[0], .. control, .. tests, .. dungeon, .. android, .. windows.Skip(1), .. TrackerTests]
+            : args[2] switch { "--control" => control, "--windows" => windows, "--android" => android, "--dungeon" => dungeon, _ => TrackerTests };
         var failures = 0;
         foreach (var test in tests)
         {
@@ -689,6 +693,30 @@ internal static partial class Program
         Check(await fixture.Start() == 7, "Lost nonzero exit code");
         Check(fixture.Output.Contains("[错误] 预期的测试错误"), "stderr was lost");
         await fixture.AssertStopped();
+    }
+
+    private static Task DungeonProfiles()
+    {
+        var builtIn = DungeonProfile.Load(_source);
+        Check(builtIn.First().Id == DungeonProfile.DefaultId && !builtIn.First().CanCopyDeck,
+              "Default profile must be usable without a deck");
+        Check(builtIn.Single(p => p.Id == "aggro_nightmare").CanCopyDeck, "Missing recommended Nightmare code");
+        using var fixture = new Fixture("normal");
+        var dir = Directory.CreateDirectory(Path.Combine(fixture.Root, "battle", "profiles")).FullName;
+        var source = Path.Combine(_source, "assets", "battle", "profiles");
+        foreach (var id in new[] { "default_midrange", "aggro_nightmare" })
+            File.Copy(Path.Combine(source, id + ".json"), Path.Combine(dir, id + ".json"));
+        File.WriteAllText(Path.Combine(dir, "broken.json"), "{");
+        var custom = Path.Combine(dir, "aaa.json");
+        File.WriteAllText(custom, File.ReadAllText(Path.Combine(dir, "default_midrange.json"))
+            .Replace("default_midrange", "aaa").Replace("通用中速", "第三套"));
+        var list = DungeonProfile.Load(fixture.Root);
+        Check(list.Count == 3 && DungeonProfile.Select(list, "aaa") is { Name: "第三套", HasDeck: false },
+              "Custom profile was not restored by id");
+        File.Delete(custom);
+        Check(DungeonProfile.Select(DungeonProfile.Load(fixture.Root), "aaa")?.Id == DungeonProfile.DefaultId,
+              "Missing profile did not fall back to the default");
+        return Task.CompletedTask;
     }
 
     private static Task CategoryRouting()

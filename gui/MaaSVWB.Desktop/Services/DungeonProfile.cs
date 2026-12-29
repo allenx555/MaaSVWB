@@ -1,0 +1,58 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace MaaSVWB.Desktop.Services;
+
+public sealed record DungeonProfile(string Id, string Name, string Description, bool HasDeck, string? RecommendedCode)
+{
+    public const string DefaultId = "default_midrange";
+    public string Label => Id == DefaultId ? $"{Name}（默认）" : Name;
+    public bool CanCopyDeck => !string.IsNullOrWhiteSpace(RecommendedCode);
+    public string TrackerHint => HasDeck ? "对战时自动记牌，可在“记牌器”查看。" : "无需牌组码，只记录牌库剩余张数。";
+
+    public static DungeonProfile? Select(IReadOnlyList<DungeonProfile> profiles, string savedId) =>
+        profiles.FirstOrDefault(p => p.Id == savedId) ?? profiles.FirstOrDefault(p => p.Id == DefaultId)
+        ?? profiles.FirstOrDefault();
+
+    public static IReadOnlyList<DungeonProfile> Load(string projectRoot)
+    {
+        var folder = Path.Combine(projectRoot, "assets", "battle", "profiles");
+        if (!Directory.Exists(folder)) folder = Path.Combine(projectRoot, "battle", "profiles");
+        var profiles = new List<DungeonProfile>();
+        try
+        {
+            foreach (var path in Directory.EnumerateFiles(folder, "*.json"))
+            {
+                try
+                {
+                    var id = Path.GetFileNameWithoutExtension(path);
+                    if (!Regex.IsMatch(id, @"^[a-z0-9][a-z0-9_-]{0,63}$") || new FileInfo(path).Length > 1_048_576)
+                        continue;
+                    using var document = JsonDocument.Parse(File.ReadAllBytes(path));
+                    var root = document.RootElement;
+                    // Presentation metadata only; Python validates the full profile before play.
+                    if (root.GetProperty("id").GetString() != id ||
+                        !root.GetProperty("schema_version").TryGetInt32(out var version) || version != 1 ||
+                        root.GetProperty("cards").ValueKind != JsonValueKind.Object) continue;
+                    var name = root.GetProperty("name").GetString();
+                    if (string.IsNullOrWhiteSpace(name)) continue;
+                    var hasDeck = root.GetProperty("deck").GetArrayLength() > 0;
+                    var midrange = root.TryGetProperty("strategy", out var strategy) && strategy.GetString() == "midrange";
+                    if (midrange == hasDeck) continue;
+                    var description = root.TryGetProperty("description", out var text) ? text.GetString() : null;
+                    var code = root.TryGetProperty("recommended_deck_code", out var value) ? value.GetString() : null;
+                    profiles.Add(new(id, name, string.IsNullOrWhiteSpace(description) ? "此策略未提供说明。" : description,
+                        hasDeck, code is { Length: <= 512 } ? code : null));
+                }
+                catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException
+                                            or IOException or UnauthorizedAccessException)
+                {
+                    // A malformed custom profile must not hide the other choices.
+                }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
+
+        return profiles.OrderByDescending(p => p.Id == DefaultId).ThenBy(p => p.Id, StringComparer.Ordinal).ToArray();
+    }
+}

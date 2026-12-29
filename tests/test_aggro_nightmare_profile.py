@@ -25,6 +25,12 @@ class AggroNightmareProfileTests(unittest.TestCase):
             PROJECT_ROOT, cls.catalog
         ).load("aggro_nightmare")
 
+    def test_recommended_code_matches_the_actual_nightmare_list(self):
+        codes = [self.catalog.cards[entry.card_id].deck_code_id or ""
+                 for entry in self.profile.deck for _ in range(entry.copies)]
+        self.assertEqual(len(codes), 40)
+        self.assertEqual(self.profile.recommended_deck_code, "2.5." + ".".join(codes))
+
     def test_mulligan_keeps_entire_hand_when_it_contains_a_one_cost_card(self) -> None:
         expected = {
             entry.card_id
