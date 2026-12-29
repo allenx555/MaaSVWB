@@ -108,11 +108,18 @@ class CardEffects:
     last_words_draw: int = 0
     last_words_self_damage: int = 0
     evolve_targets_enemy: bool = False
+    summon_card_id: str | None = None
+    summon_if_ahead: bool = False
+    grants_storm_to: str | None = None
+    storm_attack: int = 0
+    attack_per_other_follower: int = 0
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any], label: str) -> "CardEffects":
         _reject_unknown(data, {"summon_count", "leader_damage", "self_damage", "damage_lowest_health",
-                              "last_words_draw", "last_words_self_damage", "evolve_targets_enemy"}, label)
+                              "last_words_draw", "last_words_self_damage", "evolve_targets_enemy",
+                              "summon_card_id", "summon_if_ahead", "grants_storm_to", "storm_attack",
+                              "attack_per_other_follower"}, label)
         return cls(
             summon_count=_require_int(data.get("summon_count", 0), f"{label}.summon_count", 0, 4),
             leader_damage=_require_int(data.get("leader_damage", 0), f"{label}.leader_damage", 0, 20),
@@ -122,6 +129,14 @@ class CardEffects:
             last_words_self_damage=_require_int(data.get("last_words_self_damage", 0),
                                                 f"{label}.last_words_self_damage", 0, 20),
             evolve_targets_enemy=_optional_bool(data, "evolve_targets_enemy", False, label),
+            summon_card_id=_require_id(data["summon_card_id"], f"{label}.summon_card_id")
+            if "summon_card_id" in data else None,
+            summon_if_ahead=_optional_bool(data, "summon_if_ahead", False, label),
+            grants_storm_to=_require_id(data["grants_storm_to"], f"{label}.grants_storm_to")
+            if "grants_storm_to" in data else None,
+            storm_attack=_require_int(data.get("storm_attack", 0), f"{label}.storm_attack", 0, 99),
+            attack_per_other_follower=_require_int(data.get("attack_per_other_follower", 0),
+                                                   f"{label}.attack_per_other_follower", 0, 20),
         )
 
 
@@ -190,7 +205,7 @@ class CardDefinition:
             _require_string(item, f"{label}.traits[]")
             for item in _as_list(data.get("traits", []), f"{label}.traits")
         )
-        supported_traits = {"storm", "rush", "ward", "generated"}
+        supported_traits = {"storm", "conditional_storm", "rush", "ward", "generated"}
         if not traits <= supported_traits:
             raise BattleProfileError(f"{label}.traits 包含不支持的特性")
         aliases = tuple(
@@ -244,6 +259,10 @@ class CardCatalog:
             if card.id in cards:
                 raise BattleProfileError(f"card_catalog 包含重复卡牌 ID: {card.id}")
             cards[card.id] = card
+        for card in cards.values():
+            for follower in (card.effects.summon_card_id, card.effects.grants_storm_to):
+                if follower is not None and (follower not in cards or cards[follower].type != "follower"):
+                    raise BattleProfileError(f"{card.id} 引用了未知随从: {follower}")
         return cls(cards=cards, schema_version=version)
 
 
@@ -515,6 +534,7 @@ class BattleProfile:
     schema_version: int = 1
     play_mode: str = "priority"
     strategy: str = "generic"
+    use_extra_energy: bool | None = None
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "BattleProfile":
@@ -535,6 +555,7 @@ class BattleProfile:
                 "safety",
                 "play_mode",
                 "strategy",
+                "use_extra_energy",
             },
             "battle_profile",
         )
@@ -604,6 +625,8 @@ class BattleProfile:
             schema_version=version,
             play_mode=play_mode,
             strategy=strategy,
+            use_extra_energy=_optional_bool(data, "use_extra_energy", False, "battle_profile")
+            if "use_extra_energy" in data else None,
         )
 
 
@@ -634,12 +657,18 @@ class BattleState:
     enemy_health: int | None = None
     remaining_actions: int | None = None
     goals: BattleGoals = BattleGoals()
+    # Indexed like the board. Omit spent, ineligible and unreadable attackers.
+    ally_attacks: tuple[int | None, ...] = ()
 
     def __post_init__(self) -> None:
         if not 0 <= self.energy <= 20:
             raise ValueError("energy 必须在 0 到 20 之间")
         if not 0 <= self.board_slots <= 5:
             raise ValueError("board_slots 必须在 0 到 5 之间")
+        if len(self.ally_attacks) > 5 or any(
+            value is not None and not 0 <= value <= 99 for value in self.ally_attacks
+        ):
+            raise ValueError("场攻数据超出范围")
         indexes = [card.hand_index for card in self.hand]
         if len(set(indexes)) != len(indexes):
             raise ValueError("hand 不能包含重复 hand_index")
@@ -664,3 +693,5 @@ class ActionPlan:
     reason: str
     priority: int
     steps: tuple[PlannedCardPlay, ...]
+    attack_index: int | None = None
+    use_extra_energy: bool = False

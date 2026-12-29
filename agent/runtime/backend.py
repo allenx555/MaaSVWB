@@ -226,7 +226,7 @@ class MaaBackend:
         normalized = text.translate(str.maketrans({"I": "1", "l": "1", "|": "/"}))
         if "+" in normalized or "＋" in normalized:
             bonus = re.fullmatch(r"(?:能量点)?(\d+)\s*[+＋]\s*1\s*/\s*(\d+)", normalized.strip())
-            if bonus and 1 <= int(bonus[1]) == int(bonus[2]) <= 10:
+            if bonus and 0 <= int(bonus[1]) <= int(bonus[2]) <= 10 and int(bonus[2]) >= 1:
                 # Effective spendable energy for this turn only.
                 return int(bonus[1]) + 1, int(bonus[2])
             return None
@@ -396,6 +396,7 @@ class MaaBackend:
 
     def observe_board_state(self, *, include_attacks: bool = False,
                             attack_indexes: tuple[int, ...] | None = None,
+                            face_only: bool = False,
                             frame=_FRAME_UNSET) -> ObservedBoardState | None:
         """用一张截图同步读取双方随从数量和敌方守护状态。"""
         if frame is _FRAME_UNSET:
@@ -412,13 +413,14 @@ class MaaBackend:
         enemy_count = len(centers)
         if any(right - left < 115 for left, right in zip(centers, centers[1:])):
             return None
+        wards = self.read_ward_indexes(enemy_count, frame=frame, centers=centers)
         attacks: tuple[int | None, ...] = ()
-        if include_attacks:
+        if include_attacks and not (face_only and wards):
             attacks = self.read_follower_attacks(ally_count, frame=frame, indexes=attack_indexes) if attack_indexes is not None else self.read_follower_attacks(ally_count, frame=frame)
         return ObservedBoardState(
             ally_count=ally_count,
             enemy_count=enemy_count,
-            enemy_ward_indexes=self.read_ward_indexes(enemy_count, frame=frame, centers=centers),
+            enemy_ward_indexes=wards,
             ally_attacks=attacks,
             enemy_centers=centers,
         )

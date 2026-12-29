@@ -197,6 +197,29 @@ class AggroNightmareProfileTests(unittest.TestCase):
         # Prevention/healing changing the observed result must cancel the claim.
         self.assertIsNone(policy.choose_lethal_plan(replace(next_state, enemy_health=8)))
 
+    def test_face_damage_plus_burn_obeys_ward_hp_and_action_limits(self) -> None:
+        policy = BattlePolicy(self.profile, self.catalog)
+        state = self.lethal_state(2, ("10651110", "10153310"), enemy=5, slots=3,
+                                  ally_attacks=(None, 2), remaining_actions=2)
+        plan = policy.choose_play_plan(state)
+        assert plan is not None
+        self.assertEqual(plan.attack_index, 2)
+        for changed in (replace(state, enemy_has_ward=True), replace(state, remaining_actions=1),
+                        replace(state, ally_health=2), replace(state, ally_attacks=(None, None)),
+                        replace(state, played_counts={"10153310": 3})):
+            self.assertIsNone(policy.choose_lethal_plan(changed))
+
+    def test_storm_finish_beats_five_pp_route_but_needs_space_and_an_attack(self) -> None:
+        policy = BattlePolicy(self.profile, self.catalog)
+        state = self.lethal_state(5, ("10253120", "10151110", "10651110"), enemy=4, slots=2,
+                                  remaining_actions=2)
+        plan = policy.choose_play_plan(state)
+        assert plan is not None
+        self.assertEqual(plan.steps[0].card_id, "10253120")
+        for changed in (replace(state, board_slots=0), replace(state, enemy_has_ward=True),
+                        replace(state, remaining_actions=1), replace(state, ally_health=2)):
+            self.assertIsNone(policy.choose_lethal_plan(changed))
+
     def test_lethal_includes_captain_but_respects_full_board(self) -> None:
         policy = BattlePolicy(self.profile, self.catalog)
         state = self.lethal_state(4, ("10951110", "10153310"), own=6, enemy=5)
@@ -204,6 +227,38 @@ class AggroNightmareProfileTests(unittest.TestCase):
         self.assertIsNone(policy.choose_lethal_plan(replace(state, board_slots=0)))
         spell = self.lethal_state(2, ("10153310",), slots=0)
         self.assertIsNotNone(policy.choose_lethal_plan(replace(spell, enemy_has_ward=True)))
+
+    def test_extra_point_requires_a_better_outcome_than_spending_one_more(self) -> None:
+        policy = BattlePolicy(self.profile, self.catalog)
+        for ids, enemy, energy, spend in (
+            (("10851120", "10651110"), 10, 1, False),
+            (("10851120", "10951110"), 10, 1, True),
+            (("10851120", "10851130"), 10, 1, True),
+            (("10851120", "10851130"), 20, 1, False),
+            (("10153310", "10552310"), 6, 3, True),
+            (("10153310", "10552310"), 3, 3, False),
+        ):
+            with self.subTest(ids=ids, enemy=enemy):
+                state = self.lethal_state(energy, ids, own=20, enemy=enemy)
+                plan = policy.choose_play_plan(state, extra_available=True)
+                assert plan is not None
+                self.assertEqual(plan.use_extra_energy, spend)
+        state = self.lethal_state(1, ("10951110",), enemy=2)
+        for blocked in (replace(state, remaining_actions=1), replace(state, board_slots=0),
+                        replace(state, ally_health=2), replace(state, ally_health=None)):
+            self.assertIsNone(policy.choose_play_plan(blocked, extra_available=True))
+
+    def test_extra_point_can_unlock_a_rule_even_when_hand_costs_fit(self) -> None:
+        card_id = "10851120"
+        state = self.lethal_state(1, (card_id,), enemy=10)
+        rule = self.profile.cards[card_id]
+        gated = replace(rule, when=replace(rule.when, minimum_energy=2))
+        profile = replace(self.profile, cards={**self.profile.cards, card_id: gated})
+        policy = BattlePolicy(profile, self.catalog)
+        self.assertIsNone(policy.choose_play_plan(state))
+        plan = policy.choose_play_plan(state, extra_available=True)
+        assert plan is not None
+        self.assertTrue(plan.use_extra_energy)
 
     def test_lowest_health_burn_never_targets_only_self_or_causes_tied_death(self) -> None:
         policy = BattlePolicy(self.profile, self.catalog)

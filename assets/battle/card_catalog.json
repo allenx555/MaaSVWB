@@ -92,7 +92,7 @@
       "allowed_targets": [
         "none"
       ],
-      "traits": []
+      "traits": ["conditional_storm"]
     },
     {
       "id": "10651110",
@@ -112,7 +112,7 @@
     },
     {
       "id": "10851130",
-      "effects": {"summon_count": 2},
+      "effects": {"summon_count": 2, "summon_card_id": "90051120", "summon_if_ahead": true},
       "deck_code_id": "fPCw",
       "name": "兔耳恶魔·莉蜜儿",
       "type": "follower",
@@ -180,7 +180,7 @@
     },
     {
       "id": "10151110",
-      "effects": {"summon_count": 1},
+      "effects": {"summon_count": 1, "summon_card_id": "90051120", "grants_storm_to": "90051120"},
       "deck_code_id": "ckJ6",
       "name": "午夜眷属·埃拉尔",
       "type": "follower",
@@ -211,7 +211,7 @@
     },
     {
       "id": "10253120",
-      "effects": {"self_damage": 2},
+      "effects": {"self_damage": 2, "storm_attack": 1, "attack_per_other_follower": 1},
       "deck_code_id": "d7D0",
       "name": "夜曲将军·艾瑟拉",
       "type": "follower",
@@ -229,6 +229,7 @@
     },
     {
       "id": "90051130",
+      "effects": {"storm_attack": 1},
       "name": "怨灵",
       "type": "follower",
       "base_cost": 1,

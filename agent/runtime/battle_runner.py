@@ -26,6 +26,7 @@ from pipeline_nodes import (
     BATTLE_MULLIGAN_NAMES,
     BATTLE_OPPONENT_TURN,
     BATTLE_PLAYER_TURN,
+    BATTLE_TURN_ORDER,
     BATTLE_VICTORY,
     DUNGEON_REPLAY,
     DUNGEON_RETURN,
@@ -92,6 +93,14 @@ class TurnReady:
     maximum_energy: int
 
 
+class _Attack(Enum):
+    FACE = "face"
+    FOLLOWER_ONLY = "follower_only"
+    UNCERTAIN = "uncertain"
+    BLOCKED = "blocked"
+    SPENT = "spent"
+
+
 @dataclass
 class _TurnSession:
     remaining_actions: int
@@ -101,7 +110,9 @@ class _TurnSession:
     deferred_hand: bool = False
     # None disables tracking for this strategy. An empty list tracks an empty board.
     followers: list[tuple[str | None, bool]] | None = None
-    attack_flags: list[bool] | None = None
+    attack_flags: list[_Attack] | None = None
+    extra_available: bool = False
+    evolution_types: tuple[str, ...] | None = None
 
 
 class BattleRunner:
@@ -133,6 +144,8 @@ class BattleRunner:
         # even when the deck estimate contains no named cards.
         self._play_observer = HandObserver(backend, catalog)
         self._hand_expanded = False
+        self._going_second: bool | None = None
+        self._possible_storm_grants: set[str] = set()
         self._last_hand_frame = None
         self._tracker_signature: tuple | None = None
         self._has_zero_cost_cards = any(catalog.cards[card_id].base_cost == 0 for card_id in policy.playable_ids)
@@ -170,6 +183,8 @@ class BattleRunner:
     def reset_tracker(self) -> None:
         """Reinitialise the deck tracker at the start of a new battle."""
         self._goals = self._initial_goals
+        self._going_second = None
+        self._possible_storm_grants.clear()
         self._deck_tracker = self._make_tracker()
         self._tracker_signature = None
         self._tracker_session = DeckTrackingSession(self._deck_tracker, self.catalog, self.settlement.mode)
@@ -189,6 +204,7 @@ class BattleRunner:
 
     def _prepare_initial_hand(self) -> None:
         deadline = time.monotonic() + 120
+        saw_mulligan = False
         while time.monotonic() < deadline:
             if self.backend.is_stopping():
                 raise SolutionError("战斗已停止")
@@ -197,8 +213,23 @@ class BattleRunner:
                 time.sleep(0.5)
                 continue
             if self.backend.verify(BATTLE_PLAYER_TURN, frame):
+                if not saw_mulligan:
+                    # A mid-battle attach cannot rule out an existing storm aura.
+                    self._possible_storm_grants.update(
+                        grant for cid in self.policy.playable_ids
+                        if (grant := self.catalog.cards[cid].effects.grants_storm_to)
+                    )
                 return
             if self.backend.verify(BATTLE_MULLIGAN, frame):
+                saw_mulligan = True
+                if self.policy.profile.evolution.enabled:
+                    order = self.backend.recognize(BATTLE_TURN_ORDER, frame=frame)
+                    # The unfiltered OCR also includes the heading above the label.
+                    labels = {getattr(r, "text", "").strip() for r in order.filtered_results} if order and order.hit else set()
+                    if labels == {"先手"}:
+                        self._going_second = False
+                    elif labels in ({"后手"}, {"後手"}):
+                        self._going_second = True
                 self._apply_mulligan(frame)
                 if not self.backend.tap(*self.layout.fixed_point("mulligan_confirm")):
                     raise SolutionError("换牌阶段点击决定失败")
@@ -280,7 +311,7 @@ class BattleRunner:
                 state.maximum_energy,
             )
             self._tracker_session.set_turn(turn)
-            outcome = self._execute_turn()
+            outcome = self._execute_turn(state.maximum_energy)
             if outcome is not None:
                 return outcome
             ended = self._end_turn(state.maximum_energy)
@@ -420,29 +451,44 @@ class BattleRunner:
             return maximum > previous_maximum and current == maximum
         return current == maximum == 10
 
-    def _execute_turn(self) -> BattleOutcome | None:
+    def _available_evolutions(self, maximum_energy: int | None) -> tuple[str, ...]:
+        evolution = self.policy.profile.evolution
+        if not evolution.enabled:
+            return ()
+        # On a mid-battle attach the first observed turn need not be turn 1.
+        # If turn order was unreadable, allow the earlier window and verify the button.
+        first = 5 if self._going_second is False else 4
+        return tuple(kind for kind in evolution.type_order
+                     if maximum_energy is None or maximum_energy >= first + (2 if kind == "super" else 0))
+
+    def _execute_turn(self, maximum_energy: int | None = None) -> BattleOutcome | None:
         self._hand_expanded = False
         session = _TurnSession(self.policy.profile.safety.max_actions_per_turn)
-        if self._try_use_extra_energy():
-            session.remaining_actions -= 1
-        if self.policy.profile.attack.resume_play:
-            return self._execute_interleaved_turn(session)
+        if self.policy.use_extra_energy:
+            frame = self.backend.capture_frame()
+            session.extra_available = frame is not None and self.backend.verify(BATTLE_EXTRA_ENERGY, frame)
+            if session.extra_available:
+                self._going_second = True
+        session.evolution_types = self._available_evolutions(maximum_energy)
+        board = self.backend.observe_board_state()
+        session.followers = [(None, True) for _ in range(board.ally_count)] if board is not None else []
+        session.attack_flags = [_Attack.FACE] * len(session.followers)
+        if board is not None and not board.ally_count:
+            self._possible_storm_grants.clear()
         evolution = self.policy.profile.evolution
-        if evolution.enabled and evolution.after_play:
-            board = self.backend.observe_board_state()
-            if board is not None:
-                session.followers = [(None, True) for _ in range(board.ally_count)]
-        elif evolution.enabled and session.remaining_actions > 0:
-            session.evolved = self._try_evolve_existing_follower()
+        if session.evolution_types and not evolution.after_play:
+            session.evolved = self._try_evolve_existing_follower(session)
             if session.evolved:
                 session.remaining_actions -= 1
                 if self._current_outcome(session) is not None:
                     return session.outcome
+        if self.policy.profile.attack.resume_play:
+            return self._execute_interleaved_turn(session)
 
         played = self._play_cards(session) if session.remaining_actions > 0 else ()
         if session.outcome is not None:
             return session.outcome
-        if evolution.enabled and not session.evolved and session.remaining_actions > 0:
+        if session.evolution_types and not session.evolved and session.remaining_actions > 0:
             session.evolved = (self._try_evolve_after_play(session) if evolution.after_play
                                else self._try_evolve_played_followers(session, played))
             if session.evolved:
@@ -458,17 +504,17 @@ class BattleRunner:
             return self._current_outcome(session)
         return outcome
 
-    def _try_use_extra_energy(self) -> bool:
-        """快梦在回合开始时使用亮起的额外能量；后续出牌重新读能量。"""
-        if not self.policy.strategy.use_extra_energy:
+    def _try_use_extra_energy(self, expected: tuple[int, int] | None = None) -> bool:
+        """Recheck the button and PP before the single activation attempt."""
+        if not self.policy.use_extra_energy:
             return False
         if self.backend.is_stopping():
             raise SolutionError("战斗已停止")
         frame = self.backend.capture_frame()
         if frame is None or not self.backend.verify(BATTLE_EXTRA_ENERGY, frame):
             return False
-        before = self.backend.read_energy_points()
-        if before is None:
+        before = self.backend.read_energy_points(frame=frame)
+        if before is None or (expected is not None and before != expected):
             return False
         if before[0] > before[1]:
             # Already toggled on, e.g. resuming a partially played turn.
@@ -481,7 +527,7 @@ class BattleRunner:
                 raise SolutionError("战斗已停止")
             time.sleep(0.5)
             after = self.backend.read_energy_points()
-            if after is not None and after[0] > before[0]:
+            if after is not None and after == (before[0] + 1, before[1]):
                 LOGGER.info("[回合] 使用额外能量点：%d → %d", before[0], after[0])
                 return True
         raise SolutionError("使用额外能量点后未确认能量增加，已停止")
@@ -494,15 +540,7 @@ class BattleRunner:
         return session.outcome
 
     def _execute_interleaved_turn(self, session: _TurnSession) -> BattleOutcome | None:
-        board = self.backend.observe_board_state()
-        session.followers = [(None, True) for _ in range(board.ally_count)] if board is not None else []
-        session.attack_flags = [True for _ in session.followers]
-        evolution = self.policy.profile.evolution
         evolution_checked = False
-        if evolution.enabled and not evolution.after_play and session.remaining_actions > 0:
-            session.evolved = self._try_evolve_existing_follower()
-            if session.evolved:
-                session.remaining_actions -= 1
         while session.remaining_actions > 0:
             if self.backend.is_stopping():
                 raise SolutionError("战斗已停止")
@@ -513,7 +551,7 @@ class BattleRunner:
                 return session.outcome
             if session.remaining_actions <= 0:
                 break
-            if evolution.enabled and not session.evolved and (played or not evolution_checked):
+            if session.evolution_types and not session.evolved and (played or not evolution_checked):
                 session.evolved = self._try_evolve_after_play(session)
                 evolution_checked = True
                 if session.evolved:
@@ -544,8 +582,10 @@ class BattleRunner:
                 self._tracker_signature = None
                 self._tracker_session.invalidate("能量识别失败，保留上次记牌结果")
                 break
-            energy, _maximum = energy_pair
-            if energy == 0 and not self._has_zero_cost_cards:
+            energy, maximum = energy_pair
+            if energy > maximum or session.remaining_actions < 2:
+                session.extra_available = False
+            if energy == 0 and not self._has_zero_cost_cards and not session.extra_available:
                 session.deferred_hand = True
                 break
             hand = self._observe_hand(energy)
@@ -559,11 +599,26 @@ class BattleRunner:
                 if pending_plan is not None:
                     raise SolutionError("组合剩余步骤无法执行：未识别到所需手牌，已停止")
                 break
-            board = self.backend.observe_board_state()
+            if pending_plan is None and not any(
+                item.card.card_id in self.policy.playable_ids
+                and (item.card.playable or session.extra_available and item.card.observed_cost == energy + 1)
+                for item in hand
+            ):
+                break  # No play competes with the normal attack phase; skip attack and HP OCR here.
+            attack_indexes = tuple(i for i, flag in enumerate(session.attack_flags or (), 1)
+                                   if flag == _Attack.FACE)
+            consider_attacks = (pending_plan is None and bool(attack_indexes)
+                                and self.policy.profile.attack.otherwise == "enemy_leader")
+            board = (self.backend.observe_board_state(include_attacks=True, attack_indexes=attack_indexes, face_only=True)
+                     if consider_attacks else self.backend.observe_board_state())
             if board is None:
                 LOGGER.warning("[出牌] 场上状态截图失败，跳过本次观测并重试")
                 time.sleep(0.2)
                 continue
+            attacks: tuple[int | None, ...] = ()
+            if (consider_attacks and not board.enemy_ward_indexes
+                    and len(session.attack_flags or ()) == board.ally_count == len(board.ally_attacks)):
+                attacks = tuple(value if i in attack_indexes else None for i, value in enumerate(board.ally_attacks, 1))
             state = BattleState(
                 energy=energy,
                 board_slots=max(0, 5 - board.ally_count),
@@ -572,8 +627,10 @@ class BattleRunner:
                 played_counts=played_counts,
                 remaining_actions=session.remaining_actions,
                 goals=self._goals,
+                ally_attacks=attacks,
             )
-            if self.policy.needs_health(state):
+            preview = self.policy.extra_energy_state(state) if session.extra_available and pending_plan is None else None
+            if self.policy.needs_health(state) or (preview and self.policy.needs_health(preview, comparing_extra=True)):
                 observed_health = self.backend.read_leader_health(hand_expanded=self._hand_expanded)
                 if isinstance(observed_health, LeaderHealth):
                     state = replace(state, ally_health=observed_health.ally, enemy_health=observed_health.enemy)
@@ -582,7 +639,14 @@ class BattleRunner:
                 if plan is None:
                     raise SolutionError("组合剩余步骤无法执行：手牌、能量或盘面条件已变化，已停止")
             else:
-                plan = self.policy.choose_play_plan(state)
+                plan = self.policy.choose_play_plan(state, extra_available=session.extra_available)
+            if plan is not None and plan.attack_index is not None:
+                if not self._attack_phase(session, one_action=True, face_index=plan.attack_index):
+                    continue  # The board changed before the swipe. Reobserve within the retry limit.
+                failures = 0
+                if self._current_outcome(session) is not None or not self.policy.profile.attack.resume_play:
+                    break
+                continue
             if plan is None or not plan.steps:
                 break
             step = plan.steps[0]
@@ -601,9 +665,16 @@ class BattleRunner:
             baseline = PlayObservation.read(self.backend, before)
             if (baseline is None or baseline.energy != energy_pair
                     or baseline.allies != board.ally_count or baseline.hand < len(hand)
-                    or (sources := self._recheck_hand(before, state, selected)) is None):
+                    or (sources := self._recheck_hand(before, state, selected, extra=plan.use_extra_energy)) is None):
                 LOGGER.warning("[出牌] 动作前状态缺失或已改变，重新观察")
                 time.sleep(0.2)
+                continue
+            if plan.use_extra_energy:
+                session.extra_available = False
+                if self._try_use_extra_energy(energy_pair):
+                    session.remaining_actions -= 1
+                    self._hand_expanded = False
+                failures = 0
                 continue
             failures = 0
             fresh = sources[step.hand_index - 1]
@@ -657,7 +728,7 @@ class BattleRunner:
         return tuple(played_followers)
 
     def _recheck_hand(self, frame, state: BattleState,
-                      selected: ObservedHandCard) -> tuple[ObservedHandCard, ...] | None:
+                      selected: ObservedHandCard, *, extra: bool = False) -> tuple[ObservedHandCard, ...] | None:
         cards = self._play_observer.battle_cards(frame, state.energy)
         if not cards or tuple(item.card for item in cards) != state.hand:
             return None
@@ -666,7 +737,7 @@ class BattleRunner:
         if abs(fresh.source[0] - selected.source[0]) > 12:
             return None
         cost = self._play_observer.card_cost(frame, fresh)
-        if cost is None or cost != selected.card.observed_cost or cost > state.energy:
+        if cost is None or cost != selected.card.observed_cost or cost > state.energy + int(extra):
             return None
         return cards
 
@@ -753,6 +824,18 @@ class BattleRunner:
         strict_signature = (tuple(item.card.card_id for item in observed.cards), observed.deck_count)
         self._tracker_signature = (*hand_signature, self._tracker_session.sequence) if confirmed and hand_signature == strict_signature else None
 
+    def _entry_attack(self, card_id: str | None, known: list[tuple[str | None, bool]]) -> _Attack:
+        if card_id is None:
+            return _Attack.UNCERTAIN
+        traits = self.catalog.cards[card_id].traits
+        if "storm" in traits or any(cid and self.catalog.cards[cid].effects.grants_storm_to == card_id
+                                    for cid, _ in known):
+            return _Attack.FACE
+        if "conditional_storm" in traits or (card_id in self._possible_storm_grants
+                                              and any(cid is None for cid, _ in known)):
+            return _Attack.UNCERTAIN
+        return _Attack.FOLLOWER_ONLY if "rush" in traits else _Attack.BLOCKED
+
     def _record_follower_positions(self, session: _TurnSession, card_id: str, before_count: int) -> None:
         """Bind identities only when the observed addition matches the card's slot model."""
         board = self.backend.observe_board_state()
@@ -763,23 +846,26 @@ class BattleRunner:
             return
         known = session.followers or []
         definition = self.catalog.cards[card_id]
+        if definition.effects.grants_storm_to:
+            self._possible_storm_grants.add(definition.effects.grants_storm_to)
         added = board.ally_count - before_count
         if len(known) == before_count:
-            if definition.type == "follower" and 1 <= added <= 1 + definition.effects.summon_count:
-                session.followers = known + [(card_id, False)] + [(None, False)] * (added - 1)
-                if session.attack_flags is not None:
-                    if len(session.attack_flags) == before_count:
-                        session.attack_flags.extend([True] * added)
-                    else:
-                        session.attack_flags = [False] * before_count + [True] * added
-                return
-            if definition.type != "follower" and added == 0:
+            main = int(definition.type == "follower")
+            if main <= added <= main + definition.effects.summon_count:
+                entrants = [card_id] * main + [definition.effects.summon_card_id] * (added - main)
+                session.followers = list(known)
+                if session.attack_flags is not None and len(session.attack_flags) != before_count:
+                    session.attack_flags = [_Attack.SPENT] * before_count
+                for entrant in entrants:
+                    if session.attack_flags is not None:
+                        session.attack_flags.append(self._entry_attack(entrant, session.followers))
+                    session.followers.append((entrant, False))
                 return
         # Deaths, unexpected summons or uncertain observations invalidate index
         # identities; do not guess that the last N bodies are the N played cards.
         session.followers = [(None, False) for _ in range(board.ally_count)]
         if session.attack_flags is not None:
-            session.attack_flags = [False] * board.ally_count
+            session.attack_flags = [_Attack.SPENT] * board.ally_count
 
     def _try_evolve_after_play(self, session: _TurnSession) -> bool:
         board = self.backend.observe_board_state()
@@ -792,7 +878,9 @@ class BattleRunner:
 
         def rank(item: tuple[int, tuple[str | None, bool]]) -> tuple[int, int, int]:
             index, (card_id, existing) = item
-            storm = card_id is not None and "storm" in self.catalog.cards[card_id].traits
+            storm = (card_id is not None and "storm" in self.catalog.cards[card_id].traits
+                     or not existing and session.attack_flags is not None
+                     and len(session.attack_flags) == board.ally_count and session.attack_flags[index - 1] == _Attack.FACE)
             # Readiness is a preference based on known unconditional storm or a
             # surviving turn-start body, not a claim to detect freezes/exhaustion.
             readiness = (0 if storm else 1 if existing else 2) if self.policy.profile.evolution.prefer_can_attack else 0
@@ -803,16 +891,16 @@ class BattleRunner:
             (index, card_id) for index, (card_id, _existing) in ordered
             if not (self.policy.supplemental_cards and board.enemy_count and card_id
                     and self.catalog.cards[card_id].effects.evolve_targets_enemy)
-        ))
+        ), session=session)
 
-    def _try_evolve_existing_follower(self) -> bool:
+    def _try_evolve_existing_follower(self, session: _TurnSession | None = None) -> bool:
         board = self.backend.observe_board_state()
         if board is None or board.ally_count <= 0:
             return False
         candidates = tuple(
             (index, None) for index in range(1, board.ally_count + 1)
         )
-        return self._try_evolve_candidates(board.ally_count, candidates)
+        return self._try_evolve_candidates(board.ally_count, candidates, session=session)
 
     def _try_evolve_played_followers(
         self, session: _TurnSession, played_followers: tuple[str, ...]
@@ -847,28 +935,37 @@ class BattleRunner:
                 item[0],
             )
         )
-        return self._try_evolve_candidates(board.ally_count, tuple(candidates))
+        return self._try_evolve_candidates(board.ally_count, tuple(candidates), session=session)
 
     def _try_evolve_candidates(
         self,
         ally_count: int,
         candidates: tuple[tuple[int, str | None], ...],
+        *, session: _TurnSession | None = None,
     ) -> bool:
         evolution_nodes = {
             "normal": EVOLVE_BUTTON,
             "super": SUPER_EVOLVE_BUTTON,
         }
+        types = session.evolution_types if session is not None else None
+        if types is None:
+            types = self.policy.profile.evolution.type_order
+        if not types:
+            return False
         for index, card_id in candidates:
             point = self.layout.indexed_point("ally_followers", ally_count, index)
             if not self.backend.open_card_details(*point):
                 raise SolutionError("选择进化随从失败")
             time.sleep(0.35)
-            for evolution_type in self.policy.profile.evolution.type_order:
+            for evolution_type in types:
                 node = evolution_nodes[evolution_type]
                 if self.backend.tap_recognition(node, 900, 150):
                     name = self.catalog.cards[card_id].name if card_id else f"随从 {index}"
                     LOGGER.info("[进化] %s（%s）", name, evolution_type)
                     self._goals = self._goals.after_evolution()
+                    if session and session.attack_flags and len(session.attack_flags) == ally_count:
+                        if session.attack_flags[index - 1] == _Attack.BLOCKED:
+                            session.attack_flags[index - 1] = _Attack.FOLLOWER_ONLY
                     time.sleep(1.0)
                     return True
 
@@ -938,19 +1035,22 @@ class BattleRunner:
         self._hand_expanded = True
         return True
 
-    def _attack_phase(self, session: _TurnSession, *, one_action: bool = False) -> bool:
+    def _attack_phase(self, session: _TurnSession, *, one_action: bool = False,
+                      face_index: int | None = None) -> bool:
+        if session.attack_flags is not None and all(
+            f in {_Attack.BLOCKED, _Attack.SPENT} for f in session.attack_flags
+        ):
+            return False
         board = self.backend.observe_board_state()
         if board is None or board.ally_count <= 0:
             return False
-        if session.attack_flags is None:
-            pending = set(range(1, board.ally_count + 1))
-        elif len(session.attack_flags) == board.ally_count:
-            pending = {index for index, ready in enumerate(session.attack_flags, 1) if ready}
-        else:
+        if session.attack_flags is not None and len(session.attack_flags) != board.ally_count:
             # Losing the index mapping must not allow already-tried bodies to
             # attack again merely because a new phase started.
-            session.attack_flags = [False] * board.ally_count
+            session.attack_flags = [_Attack.SPENT] * board.ally_count
             return False
+        flags = list(session.attack_flags or [_Attack.FACE] * board.ally_count)
+        pending = {i for i, flag in enumerate(flags, 1) if flag not in {_Attack.BLOCKED, _Attack.SPENT}}
         performed = False
         previous_count = board.ally_count
         previous_index: int | None = None
@@ -960,7 +1060,7 @@ class BattleRunner:
             if session.remaining_actions <= 0 or self._current_outcome(session) is not None:
                 return performed
             board = self.backend.observe_board_state(
-                include_attacks=policy.attacker_order != "left_to_right",
+                include_attacks=face_index is None and policy.attacker_order != "left_to_right",
                 attack_indexes=tuple(sorted(pending)),
             )
             if board is None:
@@ -976,14 +1076,22 @@ class BattleRunner:
             if board.ally_count != previous_count:
                 if board.ally_count == previous_count - 1 and previous_index is not None:
                     pending = {index - int(index > previous_index) for index in pending}
+                    del flags[previous_index - 1]
                 else:
                     LOGGER.warning("[攻击] 随从数量异常变化，停止当前攻击阶段以避免重复操作")
                     return performed
             pending = {index for index in pending if index <= board.ally_count}
+            if not board.enemy_ward_indexes and not (policy.otherwise == "enemy_follower" and board.enemy_count):
+                pending = {i for i in pending if flags[i - 1] != _Attack.FOLLOWER_ONLY}
             if not pending:
                 return performed
             attacks = board.ally_attacks
-            if policy.attacker_order == "left_to_right":
+            if face_index is not None:
+                if (board.enemy_ward_indexes or face_index not in pending
+                        or flags[face_index - 1] != _Attack.FACE or policy.otherwise != "enemy_leader"):
+                    return False
+                index = face_index
+            elif policy.attacker_order == "left_to_right":
                 index = min(pending)
             elif len(attacks) == board.ally_count and all(attacks[index - 1] is not None for index in pending):
                 direction = -1 if policy.attacker_order == "highest_attack_first" else 1
@@ -1024,18 +1132,18 @@ class BattleRunner:
             previous_count = board.ally_count
             time.sleep(0.8)
             if one_action:
-                self._update_after_attack(session, board.ally_count, index, pending)
+                flags[index - 1] = _Attack.SPENT
+                self._update_after_attack(session, board.ally_count, index, flags)
                 return True
         return performed
 
-    def _update_after_attack(self, session: _TurnSession, before_count: int, index: int, pending: set[int]) -> None:
+    def _update_after_attack(self, session: _TurnSession, before_count: int, index: int, flags: list[_Attack]) -> None:
         after = self.backend.observe_board_state()
         if after is None:
             session.followers = []
             session.attack_flags = []
             return
         known = session.followers or []
-        flags = [position in pending for position in range(1, before_count + 1)]
         if len(known) == before_count and after.ally_count in {before_count, before_count - 1}:
             if after.ally_count < before_count:
                 del known[index - 1]
@@ -1044,4 +1152,4 @@ class BattleRunner:
             session.attack_flags = flags
         else:
             session.followers = [(None, False) for _ in range(after.ally_count)]
-            session.attack_flags = [False] * after.ally_count
+            session.attack_flags = [_Attack.SPENT] * after.ally_count

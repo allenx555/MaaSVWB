@@ -182,23 +182,17 @@ class BattleRunnerTests(unittest.TestCase):
         self.assertTrue(self._runner_with_backend(backend)._try_use_extra_energy())
         backend.tap.assert_not_called()
 
-    def test_extra_energy_is_used_once_before_planning_with_updated_energy(self):
+    def test_extra_energy_requires_exact_increase_without_changing_maximum(self):
         backend = MagicMock(spec=MaaBackend)
         backend.is_stopping.return_value = False
         backend.verify.return_value = True
         backend.tap.return_value = True
-        backend.read_energy_points.side_effect = [(0, 1), None, (1, 1), (1, 1)]
+        backend.read_energy_points.side_effect = [(0, 1), None, (2, 2), (1, 1)]
         runner = self._runner_with_backend(backend)
-        energies = []
-        with (
-            patch("runtime.battle_runner.time.sleep"),
-            patch.object(runner, "_play_cards", side_effect=lambda session: energies.append(backend.read_energy_points())),
-            patch.object(runner, "_try_evolve_after_play"),
-            patch.object(runner, "_attack_phase"),
-        ):
-            runner._execute_turn()
+        with patch("runtime.battle_runner.time.sleep"):
+            self.assertTrue(runner._try_use_extra_energy((0, 1)))
         backend.tap.assert_called_once_with(*runner.layout.fixed_point("extra_energy"))
-        self.assertEqual(energies, [(1, 1)])
+        self.assertEqual(backend.read_energy_points.call_count, 4)
 
     def test_extra_energy_unavailable_or_unreadable_does_not_click(self):
         for available, energy in ((False, (1, 1)), (True, None)):
@@ -226,11 +220,11 @@ class BattleRunnerTests(unittest.TestCase):
         backend.tap.return_value = True
         backend.read_energy_points.return_value = (1, 1)
         runner = self._runner_with_backend(backend)
-        with patch("runtime.battle_runner.time.sleep"), patch.object(runner, "_play_cards") as play:
+        with patch("runtime.battle_runner.time.sleep"):
             with self.assertRaisesRegex(SolutionError, "未确认能量增加"):
-                runner._execute_turn()
+                runner._try_use_extra_energy((1, 1))
         backend.tap.assert_called_once()
-        play.assert_not_called()
+        backend.swipe.assert_not_called()
 
     def test_play_then_energy_failure_does_not_double_count_or_wait_for_turn_end(self):
         backend = MagicMock(spec=MaaBackend)
@@ -522,7 +516,7 @@ class BattleRunnerTests(unittest.TestCase):
         ):
             runner._execute_turn()
 
-        existing.assert_called_once_with()
+        existing.assert_called_once_with(play_cards.call_args.args[0])
         play_cards.assert_called_once()
         post_play.assert_not_called()
         attack.assert_called_once()
@@ -592,17 +586,66 @@ class BattleRunnerTests(unittest.TestCase):
         self.assertEqual(calls, ["play", "evolve", "attack"])
         before.assert_not_called()
 
+    def test_mulligan_order_ignores_ocr_heading_and_conflicting_labels(self):
+        for labels, expected in ((("先手",), False), (("后手",), True), (("先手", "后手"), None), ((), None)):
+            with self.subTest(labels=labels):
+                backend = MagicMock(spec=MaaBackend)
+                backend.is_stopping.return_value = False
+                backend.verify.side_effect = [False, True, True]
+                hits = tuple(SimpleNamespace(text=text) for text in labels)
+                backend.recognize.return_value = SimpleNamespace(
+                    hit=bool(hits), all_results=(SimpleNamespace(text="您的行动顺序"), *hits), filtered_results=hits,
+                )
+                runner = self._runner_with_backend(backend)
+                with patch.object(runner, "_apply_mulligan"), patch("runtime.battle_runner.time.sleep"):
+                    runner._prepare_initial_hand()
+                self.assertIs(runner._going_second, expected)
+
+    def test_turn_order_skips_locked_buttons_even_with_extra_pp(self):
+        for second, maximum, expected in (
+            (None, 3, []), (False, 4, []), (True, 4, ["识别_进化按钮"]),
+            (False, 6, ["识别_进化按钮"]), (True, 6, ["识别_超进化按钮"]),
+            (False, 7, ["识别_超进化按钮"]), (None, 4, ["识别_进化按钮"]),
+        ):
+            with self.subTest(second=second, maximum=maximum):
+                backend = _EvolutionBackend(1, (True,))
+                runner = self._runner_with_backend(backend)
+                runner._going_second = second
+                runner.policy = BattlePolicy(replace(runner.policy.profile, evolution=replace(
+                    runner.policy.profile.evolution, type_order=("super", "normal"),
+                )), runner.catalog)
+                with (patch.object(runner, "_play_cards", return_value=()),
+                      patch.object(runner, "_attack_phase"), patch("runtime.battle_runner.time.sleep")):
+                    runner._execute_turn(maximum)
+                self.assertEqual([node for node, *_ in backend.recognitions], expected)
+                self.assertEqual(len(backend.taps), len(expected))
+
     def test_summons_do_not_shift_the_known_storm_identity_to_a_token(self) -> None:
         backend = _EvolutionBackend(ally_count=4, recognition_results=(True,))
         runner = self._runner_with_backend(backend)
         session = _TurnSession(1, followers=[("10253120", False)])
         runner._record_follower_positions(session, "10851130", before_count=1)
         self.assertEqual(session.followers, [
-            ("10253120", False), ("10851130", False), (None, False), (None, False),
+            ("10253120", False), ("10851130", False), ("90051120", False), ("90051120", False),
         ])
         with patch("runtime.battle_runner.time.sleep"):
             self.assertTrue(runner._try_evolve_after_play(session))
         self.assertEqual(backend.taps, [(400, 465)])
+
+    def test_new_bats_only_attack_with_storm_grant(self):
+        for card_id, bodies, expected_indexes in (("10851130", 3, []), ("10151110", 2, [2])):
+            with self.subTest(card_id=card_id):
+                backend = MagicMock(spec=MaaBackend)
+                backend.probe.return_value = backend.verify.return_value = False
+                backend.observe_board_state.return_value = ObservedBoardState(bodies, 0, (), (1,) * bodies)
+                runner = self._runner_with_backend(backend)
+                session = _TurnSession(3, followers=[], attack_flags=[])
+                runner._record_follower_positions(session, card_id, before_count=0)
+                with patch("runtime.battle_runner.time.sleep"):
+                    runner._attack_phase(session)
+                self.assertEqual([call.args[:2] for call in backend.swipe.call_args_list], [
+                    runner.layout.indexed_point("ally_followers", bodies, i) for i in expected_indexes
+                ])
 
     def test_existing_body_is_preferred_over_new_conditional_storm(self) -> None:
         backend = _EvolutionBackend(ally_count=2, recognition_results=(True,))

@@ -59,7 +59,7 @@
                         "type": "array",
                         "uniqueItems": true,
                         "items": {
-                            "enum": ["storm", "rush", "ward", "generated"]
+                            "enum": ["storm", "conditional_storm", "rush", "ward", "generated"]
                         }
                     },
                     "deck_code_id": { "type": "string", "minLength": 1 },
@@ -67,6 +67,11 @@
                         "type": "object",
                         "properties": {
                             "summon_count": { "type": "integer", "minimum": 0, "maximum": 4 },
+                            "summon_card_id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$" },
+                            "summon_if_ahead": { "type": "boolean" },
+                            "grants_storm_to": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$" },
+                            "storm_attack": { "type": "integer", "minimum": 0, "maximum": 99 },
+                            "attack_per_other_follower": { "type": "integer", "minimum": 0, "maximum": 20 },
                             "last_words_draw": { "type": "integer", "minimum": 0, "maximum": 9 },
                             "last_words_self_damage": { "type": "integer", "minimum": 0, "maximum": 20 },
                             "evolve_targets_enemy": { "type": "boolean" },

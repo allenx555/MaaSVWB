@@ -38,17 +38,82 @@ class BattlePolicy:
         self.catalog = catalog
         self.supplemental_cards = supplemental_cards
         self.strategy = AggroNightmareStrategy() if profile.strategy == "aggro_nightmare" else GenericStrategy()
+        self.use_extra_energy = (self.strategy.use_extra_energy if profile.use_extra_energy is None
+                                 else profile.use_extra_energy)
         self.playable_ids = supplemental_cards | frozenset(item.card_id for item in profile.deck) | frozenset(
             card_id
             for card_id, definition in catalog.cards.items()
             if "generated" in definition.traits
         )
 
-    def choose_play_plan(self, state: BattleState) -> ActionPlan | None:
-        """按策略选择完整组合或单张出牌计划；费用规划只执行第一张。"""
+    def extra_energy_state(self, state: BattleState) -> BattleState | None:
+        """Preview one additional point, including the action spent activating it."""
+        budget = state.remaining_actions if state.remaining_actions is not None else self.profile.safety.max_actions_per_turn
+        if not self.use_extra_energy or budget < 2 or state.energy >= 20:
+            return None
+        # The battle observer marks affordability from the cost. Don't make
+        # other disabled / unknown-cost cards playable in the preview.
+        hand = tuple(replace(c, playable=True) if c.observed_cost == state.energy + 1 else c for c in state.hand)
+        # If every candidate already fits, the extra point can only unlock a
+        # minimum-energy rule. Don't run a second hand search just to spend PP.
+        total = 0
+        for card in hand:
+            if not card.playable or card.card_id not in self.playable_ids:
+                continue
+            cost = self._cost(card)
+            if cost > state.energy + 1:
+                continue
+            total += cost
+            rule = self.profile.cards.get(card.card_id)
+            if total > state.energy or (rule and rule.when.minimum_energy > cost):
+                break
+        else:
+            return None
+        return replace(state, energy=state.energy + 1, remaining_actions=budget - 1, hand=hand)
+
+    def choose_play_plan(self, state: BattleState, *, extra_available: bool = False) -> ActionPlan | None:
+        """按策略选择下一次操作。额外能量只预览，点击确认后必须重新规划。"""
         lethal = self.choose_lethal_plan(state)
         if lethal is not None:
             return lethal
+        extra = self.extra_energy_state(state) if extra_available else None
+        if extra is not None:
+            finish = self.choose_lethal_plan(extra)
+            if finish is not None:
+                if finish.attack_index is not None:
+                    return finish  # Attack and observe before paying for the extra point.
+                return replace(finish, use_extra_energy=True)
+        plan, route = self._ordinary_plan(state)
+        if extra is None:
+            return plan
+        alternative, boosted = self._ordinary_plan(extra)
+        if alternative is None or (plan and plan.steps == alternative.steps):
+            return plan  # The same first play is affordable now. Reassess afterwards.
+        if state.ally_health is None and any(self.catalog.cards[cid].effects.self_damage for cid in boosted):
+            return plan
+        if plan is None or self._benefit(extra, boosted) > self._benefit(state, route):
+            return replace(alternative, use_extra_energy=True)
+        return plan
+
+    def _benefit(self, state: BattleState, route: tuple[str, ...]) -> tuple[tuple[int, ...], int, int, int]:
+        """Extra PP must improve actual output. Spending more PP is not itself a benefit."""
+        cards = tuple(self.catalog.cards[cid] for cid in route)
+        goals = state.goals.route_score(cards, empty_board=state.board_slots == 5) if state.goals.active else ()
+        damage = bodies = 0
+        for card in cards:
+            target = self.profile.cards.get(card.id, CardRule()).target or card.default_target
+            effects = card.effects
+            _, enemy = self._damage_after(effects, state, target)
+            if enemy is not None and state.enemy_health is not None:
+                damage += state.enemy_health - enemy
+            damage += self._storm_damage(card.id, state)
+            bodies += int(card.type == "follower")
+            if not effects.summon_if_ahead or (state.ally_health is not None and state.enemy_health is not None
+                                               and state.ally_health > state.enemy_health):
+                bodies += effects.summon_count
+        return goals, damage, min(state.board_slots, bodies), len(cards)
+
+    def _ordinary_plan(self, state: BattleState) -> tuple[ActionPlan | None, tuple[str, ...]]:
         candidates: list[_RankedPlan] = []
         for index, combo in enumerate(self.profile.combos):
             plan = self._plan_combo(combo, state)
@@ -63,12 +128,13 @@ class BattlePolicy:
                 )
 
         if not candidates:
-            return None
+            return None, ()
+        optimal: dict[int, tuple[str, ...]] = {}
         if self.profile.play_mode == "maximize_energy":
-            optimal_indexes = self._energy_optimal_first_cards(state)
+            optimal = self._energy_routes(state)
             candidates = [
                 item for item in candidates
-                if item.combo or item.plan.steps[0].hand_index in optimal_indexes
+                if item.combo or item.plan.steps[0].hand_index in optimal
             ]
         candidates.sort(
             key=lambda item: (
@@ -83,17 +149,22 @@ class BattlePolicy:
                 tuple(step.card_id for step in item.plan.steps),
             )
         )
-        return candidates[0].plan
+        chosen = candidates[0]
+        route = () if chosen.combo else optimal.get(chosen.plan.steps[0].hand_index)
+        return chosen.plan, route or tuple(step.card_id for step in chosen.plan.steps)
 
-    def needs_health(self, state: BattleState) -> bool:
-        """Only request HP for an otherwise usable damage card in this hand."""
+    def needs_health(self, state: BattleState, *, comparing_extra: bool = False) -> bool:
+        """Only read HP when it can affect this decision."""
+        if not state.enemy_has_ward and any(state.ally_attacks):
+            return True
         for card in state.hand:
             if not card.playable or card.card_id not in self.playable_ids:
                 continue
             definition = self.catalog.cards[card.card_id]
             effects = definition.effects
             rule = self.profile.cards.get(card.card_id, CardRule())
-            if not (effects.leader_damage or effects.self_damage
+            if not (effects.leader_damage or effects.self_damage or self._storm_damage(card.card_id, state)
+                    or (comparing_extra and effects.summon_if_ahead)
                     or (state.goals.draws and effects.last_words_self_damage)):
                 continue
             if self._cost(card) > state.energy or self._needs_slot(definition.type) and not state.board_slots:
@@ -130,25 +201,41 @@ class BattlePolicy:
             return own is not None and own > effects.last_words_self_damage
         return own is None or own > 0
 
-    def choose_lethal_plan(self, state: BattleState) -> ActionPlan | None:
-        """Find an affordable, non-suicidal direct-damage route; replan after one play.
+    def _storm_damage(self, card_id: str, state: BattleState) -> int:
+        card = self.catalog.cards[card_id]
+        if (state.enemy_has_ward or self.profile.attack.otherwise != "enemy_leader"
+                or "storm" not in card.traits or card.type != "follower"):
+            return 0
+        return card.effects.storm_attack + (5 - state.board_slots) * card.effects.attack_per_other_follower
 
-        No follower readiness, storm, evolution, draws or ward trades are assumed.
-        Leader damage comes from catalog effects, not a prediction of prevention effects.
-        """
+    def choose_lethal_plan(self, state: BattleState) -> ActionPlan | None:
+        """Return only the next action. Never credit predicted damage to the live turn."""
         if state.ally_health is None or state.enemy_health is None:
             return None
+        budget = min(self.profile.safety.max_actions_per_turn,
+                     state.remaining_actions if state.remaining_actions is not None else 100)
+        attackers = sorted(
+            ((i, attack) for i, attack in enumerate(state.ally_attacks, 1) if attack),
+            key=lambda item: -item[1],
+        )[:budget] if not state.enemy_has_ward and self.profile.attack.otherwise == "enemy_leader" else []
         cards = tuple(card for card in state.hand if card.playable and card.card_id in self.playable_ids
-                      and self.catalog.cards[card.card_id].effects.leader_damage > 0)
-        if not cards or len(cards) > 12 or sum(self.catalog.cards[card.card_id].effects.leader_damage for card in cards) < state.enemy_health:
+                      and self._cost(card) <= state.energy
+                      and (self.catalog.cards[card.card_id].effects.leader_damage or self._storm_damage(card.card_id, state)))
+        if not budget or len(cards) > 12:
+            return None
+        # The board has at most five slots. Only count observed bodies towards
+        # a storm buff until a play has actually put another follower in play.
+        storm = tuple(self._storm_damage(card.card_id, state) for card in cards)
+        upper = sum(self.catalog.cards[card.card_id].effects.leader_damage + storm[i]
+                    for i, card in enumerate(cards))
+        if upper + sum(value for _, value in attackers) < state.enemy_health:
             return None
 
         @lru_cache(maxsize=None)
-        def search(mask: int, own: int, enemy: int, slots: int) -> tuple[int, ...] | None:
+        def search(mask: int, own: int, enemy: int, slots: int, actions: int) -> tuple[int, ...] | None:
             if enemy <= 0:
                 return ()
-            if mask.bit_count() >= min(self.profile.safety.max_actions_per_turn,
-                                       state.remaining_actions if state.remaining_actions is not None else 100):
+            if not actions:
                 return None
             used = [card for index, card in enumerate(cards) if mask & (1 << index)]
             counts = dict(state.played_counts)
@@ -165,10 +252,16 @@ class BattlePolicy:
                     continue
                 effects = self.catalog.cards[card.card_id].effects
                 next_own, next_enemy = self._damage_after(effects, current, plan.steps[0].target)
-                if next_own is None or next_enemy is None or next_own <= 0 or next_enemy >= enemy:
+                if next_own is None or next_enemy is None or next_own <= 0:
+                    continue
+                cost = 1
+                if storm[index] and next_enemy > 0:
+                    next_enemy -= storm[index]
+                    cost += 1  # Playing the follower and attacking are separate inputs.
+                if next_enemy >= enemy or actions < cost:
                     continue
                 occupied = int(self._needs_slot(self.catalog.cards[card.card_id].type)) + effects.summon_count
-                rest = search(mask | (1 << index), next_own, next_enemy, max(0, slots - occupied))
+                rest = search(mask | (1 << index), next_own, next_enemy, max(0, slots - occupied), actions - cost)
                 if rest is not None:
                     routes.append((index,) + rest)
             return min(routes, key=lambda route: (
@@ -177,14 +270,26 @@ class BattlePolicy:
                        cards[index].hand_index) for index in route),
             ), default=None)
 
-        route = search(0, state.ally_health, state.enemy_health, state.board_slots)
-        if not route:
-            return None
-        first = self._plan_single(cards[route[0]], state)
-        assert first is not None
-        return replace(first, reason="lethal:direct_damage", priority=1000)
+        # No permutation search over the board. Taking the largest remaining
+        # attack first gives the most face damage for any given action budget.
+        enemy = state.enemy_health
+        for used in range(len(attackers) + 1):
+            if used:
+                enemy -= attackers[used - 1][1]
+            if enemy > upper:
+                continue
+            route = search(0, state.ally_health, enemy, state.board_slots, budget - used)
+            if route is None:
+                continue
+            if used and (self.profile.attack.resume_play or not route):
+                return ActionPlan("lethal:attack", 1000, (), attack_index=attackers[0][0])
+            first = self._plan_single(cards[route[0]], state)
+            if first is not None:
+                reason = "lethal:combined" if used or any(storm[i] for i in route) else "lethal:direct_damage"
+                return replace(first, reason=reason, priority=1000)
+        return None
 
-    def _energy_optimal_first_cards(self, state: BattleState) -> frozenset[int]:
+    def _energy_routes(self, state: BattleState) -> dict[int, tuple[str, ...]]:
         """Compare legal routes through this hand; execute only their first card.
 
         Draws and discounts are not predicted. Summons use a configured upper
@@ -198,7 +303,7 @@ class BattlePolicy:
         # A real hand has at most nine cards. Bound subset search even for noisy
         # OCR/custom callers; oversized observations keep the priority fallback.
         if len(cards) > 12:
-            return frozenset(card.hand_index for card in cards)
+            return {card.hand_index: (card.card_id,) for card in cards}
         costs = tuple(self._cost(card) for card in cards)
         base_slots = tuple(
             int(self._needs_slot(self.catalog.cards[card.card_id].type))
@@ -227,19 +332,19 @@ class BattlePolicy:
 
         @lru_cache(maxsize=None)
         def best_route(mask: int, board_slots: int, added_followers: int, own: int | None,
-                       enemy: int | None) -> tuple[tuple[int, ...], int, int]:
+                       enemy: int | None) -> tuple[tuple[int, ...], int, int, int]:
             if mask.bit_count() >= min(self.profile.safety.max_actions_per_turn,
                                        state.remaining_actions if state.remaining_actions is not None else 100):
-                return objective_score(mask), 0, 0
+                return objective_score(mask), 0, 0, mask
             current = simulated_state(mask, board_slots, own, enemy)
             return max((
                 route_score(index, mask, board_slots, added_followers, own, enemy)
                 for index, card in enumerate(cards)
                 if not mask & (1 << index) and self._plan_single(card, current) is not None
-            ), default=(objective_score(mask), 0, 0))
+            ), default=(objective_score(mask), 0, 0, mask))
 
         def route_score(index: int, mask: int, board_slots: int, added_followers: int,
-                        own: int | None, enemy: int | None) -> tuple[tuple[int, ...], int, int]:
+                        own: int | None, enemy: int | None) -> tuple[tuple[int, ...], int, int, int]:
             next_slots = max(0, board_slots - base_slots[index] - effects[index].summon_count)
             added = board_slots - next_slots
             if self.catalog.cards[cards[index].card_id].type == "amulet":
@@ -248,21 +353,22 @@ class BattlePolicy:
             target = rules[index].target or self.catalog.cards[cards[index].card_id].default_target
             own, enemy = self._damage_after(effects[index], current, target)
             used = mask | (1 << index)
-            goals, spent, setup = (objective_score(used), 0, 0) if enemy is not None and enemy <= 0 else best_route(
+            goals, spent, setup, selected = (objective_score(used), 0, 0, used) if enemy is not None and enemy <= 0 else best_route(
                 used, next_slots, added_followers + added, own, enemy,
             )
             # The bonus only breaks equal-energy routes. Counting occupied slots
             # added by this route avoids assuming identities of existing cards.
             setup += self.strategy.setup_bonus(cards[index].card_id, added_followers)
-            return goals, costs[index] + spent, setup
+            return goals, costs[index] + spent, setup, selected
 
-        optimum = best_route(0, state.board_slots, 0, state.ally_health, state.enemy_health)
-        return frozenset(
-            card.hand_index
+        routes = {
+            card.hand_index: route_score(index, 0, state.board_slots, 0, state.ally_health, state.enemy_health)
             for index, card in enumerate(cards)
             if self._plan_single(card, state) is not None
-            and route_score(index, 0, state.board_slots, 0, state.ally_health, state.enemy_health) == optimum
-        )
+        }
+        optimum = max((value[:3] for value in routes.values()), default=None)
+        return {index: tuple(c.card_id for i, c in enumerate(cards) if value[3] & (1 << i))
+                for index, value in routes.items() if value[:3] == optimum}
 
     def choose_mulligan_replacements(
         self, hand: tuple[ObservedCard, ...], *, goals: BattleGoals = BattleGoals()

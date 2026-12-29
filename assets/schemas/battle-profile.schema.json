@@ -63,6 +63,7 @@
         "description": { "type": "string" },
         "play_mode": { "enum": ["priority", "maximize_energy"] },
         "strategy": { "enum": ["generic", "aggro_nightmare"] },
+        "use_extra_energy": { "type": "boolean" },
         "deck": {
             "type": "array",
             "minItems": 1,

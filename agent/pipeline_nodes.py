@@ -53,6 +53,7 @@ DUNGEON_REPLAY = "识别_地城再战按钮"
 DUNGEON_RETURN = "识别_地城返回按钮"
 
 BATTLE_MULLIGAN = "识别_基础战斗换牌页"
+BATTLE_TURN_ORDER = "识别_基础战斗先后手"
 BATTLE_MULLIGAN_NAMES = "识别_基础战斗起手卡名"
 BATTLE_PLAYER_TURN = "识别_基础战斗玩家回合"
 BATTLE_OPPONENT_TURN = "识别_基础战斗对方回合"
