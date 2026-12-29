@@ -132,6 +132,12 @@ class Reader:
     def __init__(self, layout: Path, *, platform: Platform = Platform.ANDROID) -> None:
         self.platform = Platform(platform)
         self.layout = BoardLayout.load(layout)
+        if self.platform.pc:
+            # Keep the platform-specific identity and stage checks in code. Never
+            # fall back to an Android input region if a required PC crop is missing.
+            pc = BoardLayout.load(layout.with_name("daily_pc.json"))
+            for key in ("account_badge", "floor", "shifted_stage_1", "shifted_stage_clear", "shifted_stage_3"):
+                self.layout.regions[key] = pc.region(key)
         self.regions = self.layout.regions
         self.points = self.layout.fixed
 
@@ -304,7 +310,7 @@ class Reader:
         if has("title", "地城试炼") and has("nav_solo", "单人模式"):
             if danger or re.search("确认|取消|关闭|注意事项|公告|维护中|重新连接", middle):
                 return screen("blocked")
-            if not has("windows_floor" if self.windows_hd else "floor", "第1层"):
+            if not has("floor", "第1层"):
                 return screen("unknown")
             if has("selected_stage", "关卡1") and has("solo_options", "通关奖励"):
                 return screen("stage", "ready", unique_button(region("dungeon_challenge"), {"挑战"}))
@@ -323,10 +329,10 @@ class Reader:
             # the normal stage-1 slot. Use only the verified first label.
             if self.windows_hd and nav_lit and not re.search("解锁|通关奖励|挑战", middle):
                 stages = [word for word in all_words if re.fullmatch(r"关卡\d+", word.text)]
-                if (len(stages) == 3 and has("windows_first_clear", "完成")
+                if (len(stages) == 3 and has("shifted_stage_clear", "完成")
                         and unique_button(region("first_stage"), {"关卡2"})
-                        and unique_button(region("windows_third_stage"), {"关卡3"})
-                        and (left := unique_button(region("windows_first_stage"), {"关卡1"}))):
+                        and unique_button(region("shifted_stage_3"), {"关卡3"})
+                        and (left := unique_button(region("shifted_stage_1"), {"关卡1"}))):
                     return screen("dungeon", "ready", left)
             return screen("unknown")
         for mode, names in (("practice", {"练习", "练习对战"}), ("quest", {"单人任务", "Quest"}),

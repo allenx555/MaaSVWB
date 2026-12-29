@@ -1,0 +1,13 @@
+{
+    "reference_resolution": [1280, 720],
+    "description": "Windows 高清版和 Steam 共用的日常识别区域，覆盖 daily.json 中的同名区域。",
+    "fixed": {},
+    "indexed": {},
+    "regions": {
+        "account_badge": [1192, 0, 88, 10],
+        "floor": [390, 165, 583, 98],
+        "shifted_stage_1": [24, 414, 72, 41],
+        "shifted_stage_clear": [24, 274, 72, 41],
+        "shifted_stage_3": [900, 414, 110, 41]
+    }
+}

@@ -56,8 +56,7 @@ class _DailyActions:
 
     def validate(self, action: str, point: Point) -> None:
         if action == "dungeon_first":
-            key = "windows_first_stage" if self.reader.windows_hd else "shifted_stage_1"
-            x, y, w, h = self.reader.regions[key]
+            x, y, w, h = self.reader.regions["shifted_stage_1"]
             if x <= point[0] < x + w and y <= point[1] < y + h:
                 return
         if not self.supports(action) or (action in self.reader.points and self.reader.points[action] != point):
@@ -121,7 +120,7 @@ class LiveScreen(_DailyActions):
 
     def _windows_account(self, image: np.ndarray, words: list[Word], existing: str) -> str:
         node = "识别_日常页面"
-        x, y, w, h = self.reader.regions["windows_account_badge"]
+        x, y, w, h = self.reader.regions["account_badge"]
         badge = self.backend.recognize(node, {
             node: {"roi": [x, y, w, h], "only_rec": True}
         }, frame=image)
@@ -204,7 +203,7 @@ class Replay(_DailyActions):
         if self.reader.windows_hd:
             # Older shared samples supply the ID in the Android corner. New HD
             # captures carry the same labelled badge at the top right.
-            x, y, w, h = self.reader.regions["windows_account_badge"]
+            x, y, w, h = self.reader.regions["account_badge"]
             badges = [word for word in words if x <= word.center[0] < x+w and y <= word.center[1] < y+h]
             if badges:
                 match = re.fullmatch(r"ID([0-9]{12})", badges[0].text)

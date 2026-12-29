@@ -169,6 +169,19 @@ class DailyReplayCase(unittest.TestCase):
 
 
 class DailyTests(DailyReplayCase):
+    def test_pc_layout_cannot_inherit_android_account_badge_when_override_is_missing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            layout = Path(directory) / "daily.json"
+            source = ROOT / "assets/resource/layouts"
+            layout.write_bytes((source / layout.name).read_bytes())
+            pc = json.loads((source / "daily_pc.json").read_text(encoding="utf-8"))
+            pc["regions"].pop("account_badge")
+            layout.with_name("daily_pc.json").write_text(json.dumps(pc), encoding="utf-8")
+            self.assertIn("account_badge", Reader(layout).regions)
+            for platform in (Platform.WINDOWS, Platform.STEAM):
+                with self.subTest(platform=platform), self.assertRaisesRegex(SolutionError, "account_badge"):
+                    Reader(layout, platform=platform)
+
     def test_hd_account_requires_a_labelled_same_frame_badge(self):
         reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=Platform.WINDOWS)
         image = np.full((720, 1280, 3), 255, dtype=np.uint8)
