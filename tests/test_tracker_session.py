@@ -22,7 +22,7 @@ from runtime.tracker_session import DeckTrackingSession
 from runtime.tracker_runner import TrackerRunner
 from battle_engine.models import CardCatalog
 from battle_engine.repository import CardCatalogRepository
-from pipeline_nodes import BATTLE_MULLIGAN, BATTLE_PLAYER_TURN, BATTLE_VICTORY
+from pipeline_nodes import BATTLE_DEFEAT, BATTLE_MULLIGAN, BATTLE_OPPONENT_TURN, BATTLE_PLAYER_TURN, BATTLE_VICTORY
 from test_deck_tracker import _make_catalog
 
 
@@ -46,6 +46,9 @@ class ReadOnlyBackend:
 
     def probe(self, node, frame):
         return self.verify(node, frame)
+
+    def read_turn(self, frame):
+        return next((node for node in (BATTLE_PLAYER_TURN, BATTLE_OPPONENT_TURN) if self.verify(node, frame)), None)
 
     def read_hand_count(self, *, frame):
         self.frames.append(frame)
@@ -265,14 +268,20 @@ class TrackerSessionTests(unittest.TestCase):
         runner = TrackerRunner(cast(MaaBackend, backend), self.catalog,
                                "2.5." + ".".join(["aaa"] * 20 + ["bbb"] * 20))
         session_id = runner.session.session_id
-        with patch.object(backend, "verify", side_effect=lambda node, frame: node in {
-                "识别_基础战斗异常提示", "识别_记牌器通用结算", BATTLE_VICTORY}):
-            runner.tick(object())
-            runner.tick(object())
-            self.assertNotEqual(runner.phase, "ended")
+        for outcome in (BATTLE_VICTORY, BATTLE_DEFEAT, "识别_记牌器通用结算"):
+            with patch.object(backend, "verify", side_effect=lambda node, frame: node in {
+                    "识别_基础战斗异常提示", outcome}) as verify:
+                runner.tick(object())
+                runner.tick(object())
+                self.assertIn("识别_基础战斗异常提示", [call.args[0] for call in verify.call_args_list])
+                self.assertNotEqual(runner.phase, "ended")
         runner.tick(object())
         runner.tick(object())
         self.assertEqual(runner.session.session_id, session_id)
+        backend.scene = BATTLE_DEFEAT
+        runner.tick(object())
+        runner.tick(object())
+        self.assertEqual(runner.phase, "ended")
 
     def test_invalid_or_unknown_deck_rejected(self):
         full = "2.5." + ".".join(["aaa"] * 40)

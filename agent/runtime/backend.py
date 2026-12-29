@@ -10,11 +10,14 @@ from typing import Callable, cast
 
 import numpy as np
 from maa.context import Context
+from maa.define import OCRResult
 from maa.pipeline import JWaitFreezes
 
 from pipeline_nodes import (
     BATTLE_FOLLOWER_ATTACK,
     BATTLE_LEADER_HEALTH,
+    BATTLE_OPPONENT_TURN,
+    BATTLE_PLAYER_TURN,
     CURRENT_ENERGY,
     CURRENT_HAND_COUNT,
     TUTORIAL_ADVANCE,
@@ -133,6 +136,30 @@ class MaaBackend:
 
     def verify(self, pipeline_node: str, frame=_FRAME_UNSET) -> bool:
         return self.probe(pipeline_node, frame) is True
+
+    def read_turn(self, frame) -> str | None:
+        """Reuse this frame's unfiltered OCR candidates when the two turn nodes share a detector."""
+        detail = self.recognize(BATTLE_PLAYER_TURN, frame=frame)
+        if detail is not None and detail.hit:
+            return BATTLE_PLAYER_TURN
+        if detail is not None:
+            mine = (self.context.get_node_data(BATTLE_PLAYER_TURN) or {}).get("recognition", {})
+            other = (self.context.get_node_data(BATTLE_OPPONENT_TURN) or {}).get("recognition", {})
+            if mine.get("type") == other.get("type") == "OCR":
+                left, right = dict(mine.get("param", {})), dict(other.get("param", {}))
+                expected = right.pop("expected", None)
+                threshold = right.pop("threshold", None)
+                left.pop("expected", None)
+                left.pop("threshold", None)
+                if (left == right and not left.get("replace") and left.get("index") == 0
+                        and isinstance(expected, list) and expected and isinstance(threshold, (float, int))):
+                    if any(isinstance(hit, OCRResult) and hit.score >= threshold
+                           and any(re.search(pattern, hit.text) for pattern in expected)
+                           for hit in detail.all_results):
+                        return BATTLE_OPPONENT_TURN
+                    return None
+        # A platform override may move one of the ROIs or use a different model.
+        return BATTLE_OPPONENT_TURN if self.verify(BATTLE_OPPONENT_TURN, frame) else None
 
     def capture_frame(self):
         # Restore an input-enabled HD window before FramePool sees a minimized client.

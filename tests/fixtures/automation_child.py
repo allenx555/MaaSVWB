@@ -17,6 +17,7 @@ def run_tracker(source: Path, deck_code: str, stop_file: Path) -> int:
     from battle_engine.observer import ObservedHandCard
     from card_data import load_tracker_catalog
     from pipeline_nodes import BATTLE_PLAYER_TURN
+    from runtime.backend import MaaBackend
     from runtime.hand_observer import HandObservation, HandObserver
     from runtime.tracker_runner import TrackerRunner
 
@@ -29,11 +30,13 @@ def run_tracker(source: Path, deck_code: str, stop_file: Path) -> int:
     # Four visible draws and one unresolved loss. All later frames stay the
     # same so a stale screen must not undo a manual correction.
     observed = HandObservation(hand, complete=True, deck_count=35)
-    backend = Mock(spec_set=["is_stopping", "capture_frame", "verify"])
+    backend = Mock(spec_set=MaaBackend)
     deadline = time.monotonic() + 25
     backend.is_stopping.side_effect = lambda: stop_file.is_file() or time.monotonic() >= deadline
     backend.capture_frame.return_value = object()
-    backend.verify.side_effect = lambda node, frame: node == BATTLE_PLAYER_TURN
+    backend.verify.return_value = False
+    backend.probe.return_value = False
+    backend.read_turn.return_value = BATTLE_PLAYER_TURN
     with patch.object(HandObserver, "observe", return_value=observed):
         TrackerRunner(backend, catalog, deck_code).run()
     return 130 if stop_file.is_file() else 99

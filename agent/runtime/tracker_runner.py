@@ -97,7 +97,8 @@ class TrackerRunner:
     def _phase(self, frame) -> str:
         if self.backend.verify(BATTLE_MULLIGAN, frame):
             return "mulligan"
-        if self.backend.verify(BATTLE_PLAYER_TURN, frame):
+        turn = self.backend.read_turn(frame)
+        if turn == BATTLE_PLAYER_TURN:
             return "playing"
         won = self.backend.probe(BATTLE_VICTORY, frame)
         lost = self.backend.probe(BATTLE_DEFEAT, frame)
@@ -105,7 +106,7 @@ class TrackerRunner:
                 and (won or lost or self.backend.verify("识别_记牌器通用结算", frame))
                 and self.backend.probe(BATTLE_INTERRUPTION, frame) is False):
             return "ended"
-        return "opponent" if self.backend.verify(BATTLE_OPPONENT_TURN, frame) else "waiting"
+        return "opponent" if turn == BATTLE_OPPONENT_TURN else "waiting"
 
     def _turn(self, side: str) -> None:
         if not self._first_side:

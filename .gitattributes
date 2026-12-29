@@ -13,3 +13,4 @@
 *.woff binary
 *.woff2 binary
 *.onnx binary
+*.npz binary

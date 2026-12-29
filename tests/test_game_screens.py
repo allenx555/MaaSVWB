@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -12,25 +13,28 @@ from unittest.mock import patch
 import numpy as np
 from maa.controller import CustomController
 from maa.custom_action import CustomAction
+from maa.define import OCRResult
 from maa.toolkit import Toolkit
 from PIL import Image
 
-ROOT = Path(__file__).resolve().parents[1]
-SCREENS = ROOT / "tests/fixtures/screens"
-sys.path.insert(0, str(ROOT / "agent"))
+SOURCE = Path(__file__).resolve().parents[1]
+SCREENS = SOURCE / "tests/fixtures/screens"
+ROOT = Path(os.environ.get("MAASVWB_TEST_BUNDLE", SOURCE))
+sys.path.insert(0, str(SOURCE / "agent"))
 
 from battle_engine.observer import recognition_results_to_hand_texts
 from battle_engine.policy import BattlePolicy
 from battle_engine.repository import BattleProfileRepository, CardCatalogRepository
 from pipeline_nodes import (
-    BATTLE_OPPONENT_TURN, BATTLE_PLAYER_TURN, DUNGEON_REPLAY, DUNGEON_RETURN,
+    BATTLE_DEFEAT, BATTLE_OPPONENT_TURN, BATTLE_PLAYER_TURN, BATTLE_VICTORY, DUNGEON_REPLAY, DUNGEON_RETURN,
     PUZZLE_NAME, PUZZLE_OPERABLE, PUZZLE_REWARD,
 )
 from runtime.backend import MaaBackend
 from runtime.hand_observer import CostHandObserver, HandObserver, hand_is_expanded
-from runtime.paths import load_layout
+from runtime.paths import find_resource_root, load_layout
 from runtime.puzzle_identity import PuzzleIdentity
-from runtime.session import create_tasker
+from runtime.session import bind_tasker
+from runtime.windows_ready import words_on_screen
 from runtime.tracker_runner import TrackerRunner
 from solution_engine.models import SolutionError
 from solution_engine.repository import SolutionRepository
@@ -72,7 +76,10 @@ class GameScreenTests(unittest.TestCase):
                 self.assertIs(hand_is_expanded(texts), expected)
 
     def run_probe(self, check):
-        if not (ROOT / "assets/resource/model/ocr/det.onnx").is_file():
+        model = find_resource_root(ROOT) / "model/ocr"
+        if not all((model / name).is_file() for name in ("det.onnx", "rec.onnx", "keys.txt")):
+            if os.environ.get("MAASVWB_REQUIRE_OCR") == "1":
+                self.fail("CI requires the pinned OCR model. Run tools/setup_ocr.py first.")
             self.skipTest("需本地 Maa OCR 模型")
 
         class Probe(CustomAction):
@@ -94,7 +101,11 @@ class GameScreenTests(unittest.TestCase):
             controller = ReadOnlyController()
             self.assertTrue(controller.post_connection().wait().succeeded)
             probe = Probe()
-            tasker = create_tasker(ROOT, controller, probe)
+            bound = bind_tasker(ROOT, controller)
+            # Exercise Windows' read-only startup -> action handoff on the same native session.
+            self.assertTrue(words_on_screen(bound.tasker, screen("fight3")))
+            tasker = bound.register({"ExecuteSolution": probe})
+            self.assertIs(tasker, bound.tasker)
             job = tasker.post_task("执行解法").wait()
             self.assertEqual(controller.inputs, 0)
             if probe.failure:
@@ -138,6 +149,9 @@ class GameScreenTests(unittest.TestCase):
         for frame, own in ((mine, True), (theirs, False)):
             self.assertIs(backend.probe(BATTLE_PLAYER_TURN, frame), own)
             self.assertIs(backend.probe(BATTLE_OPPONENT_TURN, frame), not own)
+            with patch.object(backend, "recognize", wraps=backend.recognize) as recognize:
+                self.assertEqual(backend.read_turn(frame), BATTLE_PLAYER_TURN if own else BATTLE_OPPONENT_TURN)
+                recognize.assert_called_once_with(BATTLE_PLAYER_TURN, frame=frame)
         self.assertEqual(backend.read_energy_points(frame=mine), (1, 1))
         self.assertEqual(backend.read_energy_points(frame=theirs), (2, 4))
         observer = HandObserver(backend, CardCatalogRepository.for_project(ROOT).load())
@@ -158,6 +172,21 @@ class GameScreenTests(unittest.TestCase):
         result = screen("settle")
         self.assertTrue(backend.probe(DUNGEON_RETURN, result))
         self.assertTrue(backend.probe(DUNGEON_REPLAY, result))
+
+        # Original ROI samples only. Do not infer that the rest of a screen was clear.
+        with np.load(SCREENS / "settlement.npz", allow_pickle=False) as samples:
+            for name, x, y in (("victory", 360, 225), ("dialogue", 365, 372), ("zero", 997, 166)):
+                roi = samples[name]
+                frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+                frame[y:y+roi.shape[0], x:x+roi.shape[1]] = roi
+                detail = backend.recognize(BATTLE_VICTORY, frame=frame)
+                if detail is None:
+                    self.fail(f"OCR did not run for {name}")
+                self.assertIs(detail.hit, name == "victory", name)
+                self.assertTrue(any(("银币" if name == "zero" else "胜利") in hit.text
+                                    for hit in detail.all_results if isinstance(hit, OCRResult)), name)
+                self.assertIs(backend.probe(BATTLE_DEFEAT, frame), False, name)
+                self.assertIs(backend.probe("识别_记牌器通用结算", frame), name == "victory", name)
 
         board, overlay = screen("bishop"), screen("dialog")
         self.assertEqual(observer.battle_cards(board, energy=1), ())

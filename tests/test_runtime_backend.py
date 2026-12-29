@@ -7,12 +7,14 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import numpy as np
+from maa.define import OCRResult, Rect
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "agent"))
 
 from runtime.backend import MaaBackend  # noqa: E402
+from pipeline_nodes import BATTLE_OPPONENT_TURN  # noqa: E402
 from solution_engine.layout import BoardLayout  # noqa: E402
 
 
@@ -21,6 +23,25 @@ class RuntimeBackendTests(unittest.TestCase):
         return MaaBackend(MagicMock(), BoardLayout.load(
             PROJECT_ROOT / "assets/resource/layouts/default.json",
         ))
+
+    def test_turn_candidates_keep_opponent_threshold_and_fallback_on_roi_change(self):
+        backend = self.backend()
+        frame = object()
+        player = {"expected": ["结束"], "index": 0, "threshold": .25, "roi": [1, 2, 3, 4]}
+        opponent = {**player, "expected": ["^对手$"], "threshold": .8}
+        candidate = OCRResult(Rect(), .79, "对手")
+        detail = SimpleNamespace(hit=False, all_results=[candidate])
+        with (patch.object(backend.context, "get_node_data", side_effect=lambda node: {
+                "recognition": {"type": "OCR", "param": opponent if node == BATTLE_OPPONENT_TURN else player}}),
+              patch.object(backend, "recognize", return_value=detail) as recognize):
+            self.assertIsNone(backend.read_turn(frame))
+            candidate.score = .95
+            self.assertEqual(backend.read_turn(frame), BATTLE_OPPONENT_TURN)
+            self.assertEqual(recognize.call_count, 2)
+            opponent["roi"] = [5, 6, 7, 8]
+            self.assertIsNone(backend.read_turn(frame))
+            self.assertEqual(recognize.call_count, 4)
+            self.assertEqual(recognize.call_args.args[0], BATTLE_OPPONENT_TURN)
 
     def test_wait_gone_requires_a_completed_miss_on_a_fresh_frame(self) -> None:
         backend = self.backend()
