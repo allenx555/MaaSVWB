@@ -39,7 +39,7 @@ from solution_engine.layout import BoardLayout
 from solution_engine.models import SolutionError
 
 from .backend import LeaderHealth, MaaBackend
-from .hand_observer import CostHandObserver, HandObserver
+from .hand_observer import CostHandObserver, HandObserver, unchanged_unselected_slot
 from .play_confirmation import PlayObservation
 from .tracker_session import DeckTrackingSession
 
@@ -658,7 +658,8 @@ class BattleRunner:
             baseline = PlayObservation.read(self.backend, before)
             if (baseline is None or baseline.energy != energy_pair
                     or baseline.allies != board.ally_count or baseline.hand < len(hand)
-                    or (sources := self._recheck_hand(before, state, selected, baseline.hand, extra=plan.use_extra_energy)) is None):
+                    or (sources := self._recheck_hand(before, state, hand, selected, baseline.hand,
+                                                     extra=plan.use_extra_energy)) is None):
                 LOGGER.warning("[出牌] 动作前状态缺失或已改变，重新观察")
                 time.sleep(0.2)
                 continue
@@ -721,11 +722,15 @@ class BattleRunner:
             session.evolution_due = True
         time.sleep(0.6)
 
-    def _recheck_hand(self, frame, state: BattleState,
+    def _recheck_hand(self, frame, state: BattleState, hand: tuple[ObservedHandCard, ...],
                       selected: ObservedHandCard, hand_count: int, *, extra: bool = False) -> tuple[ObservedHandCard, ...] | None:
         cards = self._play_observer.battle_cards(frame, state.energy, hand_count=hand_count)
-        if not cards or tuple(item.card for item in cards) != state.hand:
+        if not cards or len(cards) != len(hand):
             return None
+        for old, new in zip(hand, cards, strict=True):
+            if old.card != new.card and (old.card.hand_index == selected.card.hand_index
+                                         or not unchanged_unselected_slot(old, new, self._last_hand_frame, frame)):
+                return None
         fresh = cards[selected.card.hand_index - 1]
         # A small OCR box shift is harmless because we use the new source.
         if abs(fresh.source[0] - selected.source[0]) > 12:
@@ -773,7 +778,9 @@ class BattleRunner:
                 previous = current
                 continue
             if expected_hp != (state.ally_health, state.enemy_health):
-                health = self.backend.read_leader_health()
+                # A swipe can leave the card fan expanded, moving our HP
+                # above the usual region. Use the observed post-play layout.
+                health = self.backend.read_leader_health(hand_expanded=bool(visible))
                 if health is None or (health.ally, health.enemy) != expected_hp:
                     previous = None
                     continue

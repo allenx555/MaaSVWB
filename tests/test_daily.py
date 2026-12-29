@@ -523,6 +523,42 @@ class DailyTests(DailyReplayCase):
             _, blocked = self.play("dungeon_once", [step("home")], code=3)
             self.assertEqual(blocked.actions, [])
 
+    def test_first_park_visit_ends_all_park_items_without_saving_or_navigating(self):
+        intro = dict(ocr=[word(639, 56, "影之诗乐园"), word(480, 548, "在【广场】中可以操作虚拟形象"),
+                          word(639, 659, "下一页")], nav_lit=False)
+        run, io = self.play("park_key,park_guild_emote,park_spectate",
+                            [step("home", "park_lobby"), intro], code=2)
+        self.assertEqual(io.actions, ["park_lobby"])
+        self.assertEqual({item.reason for item in run.results.values()}, {"park_setup_required"})
+        self.assertEqual({item.state for item in run.results.values()}, {"partial"})
+        # A different run can enter after manual setup. No daily key was reserved.
+        run, io = self.play("park_key", [
+            step("home", "park_lobby"), lobby("park_tasks"), park_card("leave_park_tasks", "完成"),
+            lobby("home"), step("home")
+        ])
+        self.assertEqual(run.results["park_key"].reason, "park_already_done")
+
+    def test_park_setup_pages_never_provide_an_action(self):
+        header = [word(1024, 92, "消息"), word(1129, 91, "乐园任务"), word(1194, 169, "对战入口")]
+        editor = [word(154, 31, "编辑虚拟形象"), word(84, 217, "体型"),
+                  word(72, 285, "肤色"), word(1130, 651, "决定")]
+        cases = [
+            ("park_setup", [word(639, 56, "影之诗乐园"), word(513, 548, "提升公会等级后，可解锁户外运动区域。"),
+                            word(638, 658, "好的")]),
+            ("park_setup", [word(638, 56, "创建虚拟形象"), word(484, 517, "在影之诗乐园中创建您的分身吧!"),
+                            word(638, 658, "好的")]),
+            ("park_setup", editor),
+            ("park_setup", header + [word(606, 657, "可以打开乐园卡牌对战画面。")]),
+            ("blocked", header + [word(396, 46, "打开乐园宝箱"), word(567, 620, "消费")]),
+            ("blocked", editor + [word(633, 329, "确定要继续吗?"), word(762, 594, "好的")]),
+            ("unknown", editor[1:]),
+        ]
+        for expected, words in cases:
+            with self.subTest(words=words):
+                page = Replay(self.reader, [dict(ocr=words, nav_lit=False)]).read()
+                self.assertEqual(page.page, expected)
+                self.assertIsNone(page.button)
+
     def test_manual_key_already_claimed_never_clicks_and_can_repeat(self):
         run, io = self.play("park_key", [
             step("home", "park_lobby"), lobby("park_tasks"), park_card("leave_park_tasks", "✓完成"),
@@ -1040,6 +1076,29 @@ class DailyTests(DailyReplayCase):
             step("packs", "home", [word(938, 546, "购买")]), step("home")
         ])
         self.assertEqual(again.actions, ["close_login_pack", "home"])
+        self.assertEqual(run.results["daily_free_pack"].reason, "already_opened")
+
+    def test_interrupted_pack_animation_requires_pending_login_offer_and_skip_icon(self):
+        prompt = dict(nav_lit=False, ocr=[word(70, 707, "ID000000000001"), word(639, 652, "点击")],
+                      expect="skip_pack_animation")
+        animation = dict(prompt, cues=["pack_skip"])
+        _, io = self.play("daily_free_pack", [animation], code=3)
+        self.assertEqual(io.actions, [])
+        offer = [word(655, 543, "登录奖励"), word(655, 572, "免费购买")]
+        confirm = [word(638, 148, "购买卡包"), word(633, 255, "可以免费购买1包星光冰雪节卡包。"),
+                   word(640, 557, "免费购买")]
+        _, io = self.play("daily_free_pack", [
+            step("packs", "login_pack_offer", offer), step("packs", "open_login_pack", confirm, lit=False),
+            step("home", lit=False)
+        ], code=3)
+        self.assertEqual(io.actions, ["login_pack_offer", "open_login_pack"])
+        _, io = self.play("daily_free_pack", [prompt], code=3)
+        self.assertEqual(io.actions, [])
+        run, io = self.play("login_rewards,daily_free_pack", [
+            animation, step("home", "close_login_pack", [word(640, 70, "获得卡牌"), word(637, 635, "好的")], lit=False),
+            step("packs", "home", [word(938, 546, "购买")]), step("home")
+        ])
+        self.assertEqual(io.actions, ["skip_pack_animation", "close_login_pack", "home"])
         self.assertEqual(run.results["daily_free_pack"].reason, "already_opened")
 
     def test_waits_for_lobby_loading_and_account_badge_without_tapping(self):

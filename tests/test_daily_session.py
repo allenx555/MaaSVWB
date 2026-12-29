@@ -6,9 +6,11 @@ from unittest.mock import Mock, call, patch
 
 import numpy as np
 
-from test_daily import DailyReplayCase, step, word
+from test_daily import ROOT, DailyReplayCase, step, word
+from daily.observation import Reader
 from daily.screen import Word
 from daily.session import ACCOUNT_LINK, BLOCKED, READY, RECONNECT, TITLE, Scene, boot_scene
+from routine import Platform
 from routine.device import Blocked, Cancelled, Transient
 from routine.journal import Journal
 from runtime import windows_ready
@@ -94,6 +96,22 @@ class SessionTests(DailyReplayCase):
                 self.assertIsNone(Replay(self.reader, [dict(popup, ocr=sample)]).read().button)
         self.assertIsNone(Replay(self.reader, [dict(popup, nav_lit=True)]).read().button)
 
+    def test_steam_special_login_stamp_is_not_a_claim_control(self):
+        reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=Platform.STEAM)
+        popup = special_login_popup()
+        stamp = word(532, 310, "已领取", 0.99)
+        stamped = dict(popup, ocr=popup["ocr"] + [stamp])
+        screen = Replay(reader, [stamped], steam_account="test").read()
+        self.assertEqual((screen.page, screen.button), ("special_login", (639, 570)))
+        self.assertIsNone(Replay(self.reader, [stamped]).read().button)
+        for added in ([word(532, 310, "领取")], [word(532, 310, "已领取", 0.8)],
+                      [word(532, 531, "已领取")], [word(532, 310, "已领取，继续领取")],
+                      [stamp, word(550, 320, "领"), word(585, 320, "取")],
+                      [stamp, word(700, 336, "确认购买")]):
+            with self.subTest(added=added):
+                sample = dict(popup, ocr=popup["ocr"] + added)
+                self.assertIsNone(Replay(reader, [sample], steam_account="test").read().button)
+
     def test_exit_confirmation_never_uses_beginner_text_behind_it(self):
         dialog = [word(640, 159, "确认"), word(640, 342, "是否退出对战？"),
                   word(485, 526, "取消"), word(780, 526, "确定")]
@@ -157,6 +175,31 @@ class SessionTests(DailyReplayCase):
             with self.subTest(page=page):
                 scene = windows_ready.classify([Word.from_ocr(*entry) for entry in frame["ocr"]], image, self.reader)
                 self.assertEqual((scene.name, scene.page), (windows_ready.READY, page))
+
+    def test_steam_park_setup_is_handed_off_without_a_dismiss_button(self):
+        reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=Platform.STEAM)
+        image = np.zeros((720, 1280, 3), dtype=np.uint8)
+        words = [Word.from_ocr(*w) for w in (word(639, 56, "影之诗乐园"),
+                 word(480, 548, "在【广场】中可以操作虚拟形象"), word(639, 659, "下一页"))]
+        scene = windows_ready.classify(words, image, reader)
+        self.assertEqual((scene.name, scene.page, scene.button), (READY, "park_setup", None))
+
+    def test_windows_pack_handoff_requires_isolated_hint_and_complete_skip_icon(self):
+        reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=Platform.STEAM)
+        image = np.zeros((720, 1280, 3), dtype=np.uint8)
+        x, y, w, h = reader.regions["pack_skip_icon"]
+        icon = image[y:y+h, x:x+w]
+        prompt = Word.from_ocr(*word(639, 652, "点击"))
+        for dx in (3, 22):
+            for row in range(5, 28):
+                icon[row, dx:dx + 15 - abs(row - 16)] = 255
+        self.assertNotEqual(windows_ready.classify([prompt], image, reader).name, READY)
+        icon[4:28, 40:44] = 255
+        scene = windows_ready.classify([prompt], image, reader)
+        self.assertEqual((scene.name, scene.page), (READY, "pack_animation"))
+        for extra in ("购买", "确认", "领取", "其他内容"):
+            words = [prompt, Word.from_ocr(*word(640, 315, extra))]
+            self.assertNotEqual(windows_ready.classify(words, image, reader).name, READY)
 
     @patch("runtime.windows_ready.pause")
     def test_windows_startup_defers_steam_account_link_once_before_title(self, _pause):

@@ -5,7 +5,9 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 from typing import cast
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+
+import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "agent"))
@@ -14,6 +16,8 @@ from battle_engine.models import BattleProfile, BattleProfileError, BattleState,
 from battle_engine.policy import BattlePolicy
 from battle_engine.repository import BattleProfileRepository, CardCatalogRepository
 from battle_engine.models import CardRule
+from battle_engine.observer import ObservedHandCard
+from pipeline_nodes import BATTLE_HAND_NAMES
 from runtime.hand_observer import CostHandObserver
 from runtime.backend import MaaBackend, ObservedBoardState
 from runtime.battle_runner import BattleRunner, _TurnSession
@@ -64,6 +68,65 @@ class MidrangeTests(unittest.TestCase):
                 ObservedCard("10153310", 5, True, 2))
         state = BattleState(2, 5, False, hand)
         self.assertIsNone(self.policy.choose_play_plan(state, extra_available=True))
+
+    def test_coloured_spell_art_beside_the_gem_is_not_a_stat_badge(self):
+        backend = MaaBackend(Mock(), load_layout(ROOT))
+        image = np.zeros((720, 1280, 3), dtype=np.uint8)
+        for x in (420, 550, 680):
+            image[570:591, x-11:x+12] = (20, 180, 80)
+            # All three have enough blue and red. Only the first has both
+            # colours centred on the cost gem, as on a real follower.
+            blue = x + (5 if x == 550 else -7)
+            red = x + (5 if x == 680 else -7)
+            image[615:640, blue:blue+14] = (200, 50, 20)
+            image[648:673, red:red+14] = (20, 50, 200)
+        self.assertEqual(backend.hand_cost_gems(image), (
+            (420, 580, True), (550, 580, False), (680, 580, False),
+        ))
+
+    def test_wide_title_strip_is_limited_to_crowded_cost_hands(self):
+        backend = Mock(layout=load_layout(ROOT))
+        observer = CostHandObserver(backend, self.cards)
+        frame = object()
+        backend.recognize.return_value = None
+        for count in (4, 5, 7, 4):
+            backend.hand_cost_gems.return_value = [(250 + 106 * i, 582, True) for i in range(count)]
+            with patch.object(observer, "_cost_at", return_value=2):
+                hand = observer.read_battle_hand(frame, 3, hand_count=count)
+            self.assertEqual(len(hand.cards), count)
+            if count < 5:
+                backend.recognize.assert_called_once_with(BATTLE_HAND_NAMES, frame=frame)
+            else:
+                backend.recognize.assert_called_once_with(
+                    BATTLE_HAND_NAMES, frame=frame, override={BATTLE_HAND_NAMES: {"roi": [216, 545, 896, 90]}})
+            backend.recognize.reset_mock()
+
+    def test_clipped_title_is_tolerated_only_on_an_identical_unselected_slot(self):
+        runner = BattleRunner(Mock(), load_layout(ROOT), self.cards, self.policy)
+        hand = tuple(ObservedHandCard(ObservedCard(cid, i, True, 2, "follower"), cid,
+                                      (x + 48, 665), 1, cost_center=(x, 580))
+                     for i, (cid, x) in enumerate((("10001110", 400), ("10001130", 550)), 1))
+        state = BattleState(3, 5, False, tuple(c.card for c in hand))
+        image = np.zeros((720, 1280, 3), dtype=np.uint8)
+        image[610:632, 400:620] = 128
+        runner._last_hand_frame = image
+        other = hand[1]
+        clipped = replace(other, card=replace(other.card, card_id=None))
+
+        def recheck(last, frame=image, selected=hand[0]):
+            with patch.object(runner._play_observer, "battle_cards", return_value=(hand[0], last)):
+                return runner._recheck_hand(frame, state, hand, selected, 2)
+
+        self.assertEqual(recheck(clipped, image.copy()), (hand[0], clipped))
+        self.assertIsNone(recheck(clipped, selected=other))
+        self.assertIsNone(recheck(replace(clipped, cost_center=(565, 580))))
+        for change in ({"card_id": "10001110"}, {"observed_cost": 1}, {"observed_type": "other"}):
+            self.assertIsNone(recheck(replace(clipped, card=replace(clipped.card, **change))))
+        different = image.copy()
+        different[615, 580] = 255
+        self.assertIsNone(recheck(clipped, different))
+        image.fill(0)
+        self.assertIsNone(recheck(clipped))
 
     def test_unknown_follower_uses_live_cost_and_never_creates_a_named_deck(self):
         device = _BattleDevice(self.cards, ["10001110", "10001130"], energy=3)

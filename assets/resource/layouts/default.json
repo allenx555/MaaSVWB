@@ -38,6 +38,7 @@
         "puzzle_row_right": [513, 0, 6, 40],
         "hand_and_board": [240, 300, 800, 410],
         "hand_cost_gems": [200, 555, 870, 70],
+        "crowded_hand_titles": [216, 545, 896, 90],
         "mulligan_selection": [150, 100, 800, 540],
         "battle_board": [300, 140, 680, 420],
         "enemy_follower_stats": [250, 245, 780, 65],

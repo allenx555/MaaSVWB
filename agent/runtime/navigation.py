@@ -20,6 +20,12 @@ from routine.journal import Journal
 from runtime.backend import MaaBackend
 
 
+class ParkSetupRequired(Blocked):
+    def __init__(self, frame: int):
+        super().__init__("请先手动完成乐园新手引导和虚拟形象设置，本次不再执行乐园任务")
+        self.frame = frame
+
+
 class ScreenIO(Protocol):
     def read(self) -> Screen: ...
     def supports(self, action: str) -> bool: ...
@@ -335,6 +341,10 @@ class Navigator:
             if current.account and self.journal.account and current.account != self.journal.account:
                 raise Blocked("账号已变化，停止输入")
             stable = previous and previous.agrees_with(current) and current.frame > previous.frame
+            if stable and current.page == "park_setup":
+                # A first visit hides the account badge. Only stopping is safe.
+                self.last_frame = 0
+                raise ParkSetupRequired(current.frame)
             if stable and current.page in self.DISMISSIBLE:
                 action, limit = self.DISMISSIBLE[current.page]
                 used = dismissed.get(current.page, 0)

@@ -224,7 +224,12 @@ class Reader:
                     and w.score >= 0.95 and re.fullmatch(r"第\d{1,2}天", w.text)]
             controls = [w for w in actions if w not in days]
             close = unique_button(controls, {"关闭"})
-            if (nav_lit or danger or re.search("取消|确认|确定|领取|退出|充值|兑换", middle)
+            # Steam shows an already-claimed stamp above the calendar. Keep
+            # rejecting claim prompts, including labels split across OCR boxes.
+            calendar = "".join(w.text for w in region("dialog_text", 0.5) + actions
+                               if not (self.steam and w.text == "已领取" and w.score >= .95
+                                       and 270 <= w.center[1] <= 360))
+            if (nav_lit or danger or re.search("取消|确认|确定|领取|退出|充值|兑换", calendar)
                     or not has("dialog_text", r"开放期限[：:]\d{4}/\d{1,2}/\d{1,2}(?:[01]\d|2[0-3]):[0-5]\d为止")
                     or len({w.text for w in days}) < 3 or len(controls) != 1 or not close
                     or abs(close[0] - 640) > 60 or not 540 <= close[1] <= 605):
@@ -233,6 +238,25 @@ class Reader:
         activity = read_activity(screen("unknown"), region, self.points, cues)
         if "确定要" in middle and (not activity or activity.page != "park_room_exit"):
             return screen("blocked")
+        # The plaza controls remain visible behind tutorials and the paid chest.
+        # Never dismiss the tutorial or choose an appearance on the user's behalf.
+        if has("park_chest", "打开乐园宝箱"):
+            return screen("blocked")
+        if has("park_intro_title", "影之诗乐园"):
+            if (has("park_intro_text", "在【广场】中可以操作虚拟形象")
+                    and has("park_intro_button", "下一页")):
+                return screen("park_setup", "welcome")
+            if (has("park_intro_text", "提升公会等级后，可解锁户外运动区域。")
+                    and has("park_intro_button", "好的")):
+                return screen("park_setup", "intro")
+        if (has("park_intro_title", "创建虚拟形象") and has("park_intro_text", "在影之诗乐园中创建您的分身吧[!！]")
+                and has("park_intro_button", "好的")):
+            return screen("park_setup", "create")
+        if (has("title", "编辑虚拟形象") and has("park_editor", "体型")
+                and has("park_editor", "肤色") and has("park_decide", "决定")):
+            return screen("park_setup", "editor")
+        if (has("park_header", "对战入口") and has("park_guide", "可以打开乐园卡牌对战画面。")):
+            return screen("park_setup", "guide")
         if activity:
             if re.search("消费|支付|消耗|充值|确认购买|确定匹配|匹配中|开始匹配|加入房间", middle):
                 return screen("blocked")
@@ -280,7 +304,12 @@ class Reader:
                 return screen("login_pack_confirm", "free_one", unique_button(offers, {"免费购买"}))
         if (has("pack_animation", "心?点击心?") and not has("nav_home", "主界面")
                 and not has("nav_shop", "商店") and not danger):
-            return screen("pack_animation", "skip", self.points["skip_pack_animation"])
+            # Flashes from the book can illuminate all four navigation crops.
+            # On a restart require the actual skip icon and an isolated hint.
+            isolated = all(w.score < .7 or len(w.text) < 2 or re.fullmatch("心?点击心?", w.text)
+                           or re.search(r"ID\d{12}$", w.text) for w in all_words)
+            status = "skip_verified" if "pack_skip" in cues and isolated else "skip"
+            return screen("pack_animation", status, self.points["skip_pack_animation"])
         if not nav_lit and has("deck_title", "获得卡牌"):
             if not danger:
                 return screen("login_pack_result", "received", unique_button(region("pack_animation"), {"好的"}))

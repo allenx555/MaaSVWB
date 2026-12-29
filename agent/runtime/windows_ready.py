@@ -14,6 +14,7 @@ from maa.tasker import Tasker
 import numpy as np
 
 from daily.observation import Point, Reader, Word
+from daily.visual import visual_cues
 from daily.session import (
     ACCOUNT_LINK, BLOCKED, DOWNLOAD, LOGIN, OPTIMIZE, READY, RECONNECT, RESTART, TITLE, UNKNOWN, Scene, boot_scene,
 )
@@ -86,16 +87,17 @@ def classify(words: list[Word], image: np.ndarray, reader: Reader, login_platfor
         return bool(np.percentile(image[y:y + height, x:x + width, :3].min(axis=2), 99) >= 222)
 
     nav_lit = any(lit(k) for k in ("nav_home", "nav_shop", "nav_solo", "nav_park"))
-    page = reader.read(words, 1, time.monotonic(), nav_lit)
+    page = reader.read(words, 1, time.monotonic(), nav_lit, cues=visual_cues(image, reader, words))
     if page.page == "blocked":
         return Scene(BLOCKED)
-    if page.page in {"park_receipt", "login_pack_result", "reward_receipt"} and page.button:
+    if (page.page in {"park_receipt", "login_pack_result", "reward_receipt"}
+            or (page.page == "pack_animation" and page.status == "skip_verified")) and page.button:
         # The daily queue re-reads the receipt and checks the reservation before
         # any input. Startup has no authority to dismiss a reward dialog.
         return Scene(READY, page=page.page, account=page.account)
     if page.page in {"home", "missions", "shop", "packs", "solo", "park", "login", "notice", "dungeon",
                      "legacy_progress", "beginner_mission", "beginner_preview", "special_login",
-                     "pass_intro", "pass_notice"}:
+                     "pass_intro", "pass_notice", "park_setup"}:
         return Scene(READY, page=page.page, account=page.account)
     return Scene(UNKNOWN)
 
