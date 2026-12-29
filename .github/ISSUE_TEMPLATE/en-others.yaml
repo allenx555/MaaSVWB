@@ -1,10 +1,49 @@
-name: Others (in English)
-description: Ask a question rather than a bug report or feature request.
+name: "Usage question (English)"
+description: "Help with setup, configuration or usage"
 labels: ["question"]
 body:
-  - type: textarea
-    id: describe
+  - type: markdown
     attributes:
-      label: The problems you have encountered?
+      value: |
+        [Search existing issues](https://github.com/allenx555/MaaSVWB/issues?q=is%3Aissue) first. Describe one problem per issue and use a specific title.
+        **This report is public.** Omit raw logs, screenshot archives, settings and account details. Redact screenshots. [Report security issues privately](https://github.com/allenx555/MaaSVWB/security/advisories/new).
+  - type: dropdown
+    id: client
+    attributes:
+      label: "Client"
+      options:
+        - "CN Android"
+        - "CN Windows HD"
+        - "Global Steam (Simplified Chinese)"
+        - "Multiple clients or not applicable"
     validations:
-      required: false
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: "Area"
+      options:
+        - "Connection and startup"
+        - "Daily tasks"
+        - "Dungeon"
+        - "Puzzle"
+        - "Tutorial"
+        - "Tracker"
+        - "Desktop GUI"
+        - "Installation and updates"
+        - "Other or unsure"
+    validations:
+      required: true
+  - type: textarea
+    id: question
+    attributes:
+      label: "Goal and question"
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: "What you tried and what happened"
+      description: "Include guides you read or the step where you got stuck."
+    validations:
+      required: true

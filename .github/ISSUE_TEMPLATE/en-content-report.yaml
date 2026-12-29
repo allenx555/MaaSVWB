@@ -1,0 +1,80 @@
+name: "Puzzle or tutorial (English)"
+description: "Stage-specific solutions, card order or tutorial steps"
+labels: ["content"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        [Search existing issues](https://github.com/allenx555/MaaSVWB/issues?q=is%3Aissue) first. Describe one problem per issue and use a specific title.
+        **This report is public.** Omit raw logs, screenshot archives, settings and account details. Redact screenshots. [Report security issues privately](https://github.com/allenx555/MaaSVWB/security/advisories/new).
+  - type: dropdown
+    id: client
+    attributes:
+      label: "Client"
+      options:
+        - "CN Android"
+        - "CN Windows HD"
+        - "Global Steam (Simplified Chinese)"
+        - "Multiple clients or not applicable"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: "Area"
+      options:
+        - "Puzzle"
+        - "Tutorial"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: "MaaSVWB version"
+      description: "Include a version, release tag or commit."
+    validations:
+      required: true
+  - type: input
+    id: stage
+    attributes:
+      label: "Stage name or ID"
+      description: "For example, puzzle_047."
+    validations:
+      required: true
+  - type: textarea
+    id: step
+    attributes:
+      label: "Failing step and board state"
+      description: "Include the entry point, turn, action, relevant cards and target."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: "Expected result"
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: "Actual result"
+      description: "Include the last successful step, error or unexpected action."
+    validations:
+      required: true
+  - type: dropdown
+    id: return
+    attributes:
+      label: "Did the game return to the stage list?"
+      options:
+        - "Yes"
+        - "No"
+        - "Not applicable or unsure"
+    validations:
+      required: false
+  - type: textarea
+    id: report
+    attributes:
+      label: "Shareable diagnostics or redacted screenshots"
+      description: "Run 环境自检 under 设置 → 调试, then select 导出可分享诊断报告. If startup fails, include a sanitized error instead."
+    validations:
+      required: false

@@ -300,7 +300,8 @@ $version = git describe --tags --always --dirty
 资源、目录和内置运行器分别位于 `resource/`、`catalog/`与 `runtime/`。
 推送 `v*` 标签后，GitHub Actions 会为 Windows x64/ARM64 架构生成 ZIP。
 
-贡献流程见[开发指南](./docs/zh_cn/develop/how_to_develop.md)和
+反馈问题或参与开发请先阅读[贡献指南](./CONTRIBUTING.md)。安全问题请[私下报告](./SECURITY.md)。
+开发流程见[开发指南](./docs/zh_cn/develop/how_to_develop.md)和
 [PR 规范](./docs/zh_cn/develop/pull_request_guidelines.md)。
 [AI 辅助开发说明](./docs/zh_cn/develop/ai-development.md)包含 Codex 任务示例、
 MaaFramework Skill 和可选的 MaaMCP 配置。
