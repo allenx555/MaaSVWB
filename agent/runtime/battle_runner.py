@@ -17,6 +17,7 @@ from battle_engine.observer import (
     recognition_results_to_hand_texts,
 )
 from battle_engine.policy import BattlePolicy
+from battle_engine.strategies import UNNAMED
 from pipeline_nodes import (
     BATTLE_DEFEAT,
     BATTLE_END_CONFIRM,
@@ -37,7 +38,7 @@ from solution_engine.layout import BoardLayout
 from solution_engine.models import SolutionError
 
 from .backend import LeaderHealth, MaaBackend
-from .hand_observer import HandObserver, hand_is_expanded
+from .hand_observer import CostHandObserver, HandObserver, hand_is_expanded
 from .play_confirmation import PlayObservation
 from .tracker_session import DeckTrackingSession
 
@@ -131,7 +132,7 @@ class BattleRunner:
     ) -> None:
         self.backend = backend
         self.layout = layout
-        self.catalog = catalog
+        self.catalog = policy.catalog if policy.by_cost else catalog
         self.policy = policy
         self._initial_goals = self._goals = goals
         self._validate_play_targets()
@@ -142,13 +143,13 @@ class BattleRunner:
         self._tracker_observer = HandObserver(backend, self._tracker_session.candidate_catalog())
         # The full catalog distinguishes other cards from legal policy choices,
         # even when the deck estimate contains no named cards.
-        self._play_observer = HandObserver(backend, catalog)
+        self._play_observer = CostHandObserver(backend, self.catalog) if policy.by_cost else HandObserver(backend, catalog)
         self._hand_expanded = False
         self._going_second: bool | None = None
         self._possible_storm_grants: set[str] = set()
         self._last_hand_frame = None
         self._tracker_signature: tuple | None = None
-        self._has_zero_cost_cards = any(catalog.cards[card_id].base_cost == 0 for card_id in policy.playable_ids)
+        self._has_zero_cost_cards = policy.by_cost or any(catalog.cards[cid].base_cost == 0 for cid in policy.playable_ids)
 
     @staticmethod
     def _validate_play_target(target: Target) -> None:
@@ -175,6 +176,8 @@ class BattleRunner:
     def _make_tracker(self) -> DeckTracker:
         if self._deck_code is not None:
             return DeckTracker.from_validated_code(self._deck_code, self.catalog)
+        if self.policy.by_cost:
+            return DeckTracker({}, unknown_count=40)
         if self.policy.supplemental_cards:
             # Only the class is known. Do not display an invented deck list.
             return DeckTracker({}, unknown_count=sum(entry.copies for entry in self.policy.profile.deck))
@@ -709,8 +712,9 @@ class BattleRunner:
                 # Settlement proves the result, not which card caused it.
                 session.outcome = outcome
                 break
-            played_counts[step.card_id] = played_counts.get(step.card_id, 0) + 1
-            if self._deck_tracker.initial_counts:
+            if step.card_id not in UNNAMED:
+                played_counts[step.card_id] = played_counts.get(step.card_id, 0) + 1
+            if self._deck_tracker.initial_counts and step.card_id not in UNNAMED:
                 self._tracker_session.record_played(step.card_id)
             definition = self.catalog.cards[step.card_id]
             self._goals = self._goals.after_play(definition)
@@ -736,7 +740,7 @@ class BattleRunner:
         # A small OCR box shift is harmless because we use the new source.
         if abs(fresh.source[0] - selected.source[0]) > 12:
             return None
-        cost = self._play_observer.card_cost(frame, fresh)
+        cost = fresh.card.observed_cost if self.policy.by_cost else self._play_observer.card_cost(frame, fresh)
         if cost is None or cost != selected.card.observed_cost or cost > state.energy + int(extra):
             return None
         return cards
@@ -772,7 +776,7 @@ class BattleRunner:
                 previous = None
                 continue
             visible = self._play_observer.battle_cards(frame, current.energy[0]) if current.hand else ()
-            if visible is None or not current.identifies(before, sources, step.card_id, visible,
+            if visible is None or not current.identifies(before, sources, selected, visible,
                                                          self.catalog, cost_before):
                 previous = None
                 continue
@@ -805,7 +809,7 @@ class BattleRunner:
             if deck_count is not None and deck_count != self._deck_tracker.observed_total:
                 if self.backend.read_deck_count(frame=self.backend.capture_frame()) == deck_count:
                     self._deck_tracker.reconcile_total(deck_count)
-                    self._tracker_session.publish("uncertain", "仅识别牌库张数，日常地城未指定牌组")
+                    self._tracker_session.publish("uncertain", "未指定牌组，仅识别牌库张数")
             return
         hand_signature = (tuple(item.card.card_id for item in hand), deck_count)
         signature = (*hand_signature, self._tracker_session.sequence)
@@ -825,7 +829,7 @@ class BattleRunner:
         self._tracker_signature = (*hand_signature, self._tracker_session.sequence) if confirmed and hand_signature == strict_signature else None
 
     def _entry_attack(self, card_id: str | None, known: list[tuple[str | None, bool]]) -> _Attack:
-        if card_id is None:
+        if card_id is None or card_id in UNNAMED:
             return _Attack.UNCERTAIN
         traits = self.catalog.cards[card_id].traits
         if "storm" in traits or any(cid and self.catalog.cards[cid].effects.grants_storm_to == card_id
@@ -851,7 +855,7 @@ class BattleRunner:
         added = board.ally_count - before_count
         if len(known) == before_count:
             main = int(definition.type == "follower")
-            if main <= added <= main + definition.effects.summon_count:
+            if main <= added and (card_id in UNNAMED or added <= main + definition.effects.summon_count):
                 entrants = [card_id] * main + [definition.effects.summon_card_id] * (added - main)
                 session.followers = list(known)
                 if session.attack_flags is not None and len(session.attack_flags) != before_count:
@@ -889,7 +893,7 @@ class BattleRunner:
         ordered = sorted(enumerate(known, 1), key=rank)
         return self._try_evolve_candidates(board.ally_count, tuple(
             (index, card_id) for index, (card_id, _existing) in ordered
-            if not (self.policy.supplemental_cards and board.enemy_count and card_id
+            if not ((self.policy.supplemental_cards or self.policy.by_cost) and board.enemy_count and card_id
                     and self.catalog.cards[card_id].effects.evolve_targets_enemy)
         ), session=session)
 
@@ -993,6 +997,16 @@ class BattleRunner:
             frame = self.backend.capture_frame()
             if frame is None:
                 return None
+            if self.policy.by_cost:
+                cards = self._play_observer.battle_cards(frame, energy)
+                if cards is None:
+                    return None
+                if cards:
+                    self._last_hand_frame = frame
+                    LOGGER.info("[手牌] %s", ", ".join(f"{c.name}({c.card.observed_cost}费)" for c in cards))
+                    return cards
+                self._hand_expanded = False
+                continue
             texts = self._play_observer.read_titles(frame)
             if texts is None:
                 return None

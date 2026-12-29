@@ -19,7 +19,7 @@ from .models import (
 )
 
 from .objectives import BattleGoals
-from .strategies import AggroNightmareStrategy, GenericStrategy
+from .strategies import AggroNightmareStrategy, GenericStrategy, UNNAMED_CARD, midrange_catalog
 
 
 @dataclass(frozen=True)
@@ -35,16 +35,22 @@ class BattlePolicy:
     def __init__(self, profile: BattleProfile, catalog: CardCatalog, *,
                  supplemental_cards: frozenset[str] = frozenset()) -> None:
         self.profile = profile
-        self.catalog = catalog
+        self.by_cost = profile.strategy == "midrange"
+        self.catalog = midrange_catalog(catalog) if self.by_cost else catalog
         self.supplemental_cards = supplemental_cards
         self.strategy = AggroNightmareStrategy() if profile.strategy == "aggro_nightmare" else GenericStrategy()
         self.use_extra_energy = (self.strategy.use_extra_energy if profile.use_extra_energy is None
                                  else profile.use_extra_energy)
-        self.playable_ids = supplemental_cards | frozenset(item.card_id for item in profile.deck) | frozenset(
-            card_id
-            for card_id, definition in catalog.cards.items()
-            if "generated" in definition.traits
-        )
+        if self.by_cost:
+            self.playable_ids = frozenset(
+                cid for cid, card in self.catalog.cards.items()
+                if cid != UNNAMED_CARD and (profile.cards.get(cid, CardRule()).target or card.default_target).type
+                in {"none", "enemy_leader", "ally_leader"}
+            )
+        else:
+            self.playable_ids = supplemental_cards | frozenset(item.card_id for item in profile.deck) | frozenset(
+                card_id for card_id, definition in catalog.cards.items() if "generated" in definition.traits
+            )
 
     def extra_energy_state(self, state: BattleState) -> BattleState | None:
         """Preview one additional point, including the action spent activating it."""
@@ -188,10 +194,11 @@ class BattlePolicy:
 
     def _damage_safe(self, card_id: str, state: BattleState, target: Target) -> bool:
         effects = self.catalog.cards[card_id].effects
-        if (state.goals.active or self.supplemental_cards) and effects.self_damage and state.ally_health is None:
+        if (state.goals.active or self.supplemental_cards or self.by_cost) and effects.self_damage and state.ally_health is None:
             return False
         if effects.damage_lowest_health and (
             state.ally_health is None or state.enemy_health is None
+            or (self.by_cost and state.ally_health < state.enemy_health)
         ):
             return False
         own, _enemy = self._damage_after(effects, state, target)
@@ -403,6 +410,8 @@ class BattlePolicy:
         definition = self.catalog.cards.get(observed.card_id)
         if definition is None:
             return None
+        if self.by_cost and observed.observed_cost is None:
+            return None
         rule = self.profile.cards.get(observed.card_id, CardRule())
         if not self._rule_available(rule, observed.card_id, state):
             return None
@@ -412,9 +421,13 @@ class BattlePolicy:
         target = rule.target or definition.default_target
         if not self.strategy.allow_card(observed.card_id, state) or not self._damage_safe(observed.card_id, state, target):
             return None
+        priority = rule.play_priority
+        if self.by_cost and observed.card_id not in self.profile.cards:
+            # Greedy curve: a body first, then the biggest affordable play.
+            priority = (100 if definition.type == "follower" else 0) + cost
         return ActionPlan(
             reason=f"card:{observed.card_id}@hand:{observed.hand_index}",
-            priority=rule.play_priority,
+            priority=priority,
             steps=(PlannedCardPlay(observed.card_id, target, observed.hand_index),),
         )
 

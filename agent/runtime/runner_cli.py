@@ -5,6 +5,7 @@ import argparse
 from pathlib import Path
 import sys
 
+from battle_engine.models import DEFAULT_DUNGEON_PROFILE
 from routine import Platform
 from routine.config import REFRESH_STRATEGIES, RESOLUTIONS, WINDOWS_RESOLUTIONS, Plan
 from runtime import windows_launcher
@@ -72,7 +73,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--restore-resolution", action="store_true", help="日常结束时恢复本轮调整前的游戏尺寸")
     mode.add_argument("--plan-only", type=Path, help="使用现有 OCR 回放文件推演日常，不连接设备")
     parser.add_argument("--solution", help="解法 ID；盘面解密默认使用 puzzle_001")
-    parser.add_argument("--profile", help="地城对战策略 ID")
+    parser.add_argument("--profile", help=f"地城对战策略 ID，默认 {DEFAULT_DUNGEON_PROFILE}（通用中速）")
     parser.add_argument("--battle-count", type=int, help="地城目标胜利场数")
     parser.add_argument("--deck-code", help="独立记牌必填，地城可选，需完整的 40 张牌组长码")
     mode.add_argument(
@@ -219,7 +220,7 @@ def parse_args() -> argparse.Namespace:
     if args.start_step is None:
         args.start_step = 1
     if args.profile is None:
-        args.profile = "aggro_nightmare"
+        args.profile = DEFAULT_DUNGEON_PROFILE
     if args.battle_count is None:
         args.battle_count = 1
     return args

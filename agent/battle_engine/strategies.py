@@ -1,6 +1,25 @@
 from __future__ import annotations
 
-from .models import BattleState
+from dataclasses import replace
+
+from .models import BattleState, CardCatalog, CardDefinition, Target
+
+
+# These are observations of a physical hand slot, never deck entries. Their
+# only usable cost is the gem read from that slot on this frame.
+UNNAMED_FOLLOWER = "unnamed_follower"
+UNNAMED_CARD = "unnamed_card"
+UNNAMED = frozenset({UNNAMED_FOLLOWER, UNNAMED_CARD})
+
+
+def midrange_catalog(catalog: CardCatalog) -> CardCatalog:
+    cards = dict(catalog.cards)
+    for key, kind, name in ((UNNAMED_FOLLOWER, "follower", "未识别随从"), (UNNAMED_CARD, "other", "未识别卡牌")):
+        cards[key] = CardDefinition(
+            id=key, name=name, type=kind, base_cost=0, templates=(), traits=frozenset(),
+            default_target=Target("none"), allowed_targets=frozenset({"none"}),
+        )
+    return replace(catalog, cards=cards)
 
 
 class GenericStrategy:

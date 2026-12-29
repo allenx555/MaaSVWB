@@ -9,6 +9,7 @@ from maa.custom_action import CustomAction
 
 from actions.device_action import DeviceAction
 from battle_engine.deck_tracker import DeckTracker
+from battle_engine.models import DEFAULT_DUNGEON_PROFILE
 from battle_engine.repository import CardCatalogRepository
 from routine.journal import interrupt_scheduled_retry
 from runtime.dungeon_runner import run_dungeon
@@ -24,7 +25,7 @@ class ExecuteDungeon(DeviceAction):
             params = json.loads(argv.custom_action_param or "{}")
             if not isinstance(params, dict) or params.keys() - {"profile", "battle_count", "deck_code"}:
                 raise ValueError("地城参数无效")
-            profile_id = params.get("profile", "aggro_nightmare")
+            profile_id = params.get("profile", DEFAULT_DUNGEON_PROFILE)
             battle_count = params.get("battle_count", 1)
             if type(battle_count) is not int or not 1 <= battle_count <= 99:
                 raise ValueError("战斗次数必须在 1 到 99 之间")

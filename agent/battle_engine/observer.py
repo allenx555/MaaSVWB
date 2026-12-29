@@ -75,6 +75,7 @@ class ObservedHandCard:
     source: tuple[int, int]
     score: float
     title: HandText | None = None
+    cost_center: tuple[int, int] | None = None
 
 
 def _overlap_ratio(left: HandText, right: HandText) -> float:

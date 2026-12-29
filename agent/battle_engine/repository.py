@@ -96,6 +96,9 @@ class BattleProfileRepository:
     def _validate_references(self, profile: BattleProfile) -> None:
         deck_ids = {item.card_id for item in profile.deck}
         self._require_known_cards(deck_ids, "deck")
+        if profile.strategy == "midrange":
+            # A card rule may override a known card without defining a deck.
+            deck_ids = set(self.catalog.cards)
 
         rule_ids = set(profile.cards)
         generated_ids = {

@@ -8,6 +8,7 @@ from .objectives import BattleGoals
 
 
 VALID_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+DEFAULT_DUNGEON_PROFILE = "default_midrange"
 TARGET_TYPES = {
     "none",
     "enemy_leader",
@@ -570,8 +571,6 @@ class BattleProfile:
                     _require_int(item.get("copies"), f"deck[{index}].copies", 1, 3),
                 )
             )
-        if not deck:
-            raise BattleProfileError("deck 不能为空")
         if len({item.card_id for item in deck}) != len(deck):
             raise BattleProfileError("deck 不能包含重复 card_id")
         if sum(item.copies for item in deck) > 40:
@@ -601,8 +600,13 @@ class BattleProfile:
         if play_mode not in {"priority", "maximize_energy"}:
             raise BattleProfileError(f"play_mode 不受支持: {play_mode}")
         strategy = _require_string(data.get("strategy", "generic"), "strategy")
-        if strategy not in {"generic", "aggro_nightmare"}:
+        if strategy not in {"generic", "aggro_nightmare", "midrange"}:
             raise BattleProfileError(f"strategy 不受支持: {strategy}")
+        if strategy == "midrange":
+            if deck or combos or play_mode != "priority":
+                raise BattleProfileError("通用中速按当前手牌出牌，deck 和 combos 必须为空，使用 priority 模式")
+        elif not deck:
+            raise BattleProfileError("deck 不能为空")
         return cls(
             id=_require_id(data.get("id"), "id"),
             name=_require_string(data.get("name"), "name"),

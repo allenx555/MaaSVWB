@@ -20,13 +20,14 @@ SCREENS = ROOT / "tests/fixtures/screens"
 sys.path.insert(0, str(ROOT / "agent"))
 
 from battle_engine.observer import recognition_results_to_hand_texts
-from battle_engine.repository import CardCatalogRepository
+from battle_engine.policy import BattlePolicy
+from battle_engine.repository import BattleProfileRepository, CardCatalogRepository
 from pipeline_nodes import (
     BATTLE_OPPONENT_TURN, BATTLE_PLAYER_TURN, DUNGEON_REPLAY, DUNGEON_RETURN,
     PUZZLE_NAME, PUZZLE_OPERABLE, PUZZLE_REWARD,
 )
 from runtime.backend import MaaBackend
-from runtime.hand_observer import HandObserver, hand_is_expanded
+from runtime.hand_observer import CostHandObserver, HandObserver, hand_is_expanded
 from runtime.paths import load_layout
 from runtime.puzzle_identity import PuzzleIdentity
 from runtime.session import create_tasker
@@ -143,6 +144,15 @@ class GameScreenTests(unittest.TestCase):
         cards = observer.battle_cards(mine, energy=1)
         self.assertEqual(backend.read_hand_count(frame=mine), 5)
         self.assertEqual([observer.card_cost(mine, c) for c in cards or ()], [4, 3, 2, 3, 4])
+        profile = BattleProfileRepository.for_project(ROOT, observer.catalog).load("default_midrange")
+        policy = BattlePolicy(profile, observer.catalog)
+        by_cost = CostHandObserver(backend, policy.catalog)
+        with patch.object(by_cost, "read_titles", return_value=None):
+            slots = by_cost.battle_cards(mine, 3)
+        self.assertEqual([c.card.observed_cost for c in slots or ()], [4, 3, 2, 3, 4])
+        slots = by_cost.battle_cards(mine, 3)
+        self.assertEqual([c.card.card_id for c in slots or ()],
+                         ["10001130", "10002110", "10551310", "11152310", "10001130"])
 
         # The crops preserve these buttons, not the central error/result text.
         result = screen("settle")

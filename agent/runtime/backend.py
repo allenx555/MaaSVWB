@@ -425,6 +425,38 @@ class MaaBackend:
             enemy_centers=centers,
         )
 
+    def hand_cost_gems(self, frame) -> tuple[tuple[int, int, bool], ...]:
+        """Locate the green gems of the expanded fan, independently of title OCR."""
+        if not isinstance(frame, np.ndarray) or frame.ndim != 3 or frame.shape[2] < 3:
+            return ()
+        left, top, width, height = self.layout.region("hand_cost_gems")
+        if frame.shape[0] < top + height + 86 or frame.shape[1] < left + width + 16:
+            return ()
+        b, g, r = frame[top:top+height, left:left+width, :3].astype(np.int16).transpose(2, 0, 1)
+        mask = (g > 125) & (g > r + 25) & (g > b + 50) & (r > b + 5)
+        columns = np.flatnonzero(mask.sum(axis=0) >= 9)
+        if not columns.size:
+            return ()
+        gems: list[tuple[int, int, bool]] = []
+        for group in np.split(columns, np.flatnonzero(np.diff(columns) > 6) + 1):
+            start, end = int(group[0]), int(group[-1])
+            if not 16 < end - start < 42:
+                continue
+            rows = np.flatnonzero(mask[:, start:end+1].sum(axis=1) >= 8)
+            if len(rows) < 15:
+                continue
+            x, y = left + (start + end) // 2, top + int(rows[0] + rows[-1]) // 2
+            if y > top + height - 12:
+                continue  # The smaller, folded fan sits below the cost strip.
+            # A follower has both blue attack and red defence below the gem.
+            b, g, r = frame[y+30:y+98, x-16:x+16, :3].astype(np.int16).transpose(2, 0, 1)
+            attack = ((b > 100) & (b > g * 1.15) & (b > r * 1.6))[:34]
+            defence = ((r > 100) & (r > b * 1.6) & (r > g * 1.6))[34:]
+            gems.append((x, y, bool(attack.sum() >= 200 and defence.sum() >= 200)))
+        if len(gems) > 9 or any(right[0] - left[0] < 65 for left, right in zip(gems, gems[1:])):
+            return ()
+        return tuple(gems)
+
     def hand_is_expanded(
         self, point: tuple[int, int]
     ) -> bool | None:

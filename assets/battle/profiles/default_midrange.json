@@ -1,0 +1,27 @@
+{
+  "$schema": "../../schemas/battle-profile.schema.json",
+  "schema_version": 1,
+  "id": "default_midrange",
+  "name": "通用中速",
+  "description": "使用游戏中已选的牌组，保留起手。优先斩杀，否则按当前费用先下随从，同类先出高费牌。每次出牌或攻击后重新判断。",
+  "strategy": "midrange",
+  "play_mode": "priority",
+  "use_extra_energy": true,
+  "deck": [],
+  "cards": {},
+  "combos": [],
+  "mulligan": { "enabled": false },
+  "attack": {
+    "clear_ward": true,
+    "otherwise": "enemy_leader",
+    "attacker_order": "lowest_attack_first",
+    "resume_play": true
+  },
+  "evolution": {
+    "enabled": true,
+    "after_play": true,
+    "prefer_can_attack": true,
+    "type_order": ["normal"]
+  },
+  "safety": { "max_actions_per_turn": 30, "max_retries_per_action": 1, "no_progress_limit": 3 }
+}

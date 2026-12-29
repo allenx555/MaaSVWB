@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from battle_engine.models import CardCatalog, CardDefinition
 from battle_engine.observer import ObservedHandCard
+from battle_engine.strategies import UNNAMED, UNNAMED_FOLLOWER
 from .backend import MaaBackend
 
 
@@ -33,7 +34,10 @@ class PlayObservation:
             return False
         added = self.allies - before.allies
         minimum = int(card.type == "follower")
-        if not minimum <= added <= minimum + card.effects.summon_count:
+        # An unidentified follower may bring tokens. Only the observed bodies
+        # count, never an assumed number of summons in the decision engine.
+        maximum = 5 - before.allies if card.id == UNNAMED_FOLLOWER else minimum + card.effects.summon_count
+        if not minimum <= added <= maximum:
             return False
 
         # One physical copy leaves the hand. A draw (even the very same name)
@@ -44,12 +48,26 @@ class PlayObservation:
         return drawn > 0 and (cost > 0 or added > 0) and self.hand == min(9, before.hand - 1 + drawn)
 
     def identifies(self, before: PlayObservation, hand: tuple[ObservedHandCard, ...],
-                   selected: str, visible: tuple[ObservedHandCard, ...], catalog: CardCatalog,
+                   source: ObservedHandCard, visible: tuple[ObservedHandCard, ...], catalog: CardCatalog,
                    cost_before: Callable[[ObservedHandCard], int | None]) -> bool:
         """After matching the play's effects, rule out losing another physical card."""
+        selected = source.card.card_id
         if visible:
             if len(visible) != self.hand:
                 return False
+            if (source.cost_center and len(hand) == before.hand == self.hand + 1
+                    and any(item.card.card_id in UNNAMED for item in hand)):
+                # Removing one card can uncover a previously truncated title.
+                # Check the surviving slots in order, not just the number of
+                # cards sharing a generic "unidentified" label.
+                kept = [item.card for item in hand if item.card.hand_index != source.card.hand_index]
+                return all(
+                    (old.card_id == item.card.card_id and old.card_id not in UNNAMED)
+                    or (old.card_id in UNNAMED and old.observed_cost is not None
+                        and old.observed_cost == item.card.observed_cost
+                        and (old.card_id == UNNAMED_FOLLOWER) == (catalog.cards[item.card.card_id].type == "follower"))
+                    for old, item in zip(kept, visible, strict=True)
+                )
             left = Counter(item.card.card_id for item in visible)
             expected = Counter(item.card.card_id for item in hand)
             expected[selected] -= 1

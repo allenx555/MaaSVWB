@@ -33,6 +33,7 @@ public sealed class FrontendSettings
     public bool SaveDraw { get; set; }
 
     public int DungeonBattleCount { get; set; } = 1;
+    public string DungeonProfileId { get; set; } = "default_midrange";
 
     public string TrackerDeckCode { get; set; } = string.Empty;
     public string SteamTrackerDeckCode { get; set; } = string.Empty;

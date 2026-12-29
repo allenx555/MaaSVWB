@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-from battle_engine.models import CardCatalog
+from battle_engine.models import CardCatalog, ObservedCard
+from battle_engine.strategies import UNNAMED_CARD, UNNAMED_FOLLOWER
 from battle_engine.observer import (
     HandText, ObservedHandCard, normalize_card_name, parse_hand_texts,
     recognition_results_to_hand_texts,
@@ -67,10 +68,15 @@ class HandObserver:
 
     def card_cost(self, frame, card: ObservedHandCard) -> int | None:
         """The cost gem is left of the expanded title, even in an overlapping hand."""
+        if card.cost_center:
+            return self._cost_at(frame, *card.cost_center)
         title = card.title
         if title is None:
             return None
-        roi = [title.x - 30 - 12, title.y + title.height // 2 - 12, 24, 24]
+        return self._cost_at(frame, title.x - 30, title.y + title.height // 2)
+
+    def _cost_at(self, frame, x: int, y: int) -> int | None:
+        roi = [x - 12, y - 12, 24, 24]
         detail = self.backend.recognize(BATTLE_HAND_COST, override={BATTLE_HAND_COST: {"roi": roi}}, frame=frame)
         text = getattr(detail.best_result, "text", "") if detail and detail.hit else ""
         if not text.isascii() or not text.isdecimal() or len(text) > 2:
@@ -112,3 +118,33 @@ class HandObserver:
         return HandObservation(cards, complete,
                                "手牌已识别" if complete else f"只识别到 {len(cards)}/{count} 张，等待完整手牌",
                                hand_count=count)
+
+
+class CostHandObserver(HandObserver):
+    """The gem supplies position and live cost. A title can add known effects."""
+
+    def battle_cards(self, frame, energy: int) -> tuple[ObservedHandCard, ...] | None:
+        gems = self.backend.hand_cost_gems(frame)
+        if not gems:
+            return ()
+        if len(gems) != self.backend.read_hand_count(frame=frame):
+            return None
+        names = self.parse_battle_cards(self.read_titles(frame) or (), energy)
+        result: list[ObservedHandCard] = []
+        for index, (x, y, follower) in enumerate(gems, 1):
+            cost = self._cost_at(frame, x, y)
+            hits = [item for item in names if item.title and 8 <= item.title.x - x <= 64
+                    and abs(item.title.y + item.title.height // 2 - y) <= 16]
+            hit = hits[0] if len(hits) == 1 else None
+            cid = hit.card.card_id if hit else None
+            # A zero in the name-only catalog is not evidence of a free
+            # follower. Use the two stat badges for cards without mechanics.
+            if cid is None or self.catalog.cards[cid].base_cost == 0:
+                cid = UNNAMED_FOLLOWER if follower else UNNAMED_CARD
+            result.append(ObservedHandCard(
+                card=ObservedCard(cid, index, cost is not None and cost <= energy, cost),
+                name=hit.name if hit else self.catalog.cards[cid].name,
+                source=(x + 48, 665), score=hit.score if hit else 0.0,
+                title=hit.title if hit else None, cost_center=(x, y),
+            ))
+        return tuple(result)

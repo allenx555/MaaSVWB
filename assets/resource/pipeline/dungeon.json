@@ -120,7 +120,6 @@
         "custom_action": "ExecuteDungeon",
         "focus": true,
         "custom_action_param": {
-            "profile": "aggro_nightmare",
             "battle_count": 1
         }
     }
