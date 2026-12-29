@@ -1,106 +1,110 @@
 <!-- markdownlint-disable -->
-
 <div align="center">
 
-<img alt="MaaSVWB Logo" src="./assets/icon.png" width="256" height="256" />
+<img alt="MaaSVWB" src="./assets/icon.png" width="160" height="160" />
 
 # MaaSVWB
 
-<div>
-  <img alt="Python" src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&amp;logoColor=white" />
-  <img alt=".NET" src="https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&amp;logoColor=white" />
-  <a href="./LICENSE"><img alt="License: AGPL-3.0-only" src="https://img.shields.io/badge/License-AGPL--3.0--only-blue" /></a>
-</div>
-<div>
-  <a href="https://github.com/allenx555/MaaSVWB/releases"><img alt="GitHub Releases" src="https://img.shields.io/github/v/release/allenx555/MaaSVWB.svg" /></a>
-  <img alt="platform" src="https://img.shields.io/badge/platform-Windows-blueviolet" />
-</div>
+**《影之诗：超凡世界》自动化与记牌助手**
+
+在 Windows 上连接国服安卓模拟器、国服高清客户端或国际服 Steam 简体中文版。
+
+<a href="https://github.com/allenx555/MaaSVWB/releases"><img alt="最新发行版" src="https://img.shields.io/github/v/release/allenx555/MaaSVWB" /></a>
+<img alt="Windows" src="https://img.shields.io/badge/platform-Windows-blueviolet" />
+<img alt="发行文件总下载量" src="https://img.shields.io/github/downloads/allenx555/MaaSVWB/total" />
+<a href="./LICENSE"><img alt="AGPL-3.0-only" src="https://img.shields.io/badge/License-AGPL--3.0--only-blue" /></a>
+
+**[下载 Windows 版](https://github.com/allenx555/MaaSVWB/releases) · [快速开始](#下载与快速开始) · [用户手册](./docs/release/README.md) · [关卡进度](./docs/zh_cn/solution-status.md) · [问题反馈](#问题反馈)**
 
 </div>
-
 <!-- markdownlint-restore -->
 
-《影之诗：超凡世界》自动化与记牌工具，支持国服安卓模拟器、国服高清客户端和国际服 Steam 简体中文版。桌面端使用 Avalonia，游戏画面识别与操作基于 [MaaFramework](https://github.com/MaaXYZ/MaaFramework)。
+## 功能一览
 
-**[下载 Windows 发行包](https://github.com/allenx555/MaaSVWB/releases) · [首次使用](#下载与快速开始) · [完整用户手册](./docs/release/README.md) · [关卡清单](./docs/zh_cn/solution-status.md)**
-
-## 功能与关卡进度
-
-| 功能 | 当前支持范围 |
+| 功能 | 可以做什么 |
 | --- | --- |
-| 盘面解密 | **78/78** 关。指定系列 36 关、无限制 35 关、独立“解谜”页 7 关。可指定单关或[批量执行](./docs/release/README.md#盘面解密)。 |
-| 对战教程 | **9/62** 关。“对战的基础”七关、巴巴洛丝皇家护卫、赛菲巫师。批量执行会重玩已完成的教程。 |
-| [日常任务](./docs/zh_cn/daily.md) | 按勾选顺序领取奖励、核对和刷新任务、进行单人对战及乐园活动。安卓支持定时计划和失败补跑。 |
-| [地城试炼](./docs/zh_cn/battle-profile.md) | 按目标胜场再战。内置通用中速和无限制快攻梦魇，支持自定义策略。 |
-| [记牌器](#记牌器) | 独立监听、起手匹配、悬浮窗、余量纠错和对局记录。地城自动战斗时同步记牌。 |
+| 🎁 [日常任务](./docs/release/README.md#日常任务) | 自由编排领取奖励、刷新任务、单人对战和乐园活动。安卓支持定时运行和失败补跑。 |
+| 🧩 [盘面解密](./docs/release/README.md#盘面解密) | 已收录 **78/78** 关，可指定单关或批量执行未完成的关卡。 |
+| 📖 [对战教程](./docs/release/README.md#对战教程) | 已收录 **9/62** 关，可指定教程或依次执行已收录的教程。 |
+| ⚔️ [地城试炼](./docs/release/README.md#地城试炼) | 设定目标胜场，使用通用中速、无限制快攻梦魇或自定义策略连续挑战。 |
+| 🃏 [记牌器](./docs/release/README.md#记牌器) | 独立监听时仅读取游戏画面，支持起手匹配、悬浮窗、余量纠错和对局记录。地城自动对战时也会记牌。 |
 
-关卡数字按仓库中已有正式解法的条目统计。助手根据列表文字定位关卡，按解法指定的手牌和随从序号执行出牌、攻击、进化、护符启动等动作。灰色条目尚无解法。各关的脚本和验收记录见[关卡解法进度列表](./docs/zh_cn/solution-status.md)。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/readme/daily-dark.png" />
+  <img src="./docs/images/readme/daily.png" alt="日常任务页，左侧展开领取奖励的五个子项，右侧选择客户端并查看运行日志" />
+</picture>
+
+<details>
+<summary>查看盘面解密截图</summary>
+
+选择「解谜」分类下的「善恶的抉择」单独执行。
+
+![盘面解密的执行方式、关卡分类和单关列表](./docs/images/readme/puzzles.png)
+
+</details>
+
+<details>
+<summary>查看记牌器和悬浮窗截图（含卡图）</summary>
+
+载入「无限制快攻梦魇」牌组并勾选「卡图」，即可在主窗口和悬浮窗查看卡图与余量。图中为开局前的 40 张牌。
+
+<p align="center">
+  <a href="./docs/images/readme/tracker.png"><img width="67%" src="./docs/images/readme/tracker.png" alt="记牌器主窗口按费用排列 15 种卡牌的缩略图、名称和余量，右侧为悬浮窗设置和对局记录" /></a>
+  <a href="./docs/images/readme/tracker-overlay.png"><img width="30%" src="./docs/images/readme/tracker-overlay.png" alt="深色悬浮窗显示卡牌的费用、缩略图、名称和预计剩余张数" /></a>
+</p>
+
+</details>
+
+## 支持平台
+
+| 游戏客户端 | 操作方式 | 连接前准备 |
+| --- | --- | --- |
+| [国服安卓模拟器](./docs/release/README.md#安卓模拟器) | 后台 | 在 MuMu 等模拟器中开启 ADB 调试。 |
+| [国服高清客户端](./docs/zh_cn/windows-hd.md) | 前台 | 打开游戏或网易官方启动器，也可[通过 MuMu 启动高清版](./docs/zh_cn/windows-hd.md#通过-mumu-启动高清版)。 |
+| [国际服 Steam](./docs/zh_cn/windows-hd.md#国际服-steam前台) | 前台 | 登录 Steam，将游戏设为**简体中文**，手动完成首次登录和安全验证。 |
+
+关卡数字按已收录的解法统计。国服安卓已逐关验证全部 78 关解密，高清版和 Steam 的整轮日常仍待验收。详见[各平台关卡实测](./docs/zh_cn/solution-status.md#实机验证范围)和 [Windows 客户端实测](./docs/zh_cn/windows-hd.md#实机验证范围)。
 
 ## 下载与快速开始
 
-1. 在 [Releases](https://github.com/allenx555/MaaSVWB/releases) 选择适合系统的 Windows x64 或 ARM64 压缩包，完整解压到可写的新目录。包内已含运行时，无需安装 Python、Node.js 或 .NET SDK。
-2. 按下表准备游戏。运行 `MaaSVWB.exe`，打开“日常 → 连接设置”或其他页面顶部的“设备连接”，选择客户端，刷新并选中目标，点击“测试连接”。
-3. 第一次可从游戏的盘面解密列表开始。在助手中选“选择盘面解密”，展开“关卡选择”，指定一关后点击“开始执行”。运行中请勿手动操作游戏。
-
-| 连接选项 | 使用前准备 |
-| --- | --- |
-| 国服-安卓（后台） | 在 MuMu 等模拟器中开启 ADB。自动发现失败时，在“设置 → 连接与启动”填写 ADB 路径和设备序列号。 |
-| 国服-高清客户端（前台） | 打开高清版或网易官方启动器，也可[通过 MuMu 启动高清版](./docs/zh_cn/windows-hd.md#通过-mumu-启动高清版)。启动器或游戏权限更高时，可在设置中打开管理员版助手。 |
-| 国际服-Steam（前台） | 登录 Steam，安装游戏并设为**简体中文**。首次登录和安全验证请手动处理。 |
+1. 从 [Releases](https://github.com/allenx555/MaaSVWB/releases) 下载 ZIP，完整解压到可写的新目录。Windows x64 选 `win-x86_64`，ARM64 选 `win-aarch64`。包内已含运行时。
+2. 按上表准备游戏，保持 **16:9 横屏、无黑边**。高清版和 Steam 请关闭游戏所在屏幕的 HDR，或单独[关闭游戏的自动 HDR](./docs/zh_cn/windows-hd.md#请勿开启-hdr) 后重启游戏。
+3. 运行 `MaaSVWB.exe`，在「日常 → 连接设置」选择客户端，刷新并选中设备或游戏窗口，点击「测试连接」。其他页面可从顶部「设备连接」打开同一面板。
+4. 初次使用可将游戏停在盘面解密列表，在助手中选「盘面解密 → 选择盘面解密」，展开「关卡选择」，选一关后点击「开始执行」。
 
 > [!IMPORTANT]
-> 保持游戏画面为 **16:9 横屏、无黑边**。识别时画面统一缩放到 1280×720。手动连接、测试连接和只启动到标题页均保留原尺寸。日常自动启动时可[自动调整并恢复分辨率](./docs/zh_cn/daily.md#自动调整分辨率与自动关闭)。
+> 助手自动操作时，请勿同时点击或拖动游戏画面。高清版和 Steam 请保持游戏窗口可见、无遮挡，同一 Windows 登录会话一次只能运行一个[前台自动操作任务](./docs/zh_cn/windows-hd.md#前台鼠标)。需要中断时，可在助手中按 **F11** 停止。全局快捷键默认关闭。
 
 > [!WARNING]
-> **Windows 客户端请关闭游戏所在屏幕的 HDR，或单独关闭游戏的自动 HDR 并重启游戏。** 两者同时开启时，截图可能过曝，助手检测到后会停止任务。Steam 版请选择 `ShadowverseWB.exe`。[查看 HDR 设置步骤](./docs/zh_cn/windows-hd.md#请勿开启-hdr)
+> 国服首次默认勾选「乐园周常」中的「发送公会表情」和「乐园观战」。**公会成员能看到发送的表情。** 如不希望发送，请在运行日常或新建计划前取消勾选。Steam 首次不预选日常任务。
 
-安卓通过点按查看卡牌。两个 Windows 客户端使用鼠标悬停查看、拖动选择。若可配置，请在游戏“设置 → 操作 → 键盘按键设置 → 对战”中核对这两项。保持游戏窗口可见、无遮挡。同一 Windows 登录会话内一次只能运行一个高清版或 Steam 自动操作任务，包含“启动到标题页”。[测试连接和独立记牌](./docs/zh_cn/windows-hd.md#前台鼠标)不占用前台鼠标。
+## 使用文档
 
-默认按 **F10** 开始当前页任务，按 **F11** 停止。全局快捷键默认关闭。托盘、通知、启动时检查更新等选项见[桌面设置](./docs/release/README.md#桌面设置)。
-
-## 任务使用提示
-
-### 日常任务
-
-**国服桌面端首次默认勾选“发送公会表情”和“乐园观战”，发送的表情对公会成员可见。** Steam 首次不预选日常任务。切换客户端后请先核对列表，展开任务可修改子项，拖动手柄可调整顺序。手动连接时请先进入游戏主页。
-
-“完成每日任务”和日常中的“地城试炼”默认共享 3 局、10 分钟，已确认的地城胜利计入当天 1 胜目标。单项失败后，只有能核对账号、安全返回主页且没有待核实操作时才会继续。本轮有失败项时不会自动关闭游戏。[查看任务选项、停止条件与定时计划](./docs/zh_cn/daily.md)
-
-### 地城试炼
-
-先在游戏内选好无限制牌组，停在地城关卡列表。独立地城默认使用“通用中速”，无需牌组码。助手会记住上次选择的策略，不会核对牌组名称或自动换牌组。“战斗次数”指目标胜场，连续输 3 局或无法确认结算时停止。中断后请手动回到列表。日常地城另用梦魇策略。[查看换牌规则与自定义策略](./docs/zh_cn/battle-profile.md)
-
-### 记牌器
-
-独立监听需要完整的 40 张牌组长码。开局前点击“开始监听”，己方回合手牌变化后请展开手牌约 1～2 秒。监听只读取画面，启动时会保存连接截图。独立地城使用所选策略的牌组记牌，通用中速默认只跟踪总数。日常地城也只跟踪总数。两者都不读取独立监听页的输入。[查看起手匹配、余量纠错与卡图设置](./docs/release/README.md#记牌器)
-
-### 本机控制与问题反馈
-
-本机控制默认开启，限同一用户、登录会话和权限级别的程序访问。可在“设置 → 通用”关闭。在解压目录用 PowerShell 执行 `.\control.ps1 instances` 查看助手，`.\control.ps1 logs -Tail 30 -Follow` 订阅日志。源码环境使用 `.\tools\control.ps1`。[查看命令与权限](./docs/release/README.md#本机控制)
-
-反馈问题时，建议先在“设置 → 调试”运行环境自检，导出可分享诊断报告。原始日志和截图可能含账号信息，分享前请检查并脱敏。[提交问题](https://github.com/allenx555/MaaSVWB/issues) · [私下报告安全问题](./SECURITY.md)
-
-## 实机验证范围
-
-以下为[关卡验收记录](./docs/zh_cn/solution-status.md)和 [Windows 客户端实测](./docs/zh_cn/windows-hd.md#实机验证范围)覆盖的范围。不同平台的进度分别记录。
-
-| 平台 | 已记录的实机结果 |
+| 想了解什么 | 从这里开始 |
 | --- | --- |
-| 国服安卓（MuMu） | 2026-12-28 在国服 11.11.0、1280×720 下从列表逐关进入，完成 71 关常规盘面和 7 关独立解谜并返回列表。 |
-| 国服安卓与 Steam 简中版 | 2026-12-29 两端均从教程列表进入并通关“使用卡牌”“巴巴洛丝皇家护卫”“赛菲巫师”，随后返回列表。其余六关基础教程未逐关独立复验。 |
-| 国际服 Steam 简中版 | 已从“解谜”列表进入并完成“善恶的抉择”（`puzzle_047`），随后返回列表。 |
-| 国服高清客户端 | 已通过网易登录、选择官网安卓区、进入主页和单人模式，到达地城试炼列表。官网 iOS 区尚待验证。 |
+| 安装、连接与任务操作 | [完整用户手册](./docs/release/README.md)（随发行包提供） · [桌面设置与快捷键](./docs/release/README.md#桌面设置) |
+| 高清版和 Steam 连接问题 | [Windows 客户端指南](./docs/zh_cn/windows-hd.md) |
+| 日常任务怎么安排 | [任务选项与预设](./docs/zh_cn/daily.md) · [定时计划与补跑](./docs/zh_cn/daily.md#定时运行) |
+| 关卡是否已有解法 | [解密与教程清单](./docs/zh_cn/solution-status.md) |
+| 地城策略怎么改 | [自定义策略与换牌规则](./docs/zh_cn/battle-profile.md) |
+| 用 PowerShell 启停任务或订阅日志 | [本机控制与访问权限](./docs/release/README.md#本机控制)（默认开启，可在「设置 → 通用」关闭） |
 
-两个 Windows 客户端的整轮日常仍待验收。更多待办见 [TODO](./TODO.md)。
+## 问题反馈
+
+遇到问题时，先在「设置 → 调试」运行「环境自检」，再[导出可分享诊断报告](./docs/release/README.md#问题反馈)。[提交 Issue](https://github.com/allenx555/MaaSVWB/issues/new/choose) 时请注明版本、客户端和复现步骤。原始日志和截图可能包含账号信息，分享前请脱敏。安全问题请[私下报告](./SECURITY.md)。
 
 ## 开发与贡献
 
-- [开发指南](./docs/zh_cn/develop/how_to_develop.md)涵盖环境安装、代码入口、命令行调试和本地打包。[测试与发布验证](./docs/zh_cn/develop/testing.md)列出按改动范围选择的检查。
-- 录入关卡请看[人工解法格式](./docs/zh_cn/solution-format.md)、[视频转解法](./docs/zh_cn/develop/video-to-solution.md)和[单关工作流程](./docs/zh_cn/develop/video-solution-start.md)。
-- 维护功能请看[日常架构](./docs/zh_cn/develop/daily-architecture.md)、[每日任务识别与决策](./docs/zh_cn/daily-missions.md)、[对战策略](./docs/zh_cn/battle-profile.md)和[记牌器开发说明](./docs/zh_cn/develop/tracker.md)。
-- 提交前请阅读[贡献指南](./CONTRIBUTING.md)和 [PR 规范](./docs/zh_cn/develop/pull_request_guidelines.md)。[AI 辅助开发说明](./docs/zh_cn/develop/ai-development.md)包含 MaaFramework Skill 和可选的 MaaMCP 配置。
+- [开发指南](./docs/zh_cn/develop/how_to_develop.md)涵盖环境搭建、代码入口、调试、测试与打包。
+- [贡献关卡](./docs/zh_cn/develop/how_to_develop.md#添加解法)介绍如何编写解法、从视频制作草稿和验收单关。
+- [贡献指南](./CONTRIBUTING.md)介绍如何反馈问题、创建分支和提交 PR。
+- [AI 辅助开发](./docs/zh_cn/develop/ai-development.md)介绍 MaaFramework Skill 和可选的 MaaMCP 配置。
 
-## 许可
+## 致谢
+
+感谢 [MaaFramework](https://github.com/MaaXYZ/MaaFramework)、[MaaAgentBinary](https://github.com/MaaXYZ/MaaAgentBinary) 和 [Avalonia](https://github.com/AvaloniaUI/Avalonia) 项目，也感谢每一位提交代码、补充关卡、参与测试和反馈问题的贡献者。
+
+## 许可与声明
 
 Copyright © 2026 allenx555
 
@@ -109,7 +113,6 @@ MaaSVWB 的原创部分采用 [GNU Affero 通用公共许可证第 3 版（AGPL-
 如果你修改了本软件，并允许用户通过网络与修改版远程交互，须按第 13 条的要求，
 在显著位置向这些用户提供免费获取该修改版对应源码的途径。
 
-此前按 MIT 或 MITNC-1.0 发布的版本保留各自的原有授权。
 MaaXYZ 的 MIT 声明及 MaaFramework、MaaAgentBinary、Avalonia 等组件的许可信息见
 [第三方许可声明](./docs/release/THIRD_PARTY_NOTICES.md)。
 

@@ -3,6 +3,14 @@
 本文面向 MaaSVWB 的贡献者。MaaFramework Pipeline、识别算法和 Agent 接口以
 [MaaFramework 官方文档](https://maafw.com/docs/1.1-QuickStarted)及项目当前 Schema 为准。
 
+| 要做的改动 | 从这里开始 |
+| --- | --- |
+| 启动开发版，定位代码 | [准备仓库](#准备仓库) · [代码与资源边界](#代码与资源边界) · [直接运行 Runner](#直接运行-runner) |
+| 补充解密或教程 | [添加解法](#添加解法) · [解法格式](../solution-format.md) · [从视频制作单关](./video-solution-start.md) |
+| 调整日常任务 | [日常架构](./daily-architecture.md) · [常规任务对照](../daily-missions.md) · [离线回放与回归测试](./daily-architecture.md#离线回放与回归测试) |
+| 调整地城或记牌器 | [对战策略](../battle-profile.md) · [记牌器开发与验证](./tracker.md) |
+| 维护文档或提交代码 | [文档分工](#文档分工) · [测试与发布验证](./testing.md) · [贡献指南](../../../CONTRIBUTING.md) · [PR 规范](./pull_request_guidelines.md) |
+
 ## 准备仓库
 
 在 Windows 上准备 Git 和 Python 3.12。项目使用的 Python 与 MaaFramework 版本见 [project_versions.json](../../../tools/project_versions.json)。以下命令在 PowerShell 中执行。
@@ -36,8 +44,6 @@ powershell -ExecutionPolicy Bypass -File .\tools\run_gui.ps1
 | 独立记牌 | [公共索引](../../../assets/cards/index.json)、[索引加载](../../../agent/card_data/)、[监听](../../../agent/runtime/tracker_runner.py)、[余量与历史](../../../agent/tracker/)。资源更新见[记牌器开发说明](./tracker.md)。 |
 
 对战引擎的 `turn_board.py` 记录随从身份和攻击状态，`simulation.py` 负责单步推演，`policy.py` 选择动作，`strategies.py` 定义不同打法的偏好。自定义规则见[对战策略](../battle-profile.md)。可用 [import_battle_deck.py](../../../tools/import_battle_deck.py) 从外部 SVWBData 生成限定牌组的注册表和策略草稿。
-
-仓库首页面向首次使用者。[发行包手册](../../release/README.md)由 [install.py](../../../tools/install.py) 单独复制到 `install/README.md`，使用者解压后也要能独立阅读。避免从手册链接到未随包发布的源码和文档。
 
 ## 开发流程
 
@@ -75,6 +81,8 @@ powershell -ExecutionPolicy Bypass -File .\tools\run_gui.ps1
 .\.venv\Scripts\python.exe tools\run_android.py --task puzzle --solution puzzle_001 --execute
 ```
 
+批量运行盘面解密或对战教程时，指定 `--task puzzle` 或 `--task tutorial`，再传 `--batch ID1,ID2 --execute`。用[关卡清单](../solution-status.md)中的实际 ID 替换占位符，游戏停在对应列表，单轮只连接一次。
+
 先选好无限制牌组并停在地城关卡列表。下面两条命令分别使用通用中速和快梦，目标均为 3 胜。选择与游戏内牌组对应的一条。中断后需手动返回列表。
 
 ```powershell
@@ -88,11 +96,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\run_gui.ps1
 .\.venv\Scripts\python.exe tools\run_android.py --task tracker --deck-code "完整牌组长码" --execute
 ```
 
-不连接设备即可用以下命令回放日常扫描，记录写入临时目录。其他队列见[日常命令行](../daily.md#命令行)，Windows 平台的窗口选择和启动选项见[高清版和 Steam](../windows-hd.md)。
-
-```powershell
-.\.venv\Scripts\python.exe tools\run_android.py --task daily --daily-tasks scan_missions --plan-only tests/fixtures/daily_scan.json
-```
+调试日常任务可先[离线回放日常扫描](./daily-architecture.md#离线回放与回归测试)，再按需查看[日常命令行](../daily.md#命令行)和 [Windows 客户端启动参数](../windows-hd.md#命令行运行日常)。
 
 ## 本机控制接口
 
@@ -129,6 +133,13 @@ powershell -ExecutionPolicy Bypass -File .\tools\run_gui.ps1
 ```powershell
 .\.dotnet\dotnet.exe run --project gui\MaaSVWB.Desktop.IntegrationTests -- . .\.venv\Scripts\python.exe --control
 ```
+
+## 文档分工
+
+- [仓库首页](../../../README.md)介绍功能、平台要求和第一次运行的步骤。界面截图放在 [docs/images/readme](../../images/readme/)，使用独立配置并检查日志、账号和本地路径。
+- [发行包手册](../../release/README.md)提供完整操作步骤、默认值和故障排查。[install.py](../../../tools/install.py) 将它单独复制到 `install/README.md`。手册内的操作说明应能离线阅读，避免依赖源码目录下的图片和文档。
+- [日常任务](../daily.md)、[Windows 连接](../windows-hd.md)和[对战策略](../battle-profile.md)分别维护高级选项、平台差异和 JSON 配置。实现细节与测试步骤放在对应的开发文档中。
+- 修改关卡目录或正式解法时，同步更新[关卡进度](../solution-status.md)和两份 README 中的收录数。按平台记录实际通关情况。登录、前台操作与整轮日常的验证范围单独记在 [Windows 客户端实测](../windows-hd.md#实机验证范围)。
 
 ## 本地发布
 

@@ -105,7 +105,26 @@ flowchart TD
 3. Windows 自动启动完成就绪检查后，复用已绑定的 `TaskSession` 注册业务动作。若更新导致游戏重启，则重新定位窗口并绑定。日常队列时限从创建 `Navigator` 开始，启动检查和队列重连各自计数，见[登录与恢复](../daily.md#登录与恢复)。
 4. Runner 提交顶层任务 `执行计划`。`ExecuteRoutine.run` 在回调的 Context 中调用 `run_callback`，禁止向同一 Tasker 再次排队并等待。[批量解谜和教程](../../../agent/routine/batch.py)走 `execute_batch`，复用顺序执行和结果协议，只有解谜批量跳过符合条件的已完成项。
 5. 通用 Maa 客户端通过生成的单项入口传入任务 ID。Agent 自行校验队列、创建安卓运行记录并收尾，控制器由宿主管理。通用客户端联机行为仍待验收。
-6. 离线调试使用 `--task daily --plan-only <回放文件>`。`replay_daily` 使用临时数据库和 `Replay`，不连接设备、不写正式运行结果。只扫描时可显式传 `--daily-tasks scan_missions`。安卓和高清版也兼容 `--preset scan`，Steam 省略队列即为扫描。见[命令行和回放](../daily.md#命令行)。
+6. 调试任务队列时，按[命令行默认值](../daily.md#命令行)选择任务，用下面的离线回放检查导航和决策。
+
+### 离线回放与回归测试
+
+从仓库根目录运行第一条命令，使用[脱敏的 OCR 样例](../../../tests/fixtures/daily_scan.json)回放日常扫描。`replay_daily` 使用临时数据库和 `Replay`，不发现设备、不连接 ADB，也不写入正式运行记录。后面三条回归测试按改动范围选用。
+
+```powershell
+.\.venv\Scripts\python.exe tools/run_android.py --task daily --daily-tasks scan_missions --plan-only tests/fixtures/daily_scan.json
+.\.venv\Scripts\python.exe -m unittest tests.test_daily
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_park_activities.py"
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_daily_rewards.py"
+```
+
+`--plan-only` 要和 `--task daily` 一起使用。回放与正式执行共用默认队列、动作白名单和玩法限制。只回放扫描可传 `--daily-tasks scan_missions`。安卓和高清版也接受 `--preset scan`，Steam 省略任务列表时默认只扫描。
+
+回放文件的 `steps` 按页面排列。每项包含 `ocr`（矩形、置信度、文字）、`nav_lit`（底栏高亮）、`expect`（下一次预期动作）以及可选的 `point`。最后一页不配置动作。
+
+地城回放需提供单人模式、电脑对战、地城、关卡、牌组和决定按钮的连续观测。`play_dungeon` 后接带结算及返回按钮 OCR 的画面，预期动作是 `return_dungeon`，再提供返回后的页面。回放只核对进入和结算流程，不模拟局内出牌。仅提供 `mode` 和 `outcome` 的旧捷径只供 Python 测试中的 `Simulation` 使用。
+
+回放结果只反映流程逻辑。实机验收范围见本页开头的分阶段记录。
 
 ## 3. 一份任务定义，三类运行数据
 

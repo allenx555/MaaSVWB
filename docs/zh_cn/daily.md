@@ -1,5 +1,9 @@
 # 每日任务
 
+第一次运行可先看[用户手册的日常操作步骤](../release/README.md#日常任务)。本页说明各客户端的默认勾选、任务选项、定时计划与命令行参数。
+
+[任务预设](#任务预设) · [自动启动](#自动启动与断线恢复) · [分辨率与自动关闭](#自动调整分辨率与自动关闭) · [结果与停止](#结果与停止) · [定时运行](#定时运行) · [命令行](#命令行)
+
 请使用简体中文客户端，保持 16:9 横屏，避免黑边。[Windows 客户端](windows-hd.md)请关闭游戏的自动 HDR，重启游戏后再执行。未开启「自动启动」时，请先登录并将游戏停在主页。
 
 1. 在「日常」页右上方的「连接设置」中通过「控制器」选择客户端。安卓端请刷新并选择设备。两个 Windows 客户端点击「开始日常」会自动刷新并连接唯一的游戏窗口，多个窗口时请指定目标。需要只读检查时，可点插头图标测试连接。其他页面可点顶部「设备连接」打开同一面板。
@@ -224,7 +228,9 @@ MuMu 有多个显示屏时，安卓日常、独立地城和独立记牌会定位
 
 ## 命令行
 
-在源码根目录用 PowerShell 执行。多台设备时追加 `--serial` 指定目标，必要时用 `--adb` 指定程序路径。
+要运行桌面端当前勾选的任务，请用[本机控制](../release/README.md#本机控制)的 `start daily`。以下命令在源码根目录用 PowerShell 直接运行 Runner，使用独立的命令行参数。
+
+多台设备时追加 `--serial` 指定目标，必要时用 `--adb` 指定程序路径。
 省略 `--execute` 时只连接并保存截图，连接测试请省略业务选项。手动执行或离线回放时，未指定任务列表或预设的请求使用以下默认值。
 
 | 平台 | 默认执行顺序 | 默认时限 |
@@ -251,27 +257,8 @@ Windows 高清版运行日常并指定 `--windows-start` 后，可加 `--windows
 
 `--task daily --schedule <计划 ID> --execute` 使用已保存计划，不能另传设备、任务或高级选项。
 请使用完整选项名。自检、列出窗口、只读检查启动器、离线回放和执行任务互斥。定时补跑等待期间可手动接管设备，原计划会取消本次补跑。已有操作结果待核对时请先核实游戏进度。
-盘面解密及教程批量入口使用 `--task puzzle` 或 `--task tutorial` 加 `--batch ID1,ID2 --execute`。请停在相应列表，单轮只连接一次。
 
 退出码 0 代表所选项目已核实，2 代表部分未确认，3 代表需要人工检查，1 代表执行故障，130 代表用户停止。
 外部调用方应同时检查本轮 `run_finished` 及其 `items`。缺失终态时保留为未确认。
 
-## 开发验证
-
-第一条命令只读取脱敏 OCR 样例，不发现设备、不连接 ADB，也不写入正式运行记录。后面三条是按改动范围选用的回归测试。
-
-```powershell
-.\.venv\Scripts\python.exe tools/run_android.py --task daily --preset scan --plan-only tests/fixtures/daily_scan.json
-.\.venv\Scripts\python.exe -m unittest tests.test_daily
-.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_park_activities.py"
-.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_daily_rewards.py"
-```
-
-回放文件的 `steps` 按页面排列。每项包含 `ocr`（矩形、置信度、文字）、`nav_lit`（底栏高亮）、
-`expect`（下一次预期动作）以及可选的 `point`。最后一页不配置动作。
-`--plan-only` 要和 `--task daily` 一起使用。回放与正式执行共用默认队列、动作白名单和玩法限制。只回放扫描可传 `--daily-tasks scan_missions`。安卓和高清版也接受 `--preset scan`，Steam 省略任务列表时默认只扫描。
-地城回放需提供单人模式、电脑对战、地城、关卡、牌组和决定按钮的连续观测。
-`play_dungeon` 后接带结算及返回按钮 OCR 的画面，预期动作是 `return_dungeon`，再提供返回后的页面。
-回放只核对进入和结算流程，不模拟局内出牌。仅提供 `mode` 和 `outcome` 的旧捷径只供 Python 测试中的 `Simulation` 使用。
-回放通过只能证明流程逻辑，实机验收范围见
-[架构与验收记录](develop/daily-architecture.md)。
+如需在不连接设备的情况下复现任务流程，请参阅[离线回放与回归测试](./develop/daily-architecture.md#离线回放与回归测试)。
