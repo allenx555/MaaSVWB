@@ -555,7 +555,7 @@ internal static partial class Program
         var packaged = XDocument.Parse(DailyScheduler.TaskXml(plan, bundled));
         Check(packaged.Descendants(ns + "Arguments").Single().Value == $"--task daily --schedule {id} --execute",
             "Packaged command should not require a script");
-        using var fixture = new Fixture("normal");
+        using var fixture = new Fixture("history");
         var folder = Directory.CreateDirectory(Path.Combine(fixture.Root, "schedules"));
         File.WriteAllText(Path.Combine(folder.FullName, id + ".json"), stored);
         var view = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }),
@@ -584,11 +584,25 @@ internal static partial class Program
         Check(!schedule.NotifyResult && schedule.RetryCount == 0 && schedule.RetryDelayMinutes == 3
             && schedule.LastResult.Length == 0, "New schedule inherited notifications, retries or stale results");
         Check(await fixture.Service.RunAsync((fixture.Root, _python), new(Serial: "test"),
-            new Execute("puzzle", Batch: ["a", "b"]), fixture.Output.Enqueue) == 0, "Batch failed");
+            new Execute("puzzle", Batch: ["puzzle_001", "puzzle_047"]), fixture.Output.Enqueue) == 0,
+            string.Join(Environment.NewLine, fixture.Output));
         using var args = fixture.Arguments();
-        Check(args.RootElement.GetProperty("batch").GetString() == "a,b"
+        Check(args.RootElement.GetProperty("batch").GetString() == "puzzle_001,puzzle_047"
             && args.RootElement.GetProperty("solution").ValueKind == JsonValueKind.Null,
             "Batch did not use one invocation");
+        var results = Path.Combine(fixture.Root, "results");
+        var batch = Directory.GetFiles(results).Select(File.ReadAllText).Single(text => text.Contains("batch_puzzle"));
+        using var batchData = JsonDocument.Parse(batch);
+        var batchId = batchData.RootElement.GetProperty("run_id").GetString()!;
+        for (var i = 0; i < 31; i++)
+        {
+            var copy = Guid.NewGuid().ToString("N");
+            File.WriteAllText(Path.Combine(results, copy + ".json"), batch.Replace(batchId, copy));
+        }
+        view.RefreshHistory();
+        Check(view.History.Count == 3 && view.History.Count(item => item.Scheduled) == 1
+            && view.History.All(item => item.Results.Single().Label == "scan_missions"),
+            "Batch records displaced daily, scheduled or legacy exports");
         await fixture.AssertStopped();
     }
 

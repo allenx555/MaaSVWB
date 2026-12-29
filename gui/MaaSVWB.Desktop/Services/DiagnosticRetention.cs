@@ -22,13 +22,6 @@ public static partial class DiagnosticRetention
     [GeneratedRegex("^" + Timestamp + @"_.+\.png\z")]
     private static partial Regex ErrorImage();
 
-    private static bool Safe(DirectoryInfo? directory)
-    {
-        for (var current = directory; current is not null; current = current.Parent)
-            if (!current.Exists || current.Attributes.HasFlag(FileAttributes.ReparsePoint)) return false;
-        return directory is not null;
-    }
-
     // Never enumerate the user data directory, follow links or remove directories.
     // The live maafw.log, smoke.png, arbitrary files and account journals are never candidates.
     public static CleanupResult Inspect(string root, int days, bool delete, CancellationToken token)
@@ -36,24 +29,23 @@ public static partial class DiagnosticRetention
         if (days is < 1 or > 365) throw new ArgumentOutOfRangeException(nameof(days));
         if (!Path.IsPathFullyQualified(root) || root.StartsWith(@"\\", StringComparison.Ordinal))
             throw new IOException("清理仅适用于本机项目目录。");
-        var debug = Path.Combine(Path.GetFullPath(root), "debug");
-        var windows = Path.Combine(debug, "windows");
         var cutoff = DateTime.UtcNow.AddDays(-days);
         int count = 0, skipped = 0;
         long bytes = 0;
-        foreach (var framework in new[] { debug, Path.Combine(windows, "debug") })
+        foreach (var client in Enum.GetValues<RunnerPlatform>())
         {
+            var (platform, framework) = DiagnosticPaths.For(Path.GetFullPath(root), client);
+            if (client != RunnerPlatform.Android) Visit(platform, StartupLog());
             Visit(framework, RotatedLog());
             Visit(Path.Combine(framework, "on_error"), ErrorImage(), [0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]);
             Visit(Path.Combine(framework, "vision"), Drawing(), [0xff, 0xd8, 0xff]);
         }
-        Visit(windows, StartupLog());
         return new(count, bytes, skipped);
 
         void Visit(string path, Regex allowed, byte[]? expectedHeader = null)
         {
             var directory = new DirectoryInfo(path);
-            if (!Safe(directory)) return;
+            if (!DiagnosticPaths.SafeDirectory(directory)) return;
             var options = new EnumerationOptions
             {
                 AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.System | FileAttributes.Hidden,
@@ -66,7 +58,7 @@ public static partial class DiagnosticRetention
                 {
                     file.Refresh();
                     if (!file.Exists || file.Attributes.HasFlag(FileAttributes.ReparsePoint)
-                        || !Safe(file.Directory)) continue;
+                        || !DiagnosticPaths.SafeDirectory(file.Directory)) continue;
                     using var handle = File.OpenHandle(file.FullName, FileMode.Open, FileAccess.Read, FileShare.Delete);
                     if (File.GetLastWriteTimeUtc(handle) >= cutoff) continue;
                     if (expectedHeader is not null)

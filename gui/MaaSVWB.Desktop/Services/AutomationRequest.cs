@@ -3,6 +3,28 @@ using MaaSVWB.Desktop.Models;
 
 namespace MaaSVWB.Desktop.Services;
 
+// Values also correspond to the existing client selector indices.
+public enum RunnerPlatform { Android = 0, Windows = 1, Steam = 2 }
+
+public static class RunnerPlatforms
+{
+    public static string CliValue(this RunnerPlatform platform) => platform switch
+    {
+        RunnerPlatform.Android => "android",
+        RunnerPlatform.Windows => "windows",
+        RunnerPlatform.Steam => "steam",
+        _ => throw new ArgumentOutOfRangeException(nameof(platform))
+    };
+
+    public static string Title(this RunnerPlatform platform) => platform switch
+    {
+        RunnerPlatform.Android => "国服-安卓（后台）",
+        RunnerPlatform.Windows => "国服-高清客户端（前台）",
+        RunnerPlatform.Steam => "国际服-Steam（前台）",
+        _ => throw new ArgumentOutOfRangeException(nameof(platform))
+    };
+}
+
 public sealed record RunnerTarget(string AdbPath = "", string Serial = "", bool WindowsHd = false,
     GameWindow? Window = null, WindowsStartup? Startup = null, bool Steam = false);
 

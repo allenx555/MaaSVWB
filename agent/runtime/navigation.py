@@ -176,15 +176,16 @@ class LiveScreen(_DailyActions):
 
 class Replay(_DailyActions):
     """Each step lasts until its expected input. No Controller or ADB access."""
-    def __init__(self, reader: Reader, steps: list[dict]):
+    def __init__(self, reader: Reader, steps: list[dict], *, steam_account: str = ""):
         self.reader = reader
+        self.steam_account = steam_account
         self.steps = list(steps)
         self.frame = 0
         self.actions: list[str] = []
 
     @classmethod
-    def load(cls, reader: Reader, path: Path) -> Replay:
-        return cls(reader, json.loads(path.read_text(encoding="utf-8-sig"))["steps"])
+    def load(cls, reader: Reader, path: Path, *, steam_account: str = "") -> Replay:
+        return cls(reader, json.loads(path.read_text(encoding="utf-8-sig"))["steps"], steam_account=steam_account)
 
     def read(self) -> Screen:
         self.frame += 1
@@ -192,8 +193,26 @@ class Replay(_DailyActions):
             raise Blocked("回放缺少后续画面")
         step = self.steps[0]
         words = [Word.from_ocr(*entry) for entry in step["ocr"]]
-        return self.reader.read(words, self.frame, time.monotonic(), step["nav_lit"],
-                                step.get("park_card_active", False), frozenset(step.get("cues", ())))
+        screen = self.reader.read(words, self.frame, time.monotonic(), step["nav_lit"],
+                                  step.get("park_card_active", False), frozenset(step.get("cues", ())))
+        if self.reader.steam:
+            if not self.steam_account:
+                raise Blocked("Steam 回放缺少模拟账号")
+            return replace(screen, account=self.steam_account)
+        if self.reader.windows_hd:
+            # Older shared samples supply the ID in the Android corner. New HD
+            # captures carry the same labelled badge at the top right.
+            x, y, w, h = self.reader.regions["windows_account_badge"]
+            badges = [word for word in words if x <= word.center[0] < x+w and y <= word.center[1] < y+h]
+            if badges:
+                match = re.fullmatch(r"ID([0-9]{12})", badges[0].text)
+                if len(badges) != 1 or badges[0].score < 0.95 or not match:
+                    raise Blocked("高清版回放账号标识不明确")
+                account = digest(match[1])
+                if screen.account and account != screen.account:
+                    raise Blocked("高清版回放账号标识冲突")
+                return replace(screen, account=account)
+        return screen
 
     def tap(self, action: str, point: Point) -> bool:
         self.validate(action, point)

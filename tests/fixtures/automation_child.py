@@ -60,6 +60,30 @@ def main() -> int:
         cwd_matches_project_root=project_root is not None and root.samefile(project_root),
     )
     (root / "arguments.json").write_text(json.dumps(data, default=str), encoding="utf-8")
+    if mode == "history":
+        from contextlib import closing
+        from routine.batch import batch_plan
+        from routine.config import Plan
+        from routine.journal import Journal
+        from routine.runner import Outcome, RoutineRunner
+        from routine.schedule import Trigger
+
+        daily = Plan("queue", ("scan_missions",))
+        puzzle = batch_plan(source, args.task, args.batch)
+        tutorial = batch_plan(source, "tutorial", "tutorial_basic_battle_basics_play_card")
+        for index, plan in enumerate((daily, daily, daily, tutorial, puzzle)):
+            trigger = Trigger("schedule_test", "2026-01-01T00:00:00Z") if index == 1 else None
+            with closing(Journal(root, plan, "offline", trigger)) as journal:
+                run = RoutineRunner(plan, journal, lambda: False)
+                handlers = {name: lambda: Outcome("succeeded", "已完成", "fixture") for name in plan.tasks}
+                if run.finish(run.execute(handlers, lambda: None, lambda: None)) != 0:
+                    return 1
+                if index == 0:
+                    path = root / "results" / f"{journal.run_id}.json"
+                    old = json.loads(path.read_text(encoding="utf-8"))
+                    del old["plan"]["category"]
+                    path.write_text(json.dumps(old), encoding="utf-8")
+        return 0
     if mode == "android-cold" and args.task == "daily" and args.execute and args.detect_mumu:
         stream = dict(protocol=1, run_id="android-run", timestamp="2026-01-01T01:02:03+00:00")
         emit_event("run_started", "开始日常", seq=1, **stream)

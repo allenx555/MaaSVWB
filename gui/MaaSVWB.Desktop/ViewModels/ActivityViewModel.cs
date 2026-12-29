@@ -150,7 +150,7 @@ public sealed class ActivityViewModel : ViewModelBase
             return (selected.Entry.Scheduled ? "scheduled" : "daily", selected.Entry.State);
         if (LastRequest is { } request) return request;
         var latest = Daily.History.FirstOrDefault();
-        return (latest?.Scheduled == true ? "scheduled" : "daily", latest?.State);
+        return latest is null ? ("unknown", null) : (latest.Scheduled ? "scheduled" : "daily", latest.State);
     }
 
     public ActivityLine[] ArchivedLines => Selected?.Entry.LogText.Split('\n', StringSplitOptions.RemoveEmptyEntries)

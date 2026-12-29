@@ -22,11 +22,14 @@ from tracker import DeckTracker
 class PartialHandTests(unittest.TestCase):
     def setUp(self):
         self.catalog = _make_catalog(("alpha", "aaa"), ("beta", "bbb"), ("outside", "xxx"))
+        self.start_session()
+        self.events = patch("runtime.tracker_session.emit_deck_update").start()
+        self.addCleanup(patch.stopall)
+
+    def start_session(self):
         self.deck = DeckTracker({"alpha": 3, "beta": 2})
         self.session = DeckTrackingSession(self.deck, self.catalog, "standalone")
         self.session.can_switch = True
-        self.events = patch("runtime.tracker_session.emit_deck_update").start()
-        self.addCleanup(patch.stopall)
 
     def partial(self, *ids, total=None, repeats=2, count=7):
         sample = replace(observation(*ids), complete=False, hand_count=count, deck_count=total)
@@ -146,6 +149,22 @@ class PartialHandTests(unittest.TestCase):
         self.session.apply_command({"kind": "undo"})
         self.assertEqual(self.deck.hand_snapshot, {"alpha": 1, "beta": 1})
         self.assertEqual((self.draws("alpha"), self.draws("beta")), (1, 1))
+
+    def test_partial_draw_preserves_evidence_for_same_name_redraw(self):
+        for partial in (False, True):
+            self.start_session()
+            self.full("alpha", total=4)
+            self.session.apply_command({"kind": "played", "card_id": "alpha"})
+            if partial:
+                self.partial("beta", total=2, count=2)
+                self.assertEqual(self.draws("beta"), 1)
+            for turn in (1, 2):
+                self.session.set_turn(turn)
+                self.full("alpha", "beta", total=2)
+                self.assertEqual((self.draws("alpha"), self.draws("beta")), (2, 1))
+                self.assertEqual(self.deck.hand_snapshot, {"alpha": 1, "beta": 1})
+                self.assertEqual((self.deck.total_remaining, self.deck.pending_loss), (2, 0))
+                self.assertEqual(self.deck.ranges, {"alpha": [1, 1], "beta": [1, 1]})
 
     def test_manual_play_does_not_mask_new_same_name_draw(self):
         self.full("alpha", total=4)

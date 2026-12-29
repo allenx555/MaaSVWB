@@ -149,9 +149,30 @@ public sealed partial class DailyViewModel
     // Runner exports are written atomically on completion, including scheduled
     // runs that took place while the desktop app was closed. They contain
     // per-item outcomes, but cannot reconstruct the original log stream.
+    private sealed record ExportedPlan(string? Category, string? Id)
+    {
+        public bool IsDaily => Category == "daily" || (Category is null && Id is not ("batch_puzzle" or "batch_tutorial"));
+    }
+
     private sealed record ExportedRun(int SchemaVersion, string RunId, DateTimeOffset Started,
         DateTimeOffset Finished, string State, string? Reason, string? ScheduleId,
-        Dictionary<string, DailyResult> Items, MissionSummary? MissionSummary, DailyMatch[]? Matches);
+        Dictionary<string, DailyResult> Items, MissionSummary? MissionSummary, DailyMatch[]? Matches, ExportedPlan? Plan);
+
+    // Journal writes the plan before the potentially large items and matches.
+    // Skip large batches without deserializing the entire file for each one.
+    private static bool HasDailyHeader(FileStream stream)
+    {
+        Span<byte> header = stackalloc byte[16384];
+        if (stream.Length <= header.Length) return true;
+        stream.ReadExactly(header);
+        stream.Position = 0;
+        var reader = new Utf8JsonReader(header, isFinalBlock: false, state: default);
+        while (reader.Read())
+            if (reader.CurrentDepth == 1 && reader.TokenType == JsonTokenType.PropertyName
+                && reader.ValueTextEquals("plan"u8) && reader.Read())
+                return JsonSerializer.Deserialize<ExportedPlan>(ref reader, DailyEvent.Json)?.IsDaily == true;
+        return false;
+    }
 
     public void RefreshHistory()
     {
@@ -159,19 +180,22 @@ public sealed partial class DailyViewModel
         if (!Idle || !folder.Exists) return;
         try
         {
-            var files = folder.EnumerateFiles("*.json").OrderByDescending(file => file.LastWriteTimeUtc)
-                .Take(HistoryLimit);
+            var files = folder.EnumerateFiles("*.json").OrderByDescending(file => file.LastWriteTimeUtc);
+            int remaining = HistoryLimit;
             foreach (var file in files)
             {
+                if (remaining == 0) break;
                 var id = Path.GetFileNameWithoutExtension(file.Name);
-                if (!Guid.TryParseExact(id, "N", out _) || file.Length > 2_000_000) continue;
+                if (!Guid.TryParseExact(id, "N", out _) || file.Length > 2_000_000
+                    || file.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
                 var previous = History.FirstOrDefault(entry => entry.RunId == id);
-                if (previous is not null && previous.Started != previous.Finished) continue;
+                if (previous is not null && previous.Started != previous.Finished) { remaining--; continue; }
                 try
                 {
                     using var stream = file.OpenRead();
+                    if (!HasDailyHeader(stream)) continue;
                     var run = JsonSerializer.Deserialize<ExportedRun>(stream, DailyEvent.Json);
-                    if (run is not { SchemaVersion: 1, Items.Count: > 0 } || run.RunId != id ||
+                    if (run is not { SchemaVersion: 1, Items.Count: > 0 } || run.Plan?.IsDaily == false || run.RunId != id ||
                         run.Started == default || run.Finished < run.Started || run.Finished <= _clearedAt ||
                         !ValidMatches(run.Matches) || run.MissionSummary?.Goals?.Any(g => g is null) == true ||
                         run.Items.Values.Any(item => item is not { Message: not null, State: not null })) continue;
@@ -179,6 +203,7 @@ public sealed partial class DailyViewModel
                     {
                         // A legacy daily-last entry has only a finish time.
                         History[History.IndexOf(previous)] = previous with { Started = run.Started };
+                        remaining--;
                         continue;
                     }
                     var rows = run.Items.Select(pair => Row(Label(pair.Key), pair.Value.State, pair.Value.Message)).ToArray();
@@ -191,6 +216,7 @@ public sealed partial class DailyViewModel
                     var entry = new DailyHistoryEntry(id, run.Started, run.Finished, run.State, $"{source} · {state}",
                         run.Reason ?? "", "", rows, run.MissionSummary?.Goals ?? [], run.Matches ?? [], run.ScheduleId is not null);
                     if (!ValidEntry(entry)) continue;
+                    remaining--;
                     var index = History.TakeWhile(other => other.Finished >= entry.Finished).Count();
                     if (index >= HistoryLimit) continue;
                     History.Insert(index, entry);
@@ -249,6 +275,10 @@ public sealed partial class DailyViewModel
                 {
                     var entry = element.Deserialize<DailyHistoryEntry>(HistoryJson);
                     if (entry is null || !ValidEntry(entry)) throw new JsonException();
+                    // Old archives could cache imported batch results without a plan.
+                    if (entry.LogText.Length == 0 && entry.Results.Length > 0 && entry.Results.All(row =>
+                        row.Label.StartsWith("puzzle_", StringComparison.Ordinal)
+                        || row.Label.StartsWith("tutorial_", StringComparison.Ordinal))) continue;
                     History.Add(entry);
                     if (History.Count == HistoryLimit) break;
                 }

@@ -30,6 +30,7 @@ from maa.toolkit import Toolkit  # noqa: E402
 
 from daily.observation import Reader  # noqa: E402
 from routine.batch import batch_plan  # noqa: E402
+from routine import Platform, digest  # noqa: E402
 from routine.schedule import Schedule  # noqa: E402
 from routine.scheduled import execute_slot  # noqa: E402
 from routine.config import (  # noqa: E402
@@ -434,12 +435,14 @@ def wait_task_interruptibly(tasker: Tasker, task, poll_interval: float = 0.1,
         return False
 
 
-def replay_daily(plan: Plan, path: Path) -> int:
+def replay_daily(plan: Plan, path: Path, platform: Platform = Platform.ANDROID) -> int:
     from daily.tasks import execute_daily
 
-    reader = Reader(find_resource_root(PROJECT_ROOT) / "layouts" / "daily.json")
-    io = Replay.load(reader, path)
-    with tempfile.TemporaryDirectory() as directory, closing(Journal(Path(directory), plan, "replay")) as journal:
+    platform = Platform(platform)
+    reader = Reader(find_resource_root(PROJECT_ROOT) / "layouts" / "daily.json", windows_hd=platform.pc, steam=platform == Platform.STEAM)
+    io = Replay.load(reader, path, steam_account=digest("replay/steam") if reader.steam else "")
+    with tempfile.TemporaryDirectory() as directory, closing(
+            Journal(platform.folder(Path(directory)), plan, "replay", platform=platform)) as journal:
         run = RoutineRunner(plan, journal, lambda: False, replay=True)
         nav = Navigator(io, reader, journal, plan, run.stopped)
         ok = execute_daily(run, nav)
@@ -550,7 +553,7 @@ def _run(args: argparse.Namespace) -> int:
             options["close_game"] = args.close_game or args.windows_close
             plan = catalog.queue({"tasks": tasks, **options}, platform=args.platform)
         if args.plan_only:
-            return replay_daily(plan, args.plan_only)
+            return replay_daily(plan, args.plan_only, args.platform)
 
     windows = args.platform in ("windows", "steam")
     if windows and args.execute and args.task != "tracker":

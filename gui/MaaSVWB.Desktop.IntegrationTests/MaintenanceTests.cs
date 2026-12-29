@@ -147,6 +147,11 @@ internal static partial class Program
             OldFile($"vision/{timestamp}_示例.jpg", jpeg);
             OldFile($"windows/debug/on_error/{timestamp}_执行计划.png", png);
             OldFile("windows/startup-20261227-234418199-36868.log");
+            OldFile("windows/debug/maafw.bak.log");
+            OldFile("steam/debug/maafw.bak.log");
+            OldFile("other/debug/maafw.bak.log");
+            OldFile("steam/debug/manual.log");
+            File.SetLastWriteTimeUtc(OldFile($"steam/debug/maafw.bak.{timestamp}.log"), DateTime.UtcNow);
             OldFile("maafw.log");
             OldFile("manual-test.log");
             OldFile("on_error/用户截图.jpg");
@@ -156,9 +161,9 @@ internal static partial class Program
             OldFile($"other/{timestamp}_截图.png", png);
             File.SetLastWriteTimeUtc(OldFile($"on_error/{timestamp}_new.png", png), DateTime.UtcNow);
             var report = DiagnosticRetention.Inspect(root, 7, false, default);
-            Check(report is { Count: 4, Bytes: 20 } && File.Exists(backup), $"Unsafe cleanup preview: {report}");
+            Check(report is { Count: 6, Bytes: 28 } && File.Exists(backup), $"Unsafe cleanup preview: {report}");
             using var held = File.Open(backup, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-            Check(DiagnosticRetention.Inspect(root, 7, false, default) is { Count: 3, Skipped: 1 },
+            Check(DiagnosticRetention.Inspect(root, 7, false, default) is { Count: 5, Skipped: 1 },
                 "An in-use file was included in cleanup");
         }
     }

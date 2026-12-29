@@ -42,6 +42,7 @@ class MatchHistory:
         self._inputs: list[_Observation | _Move] = []
         self._manual_indices: list[int] = []
         self.has_partial_draws = False
+        self._remaining_after_partial: int | None = None
         # A manually played/returned copy can remain visible during animation.
         self._departures: Counter[str] = Counter()
 
@@ -85,6 +86,7 @@ class MatchHistory:
         before = Counter(self.tracker.hand_snapshot)
         seen = Counter(sample.counts)
         new = seen - before
+        reference = self.tracker.observed_total if not self.has_partial_draws else self._remaining_after_partial
         if sample.partial:
             new -= self._departures
             new &= Counter(self.tracker.deck_counts)
@@ -97,11 +99,14 @@ class MatchHistory:
             # A complete hand can show the animation ended, or the deck
             # can corroborate a fresh draw of the same name in this turn.
             self._departures &= new
-            if (self._departures and sample.total is not None and self.tracker.observed_total is not None
-                    and self.tracker.observed_total - sample.total >= new.total()):
+            if (self._departures and sample.total is not None and reference is not None
+                    and reference - sample.total >= new.total()):
                 self._departures.clear()
             after = seen - self._departures
         debited = self.tracker.update_counts(after)
+        # Partial draws invalidate the displayed total. Carry forward only the
+        # unexplained balance from the last complete read, never the partial OCR.
+        self._remaining_after_partial = reference - debited.total() if sample.partial and reference is not None else None
         self.has_partial_draws = sample.partial
         for cid, count in debited.items():
             self._append("draw", cid, "estimated", count)
@@ -182,6 +187,7 @@ class MatchHistory:
             self._append(kind, "", step.source, name=f"第 {self.turn} 回合")
             return
         loss, gain = self.tracker.pending_loss, self.tracker.pending_gain
+        before_total = self.tracker.total_remaining
         held = self.tracker.hand_snapshot.get(cid, 0)
         if kind == "overdraw" and not loss and self._claim("", ("uncertain",), name=_LOSS):
             # A sole remaining name (including the last card in the deck)
@@ -208,6 +214,8 @@ class MatchHistory:
                 self.tracker.correct(cid, 1)
             elif not seen:
                 hand[cid] = hand.get(cid, 0) + 1
+        if self.tracker.total_remaining != before_total:
+            self._remaining_after_partial = None
         if manual and self.tracker.hand_snapshot.get(cid, 0) < held:
             self._departures[cid] += 1
         if manual and self.tracker.pending_loss < loss:
@@ -239,3 +247,4 @@ class MatchHistory:
         self._manual_indices = rebuilt._manual_indices
         self._departures = rebuilt._departures
         self.has_partial_draws = rebuilt.has_partial_draws
+        self._remaining_after_partial = rebuilt._remaining_after_partial

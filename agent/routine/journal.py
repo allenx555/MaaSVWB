@@ -8,7 +8,7 @@ from pathlib import Path
 import sqlite3
 from uuid import uuid4
 
-from routine import digest, game_day
+from routine import Platform, digest, game_day
 from routine.accounts import open_accounts
 from routine.config import Plan, data_directory
 from routine.device import Blocked, device_key
@@ -37,7 +37,8 @@ def interrupt_scheduled_retry(device: str) -> None:
 
 
 class Journal:
-    def __init__(self, folder: Path, plan: Plan, device: str, trigger: Trigger | None = None) -> None:
+    def __init__(self, folder: Path, plan: Plan, device: str, trigger: Trigger | None = None, *,
+                 platform: Platform | None = None) -> None:
         folder.mkdir(parents=True, exist_ok=True)
         # Host prepares the run, the synchronous Maa callback takes over, then
         # the host finalises after wait(). There is only one writer at a time.
@@ -64,8 +65,11 @@ class Journal:
                 device TEXT PRIMARY KEY, run_id TEXT NOT NULL, original TEXT NOT NULL);
         """)
         # Only the two NetEase clients share account identities and legacy imports.
-        self.region = "global" if folder.name.lower() == "steam" else "cn"
-        self._account_root = folder.parent if folder.name.lower() == "windows" else folder
+        # Older direct callers only supplied the storage directory.
+        self.platform = platform or {"windows": Platform.WINDOWS, "steam": Platform.STEAM}.get(
+            folder.name.lower(), Platform.ANDROID)
+        self.region = self.platform.region
+        self._account_root = folder.parent if self.platform == Platform.WINDOWS else folder
         self._accounts: sqlite3.Connection | None = None
         self._account_lock: sqlite3.Connection | None = None
         self._retry_account = ""

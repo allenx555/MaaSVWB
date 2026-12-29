@@ -5,7 +5,8 @@ import json
 import sys
 from unittest.mock import Mock, patch
 
-from test_daily import DailyReplayCase, card, dungeon_route, step, word
+from test_daily import DailyReplayCase, SAMPLE, card, dungeon_route, step, word
+from test_steam import LINK_WORDS
 from daily.tasks import execute_daily
 from routine.journal import Journal
 from routine.runner import RoutineRunner
@@ -15,6 +16,26 @@ import run_android
 
 
 class ReplayTests(DailyReplayCase):
+    def test_cli_replay_uses_hd_badge_or_steam_session_without_device_access(self):
+        args = ["runner", "--task", "daily", "--daily-tasks", "scan_missions", "--plan-only"]
+        for platform in ("windows", "steam"):
+            sample = json.loads(SAMPLE.read_text(encoding="utf-8"))
+            for scene in sample["steps"]:
+                scene["ocr"].pop(0)  # No Android account badge on either PC.
+                if platform == "windows":
+                    scene["ocr"].append(word(1236, 4, "ID 000000000001"))
+            if platform == "steam":
+                sample["steps"].insert(0, dict(nav_lit=False, expect="defer_account_link", point=[509, 556],
+                                               ocr=[word(*w.center, w.text, w.score) for w in LINK_WORDS]))
+            path = self.folder / f"{platform}.json"
+            path.write_text(json.dumps(sample), encoding="utf-8")
+            with (self.subTest(platform=platform), patch("run_android.configure_utf8_stdio"),
+                  patch("run_android.SteamSession", side_effect=AssertionError("live login")),
+                  patch("run_android.data_directory", side_effect=AssertionError("production data")),
+                  patch.object(sys, "argv", [*args, str(path), "--platform", platform])):
+                self.assertEqual(run_android.main(), 0)
+                self.assertEqual(self.events[-1]["state"], "succeeded")
+
     def test_legacy_modes_are_readable_but_never_started(self):
         for mode, label in (("practice", "练习"), ("quest", "单人任务")):
             plan = self.catalog.parse({"id": "old", "tasks": ["advance_solo_missions"], "allowed_modes": [mode]})
