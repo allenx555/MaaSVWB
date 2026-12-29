@@ -282,6 +282,12 @@ internal static partial class Program
         view.End(0, false);
         Check(view.CanExitAfterRun(0, false) && !view.CanExitAfterRun(0, true) && !view.CanExitAfterRun(1, false),
             "Assistant exit did not require a matching successful finish and confirmed game closure");
+        view.Start.Execute(null);
+        view.Apply(start with { RunId = "resize" });
+        view.Apply(start with { RunId = "resize", Seq = 2, Event = "run_finished", State = "blocked",
+            Message = "需要人工检查 · 游戏客户区尺寸已变化", Items = [] });
+        Check(view.End(3, true).Contains("尺寸已变化") && view.History.First().State == "blocked",
+            "A late stop hid the confirmed protection reason");
         view.ClearHistory();
         Check(Open().History.Count == 0, "Cleared history returned after restart");
     }

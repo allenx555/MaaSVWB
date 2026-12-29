@@ -97,6 +97,21 @@ def main() -> int:
                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                  stderr=subprocess.DEVNULL)
         (root / "descendant.pid").write_text(str(child.pid), encoding="utf-8")
+    if mode == "slow-cleanup":
+        from runtime.stop import stop_requested
+        # A directory at the unique marker path forces the GUI's fallback signal.
+        args.stop_file.mkdir()
+        try:
+            emit_event("fixture", "子进程就绪", state="ready")
+            while not stop_requested(args.stop_file):
+                time.sleep(0.02)
+            emit_event("control", "收到停止请求", state="stopping")
+            emit_event("control", "等待回调退出", state="cleaning")
+            time.sleep(8.3)
+            emit_event("control", "清理已结束", state="cleaned")
+            return 130
+        finally:
+            args.stop_file.rmdir()
     emit_event("fixture", "子进程就绪", state="ready")
     if mode == "tracker":
         if args.task != "tracker" or not args.execute or not args.stop_file:

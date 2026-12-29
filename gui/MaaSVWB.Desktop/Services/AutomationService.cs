@@ -48,6 +48,8 @@ public sealed class AutomationService : IDisposable
     private readonly object _gate = new();
     private Process? _process;
     private string? _stopFile;
+    private EventWaitHandle? _stopFallback;
+    private volatile string? _stopPhase;
     private bool _stopRequested;
     private bool _disposed;
     private Task? _stopTask;
@@ -132,6 +134,10 @@ public sealed class AutomationService : IDisposable
         startInfo.Environment["PYTHONUTF8"] = "1";
         startInfo.Environment["PYTHONIOENCODING"] = "utf-8";
         startInfo.Environment["MAASVWB_ROOT"] = Path.GetFullPath(projectRoot);
+        var stopName = $@"Local\MaaSVWB.Stop.{Guid.NewGuid():N}";
+        using var fallback = request.IsExecution ? new EventWaitHandle(false, EventResetMode.ManualReset, stopName) : null;
+        startInfo.Environment.Remove("MAASVWB_STOP_EVENT");
+        if (fallback != null) startInfo.Environment["MAASVWB_STOP_EVENT"] = stopName;
         if (tracking) startInfo.Environment["MAASVWB_TRACKER_INPUT"] = "1";
         startInfo.Environment.Remove("MAASVWB_TRACKER_PACK");
         startInfo.Environment.Remove("MAASVWB_TRACKER_PACK_SHA256");
@@ -198,6 +204,8 @@ public sealed class AutomationService : IDisposable
                     || request is AutomationRequest.Execute { Category: not "tracker" }))
                     AllowSetForegroundWindow(process.Id);
                 _stopFile = request.IsExecution ? stopFile : null;
+                _stopFallback = fallback;
+                _stopPhase = null;
                 _stopRequested = false;
                 _stopTask = null;
             }
@@ -228,6 +236,7 @@ public sealed class AutomationService : IDisposable
                 {
                     _process = null;
                     _stopFile = null;
+                    _stopFallback = null;
                 }
             }
             process.Dispose();
@@ -266,28 +275,29 @@ public sealed class AutomationService : IDisposable
 
     private async Task StopProcessAsync(Process process, string? stopFile)
     {
-        var stopSignalWritten = false;
         if (!string.IsNullOrWhiteSpace(stopFile))
         {
             try
             {
                 File.WriteAllText(stopFile, "stop", Encoding.UTF8);
-                stopSignalWritten = true;
             }
-            catch (IOException)
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                // The fallback below terminates the process immediately.
-            }
-            catch (UnauthorizedAccessException)
-            {
-                // The fallback below terminates the process immediately.
+                _stopFallback?.Set();
             }
         }
 
         var exited = process.WaitForExitAsync();
-        if (stopSignalWritten)
+        // A hung Runner cannot extend its budget by repeating a progress event.
+        var elapsed = Stopwatch.StartNew();
+        var deadline = TimeSpan.FromSeconds(8);
+        while (stopFile != null && !process.HasExited)
         {
-            await Task.WhenAny(exited, Task.Delay(TimeSpan.FromSeconds(8)));
+            if (_stopPhase == "cleaned") deadline = TimeSpan.FromSeconds(Math.Min(deadline.TotalSeconds, elapsed.Elapsed.TotalSeconds + 2));
+            else if (_stopPhase == "cleaning") deadline = TimeSpan.FromSeconds(60);
+            else if (_stopPhase == "stopping") deadline = TimeSpan.FromSeconds(15);
+            if (elapsed.Elapsed >= deadline) break;
+            await Task.WhenAny(exited, Task.Delay(100)).ConfigureAwait(false);
         }
         lock (_gate)
         {
@@ -296,10 +306,10 @@ public sealed class AutomationService : IDisposable
                 KillProcess(process);
             }
         }
-        await exited;
+        await Task.WhenAny(exited, Task.Delay(TimeSpan.FromSeconds(3))).ConfigureAwait(false);
     }
 
-    private static string? FormatOutputLine(string line, out TrackerSnapshot? snapshot,
+    private string? FormatOutputLine(string line, out TrackerSnapshot? snapshot,
         Action<DailyEvent>? onDaily, Action<GameWindow>? onWindow, Action<string>? onProbe, Action<string>? onChecked,
         Action<HdrCheck>? onHdr)
     {
@@ -316,6 +326,17 @@ public sealed class AutomationService : IDisposable
             if (root.TryGetProperty("event", out var eventProp))
             {
                 var eventType = eventProp.GetString();
+                if (eventType == "control" && root.TryGetProperty("state", out var phase))
+                {
+                    // The stop monitor can report after the main thread began cleanup.
+                    _stopPhase = phase.GetString() switch
+                    {
+                        "stopping" => _stopPhase ?? "stopping",
+                        "cleaning" when _stopPhase != "cleaned" => "cleaning",
+                        "cleaned" => "cleaned",
+                        _ => _stopPhase
+                    };
+                }
                 if (eventType == "windows_hdr" && root.TryGetProperty("state", out var hdr))
                     onHdr?.Invoke(hdr.GetString() switch
                     {
@@ -409,8 +430,7 @@ public sealed class AutomationService : IDisposable
                 using var killer = Process.Start(startInfo)!;
                 var output = killer.StandardOutput.ReadToEndAsync();
                 var errors = killer.StandardError.ReadToEndAsync();
-                killer.WaitForExit();
-                Task.WhenAll(output, errors).GetAwaiter().GetResult();
+                if (killer.WaitForExit(3000)) Task.WhenAll(output, errors).Wait(1000);
                 if (process.HasExited) return;
                 process.Kill(entireProcessTree: true);
             }
@@ -423,16 +443,14 @@ public sealed class AutomationService : IDisposable
 
     public void Dispose()
     {
+        Task stop;
         lock (_gate)
         {
             if (_disposed) return;
             _disposed = true;
-            if (_process is not null)
-            {
-                // Desktop Exit cannot await a thread-pool stop timer.
-                _stopRequested = true;
-                KillProcess(_process);
-            }
+            stop = StopAsync();
         }
+        // The desktop exit callback is synchronous. Keep the same bounded stop protocol.
+        stop.GetAwaiter().GetResult();
     }
 }

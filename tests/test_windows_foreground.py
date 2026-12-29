@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+import multiprocessing
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import sys
@@ -18,6 +19,59 @@ from routine.device import Blocked, DeviceLease, InputBlocked, NotSubmitted  # n
 from runtime import windows_foreground as fg, windows_hd as hd, windows_ready as ready  # noqa: E402
 from runtime.backend import MaaBackend  # noqa: E402
 from runtime.paths import load_layout  # noqa: E402
+
+
+def _mock_pc_run(platform, root, execute, *, probe=False):
+    window = hd.GameWindow(21, 22) if platform == "windows" else hd.GameWindow(11, 12, True)
+    argv = ["runner", "--platform", platform] + ([] if probe else ["--execute"])
+    with (patch.object(sys, "argv", argv), patch.object(runner, "configure_utf8_stdio"),
+          patch.object(runner.Toolkit, "init_option"), patch.object(runner.windows_launcher, "prepare_dpi"),
+          patch.object(runner, "data_directory", return_value=root),
+          patch.object(runner, "choose_window", return_value=window),
+          patch.object(runner, "run_device", side_effect=execute)):
+        return runner.main()
+
+
+def _hold_callback(platform, root, entered, release):
+    def admit(*args, lease):
+        def callback():
+            with lease.borrow():
+                entered.set()
+                release.wait(20)
+        threading.Thread(target=callback).start()
+        assert entered.wait(5)
+        return 0  # device_lock must drain the callback before releasing the mouse.
+    _mock_pc_run(platform, root, admit)
+
+
+@unittest.skipUnless(sys.platform == "win32", "Windows session mutex")
+class ForegroundProcessTests(unittest.TestCase):
+    def test_other_client_is_blocked_until_callback_exit_or_process_death(self):
+        for owner, other in (("windows", "steam"), ("steam", "windows")):
+            with self.subTest(owner=owner), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                entered, release = multiprocessing.Event(), multiprocessing.Event()
+                child = multiprocessing.Process(target=_hold_callback, args=(owner, root / "a", entered, release))
+                child.start()
+                execute = Mock(return_value=0)
+                try:
+                    self.assertTrue(entered.wait(10))
+                    with self.assertRaisesRegex(Blocked, "前台鼠标"):
+                        _mock_pc_run(other, root / "b", execute)
+                    execute.assert_not_called()
+                    self.assertEqual(_mock_pc_run(other, root / "b", execute, probe=True), 0)
+                    if owner == "steam":
+                        child.terminate()
+                    else:
+                        release.set()
+                    child.join(5)
+                    self.assertFalse(child.is_alive())
+                    self.assertEqual(child.exitcode == 0, owner == "windows")
+                    self.assertEqual(_mock_pc_run(other, root / "b", execute), 0)
+                finally:
+                    if child.is_alive():
+                        child.terminate()
+                        child.join(5)
 
 
 class WindowsForegroundTests(unittest.TestCase):

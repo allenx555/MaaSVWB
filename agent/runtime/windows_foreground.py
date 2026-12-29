@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import contextmanager
 import ctypes
 from ctypes import wintypes
 from math import ceil, dist
@@ -19,6 +20,31 @@ from runtime.windows_resolution import check_client_size
 
 # SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
 _Z_ORDER_ONLY = 0x0001 | 0x0002 | 0x0010 | 0x0200
+
+
+@contextmanager
+def foreground_lock():
+    """One mouse per Windows session. Take before startup/device/account locks."""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateMutexW.argtypes = (ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR)
+    kernel.CreateMutexW.restype = wintypes.HANDLE
+    kernel.ReleaseMutex.argtypes = kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    # Initial ownership is atomic only for a newly created mutex. An elevated
+    # owner's ACL can also deny opening the object. Never fall back to a local lock.
+    ctypes.set_last_error(0)
+    handle = kernel.CreateMutexW(None, True, r"Local\MaaSVWB.ForegroundInput")
+    error = ctypes.get_last_error()
+    if not handle:
+        raise Blocked(f"无法独占前台鼠标，其他权限级别的助手可能正在运行（Windows {error}）。")
+    try:
+        if error:
+            raise Blocked("前台鼠标已由其他高清版或 Steam 任务占用，请等待该任务结束。")
+        try:
+            yield
+        finally:
+            kernel.ReleaseMutex(handle)
+    finally:
+        kernel.CloseHandle(handle)
 
 
 def restore_game(window: hd.GameWindow, stopped: Callable[[], bool]) -> None:

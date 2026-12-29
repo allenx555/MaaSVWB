@@ -73,6 +73,7 @@ class DeviceLease:
         self.pointer_guard: PointerGuard | None = None
         self.steam_account: Callable[[], str] | None = None
         self._active = True
+        self._revocation = Lock()
         self._using = Lock()
 
     def matches(self, device: str) -> bool:
@@ -94,9 +95,13 @@ class DeviceLease:
         finally:
             self._using.release()
 
-    def revoke(self) -> None:
-        """Close admission before asking Maa to stop. Never wait here."""
-        self._active = False
+    def revoke(self) -> bool:
+        """Only the first stop source owns the stop request. Never wait for a callback here."""
+        with self._revocation:
+            if not self._active:
+                return False
+            self._active = False
+            return True
 
     @property
     def revoked(self) -> bool:

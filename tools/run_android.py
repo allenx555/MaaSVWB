@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import argparse
 from _thread import LockType
-from contextlib import closing
+from contextlib import closing, nullcontext
 import os
 import subprocess
 import sys
@@ -44,13 +44,14 @@ from runtime.mumu import AndroidEmulator, MuMuSession  # noqa: E402
 from runtime.mumu_discovery import detect_mumu  # noqa: E402
 from runtime.navigation import Navigator, Replay  # noqa: E402
 from runtime.paths import find_resource_root  # noqa: E402
+from runtime.stop import stop_requested  # noqa: E402
 from battle_engine.deck_tracker import DeckTracker  # noqa: E402
 from card_data import load_tracker_catalog  # noqa: E402
 from battle_engine.repository import BattleProfileRepository, CardCatalogRepository  # noqa: E402
 from runtime.events import JsonContextEventSink, JsonTaskEventSink, emit_event  # noqa: E402
 from runtime.session import choose_device, connect_controller, create_tasker, matches_input_area  # noqa: E402
 from runtime.windows_resolution import check_client_size, verify_input_area  # noqa: E402
-from runtime.windows_foreground import GameMouse, restore_game  # noqa: E402
+from runtime.windows_foreground import GameMouse, foreground_lock, restore_game  # noqa: E402
 from runtime.windows_steam import SteamSession  # noqa: E402
 from runtime import windows_hdr, windows_launcher, windows_login, windows_ready  # noqa: E402
 from runtime.windows_hd import (  # noqa: E402
@@ -337,10 +338,10 @@ def start_stop_monitor(
             with gate:
                 if done_event.is_set():
                     return
-                requested = stop_file.is_file()
+                requested = stop_requested(stop_file)
                 if requested:
-                    if lease:
-                        lease.revoke()
+                    if lease and not lease.revoke():
+                        return
                     stop_event.set()
             if requested:
                 request_task_stop(tasker, "收到停止请求，正在停止 Maa 任务", STOP_WAIT_TIMEOUT_SECONDS)
@@ -398,11 +399,11 @@ def wait_task_interruptibly(tasker: Tasker, task, poll_interval: float = 0.1,
                 # The input guard can restore the game before the read-only
                 # checks below reject a minimized client. Keep focus failures
                 # distinct from user cancellation when run_device stops Maa.
-                if input_size is not None:
-                    windows_ready.check_no_login(window)
-                    if lease and lease.pointer_guard:
-                        lease.pointer_guard()
                 try:
+                    if input_size is not None:
+                        windows_ready.check_no_login(window)
+                        if lease and lease.pointer_guard:
+                            lease.pointer_guard()
                     check_window(window)
                     if time.monotonic() >= next_hdr_check:
                         windows_hdr.require_sdr(window)
@@ -410,15 +411,13 @@ def wait_task_interruptibly(tasker: Tasker, task, poll_interval: float = 0.1,
                     if input_size is not None:
                         check_client_size(window, input_size)
                 except (RuntimeError, Blocked) as error:
-                    if lease:
-                        lease.revoke()
-                    # The lease already prevents input. Do not overwrite the
-                    # HDR warning in the journal with a user cancellation.
-                    if stop_event and (lease is None or not isinstance(error, windows_hdr.HdrBlocked)):
-                        stop_event.set()
-                    if not request_task_stop(tasker, str(error), STOP_WAIT_TIMEOUT_SECONDS):
-                        raise RuntimeError(f"{error}，未确认 Maa 停止") from error
-                    raise
+                    if lease and not lease.revoke():
+                        return False  # The user's stop monitor won the race.
+                    confirmed = request_task_stop(tasker, str(error), STOP_WAIT_TIMEOUT_SECONDS)
+                    if isinstance(error, Blocked) and confirmed:
+                        raise
+                    reason = str(error) if confirmed else f"{error}，未确认 Maa 停止"
+                    raise Blocked(reason) from error
             time.sleep(poll_interval)
         return True
     except KeyboardInterrupt:
@@ -455,14 +454,14 @@ def launch_windows_game(config: windows_launcher.Startup, stop_file: Path | None
         raise ValueError("只启动到标题页仅支持国服官方启动器或 Steam。")
 
     def stopped() -> bool:
-        return stop_file is not None and stop_file.is_file()
+        return stop_requested(stop_file)
 
     windows_launcher.prepare_dpi()
     platform = "steam" if config.route == "steam" else "windows"
     Toolkit.init_option(str(PROJECT_ROOT / "debug" / platform))
     folder = data_directory() / platform
     try:
-        with device_lock(folder, "win32:startup"):
+        with foreground_lock(), device_lock(folder, "win32:startup"):
             window, started = windows_launcher.acquire(PROJECT_ROOT, config, None, None, stopped)
             if config.invoke_only and not started:
                 raise Blocked("游戏已运行，未调用 Invoke，无法验证本次启动。")
@@ -485,7 +484,14 @@ def launch_windows_game(config: windows_launcher.Startup, stop_file: Path | None
 def main() -> int:
     configure_utf8_stdio()
     args = parse_args()
-    if args.stop_file is not None and args.stop_file.is_file():
+    code = _run(args)
+    if args.execute and args.stop_file is not None:
+        emit_event("control", "运行清理已结束", state="cleaned")
+    return code
+
+
+def _run(args: argparse.Namespace) -> int:
+    if stop_requested(args.stop_file):
         emit_event("run", "启动前已收到停止请求", state="stopped")
         return 130
     if args.task == "launch":
@@ -570,7 +576,7 @@ def main() -> int:
         Tasker.set_debug_mode(True)
     stop_event = threading.Event()
     def stopped() -> bool:
-        return stop_event.is_set() or (args.stop_file is not None and args.stop_file.is_file())
+        return stop_event.is_set() or stop_requested(args.stop_file)
 
     folder = data_directory() / args.platform if windows else data_directory()
     if args.windows_start and plan:
@@ -595,7 +601,8 @@ def main() -> int:
     if not args.execute:
         return run_device(args, device, solution_id, stop_event, None)
     try:
-        with device_lock(folder, address) as lease:
+        mouse = foreground_lock() if windows and args.task != "tracker" else nullcontext()
+        with mouse, device_lock(folder, address) as lease:
             if plan is None:
                 try:
                     return run_device(args, device, solution_id, stop_event, None, lease=lease)
@@ -640,7 +647,7 @@ def run_windows_daily(args: argparse.Namespace, plan: Plan, folder: Path, stop_e
             run.event("window_state", message)
 
         try:
-            with device_lock(folder, "win32:startup"):
+            with foreground_lock(), device_lock(folder, "win32:startup"):
                 journal.recover_interrupted()
                 status("正在查找国际服-Steam 游戏窗口" if config.route == "steam" else "正在查找高清版游戏窗口")
                 window, started = windows_launcher.acquire(PROJECT_ROOT, config, args.hwnd, args.window_pid, stopped)
@@ -700,7 +707,7 @@ def run_scheduled(args: argparse.Namespace, schedule: Schedule, plan: Plan) -> i
     stop_event = threading.Event()
 
     def stopped() -> bool:
-        return stop_event.is_set() or (args.stop_file is not None and args.stop_file.is_file())
+        return stop_event.is_set() or stop_requested(args.stop_file)
 
     with closing(Journal(folder, plan, schedule.serial, schedule.trigger())) as journal:
         run = RoutineRunner(plan, journal, stopped)
@@ -768,7 +775,8 @@ def run_mumu_daily(args: argparse.Namespace, config: AndroidEmulator, adb: Path 
 def run_daily_device(args: argparse.Namespace, device, solution_id: str | None, stop_event: threading.Event,
                      run: RoutineRunner, lease: DeviceLease, emulator: MuMuSession | None = None) -> int:
     # A batch of puzzles or tutorials can also have a RoutineRunner.
-    if args.task != "daily" or not (run.plan.auto_start or run.plan.resolution or run.plan.close_game):
+    if args.task != "daily" or not (run.plan.auto_start or run.plan.resolution or run.plan.close_game
+                                    or run.journal.pending_display(lease.device)):
         return run_device(args, device, solution_id, stop_event, run, lease=lease)
     if not lease.matches(str(device.address)):
         raise Blocked("当前任务未持有目标设备锁")
@@ -810,7 +818,7 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
 
         def stopped() -> bool:
             return ((lease is not None and lease.revoked) or stop_event.is_set()
-                    or (args.stop_file is not None and args.stop_file.is_file()))
+                    or stop_requested(args.stop_file))
 
         if args.execute and args.task == "daily":
             windows_ready.check_no_login(window)
@@ -929,7 +937,7 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
         # Do not let a stop be consumed before submission and then start a new
         # task behind it. Requests arriving during post_task are handled next.
         with submission_lock:
-            if stop_event.is_set() or (args.stop_file is not None and args.stop_file.is_file()):
+            if stop_event.is_set() or stop_requested(args.stop_file):
                 stop_event.set()
                 emit_event("run", "任务已由用户停止", state="stopped")
                 return 130
@@ -940,7 +948,7 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
                     lease.pointer_guard()
                 check_window(window)
                 windows_hdr.require_sdr(window)
-                if stop_event.is_set() or (args.stop_file is not None and args.stop_file.is_file()):
+                if stop_event.is_set() or stop_requested(args.stop_file):
                     raise Cancelled()
             task = tasker.post_task(entry, override)
             if task.job_id == MaaInvalidId.value:
@@ -975,13 +983,19 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
         done_event.set()
         # Even when the native stop timed out, no host may finish or close
         # its journal until the last admitted action has returned.
+        if lease.revoked or stop_event.is_set():
+            emit_event("control", "正在等待已进入的任务回调退出", state="cleaning")
         lease.close()
         if monitor is not None:
             monitor.join(timeout=STOP_WAIT_TIMEOUT_SECONDS + 1)
-        if args.stop_file is not None and args.stop_file.is_file():
+        if stop_requested(args.stop_file):
             stop_event.set()
-        if args.stop_file is not None:
-            args.stop_file.unlink(missing_ok=True)
+        if args.stop_file is not None and args.stop_file.is_file():
+            try:
+                args.stop_file.unlink(missing_ok=True)
+            except OSError:
+                # The GUI also removes its unique marker. Preserve the task outcome.
+                emit_event("control", "未能移除停止标记，请检查文件权限", state="failed")
     if not completed or stop_event.is_set():
         emit_event("run", "任务已取消", state="stopped")
         return 130

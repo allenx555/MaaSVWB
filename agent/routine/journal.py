@@ -60,6 +60,8 @@ class Journal:
             CREATE TABLE IF NOT EXISTS triggers(
                 schedule_id TEXT, scheduled_for TEXT, run_id TEXT,
                 PRIMARY KEY(schedule_id, scheduled_for));
+            CREATE TABLE IF NOT EXISTS display_changes(
+                device TEXT PRIMARY KEY, run_id TEXT NOT NULL, original TEXT NOT NULL);
         """)
         # Only the two NetEase clients share account identities and legacy imports.
         self.region = "global" if folder.name.lower() == "steam" else "cn"
@@ -103,6 +105,28 @@ class Journal:
                             (self.device, self.run_id))
             self.db.execute("""UPDATE runs SET state='interrupted'
                 WHERE device=? AND id<>? AND state='running'""", (self.device, self.run_id))
+
+    # The startup journal may cover more than one window. Key the change by
+    # the actual leased device, and keep the requested size in its original plan.
+    def remember_display(self, device: str, original: dict) -> None:
+        with self.db:
+            self.db.execute("INSERT INTO display_changes VALUES (?,?,?)",
+                            (digest(device_key(device)), self.run_id, json.dumps(original)))
+
+    def pending_display(self, device: str) -> tuple[str, dict] | None:
+        row = self.db.execute("""SELECT plan, original FROM display_changes d
+                                 JOIN runs r ON r.id=d.run_id WHERE d.device=?""",
+                              (digest(device_key(device)),)).fetchone()
+        if not row:
+            return None
+        plan, original = map(json.loads, row)
+        if not isinstance(plan, dict) or plan.get("restore_resolution") is not True or not isinstance(original, dict):
+            raise Blocked("上次分辨率恢复记录无效，请手动核对")
+        return plan["resolution"], original
+
+    def forget_display(self, device: str) -> None:
+        with self.db:
+            self.db.execute("DELETE FROM display_changes WHERE device=?", (digest(device_key(device)),))
 
     def check_retry(self) -> None:
         self.check_day()

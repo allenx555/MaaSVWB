@@ -154,12 +154,18 @@ class Reader:
                 and not danger):
             button = unique_button(overlay_actions, LEGACY_DEFER_LABELS)
             return screen("legacy_progress", "defer", button) if button else screen("blocked")
-        page_text = "".join(w.text for w in all_words if w.score >= 0.75)
-        if (any(phrase in page_text for phrase in ("完成这些新手任务", "完成這些新手任務"))
-                and any(word in page_text for word in ("奖励", "獎勵"))
-                and any(phrase in page_text for phrase in ("卡牌预组", "卡牌預組", "不要忘了"))
-                and not danger):
-            button = unique_button(overlay_actions, BEGINNER_DISMISS_LABELS)
+        # The onboarding panel has centered instructions and one centered control.
+        # Never pair background mission text with a different dialog's action.
+        instructions = "".join(w.text for w in region("dialog_text", 0.75)
+                               if 400 <= w.center[0] <= 880 and 225 <= w.center[1] < 420)
+        if re.search("完成这些新手任务|完成這些新手任務", instructions):
+            if (danger or re.search("退出|取消|是否|确认|確認|确定要|確定要|購買|消費|付費|鑽石|金幣|兌換|花费|花費",
+                                    heading + middle)
+                    or len(overlay_actions) != 1 or abs(overlay_actions[0].center[0] - 640) > 90
+                    or not re.search("奖励|獎勵", instructions)
+                    or not re.search("卡牌预组|卡牌預組|不要忘了", instructions)):
+                return screen("blocked")
+            button = unique_button(actions, BEGINNER_DISMISS_LABELS)
             return screen("beginner_mission", "dismiss", button) if button else screen("blocked")
         if re.search("账号验证|安全验证|重新登录|验证码|确认购买|是否|网络异常|连接失败|发生错误", middle):
             return screen("blocked")

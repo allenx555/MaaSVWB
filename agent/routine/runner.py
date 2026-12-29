@@ -117,10 +117,12 @@ class RoutineRunner:
     def finish(self, framework_ok: bool, *, cancelled: bool = False, error: str = "") -> int:
         if self.finished:
             return CODES[self.state or "failed"]
-        if cancelled or self.stopped():
-            self.state, self.reason = "cancelled", LABELS["cancelled"]
-        elif error or self.state is None or (self.state == "succeeded" and not framework_ok):
-            self.state, self.reason = "failed", error or "执行计划缺少业务结果或框架未成功"
+        # A safety guard may revoke the lease before a late stop file arrives.
+        if self.state != "blocked":
+            if cancelled or self.stopped():
+                self.state, self.reason = "cancelled", LABELS["cancelled"]
+            elif error or self.state is None or (self.state == "succeeded" and not framework_ok):
+                self.state, self.reason = "failed", error or "执行计划缺少业务结果或框架未成功"
         state = self.state
         for name in self.plan.tasks:
             if name not in self.results:

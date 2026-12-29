@@ -78,7 +78,7 @@ class RunAndroidTests(unittest.TestCase):
         tasker = MagicMock()
         tasker.post_stop.return_value.succeeded = False
         lease = DeviceLease("test")
-        with lease.borrow(), self.assertRaisesRegex(RuntimeError, "未确认"):
+        with lease.borrow(), self.assertRaisesRegex(Blocked, "窗口失效.*未确认"):
             wait_task_interruptibly(tasker, _PollingJob(2), window=MagicMock(), lease=lease)
         with self.assertRaises(Cancelled):
             lease.checkpoint()

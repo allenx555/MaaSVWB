@@ -361,6 +361,7 @@ public sealed partial class DailyViewModel : ViewModelBase
 
     public string End(int code, bool stopped, string? startError = null)
     {
+        if (code == 3 && _progress.MatchesExit(code)) stopped = false;
         var status = startError ?? _progress.Status(code, stopped);
         if (_progress.Final is not { } final || stopped || !_progress.MatchesExit(code))
         {

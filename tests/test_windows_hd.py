@@ -147,9 +147,9 @@ class WindowsHdTests(unittest.TestCase):
     def test_closed_window_stops_task(self):
         stopped = threading.Event()
         with patch.object(hd, "_owner", return_value=777), patch.object(runner, "request_task_stop") as stop:
-            self.assertRaises(RuntimeError, runner.wait_task_interruptibly,
+            self.assertRaises(Blocked, runner.wait_task_interruptibly,
                               Mock(), SimpleNamespace(done=False), 0.01, stopped, WINDOW)
-            self.assertTrue(stopped.is_set())
+            self.assertFalse(stopped.is_set())
             stop.assert_called_once()
 
     def test_launcher_requires_unique_confident_button_in_expected_area(self):

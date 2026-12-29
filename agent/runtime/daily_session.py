@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from functools import partial
+import sqlite3
 
 from routine.device import Blocked, Cancelled
 from routine.runner import RoutineRunner
@@ -21,6 +22,7 @@ class DailyGameSession:
         self.game_closed = False
 
     def __enter__(self):
+        self._recover_interrupted()
         if not self.windows and self.run.plan.close_game:
             self.close_target = android_session.capture_target(self.device, self.run.stopped)
         if size := self.run.plan.resolution:
@@ -28,20 +30,46 @@ class DailyGameSession:
             fallback = (int(width), int(height))
             self.run.event("window_state", "正在核对游戏显示尺寸")
             if self.windows:
-                self.effective_size, client = windows_resolution.apply_resolution(self.device, fallback, self.run.stopped)
-                if client is not None:
-                    self._undo_size = partial(
-                        windows_resolution.restore_resolution, self.device, client, self.effective_size, lambda: False)
+                self.effective_size, original = windows_resolution.apply_resolution(self.device, fallback, self.run.stopped)
             else:
-                self.effective_size, display = android_session.apply_resolution(
+                self.effective_size, original = android_session.apply_resolution(
                     self.device, fallback, self.run.stopped, expected=self.close_target)
-                if display is not None:
-                    self._undo_size = partial(
-                        android_session.restore_resolution, self.device, display, self.effective_size, lambda: False)
-            message = "已调整游戏显示尺寸为" if self._undo_size else "已保留当前游戏显示尺寸"
+            if original is not None and self.run.plan.restore_resolution:
+                api = windows_resolution if self.windows else android_session
+                self._undo_size = partial(api.restore_resolution, self.device, original, self.effective_size, lambda: False)
+                try:
+                    info = (windows_resolution.recovery_info(self.device, original) if isinstance(original, tuple)
+                            else android_session.recovery_info(self.device, original))
+                    self.run.journal.remember_display(self.device.address, info)
+                except (Exception, KeyboardInterrupt):
+                    # __exit__ does not run if __enter__ fails.
+                    self._undo_size()
+                    raise
+            message = "已调整游戏显示尺寸为" if original is not None else "已保留当前游戏显示尺寸"
             w, h = self.effective_size
             self.run.event("window_state", f"{message} {w}×{h}")
         return self
+
+    def _recover_interrupted(self) -> None:
+        journal = self.run.journal
+        address = self.device.address
+        try:
+            pending = journal.pending_display(address)
+            if pending is None:
+                return
+            if not self.run.plan.restore_resolution:
+                raise Blocked("已关闭自动恢复，未修改显示设置")
+            size, data = pending
+            self.run.event("window_state", f"上次调整至 {size} 后恢复未确认，正在核对设备和当前尺寸")
+            width, height = size.split("x")
+            api = windows_resolution if self.windows else android_session
+            api.recover_resolution(self.device, data, (int(width), int(height)))
+        except (Blocked, KeyError, TypeError, ValueError, AttributeError, OSError, RuntimeError) as error:
+            # A later coincidental match must never resurrect a stale recovery.
+            journal.forget_display(address)
+            raise Blocked(f"上次分辨率恢复待手动核对。{error}") from error
+        journal.forget_display(address)
+        self.run.event("window_state", "已核实上次运行前的显示尺寸")
 
     def _restore(self) -> None:
         if not self.run.plan.restore_resolution or self._undo_size is None:
@@ -49,7 +77,14 @@ class DailyGameSession:
         undo, self._undo_size = self._undo_size, None
         # Even after stop, finish undoing our size change while the host still
         # holds the SQLite device lock. The helpers check identity and size again.
-        undo()
+        self.run.event("control", "正在核对并恢复显示尺寸", state="cleaning")
+        try:
+            undo()
+        except Blocked:
+            # The user or device changed during this run. Do not try again later.
+            self.run.journal.forget_display(self.device.address)
+            raise
+        self.run.journal.forget_display(self.device.address)
         self.run.event("window_state", "已恢复本轮调整前的分辨率")
 
     def complete(self, code: int, *, close: bool) -> None:
@@ -81,12 +116,14 @@ class DailyGameSession:
 
     def __exit__(self, exc_type, exc, traceback):
         if self.restarting:
+            if self._undo_size:
+                self.run.journal.forget_display(self.device.address)
             return
         # Errors before complete() follow the same preference. apply_resolution
         # handles rollback of an unconfirmed size change separately.
         try:
             self._restore()
-        except (Blocked, OSError, RuntimeError) as error:
+        except (Blocked, OSError, RuntimeError, sqlite3.Error) as error:
             self.run.event("window_state", f"未能恢复原分辨率，请手动核对。{error}")
             self.run.retryable = False
             if not isinstance(exc, (Cancelled, KeyboardInterrupt)):

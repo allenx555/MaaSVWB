@@ -180,15 +180,44 @@ def apply_resolution(window: hd.GameWindow, size: Size, stopped: Stop) -> tuple[
         return size, before.client
 
 
+def _process_start(window: hd.GameWindow) -> int:
+    kernel = ctypes.windll.kernel32
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    handle = kernel.OpenProcess(0x1000, False, window.pid)
+    if not handle:
+        return 0
+    try:
+        times = [wintypes.FILETIME() for _ in range(4)]
+        if not kernel.GetProcessTimes(wintypes.HANDLE(handle), *(ctypes.byref(t) for t in times)):
+            return 0
+        return (times[0].dwHighDateTime << 32) | times[0].dwLowDateTime
+    finally:
+        kernel.CloseHandle(wintypes.HANDLE(handle))
+
+
+def recovery_info(window: hd.GameWindow, original: Size) -> dict:
+    return dict(window=window.address, started=_process_start(window), client=original)
+
+
+def recover_resolution(window: hd.GameWindow, data: dict, requested: Size) -> None:
+    if (not data.get("started") or data["window"] != window.address
+            or data["started"] != _process_start(window) or requested not in SUPPORTED):
+        raise Blocked("无法确认上次调整的游戏窗口实例")
+    original = tuple(data["client"])
+    restore_resolution(window, original, requested, lambda: False)
+
+
 def restore_resolution(window: hd.GameWindow, original: Size | None, requested: Size, stopped: Stop) -> None:
     """Leave subsequent manual changes alone, including changes to window mode."""
     if original is None or original == requested:
         return
     _check_stop(stopped)
-    if requested not in SUPPORTED or len(original) != 2 or any(type(n) is not int or n <= 0 for n in original):
+    if requested not in SUPPORTED or len(original) != 2 or any(type(n) is not int or not 0 < n < 65536 for n in original):
         raise Blocked("游戏窗口恢复参数无效。")
     with _physical_pixels() as user:
         current = _measure(user, window, stopped)
+        if current.client == original:
+            return  # A previous restore completed before the journal could be cleared.
         if current.client != requested:
             raise Blocked("游戏客户区已另行调整，未覆盖当前尺寸。")
         _request(user, window, current, original, stopped)

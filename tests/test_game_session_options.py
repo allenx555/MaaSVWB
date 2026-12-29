@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import closing
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
@@ -26,6 +27,7 @@ class GameSessionTests(unittest.TestCase):
         self.device = Mock(address="selected")
         self.run_info = Mock(state="succeeded", retryable=False, results={"login_rewards": Mock(state="succeeded")})
         self.run_info.stopped.return_value = False
+        self.run_info.journal.pending_display.return_value = None
         self.api = self.enterContext(patch("runtime.daily_session.android_session"))
         self.api.apply_resolution.return_value = (1600, 900), object()
 
@@ -52,7 +54,7 @@ class GameSessionTests(unittest.TestCase):
                     self.device, (1600, 900), self.run_info.stopped, expected=self.api.capture_target.return_value)
                 self.api.close_game.assert_called_once_with(
                     self.device, self.run_info.stopped, expected=self.api.capture_target.return_value)
-                calls = [call[0] for call in self.api.method_calls if call[0] != "capture_target"]
+                calls = [call[0] for call in self.api.method_calls if call[0] not in ("capture_target", "recovery_info")]
                 expected = ["apply_resolution", "close_game"]
                 if original is not None:
                     expected.insert(1, "restore_resolution")
@@ -117,12 +119,12 @@ class GameSessionTests(unittest.TestCase):
 
         window = run_android.GameWindow(1234, 2345)
         plan = Plan("queue", ("login_rewards",), resolution="1920x1080", restore_resolution=True)
-        args = Mock(windows_start="launcher", windows_restart=False, windows_close=False)
+        args = Mock(platform="windows", windows_start="launcher", windows_restart=False, windows_close=False)
         with (tempfile.TemporaryDirectory() as root, redirect_stdout(StringIO()),
               patch.object(run_android, "windows_launcher") as launcher,
               patch.object(run_android, "windows_ready") as ready,
               patch.object(run_android, "windows_login"),
-              patch.object(run_android, "restore_game"), patch.object(run_android, "GameMouse"),
+              patch.object(run_android, "restore_game"),
               patch.object(run_android, "input_allowed", return_value=True),
               patch.object(run_android, "run_device", side_effect=execute) as run_device,
               patch("runtime.daily_session.windows_resolution") as display):
@@ -139,16 +141,17 @@ class GameSessionTests(unittest.TestCase):
     def test_update_wait_failure_restores_the_still_open_hd_window(self):
         self.device = run_android.GameWindow(1234, 2345)
         plan = Plan("queue", ("login_rewards",), resolution="1920x1080", restore_resolution=True)
-        args = Mock(windows_start="launcher", windows_restart=True)
+        args = Mock(platform="windows", windows_start="launcher", windows_restart=True)
         with (tempfile.TemporaryDirectory() as root, redirect_stdout(StringIO()),
               patch.object(run_android, "windows_launcher") as launcher,
               patch.object(run_android, "windows_ready") as ready,
               patch.object(run_android, "windows_login"),
-              patch.object(run_android, "restore_game"), patch.object(run_android, "GameMouse"),
+              patch.object(run_android, "restore_game"),
               patch.object(run_android, "input_allowed", return_value=True),
               patch("runtime.daily_session.windows_resolution") as display):
             launcher.acquire.return_value = self.device, True
             display.apply_resolution.return_value = (1920, 1080), (1600, 900)
+            display.recovery_info.return_value = {"client": [1600, 900]}
             ready.connect_for_start.return_value.resolution = (1920, 1080)
             ready.prepare_game.return_value = True
             ready.wait_closed.return_value = False
@@ -241,12 +244,15 @@ class AndroidSessionTests(unittest.TestCase):
         self.identity = "1234"
         self.user = "10"
         self.writes = []
+        self.boot = "12345678-abcd-1234-abcd-123456789abc"
         self.enterContext(patch("runtime.game_display.subprocess.check_output", side_effect=self.adb))
         self.enterContext(patch("runtime.android_session.time.sleep"))
 
     def adb(self, cmd, **kwargs):
         self.assertEqual(cmd[:4], ["adb", "-s", "selected", "shell"])
         args = cmd[4:]
+        if args == ["cat", "/proc/sys/kernel/random/boot_id"]:
+            return self.boot.encode()
         if args == ["dumpsys", "display"]:
             axes = (self.override or self.physical).split("x")
             size = " x ".join(reversed(axes) if self.rotation % 2 else axes)
@@ -271,6 +277,37 @@ class AndroidSessionTests(unittest.TestCase):
         if args == ["dumpsys", "package", "com.netease.yzs"]:
             return b"Package [com.netease.yzs]\n User 10: installed=true stopped=true"
         self.fail(f"Unexpected ADB command {cmd}")
+
+    def test_interrupted_resize_is_reconciled_only_with_unchanged_display_and_permission(self):
+        for change in ("none", "user", "device", "disabled", "already-restored"):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as root, redirect_stdout(StringIO()):
+                self.override = ""
+                self.writes.clear()
+                plan = Plan("queue", ("scan_missions",), auto_start=True, resolution="1600x900", restore_resolution=True)
+                def session(journal):
+                    run = run_android.RoutineRunner(journal.plan, journal, self.stopped)
+                    return DailyGameSession(run, self.device, windows=False)
+                with closing(run_android.Journal(Path(root), plan, self.device.address)) as first:
+                    session(first).__enter__()  # Simulate process loss without __exit__.
+                    self.assertIsNotNone(first.pending_display(self.device.address))
+                if change == "user":
+                    self.override = "1920x1080"
+                elif change == "device":
+                    self.boot = "abcdefab-abcd-1234-abcd-123456789abc"
+                elif change == "disabled":
+                    plan = Plan("queue", plan.tasks)
+                elif change == "already-restored":
+                    self.override = ""
+                with closing(run_android.Journal(Path(root), plan, self.device.address)) as next_run:
+                    next_run.recover_interrupted()
+                    if change in ("none", "already-restored"):
+                        session(next_run)._recover_interrupted()
+                    else:
+                        with self.assertRaisesRegex(Blocked, "手动核对"):
+                            with session(next_run):
+                                self.fail("unverified display")
+                    self.assertIsNone(next_run.pending_display(self.device.address))
+                    self.assertEqual(self.writes, ["1600x900", "reset"] if change == "none" else ["1600x900"])
 
     def test_supported_android_sizes_are_preserved_without_wm_writes(self):
         for width, height in ((1280, 720), (1600, 900), (1920, 1080)):

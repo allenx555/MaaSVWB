@@ -47,6 +47,19 @@ def beginner_popup(expect=None, *, button="好的") -> dict:
 
 
 class SessionTests(DailyReplayCase):
+    def test_exit_confirmation_never_uses_beginner_text_behind_it(self):
+        dialog = [word(640, 159, "确认"), word(640, 342, "是否退出对战？"),
+                  word(485, 526, "取消"), word(780, 526, "确定")]
+        background = [word(146, 100, "完成这些新手任务"), word(138, 150, "可以获得奖励"),
+                      word(130, 200, "卡牌预组")]
+        for words in (dialog, background + dialog, beginner_popup()["ocr"] + dialog):
+            with self.subTest(labels=len(words)):
+                # Replay repeats this frame until tapped. Accept the unsafe tap so it cannot
+                # masquerade as a successful block due to an unexpected replay action.
+                frame = dict(ocr=words, nav_lit=False, expect="close_beginner_mission", point=(780, 526))
+                _, io = self.play("scan_missions", [frame], code=3)
+                self.assertEqual(io.actions, [])
+
     def test_safe_legacy_and_beginner_popups_are_dismissed_before_navigation(self):
         legacy = legacy_popup("defer_legacy_progress")
         beginner = beginner_popup("close_beginner_mission", button="下一页")

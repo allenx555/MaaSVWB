@@ -686,12 +686,17 @@ internal static partial class Program
 
     private static async Task GracefulStop()
     {
-        using var fixture = new Fixture("graceful");
-        var run = fixture.Start();
-        await fixture.Ready.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        await fixture.Service.StopAsync();
-        Check(await run == 130 && fixture.Service.WasStopped, "Graceful stop was not reported");
-        await fixture.AssertStopped();
+        foreach (var mode in new[] { "graceful", "slow-cleanup" })
+        {
+            using var fixture = new Fixture(mode);
+            var run = fixture.Start();
+            await fixture.Ready.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await fixture.Service.StopAsync();
+            Check(await run == 130 && fixture.Service.WasStopped, $"Graceful stop failed for {mode}");
+            if (mode == "slow-cleanup")
+                Check(fixture.Output.Any(line => line.Contains("清理已结束")), "Cleanup was interrupted");
+            await fixture.AssertStopped();
+        }
     }
 
     private static async Task ForcedStop()

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import re
 import subprocess
 import time
@@ -170,6 +170,38 @@ def apply_resolution(device, size: Size, stopped: Stop, *,
         raise
 
 
+def _boot_id(device) -> str:
+    # An emulator may reuse the same loopback port and local display number.
+    try:
+        value = _shell(device, lambda: False, "cat", "/proc/sys/kernel/random/boot_id")
+    except Blocked:
+        return ""
+    return value if re.fullmatch(r"[a-fA-F0-9-]{36}", value) else ""
+
+
+def recovery_info(device, original: Resolution) -> dict:
+    data = asdict(original)
+    data["boot"] = _boot_id(device)
+    return data
+
+
+def recover_resolution(device, data: dict, requested: Size) -> None:
+    target, real = _game(device, lambda: False)
+    if (not data.get("boot") or data["boot"] != _boot_id(device) or data["target"] != asdict(target)
+            or requested not in RESOLUTIONS or list(requested) != data["requested"]):
+        raise Blocked("无法确认上次调整的安卓设备、用户或显示屏")
+    physical = tuple(data["physical"])
+    override = None if data["override"] is None else tuple(data["override"])
+    for size in (physical, override):
+        if size is not None and (len(size) != 2 or any(type(n) is not int or not 0 < n < 100000 for n in size)):
+            raise Blocked("上次安卓分辨率记录无效")
+    original = Resolution(target, physical, override, requested)
+    if real != requested and (real != target.wm_size(override or physical)
+                              or _read_size(device, target, lambda: False) != (physical, override)):
+        raise Blocked("安卓显示尺寸已变化，未覆盖当前设置")
+    restore_resolution(device, original, requested, lambda: False)
+
+
 def restore_resolution(device, original: Resolution | None, requested: Size, stopped: Stop) -> None:
     """Compare before restoring. Never replace a newer setting or a reused display ID."""
     if original is None:
@@ -180,7 +212,8 @@ def restore_resolution(device, original: Resolution | None, requested: Size, sto
     physical, override = _read_size(device, target, stopped)
     if (physical, override) == (original.physical, original.override):
         return
-    if physical != original.physical or (override or physical) != target.wm_size(requested):
+    desired = None if target.wm_size(requested) == original.physical else target.wm_size(requested)
+    if physical != original.physical or override != desired:
         raise Blocked("分辨率已被另外修改，未覆盖当前设置")
     current, real = _game(device, stopped)
     previous = target.wm_size(original.override or original.physical)

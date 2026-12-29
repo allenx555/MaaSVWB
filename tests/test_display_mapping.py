@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import ctypes
+from contextlib import closing
+import json
 from io import BytesIO
 from pathlib import Path
 import sys
@@ -171,6 +173,16 @@ class WindowGeometryTests(unittest.TestCase):
         with self.assertRaises(Blocked):
             sizing.apply_resolution(self.window, (3840, 2160), self.stopped)
 
+    def test_interrupted_restore_rejects_a_reused_window_and_is_idempotent(self):
+        record = dict(window=self.window.address, started=42, client=[1600, 900])
+        with patch.object(sizing, "_process_start", side_effect=[43, 42, 42]):
+            with self.assertRaisesRegex(Blocked, "窗口实例"):
+                sizing.recover_resolution(self.window, record, (2560, 1440))
+            self.user.SetWindowPos.assert_not_called()
+            sizing.recover_resolution(self.window, record, (2560, 1440))
+            sizing.recover_resolution(self.window, record, (2560, 1440))
+            self.user.SetWindowPos.assert_called_once()
+
     def test_supported_hd_client_is_never_resized_even_with_a_different_fallback(self):
         self.user.GetDpiForWindow.return_value = 144
         self.border = (22, 56)
@@ -200,11 +212,25 @@ class WindowGeometryTests(unittest.TestCase):
         stopped = threading.Event()
         task = Mock()
         type(task).done = PropertyMock(side_effect=[False, True])
-        with patch.object(run_android, "request_task_stop", return_value=True) as stop:
-            with self.assertRaisesRegex(Blocked, "尺寸已变化"):
+        plan = run_android.Plan("queue", ("scan_missions",))
+        with (tempfile.TemporaryDirectory() as root,
+              closing(run_android.Journal(Path(root), plan, self.window.address)) as journal,
+              patch.object(run_android, "request_task_stop", return_value=True) as stop,
+              patch("routine.runner.emit_event") as emit):
+            run = run_android.RoutineRunner(plan, journal, stopped.is_set)
+            with self.assertRaisesRegex(Blocked, "尺寸已变化") as blocked:
                 run_android.wait_task_interruptibly(Mock(), task, 0, stopped, self.window, lease, (1600, 900))
             stop.assert_called_once()
-        self.assertTrue(stopped.is_set() and lease.revoked)
+            self.assertTrue(lease.revoked)
+            self.assertFalse(stopped.is_set())
+            run.state, run.reason = "blocked", str(blocked.exception)
+            stopped.set()  # A late user stop cannot reclassify the protection.
+            self.assertEqual(run.finish(False), 3)
+            self.assertEqual(run.finish(False, cancelled=True), 3)
+            final, = [call.kwargs for call in emit.call_args_list if call.args[0] == "run_finished"]
+            saved = json.loads((Path(root) / "results" / f"{journal.run_id}.json").read_text(encoding="utf-8"))
+            for record in (final, saved):
+                self.assertEqual((record["state"], record["reason"]), ("blocked", str(blocked.exception)))
         with self.assertRaises(Blocked):
             sizing.restore_resolution(self.window, (1600, 900), (2560, 1440), self.stopped)
         self.user.SetWindowPos.assert_not_called()

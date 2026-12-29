@@ -125,7 +125,7 @@ public sealed class DailyProgress
         {
             "succeeded" => "所选项目已完成",
             "partial" => "部分项目未确认",
-            "blocked" => "需要人工检查",
+            "blocked" => Final.Message,
             _ => "日常执行失败"
         };
     }
