@@ -1193,15 +1193,111 @@
         "tutorial_solution": {
             "type": "select",
             "label": "选择对战教程",
-            "default_case": "tutorial_spec_latest_barbaros",
+            "default_case": "tutorial_basic_battle_basics_play_card",
             "cases": [
                 {
+                    "name": "tutorial_basic_battle_basics_play_card",
+                    "label": "使用卡牌",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_basic_battle_basics_play_card",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_basic_battle_basics_follower_attack",
+                    "label": "随从攻击",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_basic_battle_basics_follower_attack",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_basic_battle_basics_play_spell",
+                    "label": "使用法术",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_basic_battle_basics_play_spell",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_basic_battle_basics_mulligan",
+                    "label": "开局重新抽取",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_basic_battle_basics_mulligan",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_basic_battle_basics_extra_energy",
+                    "label": "额外能量点",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_basic_battle_basics_extra_energy",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_basic_battle_basics_evolve",
+                    "label": "进化",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_basic_battle_basics_evolve",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_basic_battle_basics_super_evolve",
+                    "label": "超进化",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_basic_battle_basics_super_evolve",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
                     "name": "tutorial_spec_latest_barbaros",
-                    "label": "巴巴洛丝皇家护卫 · 最新弹",
+                    "label": "巴巴洛丝皇家护卫 · 复苏的阿兹弗特（第9弹）",
                     "pipeline_override": {
                         "执行解法": {
                             "custom_action_param": {
                                 "solution": "tutorial_spec_latest_barbaros",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_latest_sephie",
+                    "label": "赛菲巫师 · 复苏的阿兹弗特（第9弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_latest_sephie",
                                 "category": "tutorial"
                             }
                         }

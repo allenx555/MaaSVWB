@@ -1,0 +1,31 @@
+{
+    "id": "tutorial_basic_battle_basics_extra_energy",
+    "name": "额外能量点",
+    "category": "tutorial",
+    "reference_resolution": [
+        1280,
+        720
+    ],
+    "navigation": {
+        "display_name": "额外能量点",
+        "name_pattern": "^额外能量点$",
+        "categories": [
+            {
+                "display_name": "基础系列",
+                "pattern": "基础系列",
+                "scope": "tab"
+            },
+            {
+                "display_name": "对战的基础",
+                "pattern": "^对战的基础$",
+                "scope": "list"
+            }
+        ],
+        "entry_wait_ms": 2300,
+        "search_swipes": 8
+    },
+    "steps": [
+        {"action": "use_extra_energy", "tutorial_prompt": "请点击这里"},
+        {"action": "play_card", "tutorial_prompt": "使用费用为4", "hand_count": 1, "hand_index": 1, "expand_hand": false}
+    ]
+}

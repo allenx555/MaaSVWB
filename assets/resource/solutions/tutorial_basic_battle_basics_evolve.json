@@ -1,0 +1,32 @@
+{
+    "id": "tutorial_basic_battle_basics_evolve",
+    "name": "进化",
+    "category": "tutorial",
+    "reference_resolution": [
+        1280,
+        720
+    ],
+    "navigation": {
+        "display_name": "进化",
+        "name_pattern": "^进化$",
+        "categories": [
+            {
+                "display_name": "基础系列",
+                "pattern": "基础系列",
+                "scope": "tab"
+            },
+            {
+                "display_name": "对战的基础",
+                "pattern": "^对战的基础$",
+                "scope": "list"
+            }
+        ],
+        "entry_wait_ms": 2300,
+        "search_swipes": 8
+    },
+    "steps": [
+        {"action": "play_card", "tutorial_prompt": "首先使用这个随从", "hand_count": 1, "hand_index": 1, "expand_hand": false},
+        {"action": "evolve", "tutorial_prompt": "想要进化的随从", "evolution_type": "normal", "target": {"type": "ally_follower", "count": 1, "index": 1}},
+        {"action": "attack", "tutorial_prompt": "就可以攻击对手", "ally_count": 1, "attacker_index": 1, "target": {"type": "enemy_follower", "count": 1, "index": 1}}
+    ]
+}

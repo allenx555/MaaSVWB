@@ -9,6 +9,7 @@ SUPPORTED_ACTIONS = frozenset(
         "key",
         "verify",
         "confirm_mulligan",
+        "mulligan",
         "read_energy",
         "use_extra_energy",
         "play_card",
@@ -22,6 +23,8 @@ SUPPORTED_ACTIONS = frozenset(
         "activate_amulet",
         "end_turn",
         "skip_dialogue",
+        "inspect_card",
+        "wait_free_play",
         "replay_mumu_script",
     }
 )

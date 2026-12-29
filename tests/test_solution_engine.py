@@ -38,6 +38,14 @@ class FakeBackend:
 
     open_card_details = tap
 
+    def inspect_card(self, x: int, y: int) -> bool:
+        self.calls.append(("inspect_card", x, y))
+        return True
+
+    def wait_tutorial_prompt(self, prompt: str, *, free_play: bool = False) -> bool:
+        self.calls.append(("tutorial_prompt", prompt, free_play))
+        return True
+
     def swipe(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int) -> bool:
         self.calls.append(("swipe", x1, y1, x2, y2, duration_ms))
         return True
@@ -178,12 +186,12 @@ class SolutionEngineTests(unittest.TestCase):
             ],
         )
 
-    def test_unimplemented_mulligan_is_rejected_when_loading(self) -> None:
-        with self.assertRaisesRegex(SolutionError, "mulligan 尚未实现"):
+    def test_mulligan_without_replacements_is_rejected_when_loading(self) -> None:
+        with self.assertRaisesRegex(SolutionError, "mulligan 需要"):
             Solution.from_dict(
                 {
-                    "id": "unsupported_mulligan",
-                    "name": "unsupported mulligan",
+                    "id": "missing_replacements",
+                    "name": "未选择换牌",
                     "category": "tutorial",
                     "reference_resolution": [1280, 720],
                     "steps": [{"action": "mulligan"}],

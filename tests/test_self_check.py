@@ -55,6 +55,12 @@ class SelfCheckTests(unittest.TestCase):
                     patch("os.environ", {"MAASVWB_ROOT": str(PROJECT_ROOT)}), \
                     patch("runtime.self_check.Resource") as resource:
                 recording = root / "resource" / "recordings" / name
+                # Keep exercising validation of referenced recordings even though
+                # Barbaros is now a semantic solution in the shipping catalog.
+                path = root / "resource" / "solutions" / "tutorial_spec_latest_barbaros.json"
+                lesson = json.loads(path.read_text(encoding="utf-8"))
+                lesson["steps"] = [{"action": "replay_mumu_script", "script_name": name}]
+                path.write_text(json.dumps(lesson), encoding="utf-8")
                 if content is None:
                     recording.unlink()
                 else:

@@ -44,6 +44,7 @@ def load_catalog(path: Path) -> tuple[str, dict[str, dict]]:
         raise ValueError(f"{path.name} 必须包含 version=1 和 items 数组")
 
     items: dict[str, dict] = {}
+    tutorial_ids: set[int] = set()
     for index, item in enumerate(data["items"], start=1):
         if not isinstance(item, dict):
             raise ValueError(f"{path.name} 第 {index} 项必须是对象")
@@ -52,6 +53,11 @@ def load_catalog(path: Path) -> tuple[str, dict[str, dict]]:
             raise ValueError(f"{path.name} 第 {index} 项包含非法 id: {item_id!r}")
         if item_id in items:
             raise ValueError(f"{path.name} 包含重复 id: {item_id}")
+        if match.group("category") == "tutorial":
+            tutorial_id = item.get("tutorial_id")
+            if type(tutorial_id) is not int or tutorial_id in tutorial_ids:
+                raise ValueError(f"{path.name} 的 {item_id} 缺少或重复 tutorial_id")
+            tutorial_ids.add(tutorial_id)
         for field in ("name", "series"):
             if not isinstance(item.get(field), str) or not item[field].strip():
                 raise ValueError(f"{path.name} 的 {item_id}.{field} 必须是非空字符串")

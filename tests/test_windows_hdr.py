@@ -1,6 +1,7 @@
 """Auto HDR checks must apply only to the selected game's actual monitor."""
 from __future__ import annotations
 
+from argparse import Namespace
 from contextlib import closing, redirect_stdout
 import ctypes as ct
 import io
@@ -98,15 +99,19 @@ class HdrTests(unittest.TestCase):
             self.assertEqual(event.call_args.kwargs["state"], "unknown")
 
     def test_hdr_stops_before_any_connection_or_mouse_input_on_both_clients(self):
-        for window, execute in ((STEAM, True), (hd.GameWindow(101, 102), True), (STEAM, False)):
-            args = SimpleNamespace(platform="steam" if window.steam else "windows", execute=execute, task="puzzle")
+        hd_client = hd.GameWindow(101, 102)
+        for window, execute, task in ((STEAM, True, "puzzle"), (hd_client, True, "puzzle"),
+                                      (STEAM, True, "tutorial"), (hd_client, True, "tutorial"),
+                                      (STEAM, False, "puzzle")):
+            args = Namespace(platform="steam" if window.steam else "windows", execute=execute, task=task)
+            solution = "tutorial_spec_latest_sephie" if task == "tutorial" else "puzzle_047"
             log = io.StringIO()
             with (patch.object(sys, "platform", "win32"), patch.object(hd, "process_path", return_value=EXE),
                   patch.object(hdr, "_preferences", return_value=(True, "跟随系统")) as preference,
                   patch.object(hdr, "display_hdr", return_value=True), patch.object(runner, "connect_windows") as connect,
                   patch.object(runner, "restore_game") as restore, patch.object(runner, "create_tasker") as submit,
                   redirect_stdout(log), self.assertRaisesRegex(Blocked, "自动 HDR")):
-                runner.run_device(args, window, "puzzle_047", threading.Event(), None, lease=DeviceLease(window.address))
+                runner.run_device(args, window, solution, threading.Event(), None, lease=DeviceLease(window.address))
             preference.assert_called_once_with(EXE)
             connect.assert_not_called()
             restore.assert_not_called()

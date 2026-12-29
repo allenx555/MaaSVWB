@@ -319,13 +319,14 @@
 
 ### 开局换牌与能量点
 
-人工固定解法中的开局换牌预留 `mulligan` 动作，再点击“决定”。该解法动作尚未接入
-逐关参数，因此当前不能使用；自动战斗的通用换牌能力由 Battle Profile 的 `mulligan`
-配置提供，详见[用户对战策略 JSON](./battle-profile.md)。
+固定解法用 `mulligan` 将要换掉的起手牌拖到上方框中。按原来的四个位置从左到右
+编号 1 到 4，不能重复。确认换牌页及“决定”按钮可用后，再由 `confirm_mulligan`
+确认。自动对战的选牌策略见[用户对战策略 JSON](./battle-profile.md)。
 
 ```json
 {
-    "action": "mulligan"
+    "action": "mulligan",
+    "choice_indices": [1, 2, 4]
 },
 {
     "action": "confirm_mulligan"
@@ -362,6 +363,38 @@
 }
 ```
 
+### 对战教程
+
+教程沿用盘面解谜的语义动作。在有操作指引的步骤上填写 `tutorial_prompt` 正则表达式。
+程序只推进有继续箭头的讲解和已识别的“好的”，等操作指引文字稳定且匹配后才执行。
+识别文本会去掉标点和空白，优先选择触屏与鼠标文案共有的短语。等待对手回合时，
+将下一条指引写在下一步上。多次攻击可以共用同一条指引，后续攻击须按离场后的场位编号。
+
+```json
+[
+    {"action": "inspect_card", "tutorial_prompt": "手牌中的沉溺", "hand_count": 6, "hand_index": 3, "expand_hand": false},
+    {"action": "play_card", "tutorial_prompt": "立马使用", "hand_count": 6, "hand_index": 3, "expand_hand": false}
+]
+```
+
+`inspect_card` 查看手牌或通过 `target` 指定场上的随从。安卓点击、鼠标模式悬停。
+教学已经展开手牌时用 `expand_hand: false`。融合用 `fuse_card` 一步描述主体、素材和确认。
+游戏明确提示“自由操作”的教程要加入 `{"action": "wait_free_play"}`，等对白结束且恢复
+己方回合再执行人工核对的收尾动作。单纯回到可操作画面并不足以判定教学已结束。
+
+可从已解码的同版本数据表生成候选稿。去掉两个 `--id` 参数可导出全部教程：
+
+```powershell
+.\.venv\Scripts\python.exe tools/tutorial_commands.py <decoded/tables目录> --id 921 --id 931
+```
+
+工具核对 [教程目录](../../assets/catalog/tutorial_catalog.json) 中的 `tutorial_id` 与菜单叶节点、
+名称，保留开场标题之后的命令、双端提示和待核对项，写入 `artifacts/tutorial-drafts/`。
+脚本对象 ID 不代表卡牌当前在手牌或场上的序号。根据实际画面补齐位置、目标和自由操作，
+再从列表进入，确认通关并返回列表。示例：[使用卡牌](../../assets/resource/solutions/tutorial_basic_battle_basics_play_card.json)、
+[巴巴洛丝](../../assets/resource/solutions/tutorial_spec_latest_barbaros.json)、
+[赛菲](../../assets/resource/solutions/tutorial_spec_latest_sephie.json)。
+
 ### 跳过教程对话（内部动作）
 
 ```json
@@ -396,8 +429,7 @@
 
 回放器会把录制中的连续触控点聚合为一次 MaaFramework 点击或直线拖动，只保留手势
 起点、终点、持续时间和动作间隔，不会重放中间的手部抖动轨迹。录制画面必须使用与
-解法一致的横屏分辨率和起始状态。盘面解密可以在语义动作与录制回放之间任选；包含
-多回合等待和大量固定教学对话的对战教程推荐使用录制回放。
+解法一致的横屏分辨率和起始状态。此动作保留给旧脚本，新教程采用上面的指引同步方式。
 
 为了稳定同步起点，可以先等待一个固定提示出现并消失，再开始回放：
 

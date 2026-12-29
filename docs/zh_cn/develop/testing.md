@@ -49,7 +49,8 @@ npx @nekosu/maa-tools check
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
 | Profile → Policy → BattleRunner → 有状态设备替身      | 固定组合不被单卡插入、实时手牌序号、重复卡牌、目标覆盖、条件失效与安全限制                                            | `tests/test_battle_integration.py`                            |
 | 停止文件 → Monitor → Tasker → MaaBackend → Controller | 提前停止不提交任务；运行中接受停止后不继续排入点击、拖动或按键                                                        | `tests/test_run_android.py`、`tests/test_stop_integration.py` |
-| 教程录制 → 手势解析 → 回放 | 源码目录与解压目录的录制定位、缺失或损坏的录制、模拟点击与拖拽 | `tests/test_solution_runtime.py`、`tests/test_self_check.py` |
+| 教程脚本 → 操作指引 → 语义解法 | 排除开局布场、双端文案、融合、自由操作、错误指引阻止出牌、失败与返回列表 | `tests/test_tutorial.py`、`tests/test_solution_engine.py` |
+| 旧教程录制 → 手势解析 → 回放 | 源码目录与解压目录的录制定位、缺失或损坏的录制、模拟点击与拖拽 | `tests/test_solution_runtime.py`、`tests/test_self_check.py` |
 | GUI 升级 → 项目与 Runner 定位 | 旧目录失效、新旧发布包并存、保留自定义项目和开发解释器 | `gui/MaaSVWB.Desktop.IntegrationTests/` |
 | [本机控制](../../release/README.md#本机控制) → 桌面命令 → Runner | 临时配置、PowerShell 客户端、管道并发与断开、日志订阅、启停任务和日常历史 | [LocalControlTests.cs](../../../gui/MaaSVWB.Desktop.IntegrationTests/LocalControlTests.cs) |
 | AutomationService → 真实 Python 子进程 → 事件解析     | 含空格及中文的参数、UTF-8 事件、末行输出、错误事件、非零退出、优雅停止、强制终止、取消、Dispose、并发运行、失败后重试 | `gui/MaaSVWB.Desktop.IntegrationTests/`                       |

@@ -15,6 +15,7 @@
                     "name": { "type": "string", "minLength": 1 },
                     "series": { "type": "string", "minLength": 1 },
                     "group": { "type": "string", "minLength": 1 },
+                    "tutorial_id": { "type": "integer", "minimum": 1 },
                     "sequence": { "type": "integer", "minimum": 1 },
                     "requires": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" }
                 },

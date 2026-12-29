@@ -49,8 +49,14 @@ def _selected_frame(center: int) -> np.ndarray:
 
 class SolutionRuntimeTests(unittest.TestCase):
     @patch("runtime.backend.time.sleep")
-    def test_barbaros_recording_requires_confirmed_prompt_disappearance(self, _sleep):
-        tutorial = SolutionRepository.for_project(PROJECT_ROOT).load("tutorial_spec_latest_barbaros")
+    def test_legacy_recording_requires_confirmed_prompt_disappearance(self, _sleep):
+        node = "识别_学习巴巴洛丝皇家护卫提示"
+        tutorial = Solution.from_dict(dict(
+            id="legacy", category="tutorial", name="旧版回放", reference_resolution=[1280, 720],
+            steps=[dict(action="wait", duration_ms=0, wait_for=node),
+                   dict(action="wait", duration_ms=0, wait_until_gone=node, post_timeout_ms=15000),
+                   dict(action="replay_mumu_script", script_name="tutorial_spec_latest_barbaros.mmor")],
+        ))
         for hit in (None, True, False):
             backend, _, _ = self.make_backend([])
             detail = None if hit is None else SimpleNamespace(hit=hit)

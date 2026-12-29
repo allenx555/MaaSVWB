@@ -1,16 +1,16 @@
 # 关卡解法进度列表
 
-更新于 2026-12-28。仓库目录共 **128** 关，已完成 **79** 关，待制作 **49** 关。
+更新于 2026-12-29。仓库目录共 **140** 关，已完成 **87** 关，待制作 **53** 关。
 
 | 入口 | 总数 | 已完成 | 未完成 |
 | --- | ---: | ---: | ---: |
 | 盘面解谜 · 指定系列 | 36 | 36 | 0 |
 | 盘面解谜 · 无限制 | 35 | 35 | 0 |
 | 独立的“解谜”页 | 7 | 7 | 0 |
-| 对战教程 | 50 | 1 | 49 |
+| 对战教程 | 62 | 9 | 53 |
 
 解谜目录按国服 11.11.0 的两个页签整理，共 **78** 关，已完成 **78** 关，待制作 **0** 关。
-对战教程只统计仓库已收录的关卡。地城试炼由 Battle Profile 驱动，单独维护。
+对战教程按 11.11.0 的菜单整理：基础系列 16 关、指定系列 32 关、无限制 14 关。地城试炼由 Battle Profile 驱动，单独维护。
 
 “已完成”表示 `assets/resource/solutions/` 中已有正式解法 JSON。草稿、游戏账号的通关记录和实机验收结果单独记录。
 调整 [解谜目录](../../assets/catalog/puzzle_catalog.json)、[教程目录](../../assets/catalog/tutorial_catalog.json) 或正式解法时，请同步更新本列表。
@@ -117,19 +117,51 @@
 
 ## 对战教程
 
-### 已完成（1）
+新账号先按顺序完成“对战的基础”七关，再挑战牌组教程。第 9 弹的四关保留原有脚本 ID，名称和系列以当前菜单为准。
+
+2026-12-29，使用卡牌、巴巴洛丝皇家护卫、赛菲巫师在国服安卓（MuMu）和国际服 Steam（简体中文）均已从教程列表进入、自动通关并返回列表。其余六关在解锁牌组教程时完成了实机调试，未逐关独立复验。
+
+### 已完成（9）
 
 | 系列 | 分组 | 关卡 | ID | 解法 |
 | --- | --- | --- | --- | --- |
-| 指定系列 | — | 巴巴洛丝皇家护卫 · 最新弹 | `tutorial_spec_latest_barbaros` | [JSON](../../assets/resource/solutions/tutorial_spec_latest_barbaros.json) |
+| 基础系列 | 对战的基础 | 使用卡牌 | `tutorial_basic_battle_basics_play_card` | [JSON](../../assets/resource/solutions/tutorial_basic_battle_basics_play_card.json) |
+| 基础系列 | 对战的基础 | 随从攻击 | `tutorial_basic_battle_basics_follower_attack` | [JSON](../../assets/resource/solutions/tutorial_basic_battle_basics_follower_attack.json) |
+| 基础系列 | 对战的基础 | 使用法术 | `tutorial_basic_battle_basics_play_spell` | [JSON](../../assets/resource/solutions/tutorial_basic_battle_basics_play_spell.json) |
+| 基础系列 | 对战的基础 | 开局重新抽取 | `tutorial_basic_battle_basics_mulligan` | [JSON](../../assets/resource/solutions/tutorial_basic_battle_basics_mulligan.json) |
+| 基础系列 | 对战的基础 | 额外能量点 | `tutorial_basic_battle_basics_extra_energy` | [JSON](../../assets/resource/solutions/tutorial_basic_battle_basics_extra_energy.json) |
+| 基础系列 | 对战的基础 | 进化 | `tutorial_basic_battle_basics_evolve` | [JSON](../../assets/resource/solutions/tutorial_basic_battle_basics_evolve.json) |
+| 基础系列 | 对战的基础 | 超进化 | `tutorial_basic_battle_basics_super_evolve` | [JSON](../../assets/resource/solutions/tutorial_basic_battle_basics_super_evolve.json) |
+| 指定系列 | — | 巴巴洛丝皇家护卫 · 复苏的阿兹弗特（第9弹） | `tutorial_spec_latest_barbaros` | [JSON](../../assets/resource/solutions/tutorial_spec_latest_barbaros.json) |
+| 指定系列 | — | 赛菲巫师 · 复苏的阿兹弗特（第9弹） | `tutorial_spec_latest_sephie` | [JSON](../../assets/resource/solutions/tutorial_spec_latest_sephie.json) |
 
-### 未完成（49）
+### 未完成（53）
 
 | 系列 | 分组 | 关卡 | ID | 解法 |
 | --- | --- | --- | --- | --- |
-| 指定系列 | — | 赛菲巫师 · 最新弹 | `tutorial_spec_latest_sephie` | 待制作 |
-| 指定系列 | — | 安缇马丽亚龙族 · 最新弹 | `tutorial_spec_latest_antemaria` | 待制作 |
-| 指定系列 | — | 卡特斯罗特超越者 · 最新弹 | `tutorial_spec_latest_castorotte` | 待制作 |
+| 基础系列 | — | 妖精精灵 · 传说揭幕（第1弹） | `tutorial_basic_01_fairy_elf` | 待制作 |
+| 基础系列 | — | 士兵皇家护卫 · 传说揭幕（第1弹） | `tutorial_basic_01_officer_royal` | 待制作 |
+| 基础系列 | — | 法术巫师 · 传说揭幕（第1弹） | `tutorial_basic_01_spell_witch` | 待制作 |
+| 基础系列 | — | 秘术巫师 · 传说揭幕（第1弹） | `tutorial_basic_01_earth_rite_witch` | 待制作 |
+| 基础系列 | — | 跳费龙族 · 传说揭幕（第1弹） | `tutorial_basic_01_ramp_dragon` | 待制作 |
+| 基础系列 | — | 亡者梦魇 · 传说揭幕（第1弹） | `tutorial_basic_01_necromancy_nightmare` | 待制作 |
+| 基础系列 | — | 护符主教 · 传说揭幕（第1弹） | `tutorial_basic_01_amulet_bishop` | 待制作 |
+| 基础系列 | — | 人偶超越者 · 传说揭幕（第1弹） | `tutorial_basic_01_puppet_nemesis` | 待制作 |
+| 基础系列 | — | 创造物超越者 · 传说揭幕（第1弹） | `tutorial_basic_01_artifact_nemesis` | 待制作 |
+| 指定系列 | — | 爆能强化皇家护卫 · 最新弹 | `tutorial_spec_11_enhance_royal` | 待制作 |
+| 指定系列 | — | 中速梦魇 · 最新弹 | `tutorial_spec_11_midrange_nightmare` | 待制作 |
+| 指定系列 | — | 耶拉主教 · 最新弹 | `tutorial_spec_11_elana_bishop` | 待制作 |
+| 指定系列 | 证据的精髓 | 证据的基础 | `tutorial_spec_10_evidence_basics` | 待制作 |
+| 指定系列 | 证据的精髓 | 证据的应用 | `tutorial_spec_10_evidence_application` | 待制作 |
+| 指定系列 | — | 证据精灵 · 涅格尔赫亚弑神事件（第10弹） | `tutorial_spec_10_evidence_elf` | 待制作 |
+| 指定系列 | — | 证据皇家护卫 · 涅格尔赫亚弑神事件（第10弹） | `tutorial_spec_10_evidence_royal` | 待制作 |
+| 指定系列 | — | 证据秘术巫师 · 涅格尔赫亚弑神事件（第10弹） | `tutorial_spec_10_evidence_earth_rite_witch` | 待制作 |
+| 指定系列 | — | 跳费龙族 · 涅格尔赫亚弑神事件（第10弹） | `tutorial_spec_10_ramp_dragon` | 待制作 |
+| 指定系列 | — | 证据梦魇 · 涅格尔赫亚弑神事件（第10弹） | `tutorial_spec_10_evidence_nightmare` | 待制作 |
+| 指定系列 | — | 证据主教 · 涅格尔赫亚弑神事件（第10弹） | `tutorial_spec_10_evidence_bishop` | 待制作 |
+| 指定系列 | — | 证据超越者 · 涅格尔赫亚弑神事件（第10弹） | `tutorial_spec_10_evidence_nemesis` | 待制作 |
+| 指定系列 | — | 安缇马丽亚龙族 · 复苏的阿兹弗特（第9弹） | `tutorial_spec_latest_antemaria` | 待制作 |
+| 指定系列 | — | 卡特斯罗特超越者 · 复苏的阿兹弗特（第9弹） | `tutorial_spec_latest_castorotte` | 待制作 |
 | 指定系列 | — | 增益精灵 · 命运编年史（第8弹） | `tutorial_spec_08_buff_elf` | 待制作 |
 | 指定系列 | — | 法术巫师 · 命运编年史（第8弹） | `tutorial_spec_08_spell_witch` | 待制作 |
 | 指定系列 | — | 进化主教 · 命运编年史（第8弹） | `tutorial_spec_08_evolve_bishop` | 待制作 |
@@ -146,13 +178,13 @@
 | 指定系列 | — | 弃牌龙族 · 天启契约（第6弹） | `tutorial_spec_06_discard_dragon` | 待制作 |
 | 指定系列 | — | 护符主教 · 天启契约（第6弹） | `tutorial_spec_06_amulet_bishop` | 待制作 |
 | 指定系列 | — | 进化超越者 · 天启契约（第6弹） | `tutorial_spec_06_evolve_nemesis` | 待制作 |
-| 指定系列 | — | 妖精精灵 · 花醉游戏（第5弹） | `tutorial_spec_05_fairy_elf` | 待制作 |
-| 指定系列 | — | 法术巫师 · 花醉游戏（第5弹） | `tutorial_spec_05_spell_witch` | 待制作 |
-| 指定系列 | — | 跳费龙族 · 花醉游戏（第5弹） | `tutorial_spec_05_ramp_dragon` | 待制作 |
-| 指定系列 | — | 中速梦魇 · 花醉游戏（第5弹） | `tutorial_spec_05_midrange_nightmare` | 待制作 |
-| 指定系列 | 进化的精髓 | 奥义 | `tutorial_spec_evolution_essence_ougi` | 待制作 |
-| 指定系列 | 进化的精髓 | 解放奥义 | `tutorial_spec_evolution_essence_liberated_ougi` | 待制作 |
-| 指定系列 | 进化的精髓 | 圣德芬的能力 | `tutorial_spec_evolution_essence_sandalphon` | 待制作 |
+| 无限制 | — | 妖精精灵 · 花醉游戏（第5弹） | `tutorial_spec_05_fairy_elf` | 待制作 |
+| 无限制 | — | 法术巫师 · 花醉游戏（第5弹） | `tutorial_spec_05_spell_witch` | 待制作 |
+| 无限制 | — | 跳费龙族 · 花醉游戏（第5弹） | `tutorial_spec_05_ramp_dragon` | 待制作 |
+| 无限制 | — | 中速梦魇 · 花醉游戏（第5弹） | `tutorial_spec_05_midrange_nightmare` | 待制作 |
+| 无限制 | 进化的精髓 | 奥义 | `tutorial_spec_evolution_essence_ougi` | 待制作 |
+| 无限制 | 进化的精髓 | 解放奥义 | `tutorial_spec_evolution_essence_liberated_ougi` | 待制作 |
+| 无限制 | 进化的精髓 | 圣德芬的能力 | `tutorial_spec_evolution_essence_sandalphon` | 待制作 |
 | 无限制 | — | 财宝皇家护卫 · 灾杰的继承者（第3弹） | `tutorial_unlimited_03_loot_royal` | 待制作 |
 | 无限制 | — | 莱奥巫师 · 灾杰的继承者（第3弹） | `tutorial_unlimited_03_leo_witch` | 待制作 |
 | 无限制 | — | 嘉尔缪龙族 · 灾杰的继承者（第3弹） | `tutorial_unlimited_03_galmieux_dragon` | 待制作 |
@@ -160,19 +192,3 @@
 | 无限制 | — | 玛温主教 · 灾杰的继承者（第3弹） | `tutorial_unlimited_03_marwynn_bishop` | 待制作 |
 | 无限制 | — | 莉洁纳超越者 · 灾杰的继承者（第3弹） | `tutorial_unlimited_03_lishenna_nemesis` | 待制作 |
 | 无限制 | — | 守护主教 · 无限进化（第2弹） | `tutorial_unlimited_02_ward_bishop` | 待制作 |
-| 基础系列 | 对战的基础 | 使用卡牌 | `tutorial_basic_battle_basics_play_card` | 待制作 |
-| 基础系列 | 对战的基础 | 随从攻击 | `tutorial_basic_battle_basics_follower_attack` | 待制作 |
-| 基础系列 | 对战的基础 | 使用法术 | `tutorial_basic_battle_basics_play_spell` | 待制作 |
-| 基础系列 | 对战的基础 | 开局重新抽取 | `tutorial_basic_battle_basics_mulligan` | 待制作 |
-| 基础系列 | 对战的基础 | 额外能量点 | `tutorial_basic_battle_basics_extra_energy` | 待制作 |
-| 基础系列 | 对战的基础 | 进化 | `tutorial_basic_battle_basics_evolve` | 待制作 |
-| 基础系列 | 对战的基础 | 超进化 | `tutorial_basic_battle_basics_super_evolve` | 待制作 |
-| 基础系列 | — | 妖精精灵 · 传说揭幕（第1弹） | `tutorial_basic_01_fairy_elf` | 待制作 |
-| 基础系列 | — | 士兵皇家护卫 · 传说揭幕（第1弹） | `tutorial_basic_01_officer_royal` | 待制作 |
-| 基础系列 | — | 法术巫师 · 传说揭幕（第1弹） | `tutorial_basic_01_spell_witch` | 待制作 |
-| 基础系列 | — | 秘术巫师 · 传说揭幕（第1弹） | `tutorial_basic_01_earth_rite_witch` | 待制作 |
-| 基础系列 | — | 跳费龙族 · 传说揭幕（第1弹） | `tutorial_basic_01_ramp_dragon` | 待制作 |
-| 基础系列 | — | 亡者梦魇 · 传说揭幕（第1弹） | `tutorial_basic_01_necromancy_nightmare` | 待制作 |
-| 基础系列 | — | 护符主教 · 传说揭幕（第1弹） | `tutorial_basic_01_amulet_bishop` | 待制作 |
-| 基础系列 | — | 人偶超越者 · 传说揭幕（第1弹） | `tutorial_basic_01_puppet_nemesis` | 待制作 |
-| 基础系列 | — | 创造物超越者 · 传说揭幕（第1弹） | `tutorial_basic_01_artifact_nemesis` | 待制作 |

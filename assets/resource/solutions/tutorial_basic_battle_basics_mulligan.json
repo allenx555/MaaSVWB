@@ -1,0 +1,31 @@
+{
+    "id": "tutorial_basic_battle_basics_mulligan",
+    "name": "开局重新抽取",
+    "category": "tutorial",
+    "reference_resolution": [
+        1280,
+        720
+    ],
+    "navigation": {
+        "display_name": "开局重新抽取",
+        "name_pattern": "^开局重新抽取$",
+        "categories": [
+            {
+                "display_name": "基础系列",
+                "pattern": "基础系列",
+                "scope": "tab"
+            },
+            {
+                "display_name": "对战的基础",
+                "pattern": "^对战的基础$",
+                "scope": "list"
+            }
+        ],
+        "entry_wait_ms": 2300,
+        "search_swipes": 8
+    },
+    "steps": [
+        {"action": "mulligan", "tutorial_prompt": "移动至上方框", "choice_indices": [1, 2, 4]},
+        {"action": "confirm_mulligan"}
+    ]
+}

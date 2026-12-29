@@ -1,0 +1,32 @@
+{
+    "id": "tutorial_basic_battle_basics_super_evolve",
+    "name": "超进化",
+    "category": "tutorial",
+    "reference_resolution": [
+        1280,
+        720
+    ],
+    "navigation": {
+        "display_name": "超进化",
+        "name_pattern": "^超进化$",
+        "categories": [
+            {
+                "display_name": "基础系列",
+                "pattern": "基础系列",
+                "scope": "tab"
+            },
+            {
+                "display_name": "对战的基础",
+                "pattern": "^对战的基础$",
+                "scope": "list"
+            }
+        ],
+        "entry_wait_ms": 2300,
+        "search_swipes": 8
+    },
+    "steps": [
+        {"action": "play_card", "tutorial_prompt": "这个随从进入战场", "hand_count": 1, "hand_index": 1, "expand_hand": false},
+        {"action": "evolve", "tutorial_prompt": "超进化的随从身上", "evolution_type": "super", "target": {"type": "ally_follower", "count": 1, "index": 1}},
+        {"action": "attack", "tutorial_prompt": "先尝试攻击", "ally_count": 1, "attacker_index": 1, "target": {"type": "enemy_follower", "count": 1, "index": 1}}
+    ]
+}

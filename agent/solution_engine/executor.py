@@ -7,13 +7,18 @@ from typing import Any, Protocol
 from pipeline_nodes import (
     ACTIVATE_BUTTON,
     BATTLE_END_CONFIRM,
+    BATTLE_MULLIGAN,
     EVOLVE_BUTTON,
     FUSE_BUTTON,
     HAND_MULTI_PROMPT,
     HAND_SELECTION_CONFIRM,
     HAND_SELECTION_ENABLED,
     SUPER_EVOLVE_BUTTON,
+    TUTORIAL_EVOLVE,
+    TUTORIAL_FUSION,
     TUTORIAL_LEADER_OPERABLE,
+    TUTORIAL_MULLIGAN_READY,
+    TUTORIAL_SUPER_EVOLVE,
 )
 
 from .actions import SUPPORTED_ACTIONS
@@ -25,6 +30,10 @@ class ActionBackend(Protocol):
     def tap(self, x: int, y: int) -> bool: ...
 
     def open_card_details(self, x: int, y: int) -> bool: ...
+
+    def inspect_card(self, x: int, y: int) -> bool: ...
+
+    def wait_tutorial_prompt(self, prompt: str, *, free_play: bool = False) -> bool: ...
 
     def swipe(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int) -> bool: ...
 
@@ -109,6 +118,10 @@ class SolutionExecutor:
 
             label = step.get("label", action)
             self.logger.info("执行第 %d/%d 步: %s", index, len(solution.steps), label)
+            if "tutorial_prompt" in step:
+                self._require_success(
+                    self.backend.wait_tutorial_prompt(step["tutorial_prompt"]), index, "等待教学指引"
+                )
             change_check = self._prepare_change_check(step, index)
             self._execute_step(solution, step, index)
             self._verify_postconditions(step, index, change_check)
@@ -222,6 +235,18 @@ class SolutionExecutor:
                 time.sleep(interval / 1000)
         raise SolutionError(f"第 {index} 步识别校验失败: {node}")
 
+    def _handle_mulligan(self, _solution: Solution, step: dict, index: int) -> None:
+        layout = self._require_layout(index)
+        self._require_success(self.backend.wait_recognition(BATTLE_MULLIGAN, 4000), index, "换牌界面")
+        for choice in step["choice_indices"]:
+            x, y = layout.indexed_point("starting_hand", 4, choice)
+            self._require_success(
+                self.backend.swipe(x, y, x, layout.fixed_point("mulligan_replace_anchor")[1], 450),
+                index, "重新抽取",
+            )
+            time.sleep(.45)
+        self._require_success(self.backend.wait_recognition(TUTORIAL_MULLIGAN_READY, 3000), index, "换牌确认")
+
     def _handle_confirm_mulligan(
         self, _solution: Solution, _step: dict, index: int
     ) -> None:
@@ -307,6 +332,20 @@ class SolutionExecutor:
         self._hand_expanded = True
         return layout.indexed_point("hand", hand_count, hand_index)
 
+    def _handle_wait_free_play(self, _solution: Solution, _step: dict, index: int) -> None:
+        self._require_success(
+            self.backend.wait_tutorial_prompt("自由操作", free_play=True), index, "等待自由操作"
+        )
+        self._hand_expanded = False
+
+    def _handle_inspect_card(self, _solution: Solution, step: dict, index: int) -> None:
+        layout = self._require_layout(index)
+        if "target" in step:
+            point = self._target_point(layout, step["target"], index)
+        else:
+            point = self._hand_card_point(step, index)
+        self._require_success(self.backend.inspect_card(*point), index, "查看卡牌")
+
     def _handle_play_card(self, _solution: Solution, step: dict, index: int) -> None:
         layout = self._require_layout(index)
         source = self._hand_card_point(step, index)
@@ -336,7 +375,7 @@ class SolutionExecutor:
         )
         source = layout.indexed_point("ally_followers", ally_count, attacker_index)
         # 盘面解谜中的进化框底边可能无法拖动。沿用场位横坐标，从卡面中部起拖。
-        if solution.category == "puzzle" and "puzzle_attack_row" in layout.fixed:
+        if "puzzle_attack_row" in layout.fixed:
             source = (source[0], layout.fixed_point("puzzle_attack_row")[1])
         target = self._target_point(layout, step.get("target"), index)
         duration = self._milliseconds(step.get("duration_ms", 300), "duration_ms", index)
@@ -353,10 +392,17 @@ class SolutionExecutor:
         )
 
     def _handle_select_target(
-        self, _solution: Solution, step: dict, index: int
+        self, solution: Solution, step: dict, index: int
     ) -> None:
         layout = self._require_layout(index)
-        self._tap_target(layout, step.get("target"), index)
+        target = step.get("target")
+        if solution.category == "tutorial" and isinstance(target, dict) and target.get("type") == "ally_follower":
+            # 教学高亮框不一定接受卡牌底端的点击；落在随从图像中间。
+            x, _ = self._target_point(layout, target, index)
+            self._require_success(self.backend.tap(x, layout.fixed_point("puzzle_attack_row")[1]),
+                                  index, "select_target")
+        else:
+            self._tap_target(layout, target, index)
 
     def _handle_select_hand_card(
         self, _solution: Solution, step: dict, index: int
@@ -376,22 +422,28 @@ class SolutionExecutor:
         )
         self._hand_expanded = False
 
-    def _handle_fuse_card(self, _solution: Solution, step: dict, index: int) -> None:
+    def _handle_fuse_card(self, solution: Solution, step: dict, index: int) -> None:
         """点开融合主体，只在识别到融合按钮后选择素材。"""
         source = self._hand_card_point(step, index)
-        self._require_success(self.backend.tap(*source), index, "fuse_card")
+        guided = solution.category == "tutorial"
+        if not guided or not self.backend.wait_recognition(FUSE_BUTTON, 900):
+            self._require_success(self.backend.inspect_card(*source) if guided else self.backend.tap(*source),
+                                  index, "fuse_card")
         self._require_success(self.backend.tap_recognition(FUSE_BUTTON, 5_000), index, "融合按钮")
-        self._select_materials(step, index)
+        self._select_materials(step, index, guided=guided)
 
     def _handle_select_hand_cards(self, _solution: Solution, step: dict, index: int) -> None:
         """在多选弹窗中选择多张手牌，与单选后自动结算的 select_hand_card 分开。"""
         self._validate_hand_count(step["hand_count"], 1, index)
         self._select_materials(step, index)
 
-    def _select_materials(self, step: dict, index: int) -> None:
+    def _select_materials(self, step: dict, index: int, *, guided: bool = False) -> None:
         layout = self._require_layout(index)
         auto_confirm = step.get("auto_confirm", False)
         prompt = HAND_MULTI_PROMPT if auto_confirm else HAND_SELECTION_CONFIRM
+        if guided:
+            # 教学遮罩在选中指定素材后才会露出“决定”按钮。
+            prompt = TUTORIAL_FUSION
         points = [
             layout.indexed_point("hand_choices", step["choice_count"], choice)
             for choice in step["choice_indices"]
@@ -433,12 +485,14 @@ class SolutionExecutor:
         # 模式选择完成后回到盘面，手牌会收回右下角。
         self._hand_expanded = False
 
-    def _handle_evolve(self, _solution: Solution, step: dict, index: int) -> None:
+    def _handle_evolve(self, solution: Solution, step: dict, index: int) -> None:
         layout = self._require_layout(index)
         evolution_type = step.get("evolution_type", "normal")
+        # 鼠标悬停在左侧随从时，详情面板会移到右侧。
+        guided = solution.category == "tutorial"
         evolution_nodes = {
-            "normal": EVOLVE_BUTTON,
-            "super": SUPER_EVOLVE_BUTTON,
+            "normal": TUTORIAL_EVOLVE if guided else EVOLVE_BUTTON,
+            "super": TUTORIAL_SUPER_EVOLVE if guided else SUPER_EVOLVE_BUTTON,
         }
         if evolution_type not in evolution_nodes:
             raise SolutionError(

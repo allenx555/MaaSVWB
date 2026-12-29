@@ -34,6 +34,7 @@ from .events import emit_event
 from .paths import load_layout, resolve_project_root
 from .puzzle_identity import PuzzleIdentity
 from .puzzle_navigator import ListNavigationNodes, PuzzleNavigator
+from .tutorial import wait_prompt
 
 
 LOGGER = logging.getLogger("maasvwb.solution")
@@ -178,7 +179,7 @@ def _select_puzzle(
         *layout.fixed_point("puzzle_confirm"),
         list_top,
         list_bottom,
-        min(search_swipes, 6),
+        search_swipes if navigator.nodes.name == TUTORIAL_NAME else min(search_swipes, 6),
         skip_completed=skip_completed,
     )
 
@@ -230,11 +231,14 @@ def run_solution(
             raise SolutionError(f"批量执行前未确认{list_label}列表")
         if identity and identity.repeated:
             raise SolutionError("同名关卡无法仅凭盘面确认系列和分类，请从盘面解密列表启动")
-        # Only a tutorial starting with its own positive wait can defer the
-        # entry check to the executor. Debug resumes skip that wait.
-        first = solution.steps[0]
-        waits_for_tutorial = (solution.category == "tutorial" and start_step == 1
-                              and first.get("action") == "wait" and first.get("wait_for"))
+        # A guided step (including a debug resume) must see its instruction
+        # before acting. Legacy recordings can only synchronize at step 1.
+        first = solution.steps[start_step - 1]
+        waits_for_tutorial = solution.category == "tutorial" and (
+            first.get("tutorial_prompt") or (
+                start_step == 1 and first.get("action") == "wait" and first.get("wait_for")
+            )
+        )
         if not waits_for_tutorial:
             ready_node = PUZZLE_OPERABLE if identity else TUTORIAL_LEADER_OPERABLE
             if not backend.verify(ready_node, frame):
@@ -311,7 +315,7 @@ def run_solution(
         elif solution.category != "tutorial":
             LOGGER.info("[调试] 从第 %d 步继续，跳过开场状态同步", start_step)
         else:
-            LOGGER.info("[教程] 由解法按固定次数推进教学提示")
+            LOGGER.info("[教程] 等待教学指引")
 
     if identity:
         board = backend.capture_frame()
@@ -335,7 +339,10 @@ def run_solution(
             raise SolutionError("解密完成后 60 秒内未返回盘面解密列表")
     elif solution.navigation is not None and solution.category == "tutorial":
         LOGGER.info("[完成] 教程动作已执行，推进结束对白并等待返回教程列表")
-        if not wait_for_tutorial_list(
+        if any("tutorial_prompt" in step for step in solution.steps):
+            if not wait_prompt(backend, "", finish=True):
+                raise SolutionError("未能确认教程结束")
+        elif not wait_for_tutorial_list(
             backend, layout.fixed_point(_prompt("dialog_advance"))
         ):
             raise SolutionError("教程完成后 60 秒内未返回对战教程列表")

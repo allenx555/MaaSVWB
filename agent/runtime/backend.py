@@ -100,6 +100,13 @@ class MaaBackend:
             return self._hover((x, self.layout.fixed_point("puzzle_attack_row")[1]))
         return self.tap(x, y)
 
+    def inspect_card(self, x: int, y: int) -> bool:
+        return self._hover((x, y)) if uses_pc_mouse() else self.tap(x, y)
+
+    def wait_tutorial_prompt(self, prompt: str, *, free_play: bool = False) -> bool:
+        from .tutorial import wait_prompt
+        return wait_prompt(self, prompt, free_play=free_play)
+
     def dismiss_card_details(self) -> bool:
         if uses_pc_mouse():
             return self._hover(self.layout.fixed_point("puzzle_prompt_blank"))

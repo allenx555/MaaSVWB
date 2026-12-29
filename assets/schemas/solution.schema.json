@@ -83,8 +83,9 @@
                 "required": ["action"],
                 "properties": {
                     "action": {
-                        "enum": ["tap", "swipe", "wait", "key", "verify", "mulligan", "confirm_mulligan", "read_energy", "use_extra_energy", "play_card", "fuse_card", "attack", "select_target", "select_choice", "select_hand_card", "select_hand_cards", "evolve", "activate_amulet", "end_turn", "skip_dialogue", "replay_mumu_script"]
+                        "enum": ["tap", "swipe", "wait", "key", "verify", "mulligan", "confirm_mulligan", "read_energy", "use_extra_energy", "play_card", "fuse_card", "attack", "select_target", "select_choice", "select_hand_card", "select_hand_cards", "evolve", "activate_amulet", "end_turn", "skip_dialogue", "inspect_card", "wait_free_play", "replay_mumu_script"]
                     },
+                    "tutorial_prompt": { "type": "string", "minLength": 1 },
                     "label": { "type": "string" },
                     "point": { "oneOf": [{ "type": "string" }, { "$ref": "#/$defs/point" }] },
                     "from": { "oneOf": [{ "type": "string" }, { "$ref": "#/$defs/point" }] },
@@ -131,6 +132,35 @@
                     "ready_grace_ms": { "type": "integer", "minimum": 0, "maximum": 30000 }
                 },
                 "allOf": [
+                    {
+                        "if": { "properties": { "action": { "const": "inspect_card" } } },
+                        "then": {
+                            "oneOf": [
+                                {
+                                    "required": ["hand_index", "hand_count"],
+                                    "not": { "required": ["target"] }
+                                },
+                                {
+                                    "required": ["target"],
+                                    "properties": {
+                                        "hand_index": false,
+                                        "hand_count": false,
+                                        "target": {
+                                            "required": ["type", "count", "index"],
+                                            "properties": { "type": { "enum": ["ally_follower", "enemy_follower"] } }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "if": { "properties": { "action": { "const": "mulligan" } } },
+                        "then": {
+                            "required": ["choice_indices"],
+                            "properties": { "choice_indices": { "items": { "maximum": 4 } } }
+                        }
+                    },
                     {
                         "if": { "required": ["auto_confirm"] },
                         "then": { "properties": { "action": { "const": "select_hand_cards" } } }

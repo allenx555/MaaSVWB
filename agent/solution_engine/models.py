@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -58,11 +59,39 @@ class Solution:
             if not isinstance(action, str) or not action:
                 raise SolutionError(f"第 {index} 步 action 必须是非空字符串")
             if action == "mulligan":
-                raise SolutionError(
-                    f"第 {index} 步动作 mulligan 尚未实现，不能作为有效解法加载"
-                )
+                choices = step.get("choice_indices")
+                if (not isinstance(choices, list) or not choices
+                        or any(type(i) is not int or not 1 <= i <= 4 for i in choices)
+                        or len(choices) != len(set(choices))):
+                    raise SolutionError(f"第 {index} 步 mulligan 需要不重复的起手序号 1 到 4")
             if action not in SUPPORTED_ACTIONS:
                 raise SolutionError(f"第 {index} 步包含未知动作: {action!r}")
+            if action in {"wait_free_play", "inspect_card"} and data["category"] != "tutorial":
+                raise SolutionError(f"第 {index} 步 {action} 只支持教程")
+            if action == "inspect_card":
+                if "target" in step:
+                    if "hand_index" in step or "hand_count" in step:
+                        raise SolutionError("不能同时查看手牌与战场卡牌")
+                    target = step["target"]
+                    if (not isinstance(target, dict)
+                            or target.get("type") not in ("ally_follower", "enemy_follower")
+                            or type(target.get("index")) is not int
+                            or type(target.get("count")) is not int
+                            or not 1 <= target["index"] <= target["count"] <= 5):
+                        raise SolutionError("查看场上卡牌需要有效的随从数和位置")
+                else:
+                    hand, card = step.get("hand_count"), step.get("hand_index")
+                    if type(hand) is not int or type(card) is not int or not 1 <= card <= hand <= 9:
+                        raise SolutionError("查看手牌需要有效的手牌数和位置")
+            if "tutorial_prompt" in step:
+                prompt = step["tutorial_prompt"]
+                if data["category"] != "tutorial" or not isinstance(prompt, str) or not prompt.strip():
+                    raise SolutionError(f"第 {index} 步需要有效的教程提示")
+                try:
+                    if re.search(prompt, ""):
+                        raise SolutionError("教程指引不能匹配空文本")
+                except re.error as exc:
+                    raise SolutionError(f"第 {index} 步教程提示格式无效") from exc
             if "auto_confirm" in step and (
                 action != "select_hand_cards" or not isinstance(step["auto_confirm"], bool)
             ):

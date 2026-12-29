@@ -17,6 +17,8 @@ from pipeline_nodes import (
     PUZZLE_NAME,
     PUZZLE_REWARD_CLAIMED,
     PUZZLE_TAB,
+    TUTORIAL_LIST,
+    TUTORIAL_NAME,
 )
 from solution_engine.models import SolutionError
 
@@ -147,7 +149,8 @@ class PuzzleNavigator:
         # A collapsed group can also glow. Look for both cyan vertical edges at
         # the inset of a puzzle row, anchored to its freshly recognized title.
         center = detail.box.y + detail.box.h // 2
-        standalone = self.identity and self.identity.series == "解谜"
+        standalone = ((self.identity and self.identity.series == "解谜")
+                      or (self.nodes.name == TUTORIAL_NAME and not self._category))
         regions = (("puzzle_standalone_row_left", "puzzle_standalone_row_right")
                    if standalone else ("puzzle_row_left", "puzzle_row_right"))
         for region in regions:
@@ -167,6 +170,8 @@ class PuzzleNavigator:
             raise SolutionError(f"未确认盘面解密列表当前选中系列 {self.identity.series}")
         if frame is None:
             return None
+        if self.nodes.name == TUTORIAL_NAME and not self.backend.verify(TUTORIAL_LIST, frame):
+            raise SolutionError("未确认对战教程列表，停止选关")
         params: dict = {"expected": expected}
         top, bottom = 190, LIST_BOTTOM
         if self.identity and self.identity.series == "解谜":
@@ -270,9 +275,10 @@ class PuzzleNavigator:
     ) -> str | None:
         if self.identity and self.identity.repeated and not self._category:
             raise SolutionError("未确认同名关卡所在分类")
+        bounds = self._category if self.nodes.name == PUZZLE_NAME else None
         detail = self.find_in_scroll_list(
             self.nodes.name, name_pattern, list_top, list_bottom,
-            0 if self._category else max_swipes, category=self._category,
+            0 if bounds else max_swipes, category=bounds,
         )
         if detail is None:
             return None
@@ -285,10 +291,10 @@ class PuzzleNavigator:
         if not self.backend.tap(box.x + box.w // 2, box.y + box.h // 2):
             return None
         time.sleep(LIST_CLICK_SETTLE_MS / 1000)
-        if self.nodes.name == PUZZLE_NAME:
-            selected = self._find_visible(self.nodes.name, name_pattern, self._category)
+        if self.nodes.name in (PUZZLE_NAME, TUTORIAL_NAME):
+            selected = self._find_visible(self.nodes.name, name_pattern, bounds)
             if not selected or not self._row_selected(selected):
-                raise SolutionError("未确认目标解密题目已选中，停止点击决定")
+                raise SolutionError("未确认目标关卡已选中，停止点击决定")
             enabled = self.backend.verify(self.nodes.confirm_enabled, selected.frame)
         else:
             enabled = self.backend.verify(self.nodes.confirm_enabled)
@@ -356,6 +362,10 @@ class PuzzleNavigator:
     ) -> bool:
         self._category = category
         unique = False
+        if self.nodes.name == TUTORIAL_NAME:
+            # 已通关的基础教程移到组尾，滚动后标题行会离开屏幕。
+            # 本组各子关的题名在同一页签内唯一。
+            puzzle_pattern = None
         if puzzle_pattern:
             unique = sum(bool(re.search(puzzle_pattern, item["name"])) for item in puzzle_catalog()) == 1
         for attempt in range(1, max_clicks + 1):
