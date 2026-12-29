@@ -21,13 +21,33 @@
 
 ## 功能一览
 
-| 功能 | 可以做什么 |
-| --- | --- |
-| 🎁 [日常任务](./docs/release/README.md#日常任务) | 自由编排领取奖励、刷新任务、单人对战和乐园活动。安卓支持定时运行和失败补跑。 |
-| 🧩 [盘面解密](./docs/release/README.md#盘面解密) | 已收录 **78/78** 关，可指定单关或批量执行未完成的关卡。 |
-| 📖 [对战教程](./docs/release/README.md#对战教程) | 已收录 **9/62** 关，可指定教程或依次执行已收录的教程。 |
-| ⚔️ [地城试炼](./docs/release/README.md#地城试炼) | 设定目标胜场，使用通用中速、无限制快攻梦魇或自定义策略连续挑战。 |
-| 🃏 [记牌器](./docs/release/README.md#记牌器) | 独立监听时仅读取游戏画面，支持起手匹配、悬浮窗、余量纠错和对局记录。地城自动对战时也会记牌。 |
+<table>
+  <thead>
+    <tr><th>功能</th><th>可以做什么</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td nowrap>🎁 <a href="./docs/release/README.md#日常任务">日常任务</a></td>
+      <td>自由编排领取奖励、刷新任务、单人对战和乐园活动。安卓支持定时运行和失败补跑。</td>
+    </tr>
+    <tr>
+      <td nowrap>🧩 <a href="./docs/release/README.md#盘面解密">盘面解密</a></td>
+      <td>已收录 <strong>78/78</strong> 关，可指定单关或批量执行未完成的关卡。</td>
+    </tr>
+    <tr>
+      <td nowrap>📖 <a href="./docs/release/README.md#对战教程">对战教程</a></td>
+      <td>已收录 <strong>9/62</strong> 关，可指定教程或依次执行已收录的教程。</td>
+    </tr>
+    <tr>
+      <td nowrap>⚔️ <a href="./docs/release/README.md#地城试炼">地城试炼</a></td>
+      <td>设定目标胜场，使用通用中速、无限制快攻梦魇或自定义策略连续挑战。</td>
+    </tr>
+    <tr>
+      <td nowrap>🃏 <a href="./docs/release/README.md#记牌器">记牌器</a></td>
+      <td>独立监听时仅读取游戏画面，支持起手匹配、悬浮窗、余量纠错和对局记录。地城自动对战时也会记牌。</td>
+    </tr>
+  </tbody>
+</table>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/images/readme/daily-dark.png" />
