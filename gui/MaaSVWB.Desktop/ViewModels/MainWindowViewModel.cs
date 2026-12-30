@@ -27,6 +27,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private DungeonProfile? _selectedDungeonProfile;
     private string _logText = string.Empty;
     private readonly Queue<string> _logLines = new();
+    private bool _logRefreshPending;
     private string _statusText = "准备就绪";
     private bool _isBusy;
     public MainWindowViewModel(bool windowsProfile = false, bool launchOnOpen = false)
@@ -831,8 +832,17 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             if (Daily == daily) Activity.Append(time, line);
             _logLines.Enqueue(line);
             while (_logLines.Count > Activity.LogLimit) _logLines.Dequeue();
-            LogText = string.Join(Environment.NewLine, _logLines) + Environment.NewLine;
+            // Lay out the task log once for a burst of lines, including a complete traceback.
+            if (_logRefreshPending) return;
+            _logRefreshPending = true;
+            Dispatcher.UIThread.Post(RefreshLogText);
         });
+    }
+
+    private void RefreshLogText()
+    {
+        _logRefreshPending = false;
+        if (_logLines.Count > 0) LogText = string.Join(Environment.NewLine, _logLines) + Environment.NewLine;
     }
 
     public void Dispose()

@@ -2,9 +2,11 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Xml.Linq;
+using Avalonia.Controls.Documents;
 using MaaSVWB.Desktop.Models;
 using MaaSVWB.Desktop.Services;
 using MaaSVWB.Desktop.ViewModels;
+using MaaSVWB.Desktop.Views;
 using static MaaSVWB.Desktop.Services.AutomationRequest;
 
 // No UI or additional test packages: run the production service against a real
@@ -52,6 +54,7 @@ internal static partial class Program
         {
             ("profile discovery and saved selection", DungeonProfiles),
             ("shared solution tab keeps puzzle and tutorial selections", SolutionTabSelection),
+            ("task logs separate failure reasons from traceback lines", LogFailureReasons),
             ("solution, dungeon and tracker CLI routing", CategoryRouting),
         };
         var tests = new (string Name, Func<Task> Run)[]
@@ -719,6 +722,24 @@ internal static partial class Program
         File.Delete(custom);
         Check(DungeonProfile.Select(DungeonProfile.Load(fixture.Root), "aaa")?.Id == DungeonProfile.DefaultId,
               "Missing profile did not fall back to the default");
+        return Task.CompletedTask;
+    }
+
+    private static Task LogFailureReasons()
+    {
+        const string error = "[错误] solution_engine.models.SolutionError";
+        const string first = "未确认盘面解密列表或关卡内盘面，停止操作";
+        const string second = "未能确认盘面解密固定类别";
+        var log = "[错误] Traceback (most recent call last):\r\n[错误]   File \"runtime\\runner.py\", line 255\r\n"
+            + $"{error}: {first}\r\n[状态] 执行解法: failed\n[错误] 未识别到盘面解密类别: 盘面解密\n"
+            + $"[错误] 进程退出码：1\n{error}: {second}";
+        var runs = LogInlines.Format(log).Cast<Run>().ToArray();
+        Check(string.Concat(runs.Select(run => run.Text)) == log.Replace($"{error}: ", $"{error}{Environment.NewLine}失败原因："),
+            "Formatting lost log text or split a non-exception line");
+        Check(runs.Where(run => run.Classes.Contains("failureReason")).Select(run => run.Text)
+            .SequenceEqual([$"失败原因：{first}", $"失败原因：{second}"]), "Only the reasons should be highlighted");
+        Check(LogInlines.Format("[错误] ValueError: 目标: A").Cast<Run>().Last().Text == "失败原因：目标: A"
+            && LogInlines.Format("").Count == 0, "Single-line details or clearing the log failed");
         return Task.CompletedTask;
     }
 

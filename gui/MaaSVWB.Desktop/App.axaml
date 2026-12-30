@@ -187,41 +187,9 @@
       <Setter Property="BorderBrush" Value="{DynamicResource SvAccentBrush}" />
     </Style>
 
-    <Style Selector="TextBox.logBox">
-      <Setter Property="Background" Value="{DynamicResource SvLogBackgroundBrush}" />
-      <Setter Property="Foreground" Value="{DynamicResource SvLogTextBrush}" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="CornerRadius" Value="8" />
-      <Setter Property="FontFamily" Value="Cascadia Mono, Consolas" />
-      <Setter Property="FontSize" Value="12" />
-      <Setter Property="Padding" Value="14" />
-    </Style>
-    <Style Selector="TextBox.logBox:pointerover">
-      <Setter Property="Background" Value="{DynamicResource SvLogBackgroundBrush}" />
-      <Setter Property="Foreground" Value="{DynamicResource SvLogTextBrush}" />
-    </Style>
-    <Style Selector="TextBox.logBox:focus">
-      <Setter Property="Background" Value="{DynamicResource SvLogBackgroundBrush}" />
-      <Setter Property="Foreground" Value="{DynamicResource SvLogTextBrush}" />
-    </Style>
-    <Style Selector="TextBox.logBox:focus-within">
-      <Setter Property="Background" Value="{DynamicResource SvLogBackgroundBrush}" />
-      <Setter Property="Foreground" Value="{DynamicResource SvLogTextBrush}" />
-    </Style>
-    <Style Selector="TextBox.logBox /template/ Border#PART_BorderElement">
-      <Setter Property="Background" Value="{DynamicResource SvLogBackgroundBrush}" />
-      <Setter Property="BorderBrush" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
-    </Style>
-    <Style Selector="TextBox.logBox:pointerover /template/ Border#PART_BorderElement">
-      <Setter Property="Background" Value="{DynamicResource SvLogBackgroundBrush}" />
-      <Setter Property="BorderBrush" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
-    </Style>
-    <Style Selector="TextBox.logBox:focus /template/ Border#PART_BorderElement">
-      <Setter Property="Background" Value="{DynamicResource SvLogBackgroundBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource SvAccentBrush}" />
-      <Setter Property="BorderThickness" Value="1" />
+    <Style Selector="Run.failureReason">
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Foreground" Value="{DynamicResource SvWarningBrush}" />
     </Style>
   </Application.Styles>
 </Application>

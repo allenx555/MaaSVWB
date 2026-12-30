@@ -1,6 +1,7 @@
 <UserControl
     x:Class="MaaSVWB.Desktop.Views.TaskLogView"
     xmlns="https://github.com/avaloniaui"
+    xmlns:views="clr-namespace:MaaSVWB.Desktop.Views"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <Border Classes="panel">
     <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="9">
@@ -12,11 +13,17 @@
         <TextBlock FontSize="13" Foreground="{DynamicResource SvAccentStrongBrush}" Text="{Binding StatusText}"
                    MaxLines="2" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" ToolTip.Tip="{Binding StatusText}" />
       </Border>
-      <TextBox x:Name="LogBox" Grid.Row="2" Classes="logBox" Text="{Binding LogText, Mode=OneWay}"
-               IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap" AutomationProperties.Name="运行日志"
-               ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Auto"
-               SelectionBrush="{DynamicResource SvAccentBrush}" SelectionForegroundBrush="{DynamicResource SvOnAccentBrush}"
-               TextChanged="LogBox_OnTextChanged" />
+      <ThemeVariantScope Grid.Row="2" RequestedThemeVariant="Dark">
+        <Border Background="{DynamicResource SvLogBackgroundBrush}" CornerRadius="8" Padding="14,14,4,14">
+          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" ScrollChanged="FollowLog">
+            <SelectableTextBlock x:Name="LogBox" AutomationProperties.Name="运行日志" Margin="0,0,10,0"
+                                 Inlines="{Binding LogText, Converter={x:Static views:LogInlines.FromText}}"
+                                 FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI" FontSize="12" LineHeight="19"
+                                 TextWrapping="Wrap" Foreground="{DynamicResource SvLogTextBrush}"
+                                 SelectionBrush="{DynamicResource SvAccentBrush}" SelectionForegroundBrush="{DynamicResource SvOnAccentBrush}" />
+          </ScrollViewer>
+        </Border>
+      </ThemeVariantScope>
       <TextBlock Grid.Row="3" Classes="hint" Text="解密、教程和地城共用运行日志。清空不会删除本地日志文件。" />
     </Grid>
   </Border>

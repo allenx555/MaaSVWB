@@ -1,6 +1,7 @@
 <UserControl
     x:Class="MaaSVWB.Desktop.Views.ActivityView"
     xmlns="https://github.com/avaloniaui"
+    xmlns:views="clr-namespace:MaaSVWB.Desktop.Views"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13">
   <UserControl.Resources>
@@ -9,7 +10,8 @@
         <TextBlock Foreground="{DynamicResource SvMutedBrush}" FontFamily="Consolas" FontSize="12" LineHeight="21"
                    VerticalAlignment="Top" TextWrapping="NoWrap" Text="{Binding Time}" />
         <SelectableTextBlock Grid.Column="1" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13"
-                             Classes="status" Tag="{Binding Tone}" LineHeight="21" TextWrapping="Wrap" Text="{Binding Message}" />
+                             Classes="status" Tag="{Binding Tone}" LineHeight="21" TextWrapping="Wrap"
+                             Inlines="{Binding Message, Converter={x:Static views:LogInlines.FromText}}" />
       </Grid>
     </DataTemplate>
 
