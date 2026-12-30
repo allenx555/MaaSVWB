@@ -14,12 +14,64 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from tools.maasvwb_mcp import content
+from tools.maasvwb_mcp.sync import stage
 from runtime.paths import load_layout
 from solution_engine.repository import SolutionRepository
 
 
 def write_json(path: Path, data: dict) -> None:
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+class UpstreamSyncTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.sandbox = self.root / "pipelines"
+        self.sandbox.mkdir()
+        self.source = self.root / "assets/resource"
+        (self.root / "agent").mkdir()
+        (self.root / "agent/main.py").touch()
+        self.files = ("pipeline/nested/old.json", "model/ocr/old.onnx", "image/old.png")
+        for name in self.files:
+            path = self.source / name
+            path.parent.mkdir(parents=True)
+            path.write_bytes(b"{}")
+        write_json(self.source / "default_pipeline.json", {})
+        write_json(self.root / "assets/interface.json", {})
+        self.copy = stage(self.root, self.sandbox)
+
+    def test_sync_mirrors_nested_resources_and_preserves_other_projects(self):
+        other = self.sandbox / "other.json"
+        other.write_bytes(b"other")
+        for name in self.files:
+            (self.source / name).rename(self.source / name.replace("old", "new"))
+        self.assertEqual(stage(self.root, self.sandbox), self.copy)
+        for name in self.files:
+            self.assertFalse((self.copy / name).exists())
+            self.assertTrue((self.copy / name.replace("old", "new")).is_file())
+        self.assertEqual(other.read_bytes(), b"other")
+        interface = json.loads((self.copy.parent / "interface.json").read_text(encoding="utf-8"))
+        self.assertEqual(interface["agent"]["child_args"], [str(self.root / "agent/main.py")])
+
+    def test_failed_copy_leaves_previous_resources_intact(self):
+        (self.source / "image/old.png").write_bytes(b"replacement")
+        with patch("shutil.copy2", side_effect=OSError("failed copy")), self.assertRaises(OSError):
+            stage(self.root, self.sandbox)
+        self.assertEqual((self.copy / "image/old.png").read_bytes(), b"{}")
+        self.assertEqual(list(self.sandbox.iterdir()), [self.copy.parent])
+
+    def test_failed_publish_restores_previous_resources(self):
+        rename = Path.rename
+
+        def fail_publish(path, dest):
+            if path.name == "MaaSVWB" and dest == self.copy.parent:
+                raise PermissionError("busy")
+            return rename(path, dest)
+
+        with patch.object(Path, "rename", fail_publish), self.assertRaises(PermissionError):
+            stage(self.root, self.sandbox)
+        self.assertTrue((self.copy / self.files[0]).is_file())
+        self.assertEqual(list(self.sandbox.iterdir()), [self.copy.parent])
 
 
 class ContentTests(unittest.IsolatedAsyncioTestCase):

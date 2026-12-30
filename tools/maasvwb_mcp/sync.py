@@ -6,6 +6,7 @@ import os
 import shutil
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from tools.setup_ocr import OCR_SHA256, valid_model
 
@@ -20,20 +21,39 @@ def stage(root: Path, sandbox: Path) -> Path:
     for directory in (target, resource, *(resource / n for n in ("pipeline", "image", "model"))):
         if directory.resolve() != directory:
             raise ValueError(f"Unsafe staging directory: {directory}")
-    resource.mkdir(parents=True, exist_ok=True)
-    for name in ("image", "model", "pipeline"):
-        if (source / name).is_dir():
-            shutil.copytree(source / name, resource / name, dirs_exist_ok=True)
-    for old in (resource / "pipeline").glob("*.json"):
-        if not (source / "pipeline" / old.name).exists():
-            old.unlink()
-    shutil.copy2(source / "default_pipeline.json", resource)
     interface = json.loads((root / "assets" / "interface.json").read_text(encoding="utf-8"))
     agent = root / "agent" / "main.py"
     if not agent.is_file():
         raise FileNotFoundError(agent)
     interface["agent"] = {"child_exec": sys.executable, "child_args": [str(agent)]}
-    (target / "interface.json").write_text(json.dumps(interface, ensure_ascii=False, indent=2), encoding="utf-8")
+    sandbox.mkdir(parents=True, exist_ok=True)
+    # Build the entire generated project on the same volume before touching the live copy.
+    with TemporaryDirectory(dir=sandbox, prefix=".maasvwb-") as directory:
+        staging = Path(directory)
+        candidate = staging / target.name
+        fresh = candidate / "resource"
+        fresh.mkdir(parents=True)
+        for name in ("image", "model", "pipeline"):
+            if name == "pipeline" or (source / name).is_dir():
+                shutil.copytree(source / name, fresh / name)
+        shutil.copy2(source / "default_pipeline.json", fresh)
+        (candidate / "interface.json").write_text(
+            json.dumps(interface, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+
+        # Keep the backup outside automatic cleanup until replacement succeeds.
+        backup = staging.with_name(staging.name + "-previous")
+        had_target = target.exists()
+        if had_target:
+            target.rename(backup)
+        try:
+            candidate.rename(target)
+        except OSError:
+            if had_target:
+                backup.rename(target)
+            raise
+        if had_target:
+            backup.rename(staging / "previous")
     return resource
 
 

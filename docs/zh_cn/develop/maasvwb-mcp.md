@@ -116,7 +116,7 @@ GUI 控制和直接调试是两个独立入口。`--allow-control` 能启动助�
 这份工具白名单由客户端执行。通过 `tools/run_maa_mcp.ps1` 单独启动上游时，其他客户端需要自行限制工具。
 上游的原始输入和 Pipeline 运行无法替代项目的设备互斥，勿与助手或 Runner 同时操作游戏。探索时启用的后台 Pipeline 要及时停止。
 
-安装时已同步资源。修改正式 Pipeline、图片、模型或接口后，在上游服务空闲时重新同步。
+安装时已同步资源。修改正式 Pipeline、图片、模型或接口后，在上游服务空闲时重新同步。同步会整体替换沙箱内的 `pipelines/MaaSVWB/` 开发副本，清除已删除或重命名的资源。请将个人实验文件放在该目录之外。
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\sync_maa_mcp.ps1
