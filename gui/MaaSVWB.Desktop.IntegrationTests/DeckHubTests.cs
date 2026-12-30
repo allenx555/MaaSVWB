@@ -54,11 +54,11 @@ internal static partial class Program
         {
             var code = DungeonProfile.Load(_source).Single(p => p.Id == "aggro_nightmare").RecommendedCode!;
             var main = new PublishedDeck(MainId, 1, new DateOnly(2026, 12, 30), "快攻梦魇", code,
-                "测试", "国服", "适配 11.11.0 版本", Style: "快攻", Featured: true);
+                "测试", "国服", "适配 11.11.0 版本", Style: "快攻", Featured: true, SourceTag: "超凡");
             var variant = main with
             {
                 Id = VariantId, Name = "变体", Code = code.Replace("fndG", "e4Gg"),
-                Style = "", Updated = main.Updated.AddDays(-1), Featured = false,
+                Style = "", Updated = main.Updated.AddDays(-1), Featured = false, SourceTag = "",
             };
             var catalog = new DeckCatalog(1, DeckFeed.Bundled(tracker.Library).Version + 1,
                 [main, variant, variant with { Revision = 2, Guide = "第二版" }]);
@@ -80,9 +80,12 @@ internal static partial class Program
             main.Curve.Select(c => c.Count).SequenceEqual(new[] { 0, 9, 26, 3, 2, 0, 0, 0, 0 }), "Wrong deck or strategy");
         Check(hub.Sections.SequenceEqual(["全部牌组", "我的收藏", "本地牌组"]) &&
             hub.Formats.SequenceEqual(["全部赛制", "指定", "无限制"]) &&
-            main.Tags.SequenceEqual(["无限制", "梦魇", "快攻"]) && variant.Tags.SequenceEqual(["无限制", "梦魇"]),
+            main.Tags.SequenceEqual(["无限制", "梦魇", "快攻", "超凡"]) && variant.Tags.SequenceEqual(["无限制", "梦魇"]),
             "Unexpected sections, format, class or optional style");
         Check(hub.Results.SequenceEqual([main, variant]) && hub.ShowSort, "Newest revision should sort first");
+        hub.Query = "超凡";
+        Check(hub.Results.Single() == main && main.Share.Contains("快攻 · 超凡"), "Missing source tag in search or share");
+        hub.ResetFilters();
         hub.ToggleDateOrder();
         Check(hub.Results.SequenceEqual([variant, main]) && hub.Current == main, "Date reversal changed selection");
         hub.Query = "莉莉姆";
@@ -187,6 +190,7 @@ internal static partial class Program
         }
         Reject(DeckBytes(catalog with { Decks = [.. catalog.Decks, accepted] }));
         Reject(DeckBytes(catalog with { Decks = [accepted with { Style = "其他" }] }));
+        Reject(DeckBytes(catalog with { Decks = [accepted with { SourceTag = "快攻" }] }));
         Reject(DeckBytes(catalog with { Decks = [.. catalog.Decks, null!] }));
         Reject(DeckBytes(catalog with { Decks = [accepted with { Code = Deck + ".cfgE" }] }));
         Reject(DeckBytes(catalog with { Decks = [accepted with { Code = "3.5." + accepted.Code[4..] }] }));
@@ -211,7 +215,10 @@ internal static partial class Program
         var directory = HubCache(fixture.Root);
         var original = new DeckFeed(directory).Load(tracker.Library, out _);
         var old = original.Latest.Single(d => d.Id == VariantId);
-        var updated = old with { Revision = old.Revision + 1, Code = Deck, Name = "巫师测试稿", Community = true };
+        var updated = old with
+        {
+            Revision = old.Revision + 1, Code = Deck, Name = "巫师测试稿", Community = true, SourceTag = "AI 竞技场",
+        };
         var next = original with { Version = original.Version + 1, Decks = [.. original.Decks, updated] };
         var body = DeckBytes(next);
         using var client = new HttpClient(new ResourceHost(uri =>
@@ -253,6 +260,10 @@ internal static partial class Program
         Check(hub.Current!.Favorite && hub.Current.Entry == old, "Favoriting reset manually selected history");
         hub.Query = updated.Id;
         Check(hub.Current!.Entry == updated, "Fresh ID lookup did not open latest revision");
+        hub.Query = "ai";
+        Check(hub.Results.Single().Entry == updated && hub.Current!.Tags.SequenceEqual(["指定", "巫师", "AI 竞技场"])
+            && hub.Current.Share.Contains("AI 竞技场"), "AI source tag missing from search, preview or share");
+        hub.ResetFilters();
         body = DeckBytes(original);
         await hub.UpdateAsync(null);
         Check(hub.Version == next.Version, "Rolled back to an old version");

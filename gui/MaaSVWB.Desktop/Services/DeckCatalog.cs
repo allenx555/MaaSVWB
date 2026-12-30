@@ -8,7 +8,7 @@ namespace MaaSVWB.Desktop.Services;
 public sealed record PublishedDeck(string Id, int Revision, DateOnly Updated, string Name, string Code,
     string Author, string Region, string Summary, string Style = "",
     string Game = "", string Opening = "", string Guide = "", string Credit = "",
-    string Changes = "", bool Community = false, bool Featured = false);
+    string Changes = "", bool Community = false, bool Featured = false, string SourceTag = "");
 
 public sealed record DeckCatalog(int Schema, long Version, PublishedDeck[] Decks)
 {
@@ -17,6 +17,7 @@ public sealed record DeckCatalog(int Schema, long Version, PublishedDeck[] Decks
     public static readonly string[] Formats = ["指定", "无限制"];
     public static readonly string[] Regions = ["国服", "国际服", "双服", "未核实"];
     public static readonly string[] Styles = ["快攻", "中速", "变速", "组合技", "控制"];
+    public static readonly string[] SourceTags = ["超凡", "AI 竞技场"];
     internal static readonly JsonSerializerOptions Json = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
@@ -80,7 +81,8 @@ public sealed record DeckCatalog(int Schema, long Version, PublishedDeck[] Decks
                 deck.Updated == default || !Text(deck.Name, 48) || !Text(deck.Author, 40) ||
                 !Text(deck.Summary, 300) || !Text(deck.Game, 32, true) || !Text(deck.Opening, 500, true) ||
                 !Text(deck.Guide, 4000, true) || !Text(deck.Credit, 500, true) || !Text(deck.Changes, 300, true) ||
-                !Regions.Contains(deck.Region) || (deck.Style != "" && !Styles.Contains(deck.Style)))
+                !Regions.Contains(deck.Region) || (deck.Style != "" && !Styles.Contains(deck.Style)) ||
+                (deck.SourceTag != "" && !SourceTags.Contains(deck.SourceTag)))
                 throw new InvalidDataException($"牌组 {deck?.Id} 的编号、版本或内容无效。");
             if (!Regex.IsMatch(deck.Code, @"\A[12]\.[1-7](?:\.[A-Za-z0-9_-]{4,5}){40}\z"))
                 throw new InvalidDataException($"{deck.Id} 需要一份完整的 40 张牌组长码。");

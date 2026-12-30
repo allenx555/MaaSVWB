@@ -22,7 +22,8 @@ public sealed class DeckItem
         Name = name;
         Preview = preview;
         Entry = entry;
-        Tags = entry?.Style is { Length: > 0 } style ? [Format, Leader, style] : [Format, Leader];
+        Tags = new[] { Format, Leader, entry?.Style, entry?.SourceTag }.OfType<string>()
+            .Where(tag => tag.Length > 0).ToArray();
         Favorite = favoriteRevision > 0;
         Updated = entry != null && Favorite && favoriteRevision < entry.Revision;
         Cards = preview.Counts.Select(pair =>

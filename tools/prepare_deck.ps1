@@ -9,7 +9,8 @@ param(
     [string]$Changes = "",
     [switch]$Featured,
     [switch]$AsMaintainer,
-    [string]$DotNet
+    [string]$DotNet,
+    [ValidateSet('超凡', 'AI 竞技场')][string]$SourceTag
 )
 
 $ErrorActionPreference = "Stop"
@@ -46,6 +47,7 @@ foreach ($key in $allowed) {
 }
 $entry["community"] = -not $AsMaintainer
 $entry["featured"] = [bool]$Featured
+if ($SourceTag) { $entry["source_tag"] = $SourceTag }
 $entry["changes"] = $Changes
 $library.decks += [pscustomobject]$entry
 $library.version = [Math]::Max([long]$library.version + 1, [long]$now.ToString("yyyyMMdd01"))

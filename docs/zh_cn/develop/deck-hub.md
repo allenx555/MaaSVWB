@@ -19,15 +19,18 @@
 # 首次收录，自动分配编号
 ./tools/prepare_deck.ps1 -Draft artifacts/submission.json -Output artifacts/review-1.json
 
-# 若新稿分配到 SV-0004，下一次修订使用相同编号并保留旧版
-./tools/prepare_deck.ps1 -Catalog artifacts/review-1.json -Draft artifacts/revised.json -Id SV-0004 -Changes '换两张低费随从' -Output artifacts/review-2.json
+# 读取上一步追加的编号，下一次修订保留旧版
+$id = (Get-Content -Raw -Encoding UTF8 artifacts/review-1.json | ConvertFrom-Json).decks[-1].id
+./tools/prepare_deck.ps1 -Catalog artifacts/review-1.json -Draft artifacts/revised.json -Id $id -Changes '换两张低费随从' -Output artifacts/review-2.json
 ```
 
 [准备脚本](../../../tools/prepare_deck.ps1)只生成新文件，已有输出不会被覆盖。默认按社区稿收录。维护者自建牌组可直接在投稿窗口点“复制投稿内容”，保存为 JSON 后在上面的命令中加 `-AsMaintainer`，无需发 Issue。精选加 `-Featured`。下架过最大编号时，用 `-Id` 显式选择未使用过的编号。
 
 也可直接编辑 JSON。库内有 `schema`、递增的 `version` 和 `decks`。每个公开版本有独立的 `id`、`revision`、`updated`（YYYY-MM-DD）和投稿字段。同一牌组保留固定 `SV-` 编号，每次换牌新增一项并递增修订号。最新修订的 `updated` 决定默认顺序，同一天按编号数值从大到小排列。完全下架时删除全部修订，不要复用已分配的编号。修正错误时递增库版本，不能用旧文件回退用户缓存。
 
-赛制（指定、无限制）和职业由长码的前两段确定，也是仅有的两个筛选条件。可选的 `style` 只允许快攻、中速、变速、组合技、控制。省略或留空时仅显示前两个标签。`region` 记录已验证的区服，可填“国服”“国际服”“双服”或“未核实”。只有实际在两个区服导入并核对过牌表时才填“双服”。
+赛制（指定、无限制）和职业由长码的前两段确定，也是仅有的两个下拉筛选条件。可选的 `style` 只允许快攻、中速、变速、组合技、控制。`region` 记录已验证的区服，可填“国服”“国际服”“双服”或“未核实”。只有实际在两个区服导入并核对过牌表时才填“双服”。
+
+维护者可在每次收录或修订时加 `-SourceTag '超凡'` 或 `-SourceTag 'AI 竞技场'`。该参数写入可选的 `source_tag`，省略时不显示来源标签。来源与风格可以同时显示，支持搜索和分享。竞技场牌表请在 `credit` 中记录赛季、采集时间、参赛 AI 和出处。同一牌表有多位使用者时合并署名。
 
 ## 校验与发布
 
