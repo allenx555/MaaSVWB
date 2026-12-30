@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 import sys
 import unittest
 from pathlib import Path
@@ -364,6 +365,24 @@ class TutorialRuntimeTests(unittest.TestCase):
             self.assertTrue(wait_prompt(self.backend, "自由操作", free_play=True))
         self.backend.tap.assert_called_once()
         self.assertEqual(self.backend.capture_frame.call_count, 12)
+
+    def test_free_play_opens_a_collapsed_hand_before_dragging_the_last_card(self, _sleep):
+        repository = SolutionRepository.for_project(ROOT)
+        for lesson, count in (("tutorial_basic_01_puppet_nemesis", 5), ("tutorial_unlimited_02_ward_bishop", 3)):
+            solution = repository.load(lesson)
+            start = next(i for i, step in enumerate(solution.steps) if step["action"] == "wait_free_play")
+            opening = replace(solution, steps=solution.steps[start:start + 2])
+            for expanded in (False, True):
+                with self.subTest(lesson=lesson, expanded=expanded):
+                    self.backend.reset_mock()
+                    self.backend.read_hand_count.return_value = count
+                    self.backend.hand_is_expanded.return_value = expanded
+                    layout = self.backend.layout
+                    SolutionExecutor(self.backend, layout=layout).execute(opening)
+                    inputs = [(name, args[:2]) for name, args, _ in self.backend.method_calls
+                              if name in ("tap", "swipe")]
+                    expected = [] if expanded else [("tap", layout.fixed_point("hand_expand"))]
+                    self.assertEqual(inputs, [*expected, ("swipe", layout.indexed_point("hand", count, count))])
 
     def test_crest_row_moves_up_only_above_the_spellboost_button(self, _sleep):
         solution = Solution.from_dict(dict(

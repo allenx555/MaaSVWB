@@ -1,0 +1,39 @@
+{
+    "id": "tutorial_spec_05_midrange_nightmare",
+    "name": "中速梦魇 · 花醉游戏（第5弹）",
+    "category": "tutorial",
+    "reference_resolution": [
+        1280,
+        720
+    ],
+    "navigation": {
+        "display_name": "中速梦魇",
+        "name_pattern": "^中速梦[魇魘魔]$",
+        "categories": [
+            {
+                "display_name": "无限制",
+                "pattern": "无限制",
+                "scope": "tab"
+            }
+        ],
+        "entry_wait_ms": 2300,
+        "search_swipes": 25
+    },
+    "steps": [
+        {"action": "use_extra_energy", "tutorial_prompt": "需要额外能量点"},
+        {"action": "play_card", "tutorial_prompt": "使用米路缇欧", "hand_count": 4, "hand_index": 1, "expand_hand": false},
+        {"action": "evolve", "tutorial_prompt": "使其超进化", "target": {"type": "ally_follower", "count": 3, "index": 1}, "evolution_type": "super"},
+        {"action": "play_card", "tutorial_prompt": "使用骸骨士兵", "hand_count": 6, "hand_index": 6, "expand_hand": false},
+        {"action": "end_turn", "tutorial_prompt": "结束回合吧"},
+        {"action": "play_card", "tutorial_prompt": "首先请使用蝙蝠", "hand_count": 6, "hand_index": 5, "expand_hand": false},
+        {"action": "attack", "tutorial_prompt": "试着攻击吧", "ally_count": 1, "attacker_index": 1, "target": {"type": "enemy_follower", "count": 2, "index": 1}},
+        {"action": "play_card", "tutorial_prompt": "使用怨灵看看吧", "hand_count": 5, "hand_index": 4, "expand_hand": false},
+        {"action": "attack", "tutorial_prompt": "使用怨灵攻击主战者吧", "ally_count": 1, "attacker_index": 1, "target": {"type": "enemy_leader"}},
+        {"action": "play_card", "tutorial_prompt": "怨恨的栽培者", "hand_count": 4, "hand_index": 4, "expand_hand": false},
+        {"action": "attack", "tutorial_prompt": "攻击对方与其同归于尽", "ally_count": 2, "attacker_index": 2, "target": {"type": "enemy_follower", "count": 1, "index": 1}},
+        {"action": "wait_free_play"},
+        {"action": "play_card", "hand_count": 4, "hand_index": 4, "after_ms": 6200},
+        {"action": "play_card", "hand_count": 3, "hand_index": 1, "after_ms": 5400},
+        {"action": "attack", "ally_count": 2, "attacker_index": 2, "target": {"type": "enemy_leader"}}
+    ]
+}

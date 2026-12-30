@@ -25,7 +25,7 @@
         "search_swipes": 8
     },
     "steps": [
-        {"action": "mulligan", "tutorial_prompt": "移动至上方框", "choice_indices": [1, 2, 4]},
+        {"action": "mulligan", "tutorial_prompt": "将高费用的卡牌移", "choice_indices": [1, 2, 4]},
         {"action": "confirm_mulligan"}
     ]
 }

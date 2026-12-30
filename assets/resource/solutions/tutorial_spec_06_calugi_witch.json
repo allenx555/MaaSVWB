@@ -1,0 +1,51 @@
+{
+    "id": "tutorial_spec_06_calugi_witch",
+    "name": "卡卢基典瑟拉巫师 · 天启契约（第6弹）",
+    "category": "tutorial",
+    "reference_resolution": [
+        1280,
+        720
+    ],
+    "navigation": {
+        "display_name": "卡卢基典瑟拉巫师",
+        "name_pattern": "^卡卢基典瑟拉巫师$",
+        "categories": [
+            {
+                "display_name": "指定系列",
+                "pattern": "指定系列",
+                "scope": "tab"
+            }
+        ],
+        "entry_wait_ms": 2300,
+        "search_swipes": 25
+    },
+    "steps": [
+        {"action": "play_card", "tutorial_prompt": "这是天晶魔手", "hand_count": 6, "hand_index": 2, "expand_hand": false},
+        {"action": "play_card", "tutorial_prompt": "使用天晶授予吧", "hand_count": 5, "hand_index": 3, "expand_hand": false},
+        {"action": "end_turn", "tutorial_prompt": "结束回合吧"},
+        {"action": "play_card", "tutorial_prompt": "希姆的超进化时能力", "hand_count": 5, "hand_index": 1, "expand_hand": false},
+        {"action": "evolve", "tutorial_prompt": "超进化希姆吧", "target": {"type": "ally_follower", "count": 5, "index": 3}, "evolution_type": "super"},
+        {"action": "attack", "tutorial_prompt": "立即使用天晶魔手攻击吧", "ally_count": 5, "attacker_index": 2, "target": {"type": "enemy_leader"}},
+        {"action": "attack", "tutorial_prompt": "也用剩余的随从攻击吧", "ally_count": 5, "attacker_index": 3, "target": {"type": "enemy_follower", "count": 3, "index": 3}, "after_ms": 4300},
+        {"action": "attack", "ally_count": 5, "attacker_index": 4, "target": {"type": "enemy_follower", "count": 2, "index": 2}, "after_ms": 4300},
+        {"action": "attack", "ally_count": 4, "attacker_index": 4, "target": {"type": "enemy_follower", "count": 1, "index": 1}, "after_ms": 4300},
+        {"action": "attack", "ally_count": 3, "attacker_index": 1, "target": {"type": "enemy_leader"}},
+        {"action": "play_card", "tutorial_prompt": "使用天晶授予", "hand_count": 4, "hand_index": 4, "expand_hand": false},
+        {"action": "end_turn", "tutorial_prompt": "结束回合吧"},
+        {"action": "play_card", "tutorial_prompt": "请使用魔醉的教师", "hand_count": 4, "hand_index": 1, "expand_hand": false},
+        {"action": "play_card", "tutorial_prompt": "也使用天晶授予吧", "hand_count": 3, "hand_index": 3, "expand_hand": false},
+        {"action": "attack", "tutorial_prompt": "用天晶魔手攻击随从", "ally_count": 5, "attacker_index": 3, "target": {"type": "enemy_follower", "count": 2, "index": 2}},
+        {"action": "attack", "tutorial_prompt": "再次使用天晶魔手攻击吧", "ally_count": 4, "attacker_index": 2, "target": {"type": "enemy_follower", "count": 1, "index": 1}, "after_ms": 4300},
+        {"action": "attack", "ally_count": 3, "attacker_index": 2, "target": {"type": "enemy_follower", "count": 1, "index": 1}},
+        {"action": "play_card", "tutorial_prompt": "卡卢基典瑟拉的威力", "hand_count": 2, "hand_index": 2, "expand_hand": false},
+        {"action": "attack", "tutorial_prompt": "用天晶魔手攻击吧", "ally_count": 5, "attacker_index": 4, "target": {"type": "enemy_leader"}, "after_ms": 4300},
+        {"action": "attack", "ally_count": 5, "attacker_index": 5, "target": {"type": "enemy_leader"}},
+        {"action": "evolve", "tutorial_prompt": "进化后还能获得", "target": {"type": "ally_follower", "count": 5, "index": 3}, "evolution_type": "normal"},
+        {"action": "end_turn", "tutorial_prompt": "结束回合吧"},
+        {"action": "inspect_card", "tutorial_prompt": "刚才获得的天晶深渊", "hand_count": 3, "hand_index": 2, "expand_hand": false},
+        {"action": "play_card", "tutorial_prompt": "所以使用天晶深渊吧", "hand_count": 3, "hand_index": 2, "expand_hand": false},
+        {"action": "wait_free_play"},
+        {"action": "attack", "ally_count": 2, "attacker_index": 2, "target": {"type": "enemy_follower", "count": 2, "index": 1}, "after_ms": 5500},
+        {"action": "attack", "ally_count": 2, "attacker_index": 1, "target": {"type": "enemy_leader"}}
+    ]
+}
