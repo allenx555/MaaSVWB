@@ -492,6 +492,22 @@ class PuzzleNavigator:
         )
         return bool(detail and detail.hit)
 
+    def _wait_for_tab(self, pattern: str) -> _ListMatch | None:
+        # The title can precede the tabs during the list entry animation.
+        # Only use a tab observed on the same frame as the expected title.
+        title = TUTORIAL_LIST if self.nodes.name == TUTORIAL_NAME else PUZZLE_LIST
+        node = self.nodes.tab
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not self.backend.is_stopping():
+            frame = self.backend.capture_frame()
+            if frame is None or not self.backend.verify(title, frame):
+                return None
+            detail = self.backend.recognize(node, {node: {"expected": pattern}}, frame=frame)
+            if detail and detail.hit and detail.box is not None:
+                return _ListMatch(detail.box, frame) if time.monotonic() < deadline else None
+            time.sleep(0.25)
+        return None
+
     def confirm_categories(
         self,
         categories: list[dict],
@@ -500,19 +516,14 @@ class PuzzleNavigator:
         max_swipes: int,
     ) -> bool:
         for category in categories:
-            node = self.nodes.tab if category["scope"] == "tab" else self.nodes.category
             if category["scope"] == "list":
                 detail = self.find_in_scroll_list(
-                    node, category["pattern"], list_top, list_bottom, max_swipes
+                    self.nodes.category, category["pattern"], list_top, list_bottom, max_swipes
                 )
             else:
-                detail = self.backend.recognize(
-                    node, {node: {"expected": category["pattern"]}}
-                )
-                if detail and not detail.hit:
-                    detail = None
+                detail = self._wait_for_tab(category["pattern"])
             if not detail or detail.box is None:
-                LOGGER.error("未识别到盘面解密类别: %s", category["display_name"])
+                LOGGER.error("未识别到关卡列表类别: %s", category["display_name"])
                 return False
             box = detail.box
             if not self.backend.tap(box.x + box.w // 2, box.y + box.h // 2):

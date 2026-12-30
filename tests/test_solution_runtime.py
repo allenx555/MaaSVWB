@@ -14,7 +14,7 @@ from unittest.mock import ANY, MagicMock, call, patch
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "agent"))
 
-from pipeline_nodes import PUZZLE_DIALOG, PUZZLE_OPERABLE, PUZZLE_TIPS  # noqa: E402
+from pipeline_nodes import PUZZLE_DIALOG, PUZZLE_LIST, PUZZLE_OPERABLE, PUZZLE_TAB, PUZZLE_TIPS  # noqa: E402
 from routine.device import DeviceLease  # noqa: E402
 from runtime.backend import MaaBackend  # noqa: E402
 from runtime.puzzle_navigator import PuzzleNavigator  # noqa: E402
@@ -533,9 +533,14 @@ class SolutionRuntimeTests(unittest.TestCase):
     ) -> None:
         backend, navigator, controller = self.make_backend([])
         backend.context.run_recognition.side_effect = [
+            # The list title appears before the tabs during the entry animation.
+            SimpleNamespace(hit=True),
+            SimpleNamespace(hit=False, box=None),
+            SimpleNamespace(hit=True),
             SimpleNamespace(
                 hit=True, box=SimpleNamespace(x=90, y=95, w=140, h=30)
             ),
+            SimpleNamespace(hit=True),
             SimpleNamespace(
                 hit=True, box=SimpleNamespace(x=95, y=150, w=130, h=30)
             ),
@@ -557,6 +562,10 @@ class SolutionRuntimeTests(unittest.TestCase):
         )
 
         self.assertTrue(result)
+        reads = backend.context.run_recognition.call_args_list
+        self.assertEqual([r.args[0] for r in reads[:6]], [PUZZLE_LIST, PUZZLE_TAB] * 3)
+        for title, tab in zip(reads[:6:2], reads[1:6:2]):
+            self.assertIs(title.args[1], tab.args[1])
         self.assertEqual(
             controller.post_click.call_args_list,
             [
@@ -566,6 +575,24 @@ class SolutionRuntimeTests(unittest.TestCase):
             ],
         )
         controller.post_swipe.assert_not_called()
+
+    def test_wait_for_tabs_stops_on_page_change_timeout_or_cancellation(self):
+        categories = [{"display_name": "盘面解谜", "pattern": "盘面解谜", "scope": "tab"}]
+        for reason in ("left", "timeout", "stop"):
+            backend, navigator, controller = self.make_backend([True, False, False])
+            clock = [0.]
+
+            def advance(_):
+                clock[0] += 10 if reason == "timeout" else 0.3
+                backend.context.tasker.stopping = reason == "stop"
+
+            with (self.subTest(reason=reason), patch("runtime.puzzle_navigator.time.sleep", side_effect=advance),
+                  patch("runtime.puzzle_navigator.time.monotonic", side_effect=lambda: clock[0]),
+                  self.assertLogs("maasvwb.solution", level="ERROR")):
+                self.assertFalse(navigator.confirm_categories(categories, (430, 260), (430, 570), 20))
+            self.assertEqual(controller.post_screencap.call_count, 2 if reason == "left" else 1)
+            controller.post_click.assert_not_called()
+            controller.post_swipe.assert_not_called()
 
     @patch("runtime.puzzle_navigator.time.sleep")
     def test_activates_category_until_decide_appears(

@@ -47,6 +47,8 @@ class SoloMenuTests(unittest.TestCase):
                      label(638, 489, "剧情"), label(1028, 488, "对战指南")],
             "guide": [label(147, 50, "对战指南"), label(681, 426, "对战教程"), label(959, 428, "盘面解谜")],
             "computer": [label(147, 50, "电脑對战"), label(691, 468, "练习"), label(968, 469, "地城试炼")],
+            "decks": [label(148, 50, "编辑牌组"), label(1162, 56, "编辑列表"),
+                      label(246, 110, "指定系列"), label(520, 111, "无限制"), label(763, 680, "卡牌")],
             PUZZLE_LIST: [label(149, 50, "盘面解谜"), label(163, 112, "盘面解谜")],
             TUTORIAL_LIST: [label(147, 50, "对战教程"), label(487, 111, "基础系列")],
             DUNGEON_LIST: [label(149, 50, "地城试炼"), label(860, 210, "第1层"), label(480, 434, "关卡1")],
@@ -54,7 +56,7 @@ class SoloMenuTests(unittest.TestCase):
         self.frames = {}
         for name in [*self.labels, "loading"]:
             frame = np.zeros((720, 1280, 3), dtype=np.uint8)
-            x = 640 if name == "home" else 270
+            x = {"home": 640, "decks": 763}.get(name, 270)
             frame[664:690, x-22:x+22] = 255
             self.frames[name] = frame
 
@@ -100,6 +102,9 @@ class SoloMenuTests(unittest.TestCase):
 
     def test_wrong_list_or_branch_goes_home_once_before_following_the_requested_route(self):
         for source, target, branch, point in (
+            ("decks", PUZZLE_LIST, "guide", (959, 428)),
+            ("decks", TUTORIAL_LIST, "guide", (681, 426)),
+            ("decks", DUNGEON_LIST, "computer", (968, 469)),
             (PUZZLE_LIST, DUNGEON_LIST, "computer", (968, 469)),
             (TUTORIAL_LIST, PUZZLE_LIST, "guide", (959, 428)),
             (DUNGEON_LIST, TUTORIAL_LIST, "guide", (681, 426)),
@@ -115,6 +120,20 @@ class SoloMenuTests(unittest.TestCase):
                 branch_point = (251, 489) if branch == "computer" else (1028, 488)
                 self.assertEqual(self.controller.post_click.call_args_list, [
                     call(640, 681), call(270, 681), call(*branch_point), call(*point)])
+
+    def test_deck_list_is_distinct_from_a_deck_editor_or_save_prompt(self):
+        image = self.frames["decks"]
+        labels = self.labels["decks"]
+        reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=Platform.WINDOWS)
+        words = [Word.from_ocr(w.box, w.score, w.text) for w in self.nav + labels]
+        self.assertEqual(classify(words, image, reader).name, READY)
+        for unsafe in (labels[:1] + labels[2:], labels[:2] + labels[4:],
+                       labels + [label(640, 330, "是否保存牌组")],
+                       labels[:1] + [label(640, 330, "编辑列表")] + labels[2:]):
+            with self.subTest(labels=unsafe), patch.dict(self.labels, decks=unsafe):
+                self.assertFalse(open_solo_list(self.backend, image, PUZZLE_LIST))
+        self.controller.post_click.assert_not_called()
+        self.before_input.assert_not_called()
 
     def test_missing_shop_on_puzzle_list_and_pc_daily_handoff(self):
         self.nav[-1] = label(1009, 681, "乐园")

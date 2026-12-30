@@ -16,7 +16,8 @@ _TABS = {
     "任务": "nav_home", "礼物": "nav_home", "礼物箱": "nav_home",
     "对战通行证": "nav_home", "庆典一览": "nav_home",
     "对战": "nav_battle", "竞技场": "nav_arena", "卡牌": "nav_cards", "卡牌一览": "nav_cards",
-    "牌组": "nav_cards", "商店": "nav_shop", "购买卡包": "nav_shop", "影之诗乐园": "nav_park",
+    "牌组": "nav_cards", "编辑牌组": "nav_cards",
+    "商店": "nav_shop", "购买卡包": "nav_shop", "影之诗乐园": "nav_park",
 }
 _TITLES = {"盘面解谜": "盘面解密", "盤面解謎": "盘面解密", "盤面解密": "盘面解密",
            "對戰教程": "对战教程", "地城試煉": "地城试炼", "电脑對战": "电脑对战"}
@@ -43,6 +44,13 @@ def home_link(reader: Reader, page: Screen, words: list[Word], lit: Callable[[st
     title = titles[0]
     if title == _DESTINATIONS.get(target) or not lit(_TABS[title]):
         return None
+    # Only the deck gallery has both the Edit List button and format tabs.
+    # Never leave an individual deck editor with unsaved changes.
+    if title == "编辑牌组":
+        formats = region("deck_list_formats")
+        if (not unique_button(region("deck_list_edit"), {"编辑列表"})
+                or not unique_button(formats, {"指定系列"}) or not unique_button(formats, {"无限制"})):
+            return None
     # A missing or ambiguous forward control on the requested route is not
     # evidence that the user started on the wrong page.
     if title == "对战指南":
