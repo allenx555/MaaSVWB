@@ -120,7 +120,7 @@
 - [开发指南](./docs/zh_cn/develop/how_to_develop.md)涵盖环境搭建、代码入口、调试、测试与打包。
 - [贡献关卡](./docs/zh_cn/develop/how_to_develop.md#添加解法)介绍如何编写解法、从视频制作草稿和验收单关。
 - [贡献指南](./CONTRIBUTING.md)介绍如何反馈问题、创建分支和提交 PR。
-- [AI 辅助开发](./docs/zh_cn/develop/ai-development.md)介绍 MaaFramework Skill 和可选的 MaaMCP 配置。
+- [AI 辅助开发](./docs/zh_cn/develop/ai-development.md)介绍 MaaFramework Skill、MaaMCP 和 [MaaSVWB MCP 的调试流程](./docs/zh_cn/develop/maasvwb-mcp.md)。
 
 ## 致谢
 

@@ -66,6 +66,7 @@ pnpm-debug.log*
 # Downloaded AI development tools
 /.agents/skills/maaframework/
 /.ai-tools/
+/.codex/config.toml
 
 # Downloaded MaaFramework schema dependencies: keep only schemas
 /deps/*

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Any, Protocol
+from typing import Any, Callable, Protocol
 
 from pipeline_nodes import (
     ACTIVATE_BUTTON,
@@ -102,6 +102,8 @@ class SolutionExecutor:
         self.logger = logger or logging.getLogger(__name__)
         self.layout = layout
         self._hand_expanded = False
+        # Optional developer instrumentation. The same executor remains alive across pauses.
+        self.step_boundary: Callable[[int, bool], None] | None = None
 
     def execute(self, solution: Solution, start_step: int = 1) -> None:
         if not 1 <= start_step <= len(solution.steps):
@@ -117,18 +119,26 @@ class SolutionExecutor:
                 raise SolutionError(f"第 {index} 步包含未知动作: {action!r}")
 
             label = step.get("label", action)
+            if self.step_boundary:
+                self.step_boundary(index, False)
             self.logger.info("执行第 %d/%d 步: %s", index, len(solution.steps), label)
-            if "tutorial_prompt" in step:
-                self._require_success(
-                    self.backend.wait_tutorial_prompt(step["tutorial_prompt"]), index, "等待教学指引"
-                )
-            change_check = self._prepare_change_check(step, index)
-            self._execute_step(solution, step, index)
-            self._verify_postconditions(step, index, change_check)
+            self.execute_checked_step(solution, step, index)
+            if self.step_boundary:
+                self.step_boundary(index, True)
 
-            after_ms = self._milliseconds(step.get("after_ms", 0), "after_ms", index)
-            if after_ms:
-                time.sleep(after_ms / 1000)
+    def execute_checked_step(self, solution: Solution, step: dict, index: int) -> None:
+        """Apply one step with the current hand state and the usual pre/postconditions."""
+        if "tutorial_prompt" in step:
+            self._require_success(
+                self.backend.wait_tutorial_prompt(step["tutorial_prompt"]), index, "等待教学指引"
+            )
+        change_check = self._prepare_change_check(step, index)
+        self._execute_step(solution, step, index)
+        self._verify_postconditions(step, index, change_check)
+
+        after_ms = self._milliseconds(step.get("after_ms", 0), "after_ms", index)
+        if after_ms:
+            time.sleep(after_ms / 1000)
 
     def _prepare_change_check(
         self, step: dict, index: int

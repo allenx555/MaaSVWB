@@ -13,10 +13,10 @@
     "mcp_servers": [
         {
             "name": "MaaMCP",
-            "source": "https://github.com/MAA-AI/MaaMCP",
+            "source": "https://github.com/MaaXYZ/MaaMCP",
             "package": "maa-mcp",
-            "version": "1.2.3",
-            "commit": "ff2d2b52f275bb4b547c9420e142f817ac1ed429",
+            "version": "1.3.1",
+            "commit": "79d4b7f70f90e7c847d3419611407cdb25dcec96",
             "license": "AGPL-3.0-or-later",
             "optional": true
         }

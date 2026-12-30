@@ -7,12 +7,15 @@ import unicodedata
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from pipeline_nodes import PUZZLE_TITLE
 from solution_engine.models import Solution, SolutionError
 
-from .backend import MaaBackend
 from .paths import find_resource_root
+
+if TYPE_CHECKING:
+    from .backend import MaaBackend
 
 
 @lru_cache(maxsize=4)

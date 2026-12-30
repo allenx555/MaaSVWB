@@ -46,6 +46,13 @@ are pinned in `tools/ai-tools.lock.json`. The downloaded reference is guidance o
 current schemas under `deps/tools/`, `npx @nekosu/maa-tools check`, and project tests remain
 the source of truth.
 
+## Optional MCP tools
+
+See `docs/zh_cn/develop/maasvwb-mcp.md` for the local MaaSVWB server. Check
+`capabilities` first. Use offline validation for content checks. Only bind
+authorized game targets, keep GUI and Runner control separate, and stop any
+debug session you start. Verify the final state before retrying an action.
+
 ## Live emulator debugging
 
 MaaMCP is an optional development tool, not a product dependency. Use it only when a task
