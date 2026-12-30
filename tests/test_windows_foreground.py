@@ -1,4 +1,4 @@
-"""Exercise the HD Runner and its nested input guard without touching the desktop."""
+"""Exercise both PC clients and their nested input guard without touching the desktop."""
 from __future__ import annotations
 
 import ctypes
@@ -107,6 +107,56 @@ class WindowsForegroundTests(unittest.TestCase):
     def activate(self, hwnd):
         self.assertEqual(hwnd.value, self.game.hwnd)
         self.user.GetForegroundWindow.return_value = hwnd.value
+
+    def bind_steam(self, account):
+        self.game = hd.GameWindow(self.game.hwnd, self.game.pid, steam=True)
+        self.choose.return_value = self.game
+        self.lease.steam_account = account
+        return ready.bind_mouse(self.game, self.controller, self.lease, lambda: False)
+
+    def test_steam_tutorial_checks_account_before_restore_but_read_only_tasks_do_not(self):
+        game = hd.GameWindow(self.game.hwnd, self.game.pid, steam=True)
+        with (patch.object(runner, "restore_game") as restore,
+              patch.object(runner, "connect_windows", side_effect=Blocked("capture")) as connect,
+              patch.object(runner.SteamSession, "check", side_effect=Blocked("account")) as check):
+            for task, execute in (("tracker", True), ("tutorial", False), ("tutorial", True)):
+                args = Mock(task=task, execute=execute, platform="steam")
+                expected = "account" if execute and task == "tutorial" else "capture"
+                with self.subTest(task=task, execute=execute), self.assertRaisesRegex(Blocked, expected):
+                    runner.run_device(args, game, None, threading.Event(), None, lease=DeviceLease(game.address))
+            check.assert_called_once()
+            restore.assert_not_called()
+            self.assertEqual(connect.call_count, 2)
+
+    def test_steam_rechecks_session_and_drag_target_after_poll_restores_game(self):
+        account = Mock(return_value="one")
+        mouse = self.bind_steam(account)
+        self.user.IsIconic.return_value = True
+        self.user.ShowWindowAsync.side_effect = lambda *_: setattr(self.user.IsIconic, "return_value", False)
+        mouse.check()
+        self.choose.assert_called_with(self.game.hwnd, self.game.pid, steam=True)
+        self.user.ShowWindowAsync.assert_called_once()
+        self.user.SetForegroundWindow.assert_called_once()
+        account.assert_called()
+        account.reset_mock()
+        self.capture.get.return_value[80:120, 380:420] = 255
+        with self.lease.borrow(), self.assertRaisesRegex(InputBlocked, "目标已变化"):
+            self.backend.swipe(100, 100, 400, 100, 200)
+        account.assert_called()
+        self.controller.post_swipe.assert_not_called()
+
+    def test_steam_focus_loss_recovers_once_but_never_reactivates_a_changed_session(self):
+        account = Mock(return_value="one")
+        self.bind_steam(account)
+        with self.lease.borrow():
+            self.assertTrue(self.backend.tap(100, 200))
+            self.user.GetForegroundWindow.return_value = 789
+            account.side_effect = Blocked("Steam 登录账号或进程已变化")
+            with self.assertRaisesRegex(InputBlocked, "账号"):
+                self.backend.tap(300, 200)
+        self.user.SetForegroundWindow.assert_called_once()
+        self.controller.post_screencap.assert_called_once()
+        self.controller.post_click.assert_called_once_with(100, 200)
 
     def test_hd_hovers_but_nested_android_lease_taps_and_restores_mouse_on_exit(self):
         self.user.GetForegroundWindow.return_value = self.game.hwnd

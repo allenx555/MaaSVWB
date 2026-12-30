@@ -608,7 +608,7 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
     for_input = requests_input(args)
     if window is not None:
         windows_hdr.require_sdr(window, report=prepared is None)
-        if args.execute and window.steam and args.task == "daily" and lease is not None:
+        if for_input and window.steam and lease is not None:
             if lease.steam_account is None:
                 lease.steam_account = SteamSession().check
             lease.steam_account()
