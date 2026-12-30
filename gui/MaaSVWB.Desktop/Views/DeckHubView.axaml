@@ -258,7 +258,7 @@
               </Button>
               <Button Classes="secondary compact" Content="分享" Click="OnShare" Margin="0,3,6,0" ToolTip.Tip="复制牌组介绍、编号和长码" />
               <Button Classes="secondary compact" Content="官网" Click="OnPortal" Margin="0,3,0,0" IsVisible="{Binding Current.IsPublic, FallbackValue=False}"
-                      ToolTip.Tip="前往国际服官网查看这份牌表并签发临时码，实际可用性以游戏为准。" />
+                      ToolTip.Tip="在国际服官网查看这份公开牌表。" />
             </WrapPanel>
           </Grid>
         </Border>

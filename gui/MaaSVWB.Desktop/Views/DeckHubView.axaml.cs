@@ -100,7 +100,7 @@ public partial class DeckHubView : UserControl
 
     private async void OnCopy(object? sender, RoutedEventArgs e)
     {
-        if (Hub?.Current is { } item) await Copy(item.Code, $"已复制「{item.Name}」的完整长码。国际服可到官网签发临时码。");
+        if (Hub?.Current is { } item) await Copy(item.Code, $"已复制「{item.Name}」的完整长码。");
     }
 
     private async void OnShare(object? sender, RoutedEventArgs e)
