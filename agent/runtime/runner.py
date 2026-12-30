@@ -26,7 +26,7 @@ from pipeline_nodes import (
 from routine.device import uses_pc_mouse
 from solution_engine.executor import SolutionExecutor
 from solution_engine.layout import BoardLayout
-from solution_engine.models import SolutionError
+from solution_engine.models import Solution, SolutionError
 from solution_engine.repository import validate_solution
 
 from .backend import MaaBackend
@@ -195,6 +195,7 @@ def run_solution(
     require_list: bool = False,
     checkpoint: Callable[[], None] | None = None,
     before_first_input: Callable[[], None] | None = None,
+    on_ready: Callable[[MaaBackend, Solution, SolutionExecutor], None] | None = None,
 ) -> bool:
     project_root = resolve_project_root()
     solution = validate_solution(
@@ -225,6 +226,8 @@ def run_solution(
 
     frame = backend.capture_frame()
     entered_from_list = solution.navigation is not None and backend.verify(list_node, frame)
+    if entered_from_list and reset_before_execute and on_ready:
+        raise SolutionError("交互调试重置必须从目标关卡内开始")
     if entered_from_list and start_step != 1:
         raise SolutionError("中途续跑必须从对应关卡内开始")
     if not entered_from_list:
@@ -330,6 +333,8 @@ def run_solution(
     emit_event("solution", f"开始执行：{solution.name}", state="starting", name=solution.id)
     LOGGER.info("[解法] 开始执行：%s", solution.name)
     executor = SolutionExecutor(backend, LOGGER, layout, pc_mouse=uses_pc_mouse())
+    if on_ready:
+        on_ready(backend, solution, executor)
     executor.execute(solution, start_step=start_step)
     LOGGER.info("解法执行完成: %s", solution.id)
 

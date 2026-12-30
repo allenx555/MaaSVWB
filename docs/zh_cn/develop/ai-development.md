@@ -68,72 +68,24 @@ powershell -ExecutionPolicy Bypass -File .\tools\setup_ai_dev.ps1 -Force
 `npx @nekosu/maa-tools check`。Skill 是辅助资料，
 项目当前使用的 MaaFramework schema 和实际检查结果优先级更高。
 
-## MaaMCP 的作用
+## 两个可选 MCP 服务
 
-[MaaMCP](https://github.com/MAA-AI/MaaMCP) 把 MaaFramework 的设备发现、ADB 连接、
-OCR、截图、点击、滑动以及 Pipeline 加载和运行能力暴露为 MCP 工具。它适合以下开发场景：
+| 服务 | 适合的任务 | 默认权限 |
+| --- | --- | --- |
+| MaaSVWB | 查目录、校验解法、读助手状态和日志、定位失败步骤、调试语义动作 | 离线工具和本机助手查询。观测游戏需绑定设备，控制助手或执行解法要分别授权 |
+| [MaaMCP](https://github.com/MaaXYZ/MaaMCP) | 查协议、载入 Pipeline、在授权模拟器上用 OCR 和局部截图核实识别区域 | 生成的 Codex 配置只开放上述能力及 ADB 发现和连接 |
 
-- 让 AI 直接观察模拟器并定位教程遮罩、按钮和列表条目；
-- 重现滚动惯性、动画等待和分辨率映射问题；
-- 用 OCR 或截图辅助确定识别区域和模板；
-- 在写入正式 Pipeline 前探索交互流程，并运行 Pipeline 做现场验证。
-
-它不替代 MaaSVWB 的语义解法引擎。探索时可以使用坐标点击，但正式解法仍应使用
-`play_card`、`attack`、`select_target` 等序号化动作。MaaMCP 也不应参与 GUI 正常运行、
-CI 或发布构建。
-
-MaaMCP 会给 AI 实际控制设备或窗口的能力。只连接明确授权的模拟器，不要连接包含隐私
-内容的桌面窗口；启用后台流水线后，任务结束必须停止。项目固定 MaaMCP 版本，但默认不安装。
-
-需要它时运行：
+Windows 上有 Python 3.11 或更高版本时，在仓库根目录执行以下命令可以安装两套独立环境并为当前工作树生成 Codex 配置。
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\tools\setup_ai_dev.ps1 -WithMaaMcp
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\setup_ai_dev.ps1 -ConfigureCodex
+.\.ai-tools\maasvwb-mcp\Scripts\python.exe -X utf8 -m tools.maasvwb_mcp.smoke
 ```
 
-MaaMCP 安装到独立的 `.ai-tools/maa-mcp/` 虚拟环境，避免覆盖项目的 `maafw`。
-如需在 Codex 中使用，可参考 [MCP 配置](https://learn.chatgpt.com/docs/extend/mcp)，
-将以下 stdio 示例中的 `cwd` 换成本机仓库根目录，在本机的 Codex 配置中添加。
-只在需要调试设备时启用，勿提交个人配置。
-
-```toml
-[mcp_servers.MaaMCP]
-command = "powershell"
-cwd = 'D:\git\MaaSVWB'
-args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tools/run_maa_mcp.ps1"]
-```
-
-使用 `mcpServers` JSON 格式的客户端可用以下配置。若工作目录不同，请改用脚本绝对路径。
-
-```json
-{
-    "mcpServers": {
-        "MaaMCP": {
-            "command": "powershell",
-            "args": [
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                "tools/run_maa_mcp.ps1"
-            ]
-        }
-    }
-}
-```
-
-MaaMCP 的 `load_pipeline` 有路径沙箱，只允许读取它自己的用户数据目录下的
-`pipelines/`。不能直接把 `assets/resource/pipeline/*.json` 的项目路径传给它。安装后先运行：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\tools\sync_maa_mcp.ps1
-```
-
-脚本会输出同步后的绝对目录；将该目录内的 JSON 路径交给 `load_pipeline`。同步内容只是
-开发副本，正式修改仍必须写回 `assets/resource/pipeline/` 并通过项目测试。
-
-MaaMCP 使用 AGPL-3.0-or-later；本项目只把它作为隔离安装的外部开发工具，不复制其代码，
-也不链接到 MaaSVWB 发布产物。
+在当前工作树打开新会话，先用 `capabilities()` 确认权限，再用
+`validate_solution(solution_id="puzzle_001")` 检查离线入口。安装不会改动用户全局配置。
+具体的[客户端配置、设备授权、断点和取证用法](./maasvwb-mcp.md)包含单独安装方法和离线验收命令。
+两个 MCP 都只供开发，普通用户无需安装。
 
 ## 验证与交付
 

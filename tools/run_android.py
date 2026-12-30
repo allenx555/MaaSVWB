@@ -27,6 +27,7 @@ sys.path.insert(0, str(PROJECT_ROOT / "agent"))
 from maa.define import MaaInvalidId  # noqa: E402
 from maa.tasker import Tasker  # noqa: E402
 from maa.toolkit import Toolkit  # noqa: E402
+from actions.device_action import DeviceAction  # noqa: E402
 
 from daily.observation import Reader  # noqa: E402
 from routine import Platform, digest  # noqa: E402
@@ -597,7 +598,13 @@ def run_daily_device(args: argparse.Namespace, device, solution_id: str | None, 
 
 def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_event: threading.Event,
                run: RoutineRunner | None, *, lease: DeviceLease | None = None, prepared: TaskSession | None = None,
-               expected_size: tuple[int, int] | None = None) -> int:
+               expected_size: tuple[int, int] | None = None,
+               solution_action: DeviceAction | None = None, observe_only: bool = False) -> int:
+    if (observe_only or solution_action is not None) and (
+        solution_action is None or not args.execute or args.task not in ("puzzle", "tutorial")
+        or run is not None or prepared is not None or args.batch is not None
+    ):
+        raise ValueError("开发调试仅允许单关回调")
     if args.execute and (lease is None or not lease.matches(str(device.address))):
         raise Blocked("当前任务未持有目标设备锁")
     print(f"连接设备: {device.name} ({device.address})")
@@ -605,7 +612,7 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
     window = device if platform.pc else None
     if platform.pc and (not isinstance(window, GameWindow) or window.platform != platform):
         raise RuntimeError("游戏窗口与所选客户端不符，请重新连接。")
-    for_input = requests_input(args)
+    for_input = requests_input(args) and not observe_only
     if window is not None:
         windows_hdr.require_sdr(window, report=prepared is None)
         if for_input and window.steam and lease is not None:
@@ -628,7 +635,7 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
         controller = prepared.controller if prepared is not None else connect_windows(
             window, mouse=Input.Seize if for_input else Input.PostMessage)
         check_window(window)
-        screenshot_size = save_screenshot(controller, save=run is None, platform=platform)
+        screenshot_size = save_screenshot(controller, save=run is None and solution_action is None, platform=platform)
     elif run and args.task == "daily":
         try:
             controller = connect_daily_controller(device, run.stopped)
@@ -642,7 +649,7 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
             controller = connect_daily_controller(device, stop_event.is_set)
         else:
             controller = connect_controller(device)
-        screenshot_size = save_screenshot(controller, save=run is None, for_input=for_input)
+        screenshot_size = save_screenshot(controller, save=run is None and solution_action is None, for_input=for_input)
 
     if not args.execute:
         if window is not None:
@@ -681,6 +688,9 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
     from actions.registry import instances
 
     actions = instances(run, lease=lease)
+    if solution_action is not None:
+        solution_action.lease = lease
+        actions["ExecuteSolution"] = solution_action
     tasker = (prepared.register(actions) if prepared is not None
               else create_tasker(PROJECT_ROOT, controller, extra_actions=actions))
     tasker.add_sink(JsonTaskEventSink())
