@@ -1,6 +1,7 @@
 """Named regions, game observations and evidence from the active Maa callback."""
 from __future__ import annotations
 
+import re
 from dataclasses import asdict
 from pathlib import Path
 
@@ -11,7 +12,7 @@ from battle_engine.repository import CardCatalogRepository
 from pipeline_nodes import (
     BATTLE_MULLIGAN, BATTLE_OPPONENT_TURN, BATTLE_PLAYER_TURN, DUNGEON_LIST,
     PUZZLE_GOAL, PUZZLE_LIST, PUZZLE_OPERABLE, PUZZLE_REWARD,
-    TUTORIAL_LEADER_OPERABLE, TUTORIAL_LIST, TUTORIAL_REWARD,
+    TUTORIAL_LEADER_OPERABLE, TUTORIAL_LIST, TUTORIAL_MULLIGAN_READY, TUTORIAL_REWARD,
 )
 from runtime import tutorial
 from runtime.backend import MaaBackend
@@ -47,9 +48,27 @@ def difference(before: np.ndarray, after: np.ndarray) -> float:
     return round(float(np.abs(before[::4, ::4].astype(np.int16) - after[::4, ::4]).mean()), 3)
 
 
+def _require_instruction(backend: MaaBackend, solution: Solution, index: int,
+                         paused: np.ndarray, current: np.ndarray) -> None:
+    # wait_tutorial_prompt may advance dialogue. A manual preflight must be read-only.
+    step = solution.steps[index - 1] if 1 <= index <= len(solution.steps) else None
+    prompt = step.get("tutorial_prompt") if step else None
+    if not prompt or backend.probe(BATTLE_MULLIGAN, current) is not False:
+        raise ValueError("未确认目标教程的操作指引，拒绝手动输入")
+    previous = None
+    for frame in (paused, current):
+        panel = tutorial.panel(frame)
+        if not panel or panel[2]:
+            raise ValueError("请在目标教程的操作指引出现后再试做")
+        text = tutorial._text(backend, frame, panel[0], panel[1])
+        if not text or not re.search(prompt, text) or (previous is not None and text != previous):
+            raise ValueError(f"教学指引与目标教程第 {index} 步不符或已变化")
+        previous = text
+
+
 def require_current(backend: MaaBackend, solution: Solution, paused: np.ndarray, current: np.ndarray,
-                    *, finishing: bool = False) -> None:
-    if finishing:
+                    *, next_step: int, manual: bool = False) -> None:
+    if not manual and next_step > len(solution.steps):
         # The last step may have transitioned to the reward or list while paused.
         terminal = ((PUZZLE_LIST, PUZZLE_REWARD) if solution.category == "puzzle"
                     else (TUTORIAL_LIST, TUTORIAL_REWARD))
@@ -61,8 +80,14 @@ def require_current(backend: MaaBackend, solution: Solution, paused: np.ndarray,
         if not backend.verify(PUZZLE_OPERABLE, current):
             raise ValueError("无法确认可操作盘面")
         PuzzleIdentity.for_solution(solution).require_title(backend, current)
-    elif not (tutorial.panel(current) or backend.verify(TUTORIAL_LEADER_OPERABLE, current)
-              or backend.verify(BATTLE_MULLIGAN, current)):
+    elif manual:
+        _require_instruction(backend, solution, next_step, paused, current)
+    elif 1 < next_step <= len(solution.steps) and solution.steps[next_step - 1]["action"] == "confirm_mulligan":
+        if not (solution.steps[next_step - 2]["action"] == "mulligan"
+                and backend.verify(BATTLE_MULLIGAN, current)
+                and backend.verify(TUTORIAL_MULLIGAN_READY, current)):
+            raise ValueError("未确认教程换牌决定按钮")
+    elif not (tutorial.panel(current) or backend.verify(TUTORIAL_LEADER_OPERABLE, current)):
         raise ValueError("未确认教程面板或可操作状态")
 
 

@@ -86,6 +86,7 @@ class Session:
             png(anchor, self.folder / "step_after.png")
         deadline = time.monotonic() + self.idle
         manual_reply = None
+        manual_step = self.next_step
         while True:
             token = uuid4().hex
             self.phase = "paused" if self.solution else "observe"
@@ -124,13 +125,13 @@ class Session:
                             raise ValueError("已执行自定义动作，请重置或重新启动解法")
                         if target is not None and not self.next_step <= target <= len(solution.steps):
                             raise ValueError("断点应位于后续步骤")
-                        require_current(backend, solution, anchor, current, finishing=self.done == len(solution.steps))
+                        require_current(backend, solution, anchor, current, next_step=self.next_step)
                         self.until = target
                         self.send("resumed", request=command["request"])
                         return
                     step = command["step"]
                     validate_manual(step, solution.category, backend.layout)
-                    require_current(backend, solution, anchor, current)
+                    require_current(backend, solution, anchor, current, next_step=manual_step, manual=True)
                 except (ValueError, RuntimeError, KeyError) as error:
                     self.send("reply", request=command["request"], error=str(error))
                     continue
@@ -138,7 +139,8 @@ class Session:
                 self.phase, self.index, self.step, self.before = "manual", None, step, current
                 self.diverged = True
                 assert self.executor
-                self.executor.execute_checked_step(solution, step, 1)
+                self.executor.execute_checked_step(solution, step, manual_step)
+                manual_step += 1
                 anchor = frame_from(backend)
                 result = {"action": step, "image_delta": difference(current, anchor),
                           "postcondition_checked": bool(step.get("change_roi")),

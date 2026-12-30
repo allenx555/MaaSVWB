@@ -221,6 +221,20 @@ class RunnerTests(unittest.IsolatedAsyncioTestCase):
         run.stop()
         await self.wait_for(run, "stopped")
 
+    async def test_generic_mulligan_cannot_authorize_tutorial_input(self):
+        self.mode = "mulligan"
+        launch = await self.manager.start("tutorial_basic_battle_basics_play_card", until=0)
+        run = self.manager.get(launch["run_id"])
+        token = await self.wait_for(run, "paused")
+        with self.assertRaisesRegex(ValueError, "操作指引"):
+            await run.command("manual", token, step=dict(action="select_target", target={"type": "enemy_leader"}))
+        with self.assertRaisesRegex(ValueError, "未确认教程"):
+            await run.command("resume", token)
+        self.assertEqual(run.state["pause_id"], token)
+        self.assertEqual(run.state["completed_step"], 0)
+        run.stop()
+        await self.wait_for(run, "stopped")
+
     async def test_tutorial_first_step(self):
         self.mode = "tutorial"
         solution = "tutorial_basic_battle_basics_play_card"

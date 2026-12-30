@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT))
 
 from tools.maasvwb_mcp import session, worker
 from test_game_screens import ReadOnlyController
-from pipeline_nodes import PUZZLE_LIST, PUZZLE_OPERABLE, TUTORIAL_LEADER_OPERABLE
+from pipeline_nodes import BATTLE_MULLIGAN, PUZZLE_LIST, PUZZLE_OPERABLE, TUTORIAL_LEADER_OPERABLE
 from runtime.backend import MaaBackend
 from runtime.puzzle_identity import PuzzleIdentity
 
@@ -52,6 +52,8 @@ def main() -> int:
     def probe(backend, node, frame=None):
         if mode == "list":
             return node == PUZZLE_LIST
+        if mode == "mulligan":
+            return node == BATTLE_MULLIGAN
         if mode == "tutorial":
             return node == TUTORIAL_LEADER_OPERABLE
         return node == PUZZLE_OPERABLE or (node == PUZZLE_LIST and getattr(controller, "drags", 0) == 4)
@@ -88,7 +90,7 @@ def main() -> int:
                          side_effect=[True, True, mode != "failure", True]),
         ):
             code = worker.main()
-            if mode in ("list", "changed"):
+            if mode in ("list", "changed", "mulligan"):
                 assert controller.inputs == 0
             return code
 

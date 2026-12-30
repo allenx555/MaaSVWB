@@ -197,7 +197,7 @@ def create_server(access: Access):
     @mcp.tool()
     async def execute_step(run_id: str, pause_id: str, step: dict) -> dict[str, Any]:
         """在已核对的暂停盘面试做一条 play_card、attack、select_target 或 evolve。
-        step 沿用解法 JSON。可传 change_roi 要求画面变化。试做后停止原解法续跑，仍可继续单步。
+        step 沿用解法 JSON。可传 change_roi 要求画面变化。教程需匹配当前步骤的操作指引。试做后仅可单步。
         """
         if not access.allow_input:
             raise ValueError("只读模式")
