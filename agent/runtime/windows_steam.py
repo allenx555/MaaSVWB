@@ -39,13 +39,13 @@ class SteamSession:
     """The international client lacks NetEase's persistent ID badge.
 
     The game account is tied to the Steam account. Re-read both process and
-    account before each daily observation and input, including after a restart.
+    account before daily observations and foreground input, including after a restart.
     """
     _identity: tuple[int, str] | None = None
 
     def check(self) -> str:
         current = _active_session()
         if self._identity is not None and self._identity != current:
-            raise Blocked("Steam 登录账号或进程已变化，已停止日常任务。")
+            raise Blocked("Steam 登录账号或进程已变化，已停止任务。")
         self._identity = current
         return current[1]

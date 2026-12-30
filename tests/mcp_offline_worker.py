@@ -47,7 +47,10 @@ def main() -> int:
         raise AssertionError("Offline test target required")
     controller = ReadOnlyController() if mode == "observe" else SyntheticController()
 
-    def connected(device):
+    def connected(device, stopped=None):
+        assert device.address == "offline"
+        # Tutorials must use the game display, never the emulator's default display.
+        assert (stopped is not None) == (mode in ("tutorial", "mulligan"))
         assert controller.post_connection().wait().succeeded
         return controller
 
@@ -93,7 +96,7 @@ def main() -> int:
         patch.object(worker.runner, "choose_device", return_value=SimpleNamespace(address="offline", name="offline")),
         patch.object(worker.runner, "connect_controller", connected),
         patch.object(worker.runner, "choose_window", side_effect=AssertionError("No desktop")),
-        patch.object(worker.runner, "connect_daily_controller", side_effect=AssertionError("No ADB")),
+        patch.object(worker.runner, "connect_daily_controller", connected),
     ):
         if mode == "observe":
             result = worker.main()

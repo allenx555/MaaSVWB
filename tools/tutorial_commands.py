@@ -8,12 +8,13 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
-KEY = re.compile(r"BTT_\d+")
+KEY = re.compile(r"BTT_\d+(?:_\d+)*")
 PLATFORM = re.compile(r"<platform def=(\S+) pc=([^>]+)>")
 ACTIONS = {
-    1: "play_card", 5: "end_turn", 6: "attack", 8: "evolve", 16: "mulligan",
+    1: "play_card", 5: "end_turn", 6: "attack", 7: "confirm_activation", 8: "evolve", 16: "mulligan",
     20: "use_extra_energy", 28: "select_target", 31: "inspect_card", 32: "fuse_card",
-    35: "select_choice",
+    35: "select_choice", 36: "open_battle_record", 38: "show_spellboost",
+    43: "show_battle_info", 45: "inspect_invocation",
 }
 
 
@@ -30,7 +31,13 @@ def outline(rows: list[list], labels: dict[str, str]) -> dict:
     review = []
     free = False
     fusion = None
+    focus = None
     for command, _, kind, *args in rows[start:]:
+        # Only a dialogue (54) can separate the selection from its highlight.
+        # Never carry a hint across a move, including a fusion material pick.
+        hint = focus
+        if kind != 54:
+            focus = (kind, args) if kind in (10, 21) and args[:1] == ["ON"] else None
         if kind in (71, 54, 4):
             for key in KEY.findall(" ".join(args)):
                 text = labels[key].replace("\r", "").replace("\n", "")
@@ -48,14 +55,34 @@ def outline(rows: list[list], labels: dict[str, str]) -> dict:
             if kind == 34:
                 fusion = None
             continue
-        if kind not in ACTIONS or free or (kind == 31 and args[0] not in ("AllyHand", "AllyField")):
+        if (kind not in ACTIONS or free
+                or (kind == 31 and args[0] not in ("AllyHand", "AllyField", "AllyCrest"))
+                or (kind == 36 and args[:1] != ["ON"])
+                or (kind == 43 and args[:1] != ["Information"])
+                or (kind == 45 and args[1:2] != ["Ally"])):
             # Includes highlights, effects, delays and as-yet unmapped instructions.
             review.append({"command": command, "op": kind, "args": [a for a in args if a]})
             continue
         action = {"command": command, "op": kind, "candidate": ACTIONS[kind],
                   "args": [a for a in args if a], "prompts": prompts}
-        if kind == 8:
+        if kind == 31 and args[0] == "AllyCrest":
+            action["candidate"] = "inspect_crest"
+        elif kind == 8:
             action["evolution_type"] = "super" if "Super" in args else "normal"
+        elif kind == 28 and args:
+            if args[0] == "2:0":
+                action["target"] = {"type": "enemy_leader"}
+            elif hint:
+                # Commands address an instance (instance:card), whereas a
+                # highlight names the card and its occurrence (card:ordinal).
+                zone, marked = hint
+                card = args[0].partition(":")[2]
+                if card and len(marked) >= 2 and marked[1].startswith(card + ":"):
+                    if zone == 10:
+                        action["candidate"] = "select_hand_card"
+                    elif len(marked) >= 3 and marked[2] in ("Ally", "Oppo"):
+                        side = "ally" if marked[2] == "Ally" else "enemy"
+                        action["target"] = {"type": side + "_follower"}
         elif kind == 32:
             action.update(materials=[], confirm=[])
             fusion = action

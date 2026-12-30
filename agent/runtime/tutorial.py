@@ -16,13 +16,32 @@ from pipeline_nodes import (
     TUTORIAL_LIST,
     TUTORIAL_OK,
     TUTORIAL_REWARD,
+    TUTORIAL_TIMEOUT_RETRY,
 )
 from solution_engine.models import SolutionError
+from .paths import find_resource_root
+from .puzzle_identity import catalog_items
 
 if TYPE_CHECKING:
     from .backend import MaaBackend
 
 LOG = logging.getLogger("maasvwb.solution")
+
+
+def tutorial_edition(solution_id: str) -> str | None:
+    """Only require the small edition badge for repeated names in the same tab."""
+    items = catalog_items(find_resource_root().parent / "catalog" / "tutorial_catalog.json")
+    item = next((entry for entry in items if entry["id"] == solution_id), None)
+    if not item:
+        return None
+    title = item["name"].split(" · ")[0]
+    if not any(other["id"] != solution_id and other["series"] == item["series"]
+               and other["name"].split(" · ")[0] == title for other in items):
+        return None
+    badge = re.search(r"最新弹|第\d+弹", item["name"])
+    if not badge:
+        raise SolutionError(f"同名教程缺少卡包信息：{title}")
+    return badge.group()
 
 # Center, CenterBottom, RightTop and CenterTop positions in BattleTutorialCommand
 # at 1280 x 720. Common anchors first. The portrait stays left of the text.
@@ -33,7 +52,7 @@ DIALOGUE_CENTERS = (
 )
 
 
-def panel(frame: np.ndarray) -> tuple[int, int, bool] | None:
+def panel(frame: np.ndarray, *, play_card: bool = False) -> tuple[int, int, bool] | None:
     """Look for the blue dialogue sheet and its white down arrow, in the same frame."""
     if frame.shape != (720, 1280, 3):
         return None
@@ -42,7 +61,19 @@ def panel(frame: np.ndarray) -> tuple[int, int, bool] | None:
         # horizontal edges; a blue background alone also matches the menu.
         portrait = frame[y-38:y+38, x-320:x-200]
         if np.max(np.abs(portrait[::3, ::3].mean(axis=(0, 1)) - [188, 165, 138])) > 22:
-            continue
+            # The PC evolve tooltip can cover the top half of this portrait.
+            # The bottom strip, both borders and the instruction remain visible.
+            if (x, y) != (640, 227):
+                continue
+            if np.max(np.abs(portrait[46::3, ::3].mean(axis=(0, 1)) - [203, 190, 142])) > 16:
+                # A long PC hand tooltip can cover the whole portrait. Only
+                # allow this for a requested play, never for dialogue taps.
+                if not play_card:
+                    continue
+                top = frame[18:26, 60:400:4, 0].mean(axis=1)
+                edge = frame[110:270:2, 429:437, 0].mean(axis=0)
+                if np.ptp(top) < 70 or np.ptp(edge) < 70:
+                    continue
         lines = frame[y-51:y+52, x-145:x+280:3, 0].mean(axis=1)
         if (lines[:10].max() - lines[11:16].mean() < 17
                 or lines[-10:].max() - lines[-16:-11].mean() < 17):
@@ -55,56 +86,142 @@ def panel(frame: np.ndarray) -> tuple[int, int, bool] | None:
 def _text(backend: MaaBackend, frame: np.ndarray, x: int, y: int) -> str:
     node = TUTORIAL_INSTRUCTION
     detail = backend.recognize(node, {node: {"roi": [x-193, y-48, 515, 96]}}, frame=frame)
-    return "".join(re.sub(r"\W", "", r.text) for r in getattr(detail, "all_results", ()))
+    # The OCR engine sometimes returns the right half of a line first when
+    # its box starts a pixel higher. Dialogue baselines are about 32 px apart.
+    fragments = []
+    for result in getattr(detail, "all_results", ()):
+        left, top, _, height = result.box
+        fragments.append((top + height // 2, left, result.text))
+    rows: list[tuple[int, list[tuple[int, str]]]] = []
+    for center, left, text in sorted(fragments):
+        if not rows or center - rows[-1][0] > 14:
+            rows.append((center, []))
+        rows[-1][1].append((left, text))
+    return "".join(re.sub(r"\W", "", text) for _, row in rows for _, text in sorted(row))
+
+
+def _hand_highlight(frame: np.ndarray, source_x: int | None = None) -> bool:
+    """Two tall cyan edges around the raised card, below the upper dialogue."""
+    b, g, r = frame[336:708:2, 110:1170].astype(np.int16).transpose(2, 0, 1)
+    cyan = (b > 205) & (g > 160) & (b - r > 35)
+    edges = np.flatnonzero(cyan.sum(axis=0) >= 72)
+    if not edges.size or not 180 <= edges[-1] - edges[0] <= 335:
+        return False
+    return source_x is None or bool(edges[0] + 110 < source_x < edges[-1] + 110)
+
+
+def card_still_guided(backend: MaaBackend, prompt: str, source_x: int) -> bool:
+    """Retry only while the same instruction still highlights the original card."""
+    previous = None
+    for delay in (.55, .4):
+        time.sleep(delay)
+        frame = backend.capture_frame()
+        if frame is None or backend.is_stopping():
+            return False
+        box = panel(frame)
+        if not box or box[2] or not _hand_highlight(frame, source_x):
+            return False
+        match = re.search(prompt, _text(backend, frame, *box[:2]))
+        if not match or not match.group():
+            return False
+        current = (box, match.group())
+        if previous and current != previous:
+            return False
+        previous = current
+    return True
 
 
 def wait_prompt(backend: MaaBackend, prompt: str, *, finish: bool = False,
-                free_play: bool = False) -> bool:
+                free_play: bool = False, advance_prompt: bool = False,
+                play_card: bool = False) -> bool:
     """Advance only confirmed dialogue/OK. Stop on the requested instruction or result."""
-    deadline = time.monotonic() + (100 if finish else 65)
+    started = time.monotonic()
+    deadline = started + (100 if finish else 65)
     last = ""
-    previous = ""
-    reward = False
+    previous: tuple[int, int, str] | None = None
+    matched_at = 0.0
+    reward_taps = 0
+    retried_timeout = False
     released = False
     stable = 0
     clicks = 0
+    last_sheet: tuple[int, int, np.ndarray] | None = None
     while time.monotonic() < deadline:
         if backend.is_stopping():
             return False
         frame = backend.capture_frame()
         if frame is None:
             stable = 0
-            previous = ""
+            previous = None
+            last_sheet = None
             time.sleep(.25)
             continue
         box = panel(frame)
+        if not box and play_card and not advance_prompt:
+            covered = panel(frame, play_card=True)
+            if covered and not covered[2]:
+                box = covered
         if not box or box[2]:
-            previous = ""
+            previous = None
+        if not box or not box[2]:
+            last_sheet = None
         if box:
             x, y, advance = box
             stable = 0
-            if free_play:
-                if not released and prompt in _text(backend, frame, x, y):
-                    LOG.info("[教程] 已确认自由操作提示")
+            if free_play or advance_prompt:
+                # Some guided moves only have an arrow on the board. Their
+                # instruction is on the preceding dismissible dialogue sheet.
+                if not released and (free_play or advance) and re.search(prompt, _text(backend, frame, x, y)):
+                    LOG.info("[教程] 已确认%s：%s", "自由操作提示" if free_play else "操作前对白", prompt)
                     released = True
             elif not advance and not finish:
                 text = _text(backend, frame, x, y)
-                if text and text == previous and re.search(prompt, text):
-                    LOG.info("[教程] 命中操作指引：%s", text)
-                    time.sleep(.65)
-                    return True
-                previous = text
+                match = re.search(prompt, text)
+                # Ignore card titles leaking in before the instruction, but wait
+                # for its trailing text to finish typing before dragging.
+                current = (x, y, text[match.start():]) if match and match.group() else None
+                if current:
+                    if current == previous:
+                        # Text leads the draggable card. Its border pulses, so
+                        # accept a persistent instruction even at low brightness.
+                        if play_card and time.monotonic() - matched_at < 3 and not _hand_highlight(frame):
+                            time.sleep(.18)
+                            continue
+                        LOG.info("[教程] 命中操作指引：%s", text)
+                        return True
+                    matched_at = time.monotonic()
+                    # Text can lead both the continue arrow and the enabled
+                    # drag/evolve target. Recheck after the highlight settles.
+                    time.sleep(1.15)
+                previous = current
                 if text:
                     last = text
             if advance:
                 clicks += 1
                 if clicks > 32:
                     raise SolutionError("教学对话推进超限")
-                if not backend.tap(*backend.layout.fixed_point("puzzle_prompt_blank")):
+                # A card description can cover the blank spot even when the
+                # game leaves the dialogue centered. Retry on the sheet itself
+                # only if the same text and continue arrow are still visible.
+                lines = frame[y-39:y+39:2, x-190:x+288:2, 2].astype(np.int16)
+                unchanged = (last_sheet is not None and last_sheet[:2] == (x, y)
+                             and np.mean(np.abs(last_sheet[2] - lines)) < 3)
+                last_sheet = (x, y, lines)
+                if x == 807 or (unchanged and x == 640):
+                    point = (x, y)
+                else:
+                    # Keep the Steam pointer between rows on the opening hand.
+                    blank = "mulligan_prompt_blank" if (x, y) == (830, 107) else "puzzle_prompt_blank"
+                    point = backend.layout.fixed_point(blank)
+                if not backend.tap(*point):
                     return False
+                # Long lessons can still be advancing after a minute. Give a
+                # new sheet time to settle, never extend on a repeated click.
+                if not finish and not unchanged:
+                    deadline = min(started + 100, max(deadline, time.monotonic() + 15))
                 time.sleep(.48)
                 continue
-        elif free_play and released and backend.verify(BATTLE_PLAYER_TURN, frame):
+        elif released and (advance_prompt or backend.verify(BATTLE_PLAYER_TURN, frame)):
             stable += 1
             if stable >= 5:
                 return True
@@ -115,12 +232,25 @@ def wait_prompt(backend: MaaBackend, prompt: str, *, finish: bool = False,
             if finish:
                 if backend.verify(BATTLE_DEFEAT, frame):
                     raise SolutionError("教程战斗失败")
-                if not reward and backend.verify(TUTORIAL_REWARD, frame):
-                    LOG.info("[教程] 领取结果：已领取对战教程奖励")
+                if backend.verify(TUTORIAL_REWARD, frame):
+                    if reward_taps >= 3:
+                        raise SolutionError("教程奖励页未关闭")
+                    reward_taps += 1
+                    LOG.info("[教程] 确认奖励页，点击继续（第 %d 次）", reward_taps)
                     if not backend.tap(*backend.layout.fixed_point("puzzle_reward_continue")):
                         return False
-                    reward = True
-                    time.sleep(1)
+                    time.sleep(2)
+                    continue
+                retry = backend.recognize(TUTORIAL_TIMEOUT_RETRY, frame=frame)
+                if retry and retry.hit and retry.box:
+                    if retried_timeout:
+                        raise SolutionError("教程结算重试后仍然超时")
+                    retried_timeout = True
+                    LOG.info("[教程] 结算超时，重试一次")
+                    b = retry.box
+                    if not backend.tap(b.x + b.w // 2, b.y + b.h // 2):
+                        return False
+                    time.sleep(2)
                     continue
                 later = backend.recognize(TUTORIAL_LATER, frame=frame)
                 if later and later.hit and later.box:
@@ -133,6 +263,10 @@ def wait_prompt(backend: MaaBackend, prompt: str, *, finish: bool = False,
             if ok and ok.hit and ok.box:
                 b = ok.box
                 if not backend.tap(b.x + b.w // 2, b.y + b.h // 2):
+                    return False
+                # The OK button sits over the PC hand. A lingering tooltip
+                # hides the portrait used to confirm the next instruction.
+                if not backend.clear_card_hover():
                     return False
                 time.sleep(.6)
                 continue

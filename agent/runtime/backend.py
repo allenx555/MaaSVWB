@@ -106,9 +106,19 @@ class MaaBackend:
     def inspect_card(self, x: int, y: int) -> bool:
         return self._hover((x, y)) if uses_pc_mouse() else self.tap(x, y)
 
-    def wait_tutorial_prompt(self, prompt: str, *, free_play: bool = False) -> bool:
+    def clear_card_hover(self) -> bool:
+        """A newly played follower under the pointer can cover the next instruction."""
+        return not uses_pc_mouse() or self._hover(self.layout.fixed_point("puzzle_prompt_blank"))
+
+    def tutorial_card_pending(self, prompt: str, source_x: int) -> bool:
+        from .tutorial import card_still_guided
+        return card_still_guided(self, prompt, source_x)
+
+    def wait_tutorial_prompt(self, prompt: str, *, free_play: bool = False,
+                             advance_prompt: bool = False, play_card: bool = False) -> bool:
         from .tutorial import wait_prompt
-        return wait_prompt(self, prompt, free_play=free_play)
+        return wait_prompt(self, prompt, free_play=free_play,
+                           advance_prompt=advance_prompt, play_card=play_card)
 
     def dismiss_card_details(self) -> bool:
         if uses_pc_mouse():
@@ -670,14 +680,17 @@ class MaaBackend:
         pipeline_node: str,
         timeout_ms: int,
         interval_ms: int = 250,
+        *,
+        expected_text: str | None = None,
     ) -> bool:
         """等待识别框出现并点击其中心。"""
+        override = {pipeline_node: {"expected": re.escape(expected_text)}} if expected_text else None
         deadline = time.monotonic() + timeout_ms / 1000
         while time.monotonic() < deadline:
             if self.is_stopping():
                 return False
             frame = self.capture_frame()
-            detail = self.recognize(pipeline_node, frame=frame)
+            detail = self.recognize(pipeline_node, override, frame=frame)
             if detail and detail.hit and detail.box is not None:
                 box = detail.box
                 return self.tap(box.x + box.w // 2, box.y + box.h // 2)

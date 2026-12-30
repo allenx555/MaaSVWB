@@ -1,0 +1,41 @@
+{
+    "id": "tutorial_basic_01_earth_rite_witch",
+    "name": "秘术巫师 · 传说揭幕（第1弹）",
+    "category": "tutorial",
+    "reference_resolution": [
+        1280,
+        720
+    ],
+    "navigation": {
+        "display_name": "秘术巫师",
+        "name_pattern": "^秘术巫师$",
+        "categories": [
+            {
+                "display_name": "基础系列",
+                "pattern": "基础系列",
+                "scope": "tab"
+            }
+        ],
+        "entry_wait_ms": 2300,
+        "search_swipes": 25
+    },
+    "steps": [
+        {"action": "play_card", "tutorial_prompt": "使用理光的证明", "hand_count": 4, "hand_index": 2, "expand_hand": false, "after_ms": 2200},
+        {"action": "select_choice", "choice_count": 3, "choice_index": 1},
+        {"action": "inspect_card", "tutorial_prompt": "蕾米拉米", "hand_count": 3, "hand_index": 3, "expand_hand": false},
+        {"action": "play_card", "tutorial_prompt": "让随从进入战场吧", "hand_count": 3, "hand_index": 3, "expand_hand": false},
+        {"action": "inspect_card", "tutorial_prompt": "大地之魔片查看", "target": {"type": "ally_follower", "count": 3, "index": 1}},
+        {"action": "confirm_activation", "tutorial_prompt": "尝试启动"},
+        {"action": "evolve", "tutorial_prompt": "蕾米拉米超进化", "target": {"type": "ally_follower", "count": 3, "index": 2}, "evolution_type": "super", "after_ms": 2200},
+        {"action": "select_target", "target": {"type": "ally_follower", "count": 3, "index": 3}},
+        {"action": "attack", "tutorial_prompt": "进行攻击然后", "ally_count": 3, "attacker_index": 2, "target": {"type": "enemy_follower", "count": 1, "index": 1}, "after_ms": 5700},
+        {"action": "end_turn"},
+        {"action": "play_card", "tutorial_prompt": "炼金炉进入战场", "hand_count": 3, "hand_index": 3, "expand_hand": false},
+        {"action": "wait_free_play"},
+        {"action": "play_card", "hand_count": 3, "hand_index": 2, "after_ms": 2300},
+        {"action": "select_choice", "choice_count": 3, "choice_index": 3, "after_ms": 6000},
+        {"action": "play_card", "hand_count": 2, "hand_index": 2, "expand_hand": true, "after_ms": 9500},
+        {"action": "attack", "ally_count": 3, "attacker_index": 1, "target": {"type": "enemy_leader"}, "after_ms": 4500},
+        {"action": "attack", "ally_count": 3, "attacker_index": 2, "target": {"type": "enemy_leader"}}
+    ]
+}

@@ -1,0 +1,50 @@
+{
+    "id": "tutorial_unlimited_03_galmieux_dragon",
+    "name": "嘉尔缪龙族 · 灾杰的继承者（第3弹）",
+    "category": "tutorial",
+    "reference_resolution": [
+        1280,
+        720
+    ],
+    "navigation": {
+        "display_name": "嘉尔缪龙族",
+        "name_pattern": "^嘉尔缪龙族$",
+        "categories": [
+            {
+                "display_name": "无限制",
+                "pattern": "无限制",
+                "scope": "tab"
+            }
+        ],
+        "entry_wait_ms": 2300,
+        "search_swipes": 25
+    },
+    "steps": [
+        {"action": "inspect_card", "tutorial_prompt": "侮蔑的肯定者并确认能力", "hand_count": 4, "hand_index": 1, "expand_hand": false},
+        {"action": "play_card", "tutorial_prompt": "先使用侮蔑的肯定者吧", "hand_count": 4, "hand_index": 1, "expand_hand": false},
+        {"action": "evolve", "tutorial_prompt": "进化侮蔑的肯定者吧", "target": {"type": "ally_follower", "count": 1, "index": 1}, "evolution_type": "normal"},
+        {"action": "attack", "tutorial_prompt": "攻击随从吧", "ally_count": 1, "attacker_index": 1, "target": {"type": "enemy_follower", "count": 1, "index": 1}},
+        {"action": "inspect_card", "tutorial_prompt": "侮蔑之国确认能力", "hand_count": 4, "hand_index": 1, "expand_hand": false},
+        {"action": "play_card", "tutorial_prompt": "那么使用侮蔑之国吧", "hand_count": 4, "hand_index": 1, "expand_hand": false},
+        {"action": "inspect_card", "tutorial_prompt": "启动侮蔑之国吧", "target": {"type": "ally_follower", "count": 2, "index": 2}, "after_ms": 4300},
+        {"action": "confirm_activation"},
+        {"action": "end_turn", "tutorial_prompt": "结束回合吧"},
+        {"action": "play_card", "tutorial_prompt": "首先使用嘉尔缪吧", "hand_count": 5, "hand_index": 1, "expand_hand": false},
+        {"action": "inspect_card", "tutorial_prompt": "启动侮蔑之国", "target": {"type": "ally_follower", "count": 2, "index": 1}, "after_ms": 4300},
+        {"action": "confirm_activation"},
+        {"action": "play_card", "tutorial_prompt": "使用烈绝的灭牙", "hand_count": 5, "hand_index": 5, "expand_hand": false},
+        {"action": "attack", "tutorial_prompt": "攻击主战者吧", "ally_count": 2, "attacker_index": 2, "target": {"type": "enemy_leader"}},
+        {"action": "end_turn", "tutorial_prompt": "结束回合吧"},
+        {"action": "play_card", "tutorial_prompt": "使用安吉拉弗利特吧", "hand_count": 5, "hand_index": 1, "expand_hand": false},
+        {"action": "evolve", "tutorial_prompt": "超进化安吉拉弗利特吧", "target": {"type": "ally_follower", "count": 2, "index": 2}, "evolution_type": "super"},
+        {"action": "play_card", "tutorial_prompt": "使用烈绝的灭牙吧", "hand_count": 5, "hand_index": 5, "expand_hand": false},
+        {"action": "end_turn", "tutorial_prompt": "结束回合吧"},
+        {"action": "wait_free_play"},
+        {"action": "play_card", "hand_count": 5, "hand_index": 5, "after_ms": 6500},
+        {"action": "play_card", "hand_count": 5, "hand_index": 4, "after_ms": 7500},
+        {"action": "activate_amulet", "ally_count": 3, "amulet_index": 1, "after_ms": 9300},
+        {"action": "play_card", "hand_count": 5, "hand_index": 5, "after_ms": 7500},
+        {"action": "evolve", "target": {"type": "ally_follower", "count": 2, "index": 2}, "evolution_type": "super", "after_ms": 12100},
+        {"action": "attack", "ally_count": 2, "attacker_index": 2, "target": {"type": "enemy_leader"}}
+    ]
+}

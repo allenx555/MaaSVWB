@@ -1,0 +1,64 @@
+{
+    "id": "tutorial_spec_06_discard_dragon",
+    "name": "弃牌龙族 · 天启契约（第6弹）",
+    "category": "tutorial",
+    "reference_resolution": [
+        1280,
+        720
+    ],
+    "navigation": {
+        "display_name": "弃牌龙族",
+        "name_pattern": "^弃牌龙族$",
+        "categories": [
+            {
+                "display_name": "指定系列",
+                "pattern": "指定系列",
+                "scope": "tab"
+            }
+        ],
+        "entry_wait_ms": 2300,
+        "search_swipes": 25
+    },
+    "steps": [
+        {"action": "inspect_card", "tutorial_prompt": "手牌中的赤流", "hand_count": 7, "hand_index": 2, "expand_hand": false},
+        {"action": "inspect_card", "tutorial_prompt": "搭配的是天刀授予", "hand_count": 7, "hand_index": 5, "expand_hand": false},
+        {"action": "play_card", "tutorial_prompt": "使用赤流舍弃天刀授予", "hand_count": 7, "hand_index": 2, "expand_hand": false, "after_ms": 4300},
+        {"action": "select_hand_card", "hand_count": 6, "hand_index": 4, "source_hand_count": 7, "after_ms": 2000},
+        {"action": "select_target", "target": {"type": "enemy_follower", "count": 1, "index": 1}},
+        {"action": "play_card", "tutorial_prompt": "使用乙姬的宝扇吧", "hand_count": 6, "hand_index": 5, "expand_hand": false},
+        {"action": "inspect_card", "tutorial_prompt": "乙姬的宝扇查看能力", "target": {"type": "ally_follower", "count": 1, "index": 1}},
+        {"action": "confirm_activation", "tutorial_prompt": "按下启动按钮"},
+        {"action": "select_hand_card", "tutorial_prompt": "这次舍弃断头的天刀", "hand_count": 5, "hand_index": 2, "source_hand_count": 5},
+        {"action": "play_card", "tutorial_prompt": "费用减少的天刀授予", "hand_count": 5, "hand_index": 4, "expand_hand": false, "after_ms": 2000},
+        {"action": "select_target", "target": {"type": "ally_follower", "count": 2, "index": 2}},
+        {"action": "attack", "tutorial_prompt": "乙姬近卫队攻击主战者", "ally_count": 2, "attacker_index": 2, "target": {"type": "enemy_leader"}},
+        {"action": "end_turn", "tutorial_prompt": "结束回合吧"},
+        {"action": "play_card", "tutorial_prompt": "请使用夕夜", "hand_count": 5, "hand_index": 3, "expand_hand": false},
+        {"action": "evolve", "tutorial_prompt": "进化夕夜吧", "target": {"type": "ally_follower", "count": 3, "index": 2}, "evolution_type": "normal"},
+        {"action": "select_hand_card", "tutorial_prompt": "再次舍弃断头的天刀", "hand_count": 4, "hand_index": 3, "source_hand_count": 4},
+        {"action": "attack", "tutorial_prompt": "大海虎鲸进行攻击吧", "ally_count": 3, "attacker_index": 3, "target": {"type": "enemy_follower", "count": 2, "index": 2}},
+        {"action": "inspect_card", "tutorial_prompt": "启动乙姬的宝扇", "target": {"type": "ally_follower", "count": 3, "index": 1}},
+        {"action": "confirm_activation", "after_ms": 2300},
+        {"action": "select_hand_card", "hand_count": 5, "hand_index": 5, "source_hand_count": 5},
+        {"action": "attack", "tutorial_prompt": "也是海洋随从", "ally_count": 4, "attacker_index": 4, "target": {"type": "enemy_leader"}},
+        {"action": "attack", "tutorial_prompt": "打倒对手的随从", "ally_count": 4, "attacker_index": 2, "target": {"type": "enemy_follower", "count": 1, "index": 1}, "after_ms": 4300},
+        {"action": "end_turn"},
+        {"action": "play_card", "tutorial_prompt": "舍弃手牌的能力", "hand_count": 5, "hand_index": 2, "expand_hand": false},
+        {"action": "select_hand_card", "tutorial_prompt": "舍弃波菈莱", "hand_count": 4, "hand_index": 4, "source_hand_count": 5},
+        {"action": "evolve", "tutorial_prompt": "超进化波菈莱", "target": {"type": "ally_follower", "count": 3, "index": 3}, "evolution_type": "super"},
+        {"action": "play_card", "tutorial_prompt": "赤流舍弃天刀深渊", "hand_count": 8, "hand_index": 4, "expand_hand": false, "after_ms": 4300},
+        {"action": "select_hand_card", "hand_count": 7, "hand_index": 5, "source_hand_count": 8, "after_ms": 2000},
+        {"action": "select_target", "target": {"type": "enemy_follower", "count": 3, "index": 3}},
+        {"action": "play_card", "tutorial_prompt": "再使用赤流打倒随从吧", "hand_count": 6, "hand_index": 4, "expand_hand": false, "after_ms": 4300},
+        {"action": "select_hand_card", "hand_count": 5, "hand_index": 4, "source_hand_count": 6, "after_ms": 2000},
+        {"action": "select_target", "target": {"type": "enemy_follower", "count": 2, "index": 2}},
+        {"action": "attack", "tutorial_prompt": "用波菈莱攻击", "ally_count": 3, "attacker_index": 3, "target": {"type": "enemy_follower", "count": 1, "index": 1}},
+        {"action": "attack", "tutorial_prompt": "拥有疾驰", "ally_count": 3, "attacker_index": 2, "target": {"type": "enemy_leader"}},
+        {"action": "end_turn", "tutorial_prompt": "结束回合吧"},
+        {"action": "wait_free_play"},
+        {"action": "activate_amulet", "ally_count": 1, "amulet_index": 1, "after_ms": 2600},
+        {"action": "select_hand_card", "hand_count": 5, "hand_index": 4, "source_hand_count": 5, "after_ms": 8500},
+        {"action": "evolve", "target": {"type": "ally_follower", "count": 2, "index": 2}, "evolution_type": "super", "after_ms": 12000},
+        {"action": "attack", "ally_count": 2, "attacker_index": 2, "target": {"type": "enemy_leader"}}
+    ]
+}

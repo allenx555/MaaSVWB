@@ -1280,6 +1280,258 @@
                     }
                 },
                 {
+                    "name": "tutorial_basic_01_fairy_elf",
+                    "label": "妖精精灵 · 传说揭幕（第1弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_basic_01_fairy_elf",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_basic_01_officer_royal",
+                    "label": "士兵皇家护卫 · 传说揭幕（第1弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_basic_01_officer_royal",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_basic_01_spell_witch",
+                    "label": "法术巫师 · 传说揭幕（第1弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_basic_01_spell_witch",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_basic_01_earth_rite_witch",
+                    "label": "秘术巫师 · 传说揭幕（第1弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_basic_01_earth_rite_witch",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_basic_01_ramp_dragon",
+                    "label": "跳费龙族 · 传说揭幕（第1弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_basic_01_ramp_dragon",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_basic_01_necromancy_nightmare",
+                    "label": "亡者梦魇 · 传说揭幕（第1弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_basic_01_necromancy_nightmare",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_basic_01_amulet_bishop",
+                    "label": "护符主教 · 传说揭幕（第1弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_basic_01_amulet_bishop",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_basic_01_puppet_nemesis",
+                    "label": "人偶超越者 · 传说揭幕（第1弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_basic_01_puppet_nemesis",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_basic_01_artifact_nemesis",
+                    "label": "创造物超越者 · 传说揭幕（第1弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_basic_01_artifact_nemesis",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_11_enhance_royal",
+                    "label": "爆能强化皇家护卫 · 最新弹",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_11_enhance_royal",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_11_midrange_nightmare",
+                    "label": "中速梦魇 · 最新弹",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_11_midrange_nightmare",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_11_elana_bishop",
+                    "label": "耶拉主教 · 最新弹",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_11_elana_bishop",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_10_evidence_basics",
+                    "label": "证据的基础",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_10_evidence_basics",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_10_evidence_application",
+                    "label": "证据的应用",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_10_evidence_application",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_10_evidence_elf",
+                    "label": "证据精灵 · 涅格尔赫亚弑神事件（第10弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_10_evidence_elf",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_10_evidence_royal",
+                    "label": "证据皇家护卫 · 涅格尔赫亚弑神事件（第10弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_10_evidence_royal",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_10_evidence_earth_rite_witch",
+                    "label": "证据秘术巫师 · 涅格尔赫亚弑神事件（第10弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_10_evidence_earth_rite_witch",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_10_ramp_dragon",
+                    "label": "跳费龙族 · 涅格尔赫亚弑神事件（第10弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_10_ramp_dragon",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_10_evidence_nightmare",
+                    "label": "证据梦魇 · 涅格尔赫亚弑神事件（第10弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_10_evidence_nightmare",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_10_evidence_bishop",
+                    "label": "证据主教 · 涅格尔赫亚弑神事件（第10弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_10_evidence_bishop",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_10_evidence_nemesis",
+                    "label": "证据超越者 · 涅格尔赫亚弑神事件（第10弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_10_evidence_nemesis",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
                     "name": "tutorial_spec_latest_barbaros",
                     "label": "巴巴洛丝皇家护卫 · 复苏的阿兹弗特（第9弹）",
                     "pipeline_override": {
@@ -1298,6 +1550,390 @@
                         "执行解法": {
                             "custom_action_param": {
                                 "solution": "tutorial_spec_latest_sephie",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_latest_antemaria",
+                    "label": "安缇马丽亚龙族 · 复苏的阿兹弗特（第9弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_latest_antemaria",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_latest_castorotte",
+                    "label": "卡特斯罗特超越者 · 复苏的阿兹弗特（第9弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_latest_castorotte",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_08_buff_elf",
+                    "label": "增益精灵 · 命运编年史（第8弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_08_buff_elf",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_08_spell_witch",
+                    "label": "法术巫师 · 命运编年史（第8弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_08_spell_witch",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_08_evolve_bishop",
+                    "label": "进化主教 · 命运编年史（第8弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_08_evolve_bishop",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_07_dusty_elf",
+                    "label": "达斯特迪兹精灵 · 弑神之安纳提玛（第7弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_07_dusty_elf",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_07_collaboration_royal",
+                    "label": "协作皇家护卫 · 弑神之安纳提玛（第7弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_07_collaboration_royal",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_07_earth_rite_witch",
+                    "label": "秘术巫师 · 弑神之安纳提玛（第7弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_07_earth_rite_witch",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_07_ramp_dragon",
+                    "label": "跳费龙族 · 弑神之安纳提玛（第7弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_07_ramp_dragon",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_07_midrange_nightmare",
+                    "label": "中速梦魇 · 弑神之安纳提玛（第7弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_07_midrange_nightmare",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_07_rodeo_bishop",
+                    "label": "罗德欧主教 · 弑神之安纳提玛（第7弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_07_rodeo_bishop",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_07_artifact_nemesis",
+                    "label": "创造物超越者 · 弑神之安纳提玛（第7弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_07_artifact_nemesis",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_06_evolve_elf",
+                    "label": "进化精灵 · 天启契约（第6弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_06_evolve_elf",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_06_enhance_royal",
+                    "label": "爆能强化皇家护卫 · 天启契约（第6弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_06_enhance_royal",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_06_calugi_witch",
+                    "label": "卡卢基典瑟拉巫师 · 天启契约（第6弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_06_calugi_witch",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_06_discard_dragon",
+                    "label": "弃牌龙族 · 天启契约（第6弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_06_discard_dragon",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_06_amulet_bishop",
+                    "label": "护符主教 · 天启契约（第6弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_06_amulet_bishop",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_06_evolve_nemesis",
+                    "label": "进化超越者 · 天启契约（第6弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_06_evolve_nemesis",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_05_fairy_elf",
+                    "label": "妖精精灵 · 花醉游戏（第5弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_05_fairy_elf",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_05_spell_witch",
+                    "label": "法术巫师 · 花醉游戏（第5弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_05_spell_witch",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_05_ramp_dragon",
+                    "label": "跳费龙族 · 花醉游戏（第5弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_05_ramp_dragon",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_05_midrange_nightmare",
+                    "label": "中速梦魇 · 花醉游戏（第5弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_05_midrange_nightmare",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_evolution_essence_ougi",
+                    "label": "奥义",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_evolution_essence_ougi",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_evolution_essence_liberated_ougi",
+                    "label": "解放奥义",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_evolution_essence_liberated_ougi",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_spec_evolution_essence_sandalphon",
+                    "label": "圣德芬的能力",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_spec_evolution_essence_sandalphon",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_unlimited_03_loot_royal",
+                    "label": "财宝皇家护卫 · 灾杰的继承者（第3弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_unlimited_03_loot_royal",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_unlimited_03_leo_witch",
+                    "label": "莱奥巫师 · 灾杰的继承者（第3弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_unlimited_03_leo_witch",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_unlimited_03_galmieux_dragon",
+                    "label": "嘉尔缪龙族 · 灾杰的继承者（第3弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_unlimited_03_galmieux_dragon",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_unlimited_03_mode_nightmare",
+                    "label": "模式梦魇 · 灾杰的继承者（第3弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_unlimited_03_mode_nightmare",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_unlimited_03_marwynn_bishop",
+                    "label": "玛温主教 · 灾杰的继承者（第3弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_unlimited_03_marwynn_bishop",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_unlimited_03_lishenna_nemesis",
+                    "label": "莉洁纳超越者 · 灾杰的继承者（第3弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_unlimited_03_lishenna_nemesis",
+                                "category": "tutorial"
+                            }
+                        }
+                    }
+                },
+                {
+                    "name": "tutorial_unlimited_02_ward_bishop",
+                    "label": "守护主教 · 无限进化（第2弹）",
+                    "pipeline_override": {
+                        "执行解法": {
+                            "custom_action_param": {
+                                "solution": "tutorial_unlimited_02_ward_bishop",
                                 "category": "tutorial"
                             }
                         }

@@ -615,7 +615,7 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
     for_input = requests_input(args) and not observe_only
     if window is not None:
         windows_hdr.require_sdr(window, report=prepared is None)
-        if args.execute and window.steam and args.task == "daily" and lease is not None:
+        if for_input and window.steam and lease is not None:
             if lease.steam_account is None:
                 lease.steam_account = SteamSession().check
             lease.steam_account()
@@ -644,8 +644,8 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
             raise Transient("模拟器连接或截图失败") from error
     else:
         # A MuMu instance can have another game on its default display.
-        # Standalone battle and tracking need the same display as daily combat.
-        if args.task in ("daily", "dungeon", "tracker"):
+        # Tutorials also need the game's display for both recognition and input.
+        if args.task in ("daily", "dungeon", "tracker", "tutorial"):
             controller = connect_daily_controller(device, stop_event.is_set)
         else:
             controller = connect_controller(device)

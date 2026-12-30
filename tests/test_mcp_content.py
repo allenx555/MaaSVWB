@@ -17,6 +17,7 @@ from tools.maasvwb_mcp import content
 from tools.maasvwb_mcp.runs import Access, Manager
 from tools.maasvwb_mcp.sync import stage
 from runtime.paths import load_layout
+from runtime.tutorial import tutorial_edition
 from solution_engine.repository import SolutionRepository
 
 
@@ -125,7 +126,7 @@ class ContentTests(unittest.IsolatedAsyncioTestCase):
         for step in (
             dict(action="activate_amulet", ally_count=1, amulet_index=2),
             dict(action="select_choice", choice_count=2, choice_index=3),
-            dict(action="select_hand_card", hand_count=5, hand_index=1),
+            dict(action="select_hand_card", hand_count=5, hand_index=6),
             dict(action="swipe", **{"from": "unknown", "to": [0, 0]}),
             dict(action="wait"),
         ):
@@ -138,6 +139,27 @@ class ContentTests(unittest.IsolatedAsyncioTestCase):
                                        target={"type": "enemy_follower", "index": 1})
         write_json(self.solutions / "puzzle_001.json", self.puzzle)
         content.validated("puzzle_001")
+
+    def test_hand_selection_uses_the_current_layout(self):
+        self.puzzle["steps"][1] = dict(action="select_hand_card", hand_count=5, hand_index=5)
+        write_json(self.solutions / "puzzle_001.json", self.puzzle)
+        content.validated("puzzle_001")
+        path = self.resource / "layouts/default.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        del data["indexed"]["hand_choices"]["5"]
+        write_json(path, data)
+        with self.assertRaisesRegex(ValueError, "第 2 步.*hand_choices"):
+            content.validated("puzzle_001")
+
+    def test_tutorial_edition_reloads_after_catalog_edit(self):
+        path = self.root / "assets/catalog/tutorial_catalog.json"
+        items = [dict(id="first", name="同名教程 · 第1弹", series="指定系列"),
+                 dict(id="second", name="同名教程 · 第2弹", series="指定系列")]
+        write_json(path, {"items": items})
+        self.assertEqual(tutorial_edition("first"), "第1弹")
+        items[0]["name"] = "同名教程 · 第3弹"
+        write_json(path, {"items": items})
+        self.assertEqual(tutorial_edition("first"), "第3弹")
 
     def test_new_catalog_entry_validates_without_restarting(self):
         content.validated("puzzle_001")

@@ -1,0 +1,53 @@
+{
+    "id": "tutorial_spec_07_earth_rite_witch",
+    "name": "秘术巫师 · 弑神之安纳提玛（第7弹）",
+    "category": "tutorial",
+    "reference_resolution": [
+        1280,
+        720
+    ],
+    "navigation": {
+        "display_name": "秘术巫师",
+        "name_pattern": "^秘术巫师$",
+        "categories": [
+            {
+                "display_name": "指定系列",
+                "pattern": "指定系列",
+                "scope": "tab"
+            }
+        ],
+        "entry_wait_ms": 2300,
+        "search_swipes": 25
+    },
+    "steps": [
+        {"action": "play_card", "tutorial_prompt": "请使用暴食的零嘴", "hand_count": 5, "hand_index": 4, "expand_hand": false, "after_ms": 2000},
+        {"action": "select_choice", "choice_count": 2, "choice_index": 1},
+        {"action": "inspect_card", "tutorial_prompt": "小巧捕食者查看能力", "hand_count": 4, "hand_index": 3, "expand_hand": false},
+        {"action": "play_card", "tutorial_prompt": "使用小巧捕食者", "hand_count": 4, "hand_index": 3, "expand_hand": false},
+        {"action": "inspect_card", "tutorial_prompt": "大地之魔片查看能力", "target": {"type": "ally_follower", "count": 2, "index": 1}},
+        {"action": "confirm_activation", "tutorial_prompt": "启动大地之魔片"},
+        {"action": "end_turn", "tutorial_prompt": "结束回合吧"},
+        {"action": "play_card", "tutorial_prompt": "魔女的炼金炉进入战场", "hand_count": 4, "hand_index": 4, "expand_hand": false},
+        {"action": "play_card", "tutorial_prompt": "快使用它吧", "hand_count": 4, "hand_index": 4, "expand_hand": false},
+        {"action": "evolve", "tutorial_prompt": "进化拉拉安瑟姆吧", "target": {"type": "ally_follower", "count": 2, "index": 2}, "evolution_type": "normal"},
+        {"action": "select_target", "tutorial_prompt": "可以破坏对手的随从", "target": {"type": "enemy_follower", "count": 1, "index": 1}},
+        {"action": "inspect_card", "tutorial_prompt": "魔女的炼金炉吧", "target": {"type": "ally_follower", "count": 2, "index": 1}, "after_ms": 1600},
+        {"action": "confirm_activation"},
+        {"action": "end_turn", "tutorial_prompt": "结束回合吧"},
+        {"action": "attack", "tutorial_prompt": "攻击主战者吧", "ally_count": 2, "attacker_index": 2, "target": {"type": "enemy_leader"}},
+        {"action": "inspect_card", "tutorial_prompt": "卡莉奥丝特罗吧", "hand_count": 4, "hand_index": 1, "expand_hand": false},
+        {"action": "play_card", "tutorial_prompt": "使用小巧捕食者", "hand_count": 4, "hand_index": 3, "expand_hand": false},
+        {"action": "play_card", "tutorial_prompt": "进化使奥义槽满格了", "hand_count": 3, "hand_index": 1, "expand_hand": false},
+        {"action": "play_card", "tutorial_prompt": "就试用一下伟大之术吧", "hand_count": 3, "hand_index": 3, "expand_hand": false, "after_ms": 2000},
+        {"action": "select_target", "target": {"type": "enemy_leader"}},
+        {"action": "attack", "tutorial_prompt": "用进化后的随从", "ally_count": 4, "attacker_index": 3, "target": {"type": "enemy_follower", "count": 2, "index": 1}, "after_ms": 4300},
+        {"action": "attack", "ally_count": 4, "attacker_index": 4, "target": {"type": "enemy_follower", "count": 1, "index": 1}},
+        {"action": "end_turn", "tutorial_prompt": "成功压制了战场"},
+        {"action": "wait_free_play"},
+        {"action": "play_card", "hand_count": 4, "hand_index": 2, "after_ms": 5900},
+        {"action": "evolve", "target": {"type": "ally_follower", "count": 3, "index": 3}, "evolution_type": "super", "after_ms": 13500},
+        {"action": "attack", "ally_count": 5, "attacker_index": 3, "target": {"type": "enemy_follower", "count": 2, "index": 1}, "after_ms": 5600},
+        {"action": "attack", "ally_count": 5, "attacker_index": 4, "target": {"type": "enemy_follower", "count": 1, "index": 1}, "after_ms": 6600},
+        {"action": "play_card", "hand_count": 3, "hand_index": 1}
+    ]
+}

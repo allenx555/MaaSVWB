@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import sys
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import numpy as np
 
@@ -16,6 +17,7 @@ from tools.maasvwb_mcp import content, observation
 from pipeline_nodes import BATTLE_MULLIGAN, BATTLE_OPPONENT_TURN, BATTLE_PLAYER_TURN, TUTORIAL_MULLIGAN_READY
 from runtime.backend import MaaBackend
 from runtime.paths import load_layout
+from runtime.runner import run_solution
 
 
 class PuzzlePauseTests(unittest.TestCase):
@@ -121,6 +123,29 @@ class TutorialPauseTests(unittest.TestCase):
         observation.require_current(self.backend, self.solution, self.paused, self.current,
                                     baseline=self.baseline, next_step=index,
                                     manual=dict(action="select_target", target={"type": "enemy_leader"}))
+
+    def test_debugger_preserves_prompt_flags_and_step_boundaries(self):
+        first = self.solution.steps[0]
+        second = dict(self.solution.steps[1], advance_prompt=True)
+        lesson = replace(self.solution, navigation=None, steps=(first, second))
+        self.backend.read_hand_count.return_value = 1
+        self.backend.tutorial_card_pending.return_value = False
+        self.backend.wait_recognition.return_value = False
+        boundary = Mock()
+
+        def ready(backend, solution, executor):
+            executor.step_boundary = boundary
+
+        with (patch("runtime.runner.validate_solution", return_value=lesson),
+              patch("runtime.runner.MaaBackend", return_value=self.backend)):
+            self.assertTrue(run_solution(Mock(), lesson.id, on_ready=ready))
+        self.assertEqual(self.backend.wait_tutorial_prompt.call_args_list, [
+            call(first["tutorial_prompt"], advance_prompt=False, play_card=True),
+            call(second["tutorial_prompt"], advance_prompt=True, play_card=False),
+        ])
+        self.assertEqual(boundary.call_args_list, [
+            call(1, False), call(1, True), call(2, False), call(2, True),
+        ])
 
     def test_only_matching_stable_instruction_authorizes_manual_input(self):
         with (patch.object(observation.tutorial, "panel", return_value=(640, 227, False)),
