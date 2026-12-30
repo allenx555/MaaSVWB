@@ -1,6 +1,6 @@
 # 参与 MaaSVWB
 
-欢迎反馈问题、补充关卡或提交代码。使用中英文均可。提交前请先搜索[已有议题](https://github.com/allenx555/MaaSVWB/issues?q=is%3Aissue)和 [PR](https://github.com/allenx555/MaaSVWB/pulls?q=is%3Apr)。
+欢迎反馈问题、[投稿牌组](#投稿牌组)、补充关卡或提交代码。使用中英文均可。提交前请先搜索[已有议题](https://github.com/allenx555/MaaSVWB/issues?q=is%3Aissue)和 [PR](https://github.com/allenx555/MaaSVWB/pulls?q=is%3Apr)。
 
 ## 反馈问题
 
@@ -21,6 +21,16 @@
 
 **公开前请检查附件。** 可按用户手册[导出可分享诊断报告](./docs/release/README.md#问题反馈)。无法启动时请直接描述报错。不要公开原始日志、截图压缩包、配置文件、账号、令牌或个人路径。必要截图请先遮挡敏感信息。安全问题按[私下报告流程](./SECURITY.md)处理。
 
+## 投稿牌组
+
+在[牌组广场](./docs/release/README.md#牌组广场)点「我要投稿」，或在「记牌器 → 牌组管理」选中已保存的牌组，点「投稿」。投稿无需提交代码或创建 PR。
+
+1. 填写牌组名称、完整的 40 张牌组长码和简介。赛制和职业由长码识别。风格可留空，或从快攻、中速、变速、组合技、控制中选一项。
+2. 只标记实际验证过的区服。可补充起手留牌、对局思路和替换建议。整理他人构筑时请注明原作者和出处，确认有权公开分享。修订牌表或补充攻略时，请在出处中写明原编号（如 `SV-0001`）和改动。
+3. 核对预览并勾选发布确认，点「复制投稿内容」交给维护者，或点「打开 GitHub 投稿」并在网页确认提交。也可直接填写[牌组投稿表单](https://github.com/allenx555/MaaSVWB/issues/new?template=cn-deck.yaml)。
+
+牌组署名可留空。通过 GitHub 投稿时，Issue 和提交账号会公开。维护者核对授权、查重并审核牌表和攻略，收录后随[牌组库更新](./docs/zh_cn/develop/deck-hub.md#校验与发布)提供给用户。
+
 ## 补充关卡
 
 先查[关卡进度](./docs/zh_cn/solution-status.md)，确认关卡名称、系列和 ID。已有解法运行失败时，可在[议题表单](https://github.com/allenx555/MaaSVWB/issues/new/choose)中选“解谜与教程反馈（中文）”。补充或修正解法时，请按[添加解法](./docs/zh_cn/develop/how_to_develop.md#添加解法)操作，并在 PR 中说明做过的检查和实测客户端。
@@ -30,11 +40,13 @@
 1. 可从[开发与验收清单](./TODO.md)中选择任务。外部贡献请 Fork 后从最新 `main` 创建分支，例如 `fix/stop-tracker`。较大的新功能建议先开议题确认方向。
 2. 一个 PR 解决一个问题。按[开发指南](./docs/zh_cn/develop/how_to_develop.md)准备环境，按[本地验证范围](./docs/zh_cn/develop/testing.md#本地运行)执行相关检查。
 3. 向 `main` 提交 PR。按 [PR 规范](./docs/zh_cn/develop/pull_request_guidelines.md)填写英文标题，说明影响、验证结果和未覆盖范围。涉及关卡时请给出关卡 ID。尚待实机验证的改动可以先开草稿。
-4. 对照检查结果更新同一个分支，在讨论中说明修复或保留现状的理由。维护者审阅后通过 Squash 合并。版本标签与 `card-resources` 分支由维护者发布。
+4. 对照检查结果更新同一个分支，在讨论中说明修复或保留现状的理由。维护者审阅后通过 Squash 合并。[版本标签和资源分支](./docs/zh_cn/develop/how_to_develop.md#发布节奏)（`card-resources`、`deck-resources`）由维护者发布。
 
 欢迎使用 AI 辅助。提交者需要理解并能解释改动、核实复现和测试结论，并对提交的代码和文字负责。
 
 ## English
+
+To [submit a deck](https://github.com/allenx555/MaaSVWB/issues/new?template=cn-deck.yaml), include its name, full 40-card deck code, a short description and any source credits. For revisions, include the original `SV-` number. GitHub issues show your account even if you leave the deck author blank.
 
 Ask a [usage question](https://github.com/allenx555/MaaSVWB/discussions/categories/使用提问-q-a) or [discuss an idea](https://github.com/allenx555/MaaSVWB/discussions/categories/功能建议-ideas) first. Use the [issue forms](https://github.com/allenx555/MaaSVWB/issues/new/choose) for one problem at a time. Include the client, version and steps to reproduce. Share only a reviewed diagnostic report or redacted screenshots. [Report security issues privately](./SECURITY.md).
 

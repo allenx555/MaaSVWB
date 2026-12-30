@@ -18,6 +18,16 @@ public partial class TrackerView : UserControl
         };
     }
 
+    private async void OnSubmitDeck(object? sender, RoutedEventArgs args)
+    {
+        if (DataContext is not TrackerViewModel { CanEdit: true, SelectedDeck: { } selected } tracker ||
+            TopLevel.GetTopLevel(this) is not Window owner) return;
+        var draft = tracker.Hub.Draft();
+        draft.Input = selected.Code;
+        draft.Name = selected.Name;
+        await new DeckSubmissionWindow { DataContext = draft }.ShowDialog(owner);
+    }
+
     private async void ChooseArtDirectory(object? sender, RoutedEventArgs args)
     {
         if (TopLevel.GetTopLevel(this) is not { } owner || DataContext is not TrackerViewModel model)

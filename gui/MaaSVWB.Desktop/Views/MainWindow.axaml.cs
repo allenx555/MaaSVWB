@@ -16,7 +16,11 @@ public partial class MainWindow : Window
     private TrayIcon? _tray;
     private WindowLayout? _normal;
     private bool _exiting, _prompting;
-    public MainWindow() => InitializeComponent();
+    public MainWindow()
+    {
+        InitializeComponent();
+        DeckHubPanel.TrackerRequested += () => WorkspaceTabs.SelectedItem = TrackerTab;
+    }
 
     internal void Configure(MainWindowViewModel model)
     {

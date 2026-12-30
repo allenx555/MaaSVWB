@@ -9,6 +9,7 @@
 | 补充解密或教程 | [添加解法](#添加解法) · [解法格式](../solution-format.md) · [从视频制作单关](./video-solution-start.md) |
 | 调整日常任务 | [日常架构](./daily-architecture.md) · [常规任务对照](../daily-missions.md) · [离线回放与回归测试](./daily-architecture.md#离线回放与回归测试) |
 | 调整地城或记牌器 | [对战策略](../battle-profile.md) · [记牌器开发与验证](./tracker.md) |
+| 维护牌组广场 | [投稿与修订](./deck-hub.md#收稿) · [牌组库校验与发布](./deck-hub.md#校验与发布) · [针对性回归](./deck-hub.md#针对性回归) |
 | 维护文档或提交代码 | [文档分工](#文档分工) · [测试与发布验证](./testing.md) · [贡献指南](../../../CONTRIBUTING.md) · [PR 规范](./pull_request_guidelines.md) |
 | 准备发版 | [版本号与发版规则](#版本号与发版规则) · [本地发布](#本地发布) · [发布包验证](./testing.md#发布包验证) |
 
@@ -43,6 +44,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\run_gui.ps1
 | 日常队列 | [任务目录](../../../assets/catalog/automation_tasks.json)、[队列、记录和定时](../../../agent/routine/)、[任务处理器](../../../agent/daily/tasks.py)、[导航](../../../agent/runtime/navigation.py)和[单局入口](../../../agent/runtime/solo.py)。完整调用链见[日常架构](./daily-architecture.md)。 |
 | 地城对战 | [策略与卡牌注册表](../../../assets/battle/)、[决策引擎](../../../agent/battle_engine/)、[地城入口](../../../agent/runtime/dungeon_runner.py)、[连战计数](../../../agent/runtime/dungeon_session.py)和[单局战斗](../../../agent/runtime/battle_runner.py) |
 | 独立记牌 | [公共索引](../../../assets/cards/index.json)、[索引加载](../../../agent/card_data/)、[监听](../../../agent/runtime/tracker_runner.py)、[余量与历史](../../../agent/tracker/)。资源更新见[记牌器开发说明](./tracker.md)。 |
+| 牌组广场 | [内置牌组库](../../../assets/decks/library.json)、[牌表校验](../../../gui/MaaSVWB.Desktop/Services/DeckCatalog.cs)、[更新与缓存](../../../gui/MaaSVWB.Desktop/Services/DeckFeed.cs)、[浏览与收藏](../../../gui/MaaSVWB.Desktop/ViewModels/DeckHubViewModel.cs)和[投稿预览](../../../gui/MaaSVWB.Desktop/ViewModels/DeckSubmissionViewModel.cs)。 |
 
 对战引擎的 `turn_board.py` 记录随从身份和攻击状态，`simulation.py` 负责单步推演，`policy.py` 选择动作，`strategies.py` 定义不同打法的偏好。自定义规则见[对战策略](../battle-profile.md)。可用 [import_battle_deck.py](../../../tools/import_battle_deck.py) 从外部 SVWBData 生成限定牌组的注册表和策略草稿。
 
@@ -165,7 +167,13 @@ powershell -ExecutionPolicy Bypass -File .\tools\run_gui.ps1
 - **候选版**用于需要集中验证的架构、战斗引擎或跨平台输入改动。功能冻结后使用 `-rc.N`，从 1 重新编号，只接受修复。普通更新可跳过此阶段。
 - **正式版**通常每周集中发布一次功能更新。无需公开测试时，验证通过即可直接发正式版。经过预发布的版本使用同一组数字另打正式标签，例如 `v0.21.0-rc.1` → `v0.21.0`。严重问题可随时发修订版修复。
 
-只改文档、测试或 CI 时，通常随下次程序更新发布。单独更新卡图时，使用独立的 [`cards-版本号` 资源标签](./tracker.md#生成和更新卡图资源)，主程序版本不变。
+只改文档、测试或 CI 时，通常随下次程序更新发布。牌组广场首次随主程序提供，内置牌组库编译进桌面程序。后续单独更新卡图或牌组库时，无需更改主程序版本。
+
+| 发布内容 | 分支 | 正式标签 | 操作说明 |
+| --- | --- | --- | --- |
+| 主程序 | `main` | `vX.Y.Z` | [发布包验证](./testing.md#发布包验证) |
+| 卡图与卡牌索引 | `card-resources` | `cards-版本号` | [生成和更新卡图资源](./tracker.md#生成和更新卡图资源) |
+| 牌组库 | `deck-resources` | `decks-版本号` | [牌组库校验与发布](./deck-hub.md#校验与发布) |
 
 打标签前按[改动范围](./testing.md#本地运行)完成验证，核对目标提交和远端已有标签。保留已推送的标签，即使没有生成 Release 也不移动或复用。
 标签格式、分支构建和更新说明的起算规则见[发布包验证](./testing.md#发布包验证)。

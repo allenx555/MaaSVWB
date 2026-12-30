@@ -1,0 +1,273 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="clr-namespace:MaaSVWB.Desktop.Views"
+             x:Class="MaaSVWB.Desktop.Views.DeckHubView">
+  <UserControl.Styles>
+    <Style Selector="ComboBox">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Padding" Value="7,4" />
+    </Style>
+    <Style Selector="ListBox">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+    </Style>
+    <Style Selector="ListBoxItem">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0,0,0,6" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="CornerRadius" Value="8" />
+    </Style>
+    <Style Selector="ListBox.sections ListBoxItem">
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="MinHeight" Value="32" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SvAccentLightBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource SvAccentStrongBrush}" />
+    </Style>
+    <Style Selector="ListBoxItem:selected Border.result">
+      <Setter Property="BorderBrush" Value="{DynamicResource SvAccentBrush}" />
+    </Style>
+    <Style Selector="TextBlock.accent">
+      <Setter Property="Foreground" Value="{DynamicResource SvAccentStrongBrush}" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.prose">
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="LineHeight" Value="21" />
+    </Style>
+    <Style Selector="ItemsControl.tags">
+      <Setter Property="ItemsPanel">
+        <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="5" /></ItemsPanelTemplate>
+      </Setter>
+      <Setter Property="ItemTemplate">
+        <DataTemplate>
+          <Border Background="{DynamicResource SvWindowBrush}" CornerRadius="5" Padding="7,2">
+            <TextBlock Classes="accent" Text="{Binding}" />
+          </Border>
+        </DataTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Button.quickCopy">
+      <Setter Property="Padding" Value="6,5" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="ListBoxItem:selected Button.quickCopy">
+      <Setter Property="Background" Value="{DynamicResource SvSurfaceBrush}" />
+    </Style>
+    <Style Selector="TabItem">
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="MinHeight" Value="35" />
+      <Setter Property="Padding" Value="14,6" />
+    </Style>
+  </UserControl.Styles>
+  <Grid RowDefinitions="Auto,*">
+    <Border Background="{DynamicResource SvSurfaceBrush}" BorderBrush="{DynamicResource SvBorderBrush}"
+            BorderThickness="0,0,0,1" Padding="16,10">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="12">
+        <TextBlock Classes="sectionTitle" Text="牌组广场" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="1" Classes="caption" Text="{Binding FeedStatus}" ToolTip.Tip="{Binding FeedStatus}"
+                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+        <Button Grid.Column="2" Classes="secondary compact" Content="导入牌组库" Click="OnImport"
+                IsEnabled="{Binding !Updating}" ToolTip.Tip="导入更高版本的完整 library.json。单副牌组请粘贴到搜索框。" />
+        <Button Grid.Column="3" Classes="secondary compact" Content="检查更新" Command="{Binding Refresh}" />
+        <Button Grid.Column="4" Classes="primary compact" Content="＋ 我要投稿" Click="OnSubmit" />
+      </Grid>
+    </Border>
+    <Grid Grid.Row="1" ColumnDefinitions="0.39*,0.61*">
+      <Border Classes="workspace" Padding="12">
+        <Grid RowDefinitions="Auto,Auto,Auto,Auto,*" RowSpacing="8">
+          <ListBox Classes="sections" ItemsSource="{Binding Sections}" SelectedIndex="{Binding Section, Mode=TwoWay}"
+                   AutomationProperties.Name="牌组分类">
+            <ListBox.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" Columns="3" /></ItemsPanelTemplate></ListBox.ItemsPanel>
+          </ListBox>
+          <TextBox Grid.Row="1" Watermark="搜索卡名、作者、编号或粘贴长码"
+                   Text="{Binding Query, Mode=TwoWay}" MaxLength="8192" Height="34" AcceptsReturn="True"
+                   ScrollViewer.VerticalScrollBarVisibility="Hidden"
+                   AutomationProperties.Name="搜索牌组或临时预览" />
+          <Grid Grid.Row="2" ColumnDefinitions="*,*,Auto" ColumnSpacing="6">
+            <ComboBox ItemsSource="{Binding Formats}" SelectedIndex="{Binding Format, Mode=TwoWay}" AutomationProperties.Name="赛制" />
+            <ComboBox Grid.Column="1" ItemsSource="{Binding Leaders}" SelectedIndex="{Binding Leader, Mode=TwoWay}" AutomationProperties.Name="职业" />
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="5" IsVisible="{Binding ShowSort}">
+              <Button Classes="secondary compact" Content="热度" IsEnabled="False" ToolTip.Tip="热度排序暂未开放" />
+              <Button Classes="secondary compact" Content="{Binding DateOrder}" Click="OnToggleDateOrder"
+                      ToolTip.Tip="按更新日期排序，点击切换最新或最早优先" />
+            </StackPanel>
+          </Grid>
+          <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="6">
+            <TextBlock Classes="caption" VerticalAlignment="Center" Text="{Binding ResultInfo}" />
+            <Button Grid.Column="1" Classes="secondary compact" Content="重置" Click="OnReset" />
+          </Grid>
+          <ListBox Grid.Row="4" ItemsSource="{Binding Results}" SelectedItem="{Binding Selected, Mode=TwoWay}"
+                   AutomationProperties.Name="牌组列表">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Border Classes="result" CornerRadius="8" BorderBrush="{DynamicResource SvBorderBrush}" BorderThickness="1" Padding="11,9">
+                  <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="5">
+                    <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="5">
+                      <TextBlock Classes="panelTitle" Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+                      <TextBlock Grid.Column="1" Classes="accent" Text="精选" IsVisible="{Binding Entry.Featured, FallbackValue=False}" />
+                      <TextBlock Grid.Column="2" Classes="accent" Text="★" IsVisible="{Binding Favorite}" />
+                      <TextBlock Grid.Column="3" Classes="accent" Text="有新版" IsVisible="{Binding Updated}" />
+                    </Grid>
+                    <ItemsControl Grid.Row="1" Classes="tags" ItemsSource="{Binding Tags}" />
+                    <Grid Grid.Row="2" ColumnDefinitions="*,Auto">
+                      <ItemsControl ItemsSource="{Binding FeaturedCards}" VerticalAlignment="Center">
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="4" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate><views:TrackerCardArt ToolTip.Tip="{Binding Hint}" /></DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
+                        <TextBlock Classes="caption" Text="复制" VerticalAlignment="Center" />
+                        <Button Classes="secondary quickCopy" Content="国服码" Tag="国服" Click="OnCopy" ToolTip.Tip="复制国服长码" />
+                        <Button Classes="secondary quickCopy" Content="国际服码" Tag="国际服" Click="OnCopy" ToolTip.Tip="复制国际服长码" />
+                      </StackPanel>
+                    </Grid>
+                    <TextBlock Grid.Row="3" Classes="caption" Text="{Binding Byline}" TextTrimming="CharacterEllipsis" />
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Grid>
+      </Border>
+      <Grid Grid.Column="1" RowDefinitions="*,Auto" Margin="12" RowSpacing="7">
+        <TextBlock Classes="hint" Text="{Binding EmptyText}" IsVisible="{Binding !HasDeck}" Margin="32"
+                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+        <Border Classes="panel" IsVisible="{Binding HasDeck}">
+          <Grid RowDefinitions="Auto,*,Auto" RowSpacing="8">
+            <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="5">
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                <TextBlock FontWeight="Bold" FontSize="19" Text="{Binding Current.Name}" VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Current.Name}" />
+                <Button Grid.Column="1" Classes="secondary compact" Content="已读" Click="OnAcknowledge"
+                        IsVisible="{Binding Current.Updated, FallbackValue=False}" />
+                <Button Grid.Column="2" Classes="secondary compact" Content="{Binding Current.FavoriteText}" Click="OnFavorite"
+                        IsVisible="{Binding Current.IsPublic, FallbackValue=False}" />
+              </Grid>
+              <ItemsControl Grid.Row="1" Classes="tags" ItemsSource="{Binding Current.Tags}" />
+              <TextBlock Grid.Row="2" Classes="caption" Text="{Binding Current.Metadata}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Current.Metadata}" />
+              <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="5">
+                <TextBlock Classes="caption" Text="{Binding Current.Summary}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="1" Classes="accent" Text="{Binding Current.Strategy}" ToolTip.Tip="只核对项目策略牌表，不会切换游戏内牌组。" />
+              </Grid>
+              <Border Grid.Row="4" Background="{DynamicResource SvWindowBrush}" CornerRadius="7" Padding="6,5">
+                <ItemsControl ItemsSource="{Binding Current.Curve}" AutomationProperties.Name="费用分布">
+                  <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" Columns="9" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Grid RowDefinitions="50,Auto">
+                        <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Center" Spacing="1">
+                          <TextBlock Text="{Binding Count}" Classes="accent" HorizontalAlignment="Center" />
+                          <Border Height="{Binding Height}" Width="19" CornerRadius="3,3,0,0" Background="{DynamicResource SvAccentBrush}" />
+                        </StackPanel>
+                        <TextBlock Grid.Row="1" Text="{Binding Label, StringFormat='{}{0} 费'}" Classes="caption" HorizontalAlignment="Center" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </Border>
+            </Grid>
+            <TabControl Grid.Row="1" Padding="0,5,0,0" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+              <TabItem Header="牌表">
+                <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                  <ItemsControl ItemsSource="{Binding Current.Cards}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Border BorderBrush="{DynamicResource SvDividerBrush}" BorderThickness="0,0,0,1" Padding="3,3,10,3" ToolTip.Tip="{Binding Hint}">
+                          <Grid ColumnDefinitions="28,48,*,Auto,36" ColumnSpacing="9">
+                            <Border Background="{DynamicResource SvAccentLightBrush}" CornerRadius="5">
+                              <TextBlock Text="{Binding Card.BaseCost}" Classes="accent" HorizontalAlignment="Center" />
+                            </Border>
+                            <views:TrackerCardArt Grid.Column="1" />
+                            <TextBlock Grid.Column="2" Text="{Binding Card.Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="3" Classes="caption" Text="{Binding Type}" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="4" Text="{Binding Copies, StringFormat='×{0}'}" HorizontalAlignment="Right"
+                                       VerticalAlignment="Center" FontWeight="SemiBold" />
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </TabItem>
+              <TabItem Header="攻略">
+                <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                  <StackPanel Spacing="6" Margin="4,6,10,8">
+                    <TextBlock Classes="accent" Text="简介" />
+                    <TextBlock Classes="prose" Text="{Binding Current.Entry.Summary, FallbackValue=本地预览}" />
+                    <TextBlock Classes="accent" Text="起手留牌" />
+                    <TextBlock Classes="prose" Text="{Binding OpeningText}" />
+                    <TextBlock Classes="accent" Text="对局思路" />
+                    <TextBlock Classes="prose" Text="{Binding GuideText}" />
+                    <TextBlock Classes="accent" Text="出处" />
+                    <TextBlock Classes="prose" Text="{Binding CreditText}" />
+                    <TextBlock Classes="accent" Text="国服 / 国际服长码" />
+                    <TextBox IsReadOnly="True" TextWrapping="Wrap" Text="{Binding Current.Code, Mode=OneWay}" />
+                  </StackPanel>
+                </ScrollViewer>
+              </TabItem>
+              <TabItem Header="版本记录">
+                <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                  <StackPanel Spacing="7" Margin="3">
+                    <TextBlock Classes="hint" Text="选择修订版后，牌表和复制按钮均使用对应版本。本地牌组无公开版本记录。" />
+                    <ItemsControl ItemsSource="{Binding Revisions}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="0,4">
+                            <Button Classes="secondary compact" Content="{Binding Revision, StringFormat='查看 v{0}'}" Click="OnRevision" />
+                            <StackPanel Grid.Column="1">
+                              <TextBlock Text="{Binding Updated, StringFormat='{}{0:yyyy-MM-dd}'}" Classes="caption" />
+                              <TextBlock Text="{Binding Changes}" TextWrapping="Wrap" />
+                            </StackPanel>
+                          </Grid>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </ScrollViewer>
+              </TabItem>
+            </TabControl>
+            <WrapPanel Grid.Row="2">
+              <Button Classes="primary compact" Content="复制国服码" Tag="国服" Click="OnCopy" Margin="0,3,6,0"
+                      ToolTip.Tip="复制国服长码。两服共用同一串长码，导入前请核对赛制。" />
+              <Button Classes="primary compact" Content="复制国际服码" Tag="国际服" Click="OnCopy" Margin="0,3,6,0"
+                      ToolTip.Tip="复制国际服长码。两服共用同一串长码，导入前请核对赛制。" />
+              <Button Classes="secondary compact" Content="载入记牌器" Click="OnLoad" IsEnabled="{Binding Tracker.CanEdit}" Margin="0,3,6,0" />
+              <Button x:Name="SaveButton" Classes="secondary compact" Content="保存到本地" IsEnabled="{Binding Tracker.CanEdit}" Margin="0,3,6,0">
+                <Button.Flyout>
+                  <Flyout Placement="Top">
+                    <StackPanel Width="250" Spacing="9">
+                      <TextBlock Classes="panelTitle" Text="另存到本地牌组" />
+                      <TextBlock Classes="caption" Text="{Binding CopySource.Reference}"
+                                 IsVisible="{Binding CopySource.IsPublic, FallbackValue=False}" />
+                      <TextBox Text="{Binding CopyName, Mode=TwoWay}" MaxLength="48" Watermark="牌组名称" />
+                      <TextBlock Classes="hint" Text="同名时自动添加序号。不会切换正在预览的牌组。" />
+                      <Button Classes="primary compact" Content="保存副本" Click="OnSave" />
+                    </StackPanel>
+                  </Flyout>
+                </Button.Flyout>
+              </Button>
+              <Button Classes="secondary compact" Content="分享" Click="OnShare" Margin="0,3,6,0" ToolTip.Tip="复制牌组介绍、编号和双服长码" />
+              <Button Classes="secondary compact" Content="官网" Click="OnPortal" Margin="0,3,0,0" IsVisible="{Binding Current.IsPublic, FallbackValue=False}"
+                      ToolTip.Tip="在国际服官网查看这份公开牌表。" />
+            </WrapPanel>
+          </Grid>
+        </Border>
+        <TextBlock Grid.Row="1" Classes="hint" Text="{Binding Status}" MaxLines="2" TextTrimming="CharacterEllipsis"
+                   IsVisible="{Binding HasStatus}"
+                   ToolTip.Tip="{Binding Status}" />
+      </Grid>
+    </Grid>
+  </Grid>
+</UserControl>

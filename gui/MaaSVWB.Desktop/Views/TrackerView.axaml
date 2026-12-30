@@ -195,7 +195,7 @@
               </Grid>
             </ToggleButton>
             <StackPanel Spacing="7" Margin="12,10,12,12" IsVisible="{Binding #DeckSettings.IsChecked}" IsEnabled="{Binding CanEdit}">
-              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+              <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
                 <ComboBox ItemsSource="{Binding SavedDecks}" SelectedItem="{Binding SelectedDeck, Mode=TwoWay}"
                           PlaceholderText="已保存的牌组">
                   <ComboBox.ItemTemplate>
@@ -203,7 +203,9 @@
                   </ComboBox.ItemTemplate>
                 </ComboBox>
                 <Button Grid.Column="1" Classes="secondary compact" Content="载入" Command="{Binding LoadDeckCommand}" />
-                <Button Grid.Column="2" Classes="secondary compact" Foreground="{DynamicResource SvErrorBrush}" Content="删除" Command="{Binding DeleteDeckCommand}" />
+                <Button Grid.Column="2" Classes="secondary compact" Content="投稿" Click="OnSubmitDeck"
+                        IsEnabled="{Binding SelectedDeck, Converter={x:Static ObjectConverters.IsNotNull}}" ToolTip.Tip="使用选中的本地牌组准备投稿" />
+                <Button Grid.Column="3" Classes="secondary compact" Foreground="{DynamicResource SvErrorBrush}" Content="删除" Command="{Binding DeleteDeckCommand}" />
               </Grid>
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                 <TextBox Text="{Binding DeckCode, Mode=TwoWay}" TextWrapping="Wrap" AcceptsReturn="True"

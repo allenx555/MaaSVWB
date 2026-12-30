@@ -1,0 +1,50 @@
+{
+    "schema": 1,
+    "version": 2026123002,
+    "decks": [
+        {
+            "id": "SV-0001",
+            "revision": 1,
+            "updated": "2026-12-30",
+            "name": "无限制快攻梦魇",
+            "code": "2.5.e3ls.e3ls.e3ls.d6jm.d6jm.d6jm.fPCm.fPCm.fPCm.eSAM.eSAM.eSAM.cLuw.cLuw.eeNc.eeNc.eeNc.f0oG.f0oG.f0oG.fPCw.fPCw.fPCw.fnd6.fnd6.fnd6.fndG.fndG.fndG.ckrU.ckrU.ckrU.eGFs.eGFs.eGFs.ckJ6.ckJ6.ckoq.d7D0.d7D0",
+            "author": "MaaSVWB",
+            "region": "国服",
+            "style": "快攻",
+            "featured": true,
+            "game": "11.11.0",
+            "summary": "地城试炼的快梦策略推荐牌表。35 张牌的费用不超过 2，适合前期连续展开。",
+            "opening": "起手有挥毫的怪物、怨恨的栽培者或可爱恶魔·莉莉姆时全留，否则全换。",
+            "guide": "每回合先计算场攻和手牌直伤。不能斩杀时优先用满费用，普通进化优先给疾驰随从。\n\n在游戏里导入并选好这副牌，再到「地城试炼」选择同名策略。",
+            "credit": "项目内置地城策略 aggro_nightmare"
+        },
+        {
+            "id": "SV-0002",
+            "revision": 1,
+            "updated": "2026-12-30",
+            "name": "连击妖",
+            "code": "1.1.e4Gg.e4Gg.e4Gg.eVLe.eVLe.fFRw.fFRw.fFRw.fds6.fds6.fds6.dhqm.dhqm.dhqm.etGk.etGk.etGk.fe5k.fe5k.fe5k.feLM.feLM.feLM.e6x8.e6x8.e6x8.fea-.fea-.fea-.etl-.etl-.etl-.feOU.feOU.feOU.etm8.etm8.fGAU.fGAU.fGAU",
+            "author": "MaaSVWB 整理",
+            "region": "国服",
+            "style": "组合技",
+            "game": "11.11.0",
+            "summary": "指定系列精灵构筑。利用低费牌积累连击次数，再安排关键牌的出场顺序。",
+            "guide": "先算本回合可用的费用和场上空位，再决定低费牌的使用顺序。指定系列会轮换，导入后请检查当前赛制。",
+            "credit": "项目记牌器的游戏分享样例"
+        },
+        {
+            "id": "SV-0003",
+            "revision": 1,
+            "updated": "2026-12-30",
+            "name": "快攻梦魇 · 低费变体",
+            "code": "2.5.e3ls.e3ls.e3ls.e4Gg.e4Gg.e4Gg.d6jm.d6jm.d6jm.fPCm.fPCm.fPCm.eSAM.eSAM.eSAM.cLuw.cLuw.cLuw.eeNc.eeNc.eeNc.fPCw.fPCw.fPCw.fnd6.fnd6.fnd6.ckrU.ckrU.ckrU.eGFs.eGFs.eGFs.ckJ6.ckJ6.ckJ6.ckoq.ckoq.d7D0.d7D0",
+            "author": "MaaSVWB 整理",
+            "region": "未核实",
+            "style": "快攻",
+            "game": "11.11.0",
+            "summary": "12 张一费牌，适合与地城推荐版对照查看。两份牌表有 6 张差异。",
+            "guide": "这份变体供手动对战参考。需要专属地城策略时，请使用 SV-0001。",
+            "credit": "项目记牌器的长码样例"
+        }
+    ]
+}

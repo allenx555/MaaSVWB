@@ -37,7 +37,7 @@ public sealed class TrackerCardArt : Border
     {
         _image.Source = null;
         _fallback.IsVisible = true;
-        if (!IsLoaded || DataContext is not TrackerRow row || !row.ShowArt ||
+        if (!IsLoaded || DataContext is not ICardArtwork row || !row.ShowArt ||
             string.IsNullOrEmpty(row.ImageId) || !row.ImageId.All(char.IsAsciiDigit)) return;
 
         var key = $"{row.ArtRevision}|{row.ArtDirectory}|{row.ImageId}";
@@ -55,7 +55,7 @@ public sealed class TrackerCardArt : Border
         _fallback.IsVisible = false;
     }
 
-    private static async Task<Bitmap?> DecodeAsync(TrackerRow row)
+    private static async Task<Bitmap?> DecodeAsync(ICardArtwork row)
     {
         await Decoders.WaitAsync();
         try
@@ -65,7 +65,7 @@ public sealed class TrackerCardArt : Border
         finally { Decoders.Release(); }
     }
 
-    private static Bitmap? Decode(TrackerRow row)
+    private static Bitmap? Decode(ICardArtwork row)
     {
         var directory = row.ArtDirectory;
         if (Path.IsPathFullyQualified(directory) && !directory.StartsWith(@"\\") && !directory.StartsWith("//"))
