@@ -48,7 +48,7 @@
     </tr>
     <tr>
       <td nowrap>📚 <a href="./docs/release/README.md#牌组广场">牌组广场</a></td>
-      <td>按职业、卡名或编号找牌组，查看攻略、比较构筑、复制长码、载入记牌器或投稿。内置牌组可离线浏览。</td>
+      <td>按赛制和职业筛选牌组，查看攻略、复制国服或国际服长码、载入记牌器或投稿。内置牌组可离线浏览。</td>
     </tr>
   </tbody>
 </table>
@@ -123,7 +123,7 @@
 
 - [开发指南](./docs/zh_cn/develop/how_to_develop.md)涵盖环境搭建、代码入口、调试、测试与打包。
 - [贡献关卡](./docs/zh_cn/develop/how_to_develop.md#添加解法)介绍如何编写解法、从视频制作草稿和验收单关。
-- [维护牌组广场](./docs/zh_cn/develop/deck-hub.md)介绍投稿审核、牌组修订、合集与独立发布。
+- [维护牌组广场](./docs/zh_cn/develop/deck-hub.md)介绍投稿审核、牌组修订与独立发布。
 - [贡献指南](./CONTRIBUTING.md)介绍如何反馈问题、创建分支和提交 PR。
 - [AI 辅助开发](./docs/zh_cn/develop/ai-development.md)介绍 MaaFramework Skill 和可选的 MaaMCP 配置。
 

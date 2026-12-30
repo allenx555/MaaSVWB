@@ -6,23 +6,17 @@ namespace MaaSVWB.Desktop.Services;
 
 // The feed contains only text and deck codes. Never accept strategy IDs, commands or art paths.
 public sealed record PublishedDeck(string Id, int Revision, DateOnly Updated, string Name, string Code,
-    string Author, string Region, string Purpose, string Style, string Summary,
+    string Author, string Region, string Summary, string Style = "",
     string Game = "", string Opening = "", string Guide = "", string Credit = "",
     string Changes = "", bool Community = false, bool Featured = false);
 
-public sealed record DeckCollection(string Id, string Name, string[] Decks)
-{
-    public override string ToString() => $"{Name}  ·  {Decks.Length} 套";
-}
-
-public sealed record DeckCatalog(int Schema, long Version, DeckCollection[] Collections, PublishedDeck[] Decks)
+public sealed record DeckCatalog(int Schema, long Version, PublishedDeck[] Decks)
 {
     public const int MaxBytes = 2 * 1024 * 1024;
     public static readonly string[] Classes = ["精灵", "皇家护卫", "巫师", "龙族", "梦魇", "主教", "超越者"];
-    public static readonly string[] Formats = ["指定系列", "无限制"];
+    public static readonly string[] Formats = ["指定", "无限制"];
     public static readonly string[] Regions = ["国服", "国际服", "双服", "未核实"];
-    public static readonly string[] Purposes = ["天梯", "地城", "日常", "新手", "娱乐", "比赛"];
-    public static readonly string[] Styles = ["快攻", "中速", "控制", "组合技", "其他"];
+    public static readonly string[] Styles = ["快攻", "中速", "变速", "组合技", "控制"];
     internal static readonly JsonSerializerOptions Json = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
@@ -75,10 +69,9 @@ public sealed record DeckCatalog(int Schema, long Version, DeckCollection[] Coll
     {
         if (bytes.Length > MaxBytes) throw new InvalidDataException("牌组文件超过 2 MB。");
         var data = JsonSerializer.Deserialize<DeckCatalog>(bytes, Json);
-        if (data is not { Schema: 1, Version: > 0, Decks.Length: > 0 and <= 3000, Collections.Length: <= 200 })
+        if (data is not { Schema: 1, Version: > 0, Decks.Length: > 0 and <= 3000 })
             throw new InvalidDataException("牌组库版本或条目数量无效。");
 
-        var ids = new HashSet<string>();
         var revisions = new HashSet<(string, int)>();
         foreach (var deck in data.Decks)
         {
@@ -87,19 +80,10 @@ public sealed record DeckCatalog(int Schema, long Version, DeckCollection[] Coll
                 deck.Updated == default || !Text(deck.Name, 48) || !Text(deck.Author, 40) ||
                 !Text(deck.Summary, 300) || !Text(deck.Game, 32, true) || !Text(deck.Opening, 500, true) ||
                 !Text(deck.Guide, 4000, true) || !Text(deck.Credit, 500, true) || !Text(deck.Changes, 300, true) ||
-                !Regions.Contains(deck.Region) || !Purposes.Contains(deck.Purpose) || !Styles.Contains(deck.Style))
+                !Regions.Contains(deck.Region) || (deck.Style != "" && !Styles.Contains(deck.Style)))
                 throw new InvalidDataException($"牌组 {deck?.Id} 的编号、版本或内容无效。");
             if (!Regex.IsMatch(deck.Code, @"\A[12]\.[1-7](?:\.[A-Za-z0-9_-]{4,5}){40}\z"))
                 throw new InvalidDataException($"{deck.Id} 需要一份完整的 40 张牌组长码。");
-            ids.Add(deck.Id);
-        }
-        var collections = new HashSet<string>();
-        foreach (var group in data.Collections)
-        {
-            if (group is null || !Regex.IsMatch(group.Id, @"\ASC-[0-9]{4,8}\z") || !collections.Add(group.Id) ||
-                !Text(group.Name, 48) || group.Decks is not { Length: > 0 and <= 500 } ||
-                group.Decks.Distinct().Count() != group.Decks.Length || !group.Decks.All(ids.Contains))
-                throw new InvalidDataException("合集编号、名称或引用的牌组无效。");
         }
         return data;
     }

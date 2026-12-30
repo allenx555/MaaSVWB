@@ -1,11 +1,6 @@
 {
     "schema": 1,
-    "version": 2026123001,
-    "collections": [
-        { "id": "SC-0001", "name": "地城专属策略推荐", "decks": ["SV-0001"] },
-        { "id": "SC-0002", "name": "快攻梦魇的两种构筑", "decks": ["SV-0001", "SV-0003"] },
-        { "id": "SC-0003", "name": "指定系列参考", "decks": ["SV-0002"] }
-    ],
+    "version": 2026123002,
     "decks": [
         {
             "id": "SV-0001",
@@ -15,7 +10,6 @@
             "code": "2.5.e3ls.e3ls.e3ls.d6jm.d6jm.d6jm.fPCm.fPCm.fPCm.eSAM.eSAM.eSAM.cLuw.cLuw.eeNc.eeNc.eeNc.f0oG.f0oG.f0oG.fPCw.fPCw.fPCw.fnd6.fnd6.fnd6.fndG.fndG.fndG.ckrU.ckrU.ckrU.eGFs.eGFs.eGFs.ckJ6.ckJ6.ckoq.d7D0.d7D0",
             "author": "MaaSVWB",
             "region": "国服",
-            "purpose": "地城",
             "style": "快攻",
             "featured": true,
             "game": "11.11.0",
@@ -32,7 +26,6 @@
             "code": "1.1.e4Gg.e4Gg.e4Gg.eVLe.eVLe.fFRw.fFRw.fFRw.fds6.fds6.fds6.dhqm.dhqm.dhqm.etGk.etGk.etGk.fe5k.fe5k.fe5k.feLM.feLM.feLM.e6x8.e6x8.e6x8.fea-.fea-.fea-.etl-.etl-.etl-.feOU.feOU.feOU.etm8.etm8.fGAU.fGAU.fGAU",
             "author": "MaaSVWB 整理",
             "region": "国服",
-            "purpose": "天梯",
             "style": "组合技",
             "game": "11.11.0",
             "summary": "指定系列精灵构筑。利用低费牌积累连击次数，再安排关键牌的出场顺序。",
@@ -47,7 +40,6 @@
             "code": "2.5.e3ls.e3ls.e3ls.e4Gg.e4Gg.e4Gg.d6jm.d6jm.d6jm.fPCm.fPCm.fPCm.eSAM.eSAM.eSAM.cLuw.cLuw.cLuw.eeNc.eeNc.eeNc.fPCw.fPCw.fPCw.fnd6.fnd6.fnd6.ckrU.ckrU.ckrU.eGFs.eGFs.eGFs.ckJ6.ckJ6.ckJ6.ckoq.ckoq.d7D0.d7D0",
             "author": "MaaSVWB 整理",
             "region": "未核实",
-            "purpose": "娱乐",
             "style": "快攻",
             "game": "11.11.0",
             "summary": "12 张一费牌，适合与地城推荐版对照查看。两份牌表有 6 张差异。",

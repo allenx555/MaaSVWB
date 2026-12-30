@@ -22,6 +22,7 @@ public sealed class DeckItem
         Name = name;
         Preview = preview;
         Entry = entry;
+        Tags = entry?.Style is { Length: > 0 } style ? [Format, Leader, style] : [Format, Leader];
         Favorite = favoriteRevision > 0;
         Updated = entry != null && Favorite && favoriteRevision < entry.Revision;
         Cards = preview.Counts.Select(pair =>
@@ -60,14 +61,15 @@ public sealed class DeckItem
     public bool Updated { get; }
     public bool IsPublic => Entry != null;
     public string Source => Entry == null ? "本地" : Entry.Community ? "社区投稿" : "维护者";
-    public string Tagline => Entry == null ? $"{Leader} · {Format}" : $"{Leader} · {Format} · {Entry.Style} · {Entry.Purpose}";
+    public string[] Tags { get; }
+    private string Tagline => string.Join(" · ", Tags);
     public string Byline => Entry == null ? "仅保存在本机" : $"{Entry.Author}  ·  {Entry.Updated:yyyy-MM-dd}  ·  {Id}";
     public string Metadata => Entry == null ? "本地预览" :
         $"{Reference}  ·  {Entry.Region}  ·  {Source}  ·  {Entry.Author}  ·  {Entry.Updated:yyyy-MM-dd}" +
         (Entry.Game.Length > 0 ? $"  ·  游戏 {Entry.Game}" : "");
     public string FavoriteText => Favorite ? "★ 已收藏" : "☆ 收藏";
     public string Share => $"【MaaSVWB】{Name}  {Reference}\n{Tagline}\n" +
-        (Entry == null ? "" : $"{Entry.Author} · {Entry.Summary}\n") + Code;
+        (Entry == null ? "" : $"{Entry.Author} · {Entry.Summary}\n") + "国服 / 国际服长码\n" + Code;
     public string Portal => "https://shadowverse-wb.com/chs/deck/detail/?hash=" + Uri.EscapeDataString(Code);
     public string Summary { get; }
     public DeckCard[] Cards { get; }
@@ -77,14 +79,4 @@ public sealed class DeckItem
 
     public bool Matches(string query) =>
         $"{Name}\n{Reference}\n{Entry?.Author}\n{Tagline}\n{Strategy}\n{SearchText}".Contains(query, StringComparison.OrdinalIgnoreCase);
-
-    public string DifferenceFrom(DeckItem other)
-    {
-        var same = Preview.Counts.Sum(p => Math.Min(p.Value, other.Preview.Counts.GetValueOrDefault(p.Key)));
-        if (same == 40) return "40 张牌完全相同。";
-        static string Extra(DeckItem source, DeckItem target) => string.Join("、", source.Cards
-            .Select(c => (c.Card.Title, Count: c.Copies - target.Preview.Counts.GetValueOrDefault(c.Card.Id)))
-            .Where(p => p.Count > 0).Select(p => $"{p.Title} ×{p.Count}"));
-        return $"相同 {same}/40 张，从「{other.Name}」换到「{Name}」\n\n移除  {Extra(other, this)}\n\n加入  {Extra(this, other)}";
-    }
 }

@@ -6,7 +6,6 @@ param(
     [string]$Catalog = (Join-Path $PSScriptRoot "../assets/decks/library.json"),
     [string]$Output = (Join-Path $PSScriptRoot "../artifacts/deck-resources/library.json"),
     [ValidatePattern('^SV-[0-9]{4,8}$')][string]$Id,
-    [string[]]$Collections = @(),
     [string]$Changes = "",
     [switch]$Featured,
     [switch]$AsMaintainer,
@@ -23,7 +22,7 @@ if (Test-Path -LiteralPath $target) { throw "Choose a new -Output file. Already 
 $library = Get-Content -LiteralPath $source.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
 $fields = Get-Content -LiteralPath $submission.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($fields -isnot [pscustomobject]) { throw "Expected a single submission object." }
-$allowed = @("name", "code", "author", "region", "purpose", "style", "game", "summary", "opening", "guide", "credit")
+$allowed = @("name", "code", "author", "region", "style", "game", "summary", "opening", "guide", "credit")
 foreach ($key in $fields.PSObject.Properties.Name) {
     if ($key -cne "community" -and $allowed -cnotcontains $key) { throw "Unexpected submission property: $key" }
 }
@@ -49,11 +48,6 @@ $entry["community"] = -not $AsMaintainer
 $entry["featured"] = [bool]$Featured
 $entry["changes"] = $Changes
 $library.decks += [pscustomobject]$entry
-foreach ($group in $Collections) {
-    $match = $library.collections | Where-Object { $_.id -ceq $group }
-    if (-not $match) { throw "Unknown collection: $group" }
-    if ($match.decks -cnotcontains $Id) { $match.decks += $Id }
-}
 $library.version = [Math]::Max([long]$library.version + 1, [long]$now.ToString("yyyyMMdd01"))
 $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
 $temp = $target + "." + [Guid]::NewGuid().ToString("N") + ".tmp"

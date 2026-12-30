@@ -32,7 +32,7 @@ body:
     id: deck
     attributes:
       label: "牌组投稿"
-      description: "粘贴客户端生成的投稿内容，或手填名称、完整 40 张长码、用途、适用区服、简介和出处。修订请附 SV 编号。"
+      description: "粘贴客户端生成的投稿内容，或手填名称、完整 40 张长码、已验证区服、简介和出处。赛制和职业由长码确定。风格可选快攻、中速、变速、组合技、控制之一，也可留空。修订请附 SV 编号。"
       render: text
     validations:
       required: true

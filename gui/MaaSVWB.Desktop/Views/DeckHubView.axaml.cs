@@ -49,7 +49,7 @@ public partial class DeckHubView : UserControl
     }
     private void OnFavorite(object? sender, RoutedEventArgs e) => Hub?.ToggleFavorite();
     private void OnAcknowledge(object? sender, RoutedEventArgs e) => Hub?.ToggleFavorite(true);
-    private void OnPin(object? sender, RoutedEventArgs e) => Hub?.ToggleComparison();
+    private void OnToggleDateOrder(object? sender, RoutedEventArgs e) => Hub?.ToggleDateOrder();
     private void OnRevision(object? sender, RoutedEventArgs e)
     {
         if (sender is Button { DataContext: PublishedDeck deck }) Hub?.ShowRevision(deck);
@@ -91,26 +91,17 @@ public partial class DeckHubView : UserControl
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or NotSupportedException) { return false; }
     }
 
-    private async void OnQuickCopy(object? sender, RoutedEventArgs e)
-    {
-        if (sender is not Button { DataContext: DeckItem item }) return;
-        if (Hub is { Current: { } shown } hub && hub.Selected == item) item = shown;
-        await Copy(item.Code, $"已复制「{item.Name}」的完整长码。");
-    }
-
     private async void OnCopy(object? sender, RoutedEventArgs e)
     {
-        if (Hub?.Current is { } item) await Copy(item.Code, $"已复制「{item.Name}」的完整长码。");
+        if (sender is not Button { Tag: string region } button || Hub is not { } hub) return;
+        var item = button.DataContext is DeckItem row && row != hub.Selected ? row : hub.Current;
+        // Both regions use the same long-code format. Preserve the exact printing IDs and card order.
+        if (item != null) await Copy(item.Code, $"已复制「{item.Name}」的{region}长码。");
     }
 
     private async void OnShare(object? sender, RoutedEventArgs e)
     {
         if (Hub?.Current is { } item) await Copy(item.Share, $"已复制「{item.Name}」的分享内容。");
-    }
-
-    private async void OnCopyCollection(object? sender, RoutedEventArgs e)
-    {
-        if (Hub?.ResultCollection is { } group) await Copy(group.Id, $"已复制「{group.Name}」的合集编号。");
     }
 
     private async Task Copy(string value, string message)

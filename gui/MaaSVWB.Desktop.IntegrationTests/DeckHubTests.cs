@@ -29,8 +29,7 @@ internal static partial class Program
             // when a maintainer copies a library with its original timestamp.
             CheckDeckPublication(Read(Path.Combine(root, "assets", "decks", "library.json")), next);
             if (previous != null) DeckFeed.CheckUpgrade(Read(previous), next);
-            Console.WriteLine($"Deck catalog {next.Version}: {next.Latest.Count()} lists, " +
-                $"{next.Decks.Length} revisions, {next.Collections.Length} collections.");
+            Console.WriteLine($"Deck catalog {next.Version}: {next.Latest.Count()} lists, {next.Decks.Length} revisions.");
             return 0;
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
@@ -44,7 +43,7 @@ internal static partial class Program
     private static string HubCache(string dir) => Path.Combine(dir, "cards", "deck-hub");
 
     // Keep the actual bundle in the validation path, but do not require specific live IDs, revisions
-    // or collection membership. Each isolated profile starts with a small, already revised catalog.
+    // or tags. Each isolated profile starts with a small, already revised catalog.
     private static TrackerViewModel HubTracker(string dir)
     {
         var tracker = new TrackerViewModel(_source, "", new TrackerStore(dir), _ => throw new Exception("unexpected start"),
@@ -55,10 +54,13 @@ internal static partial class Program
         {
             var code = DungeonProfile.Load(_source).Single(p => p.Id == "aggro_nightmare").RecommendedCode!;
             var main = new PublishedDeck(MainId, 1, new DateOnly(2026, 12, 30), "快攻梦魇", code,
-                "测试", "国服", "地城", "快攻", "适配 11.11.0 版本", Featured: true);
-            var variant = main with { Id = VariantId, Name = "变体", Code = code.Replace("fndG", "e4Gg"), Featured = false };
+                "测试", "国服", "适配 11.11.0 版本", Style: "快攻", Featured: true);
+            var variant = main with
+            {
+                Id = VariantId, Name = "变体", Code = code.Replace("fndG", "e4Gg"),
+                Style = "", Updated = main.Updated.AddDays(-1), Featured = false,
+            };
             var catalog = new DeckCatalog(1, DeckFeed.Bundled(tracker.Library).Version + 1,
-                [new("SC-0001", "单套", [MainId]), new("SC-0002", "对比", [VariantId, MainId])],
                 [main, variant, variant with { Revision = 2, Guide = "第二版" }]);
             Directory.CreateDirectory(HubCache(dir));
             File.WriteAllBytes(path, DeckBytes(catalog));
@@ -76,26 +78,27 @@ internal static partial class Program
         var variant = hub.Results.Single(d => d.Id == VariantId);
         Check(main.Exclusive && !variant.Exclusive && main.Cards.Length == 15 &&
             main.Curve.Select(c => c.Count).SequenceEqual(new[] { 0, 9, 26, 3, 2, 0, 0, 0, 0 }), "Wrong deck or strategy");
+        Check(hub.Sections.SequenceEqual(["全部牌组", "我的收藏", "本地牌组"]) &&
+            hub.Formats.SequenceEqual(["全部赛制", "指定", "无限制"]) &&
+            main.Tags.SequenceEqual(["无限制", "梦魇", "快攻"]) && variant.Tags.SequenceEqual(["无限制", "梦魇"]),
+            "Unexpected sections, format, class or optional style");
+        Check(hub.Results.SequenceEqual([main, variant]) && hub.ShowSort, "Newest revision should sort first");
+        hub.ToggleDateOrder();
+        Check(hub.Results.SequenceEqual([variant, main]) && hub.Current == main, "Date reversal changed selection");
         hub.Query = "莉莉姆";
-        Check(hub.Results.Contains(main) && hub.Results.Contains(variant), "Card search failed");
+        hub.Format = 1;
+        Check(!hub.HasDeck, "Format filter ignored");
+        hub.Format = 2;
+        hub.Leader = 5;
+        Check(hub.Results.SequenceEqual([variant, main]), "Search or tag filtering lost chronological order");
         hub.Leader = 1;
         Check(!hub.HasDeck, "Filters were not combined");
         hub.ResetFilters();
-        hub.Section = 1;
-        hub.Query = "sc-0002";
-        Check(hub.Collection?.Id == "SC-0002" && hub.ResultCollection == hub.Collection &&
-            hub.Results.SequenceEqual([variant, main]), "Collection lookup, order and copy target disagree");
-        hub.Collection = hub.Collections.First();
-        Check(hub.Query == "" && hub.Results.SequenceEqual([main]), "Dropdown did not replace collection lookup");
-        hub.Query = "SC-0009";
-        Check(hub.ResultCollection == null && !hub.HasDeck, "Invalid lookup kept a stale copy target");
-        hub.Query = "SC-0002";
-        hub.Selected = main;
-        hub.ToggleComparison();
+        Check(hub.Results.SequenceEqual([main, variant]) && hub.Format == 0 && hub.Leader == 0 && hub.Query == "",
+            "Reset left a stale sort or filter");
         hub.Selected = variant;
-        Check(hub.Comparison.Contains("37/40") && hub.Comparison.Contains("移除  幽冥中尉 ×3"), "Comparison reversed or wrong");
         hub.ToggleFavorite();
-        hub.Section = 2;
+        hub.Section = 1;
         Check(hub.Results.Single().Favorite && hub.Current?.Id == variant.Id, "Favorite disappeared");
         hub.SaveCopy();
         Check(tracker.SavedDecks.Single().Code == variant.Code && tracker.DeckCode == "", "Saving changed preview");
@@ -118,20 +121,25 @@ internal static partial class Program
         tracker.IsBusy = false;
         var reopened = HubTracker(fixture.Root).Hub;
         reopened.Open(false);
-        reopened.Section = 2;
+        reopened.Section = 1;
         Check(reopened.Results.Single().Id == variant.Id, "Favorite did not persist");
-        reopened.Section = 3;
-        Check(reopened.Results.Length == 2 && !reopened.Current!.IsPublic, "Local copies lost");
+        reopened.Section = 2;
+        Check(reopened.Results.Length == 2 && !reopened.Current!.IsPublic && !reopened.ShowSort &&
+            reopened.Results.All(d => d.Tags.SequenceEqual(["无限制", "梦魇"])), "Local copies or tags lost");
         var separate = HubTracker(Path.Combine(fixture.Root, "steam")).Hub;
         separate.Open(false);
-        separate.Section = 2;
+        separate.Section = 1;
         Check(!separate.HasDeck && separate.Tracker.SavedDecks.Length == 0, "Profile leaked");
         separate.Query = main.Share;
-        Check(separate.Current?.Code == main.Code, "Versioned share did not round trip");
+        Check(main.Share.Contains("国服 / 国际服长码") && separate.Current?.Code == main.Code,
+            "Versioned share did not round trip");
         separate.Query = main.Portal;
         Check(separate.Current?.Code == main.Code && !separate.Current.IsPublic, "Portal preview failed");
         separate.Query = main.Share + "\n" + variant.Code;
         Check(!separate.HasDeck, "Ambiguous share accepted");
+        separate.Query = Deck;
+        Check(separate.Current?.Tags.SequenceEqual(["指定", "巫师"]) == true && separate.Current.Code == Deck,
+            "Temporary deck lost its header or alternate printings");
         return Task.CompletedTask;
     }
 
@@ -157,12 +165,20 @@ internal static partial class Program
         draft.Consent = true;
         Check(!draft.FormUri(out paste).Query.Contains("&deck=") && paste, "Long submission truncated into a URL");
         var payload = JsonNode.Parse(draft.Body)!.AsObject();
+        Check(!payload.ContainsKey("style") && !payload.ContainsKey("purpose") &&
+            draft.Styles.SequenceEqual(["不填写", "快攻", "中速", "变速", "组合技", "控制"]),
+            "Style should be optional and have only five choices");
+        draft.Style = 3;
+        Check(!draft.CanSubmit && JsonNode.Parse(draft.Body)!["style"]!.GetValue<string>() == "变速",
+            "Style was not exported or retained stale consent");
         payload["id"] = "SV-8888";
         payload["revision"] = 1;
         payload["updated"] = "2026-12-30";
         var catalog = new DeckFeed(HubCache(fixture.Root)).Load(tracker.Library, out _);
         var accepted = payload.Deserialize<PublishedDeck>(DeckCatalog.Json)!;
-        DeckCatalog.Read(DeckBytes(catalog with { Decks = [accepted], Collections = [] }), tracker.Library);
+        DeckCatalog.Read(DeckBytes(catalog with { Decks = [accepted] }), tracker.Library);
+        foreach (var style in DeckCatalog.Styles)
+            DeckCatalog.Read(DeckBytes(catalog with { Decks = [accepted with { Style = style }] }), tracker.Library);
         void Reject(byte[] bytes)
         {
             try { DeckCatalog.Read(bytes, tracker.Library); }
@@ -170,10 +186,11 @@ internal static partial class Program
             throw new Exception("Invalid deck snapshot accepted");
         }
         Reject(DeckBytes(catalog with { Decks = [.. catalog.Decks, accepted] }));
-        Reject(DeckBytes(catalog with { Collections = [new("SC-0001", "空引用", ["SV-8888"])] }));
+        Reject(DeckBytes(catalog with { Decks = [accepted with { Style = "其他" }] }));
         Reject(DeckBytes(catalog with { Decks = [.. catalog.Decks, null!] }));
-        Reject(DeckBytes(catalog with { Decks = [accepted with { Code = Deck + ".cfgE" }], Collections = [] }));
-        Reject(DeckBytes(catalog with { Decks = [accepted with { Code = "3.5." + accepted.Code[4..] }], Collections = [] }));
+        Reject(DeckBytes(catalog with { Decks = [accepted with { Code = Deck + ".cfgE" }] }));
+        Reject(DeckBytes(catalog with { Decks = [accepted with { Code = "3.5." + accepted.Code[4..] }] }));
+        Reject(DeckBytes(catalog with { Decks = [accepted with { Code = "2.8." + accepted.Code[4..] }] }));
         Reject(new byte[DeckCatalog.MaxBytes + 1]);
         var node = JsonNode.Parse(DeckBytes(catalog))!;
         node["decks"]![0]!["strategy"] = "untrusted";
@@ -220,6 +237,9 @@ internal static partial class Program
             "Refresh changed saved deck or title");
         hub.ShowRevision(old);
         Check(hub.Current!.Code == old.Code && hub.Current.Share.Contains($"{old.Id}@{old.Revision}"), "History reference moved");
+        hub.ToggleDateOrder();
+        Check(hub.Current.Code == old.Code && hub.Current.Tags.SequenceEqual(["无限制", "梦魇"]),
+            "Reordering the list changed the selected historical version or its tags");
         hub.SaveCopy();
         Check(hub.Current!.Code == old.Code, "Saving historical content jumped to a different version");
         hub.Query = $"{updated.Id}@{updated.Revision}";
@@ -316,7 +336,7 @@ internal static partial class Program
             throw new Exception("First publication bypassed bundle compatibility");
         }
         Reject(bundled with { Version = bundled.Version - 1 });
-        Reject(bundled with { Collections = [] });
+        Reject(bundled with { Decks = [old with { Name = "未递增版本" }, .. bundled.Decks.Skip(1)] });
         Reject(next with { Decks = [change, .. bundled.Decks.Skip(1)] });
         return Task.CompletedTask;
     }

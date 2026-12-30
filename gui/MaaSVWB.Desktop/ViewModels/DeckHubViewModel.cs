@@ -13,11 +13,10 @@ public sealed class DeckHubViewModel : ViewModelBase
     private Dictionary<string, int> _favorites = [];
     private DeckCatalog? _catalog;
     private DeckItem[] _published = [], _local = [];
-    private DeckItem? _selected, _pinned;
-    private DeckCollection? _collection;
+    private DeckItem? _selected;
     private string _query = "", _status = "", _feedStatus = "", _copyName = "";
-    private int _section, _leader, _format, _purpose, _region, _source, _style, _sort;
-    private bool _opened, _initialized;
+    private int _section, _leader, _format;
+    private bool _opened, _initialized, _oldestFirst;
 
     public DeckHubViewModel(TrackerViewModel tracker, TrackerStore store, DeckFeed feed,
         IReadOnlyList<DungeonProfile> profiles, CancellationToken lifetime = default)
@@ -49,48 +48,24 @@ public sealed class DeckHubViewModel : ViewModelBase
     public bool HasStatus => Status.Length > 0;
     public DeckItem? CopySource { get; private set; }
     public string CopyName { get => _copyName; set => SetProperty(ref _copyName, value ?? ""); }
-    public string[] Sections { get; } = ["全部牌组", "精选合集", "我的收藏", "本地牌组"];
+    public string[] Sections { get; } = ["全部牌组", "我的收藏", "本地牌组"];
     public string[] Leaders { get; } = ["全部职业", .. DeckCatalog.Classes];
     public string[] Formats { get; } = ["全部赛制", .. DeckCatalog.Formats];
-    public string[] Purposes { get; } = ["全部用途", .. DeckCatalog.Purposes];
-    public string[] Regions { get; } = ["全部区服", .. DeckCatalog.Regions];
-    public string[] Sources { get; } = ["全部来源", "维护者", "社区投稿"];
-    public string[] Styles { get; } = ["全部风格", .. DeckCatalog.Styles];
-    public string[] Sorts { get; } = ["精选优先", "最近更新", "最新发布"];
-    public DeckCollection[] Collections => _catalog?.Collections ?? [];
-    public DeckCollection? Collection
-    {
-        get => _collection;
-        set
-        {
-            if (value == null || !SetProperty(ref _collection, value)) return;
-            if (IsCollectionLookup) Query = "";
-            else Filter();
-        }
-    }
-    private bool IsCollectionLookup => Query.TrimStart().StartsWith("SC-", StringComparison.OrdinalIgnoreCase);
-    public DeckCollection? ResultCollection { get; private set; }
+    public string DateOrder => _oldestFirst ? "最早 ↑" : "最新 ↓";
     public int Section
     {
         get => _section;
         set
         {
-            if (value is < 0 or > 3 || !SetProperty(ref _section, value)) return;
-            OnPropertyChanged(nameof(ShowCollections));
-            OnPropertyChanged(nameof(ShowPublicFilters));
+            if (value < 0 || value >= Sections.Length || !SetProperty(ref _section, value)) return;
+            OnPropertyChanged(nameof(ShowSort));
             ResetFilters();
         }
     }
-    public bool ShowCollections => Section == 1;
-    public bool ShowPublicFilters => Section != 3;
+    public bool ShowSort => Section != 2;
     public string Query { get => _query; set { if (SetProperty(ref _query, value ?? "")) Filter(queryChanged: true); } }
-    public int Leader { get => _leader; set { if (value >= 0 && SetProperty(ref _leader, value)) Filter(); } }
-    public int Format { get => _format; set { if (value >= 0 && SetProperty(ref _format, value)) Filter(); } }
-    public int Purpose { get => _purpose; set { if (value >= 0 && SetProperty(ref _purpose, value)) Filter(); } }
-    public int Region { get => _region; set { if (value >= 0 && SetProperty(ref _region, value)) Filter(); } }
-    public int Source { get => _source; set { if (value >= 0 && SetProperty(ref _source, value)) Filter(); } }
-    public int Style { get => _style; set { if (value >= 0 && SetProperty(ref _style, value)) Filter(); } }
-    public int Sort { get => _sort; set { if (value >= 0 && SetProperty(ref _sort, value)) Filter(); } }
+    public int Leader { get => _leader; set { if (value >= 0 && value < Leaders.Length && SetProperty(ref _leader, value)) Filter(); } }
+    public int Format { get => _format; set { if (value >= 0 && value < Formats.Length && SetProperty(ref _format, value)) Filter(); } }
     public DeckItem[] Results { get; private set; } = [];
     public DeckItem? Selected
     {
@@ -112,9 +87,6 @@ public sealed class DeckHubViewModel : ViewModelBase
             return $"{Results.Length} 套" + (n > 0 ? $" · {n} 套收藏有更新" : "");
         }
     }
-    public string PinText => _pinned == null ? "设为对比基准" : "取消对比";
-    public string Comparison => _pinned != null && Current != null ? Current.DifferenceFrom(_pinned)
-        : "将当前牌组设为基准，再点选另一副牌组或历史版本，对比需要替换的牌。";
     public long Version => _catalog?.Version ?? 0;
 
     public void Open(bool checkOnline = true)
@@ -185,9 +157,6 @@ public sealed class DeckHubViewModel : ViewModelBase
     private void Rebuild()
     {
         _published = _catalog?.Latest.Select(FromEntry).ToArray() ?? [];
-        _collection = Collections.FirstOrDefault(c => c.Id == _collection?.Id) ?? Collections.FirstOrDefault();
-        OnPropertyChanged(nameof(Collections));
-        OnPropertyChanged(nameof(Collection));
         RebuildLocal();
     }
 
@@ -201,27 +170,33 @@ public sealed class DeckHubViewModel : ViewModelBase
     public void ResetFilters()
     {
         _query = "";
-        _leader = _format = _purpose = _region = _source = _style = _sort = 0;
-        foreach (var p in new[] { nameof(Query), nameof(Leader), nameof(Format), nameof(Purpose), nameof(Region),
-                     nameof(Source), nameof(Style), nameof(Sort) }) OnPropertyChanged(p);
+        _leader = _format = 0;
+        _oldestFirst = false;
+        foreach (var p in new[] { nameof(Query), nameof(Leader), nameof(Format), nameof(DateOrder) }) OnPropertyChanged(p);
+        Filter();
+    }
+
+    public void ToggleDateOrder()
+    {
+        if (!ShowSort) return;
+        _oldestFirst = !_oldestFirst;
+        OnPropertyChanged(nameof(DateOrder));
         Filter();
     }
 
     private void Filter(bool queryChanged = false)
     {
         var query = Query.Trim();
-        ResultCollection = null;
         IEnumerable<DeckItem> items = Section switch
         {
-            1 => _published.Where(d => Collection?.Decks.Contains(d.Id) == true),
-            2 => _published.Where(d => d.Favorite),
-            3 => _local,
+            1 => _published.Where(d => d.Favorite),
+            2 => _local,
             _ => _published,
         };
         EmptyText = Section switch
         {
-            2 when !_published.Any(d => d.Favorite) => "暂无收藏。在公开牌组详情中点「☆ 收藏」。",
-            3 when _local.Length == 0 => "暂无可预览的本地牌组。粘贴长码后可保存，也可从记牌器添加。",
+            1 when !_published.Any(d => d.Favorite) => "暂无收藏。在公开牌组详情中点「☆ 收藏」。",
+            2 when _local.Length == 0 => "暂无可预览的本地牌组。粘贴长码后可保存，也可从记牌器添加。",
             _ => "没有匹配的牌组，请修改搜索条件或重置筛选。",
         };
         if (Regex.IsMatch(query, @"(?:^|\s)\d+\.\d+\.") || query.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
@@ -237,35 +212,22 @@ public sealed class DeckHubViewModel : ViewModelBase
                 .MaxBy(d => d.Revision);
             items = entry == null ? [] : [FromEntry(entry)];
         }
-        else if (IsCollectionLookup)
-        {
-            var group = Collections.FirstOrDefault(c => c.Id.Equals(query, StringComparison.OrdinalIgnoreCase));
-            if (group != null) SetProperty(ref _collection, group, nameof(Collection));
-            ResultCollection = group;
-            items = _published.Where(d => group?.Decks.Contains(d.Id) == true);
-        }
         else
         {
-            if (ShowCollections) ResultCollection = Collection;
-            items = items.Where(d =>
-                (Leader == 0 || d.Leader == Leaders[Leader]) && (Format == 0 || d.Format == Formats[Format]) &&
-                (Purpose == 0 || d.Entry?.Purpose == Purposes[Purpose]) && (Source == 0 || d.Source == Sources[Source]) &&
-                (Region == 0 || d.Entry?.Region == Regions[Region] || (Region is 1 or 2 && d.Entry?.Region == "双服")) &&
-                (Style == 0 || d.Entry?.Style == Styles[Style]) && (query.Length == 0 || d.Matches(query)));
+            items = items.Where(d => (Format == 0 || d.Format == Formats[Format]) &&
+                (Leader == 0 || d.Leader == Leaders[Leader]) && (query.Length == 0 || d.Matches(query)));
+            if (ShowSort)
+            {
+                // IDs are allocated sequentially and can grow past four digits on the same date.
+                var chronological = items.OrderBy(d => d.Entry!.Updated).ThenBy(d => int.Parse(d.Id.AsSpan(3)));
+                items = _oldestFirst ? chronological : chronological.Reverse();
+            }
         }
-        items = Sort switch
-        {
-            1 => items.OrderByDescending(d => d.Entry?.Updated),
-            2 => items.OrderByDescending(d => d.Id, StringComparer.Ordinal),
-            _ when ResultCollection is { } group => items.OrderBy(d => Array.IndexOf(group.Decks, d.Id)),
-            _ => items.OrderByDescending(d => d.Entry?.Featured == true).ThenByDescending(d => d.Entry?.Updated),
-        };
         var key = Selected?.Key;
         // A new lookup chooses its requested revision. Rebuilding the same lookup keeps the user's choice.
         var historical = !queryChanged && Current != Selected ? Current?.Entry : null;
         Results = items.ToArray();
         OnPropertyChanged(nameof(Results));
-        OnPropertyChanged(nameof(ResultCollection));
         OnPropertyChanged(nameof(ResultInfo));
         OnPropertyChanged(nameof(EmptyText));
         Select(Results.FirstOrDefault(d => d.Key == key) ?? Results.FirstOrDefault());
@@ -292,19 +254,11 @@ public sealed class DeckHubViewModel : ViewModelBase
         OnPropertyChanged(nameof(GuideText));
         OnPropertyChanged(nameof(CreditText));
         OnPropertyChanged(nameof(HasDeck));
-        OnPropertyChanged(nameof(Comparison));
     }
 
     public void ShowRevision(PublishedDeck entry)
     {
         if (Revisions.Contains(entry)) Show(FromEntry(entry));
-    }
-
-    public void ToggleComparison()
-    {
-        _pinned = _pinned == null ? Current : null;
-        OnPropertyChanged(nameof(PinText));
-        OnPropertyChanged(nameof(Comparison));
     }
 
     public void ToggleFavorite(bool acknowledge = false)

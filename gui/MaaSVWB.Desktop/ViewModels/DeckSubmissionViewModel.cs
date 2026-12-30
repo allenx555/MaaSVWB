@@ -14,7 +14,7 @@ public sealed class DeckSubmissionViewModel : ViewModelBase
     private string _name = "", _author = "", _input = "", _summary = "", _guide = "", _opening = "", _credit = "";
     private string _message = "", _warning = "", _game = "";
     private bool _consent;
-    private int _region = 3, _purpose, _style = 4;
+    private int _region = 3, _style;
 
     public DeckSubmissionViewModel(TrackerLibrary library, DeckCatalog? catalog, DeckItem? seed)
     {
@@ -28,8 +28,7 @@ public sealed class DeckSubmissionViewModel : ViewModelBase
     }
 
     public string[] Regions => DeckCatalog.Regions;
-    public string[] Purposes => DeckCatalog.Purposes;
-    public string[] Styles => DeckCatalog.Styles;
+    public string[] Styles { get; } = ["不填写", .. DeckCatalog.Styles];
     public string Message { get => _message; set => SetProperty(ref _message, value); }
     public string Warning { get => _warning; private set => SetProperty(ref _warning, value); }
     public string Input
@@ -47,7 +46,7 @@ public sealed class DeckSubmissionViewModel : ViewModelBase
         }
     }
     public string Details => !_preview.Valid ? _preview.Message :
-        $"{DeckCatalog.Leader(_preview.Code)} · {DeckCatalog.Format(_preview.Code)} · 40 张 · {_preview.Counts.Count} 种";
+        $"{DeckCatalog.Format(_preview.Code)} · {DeckCatalog.Leader(_preview.Code)} · 40 张 · {_preview.Counts.Count} 种";
     public string CardList => !_preview.Valid ? "" : string.Join("、", _preview.Counts
         .OrderBy(p => _library.Find(p.Key)!.BaseCost).Select(p => $"{_library.Find(p.Key)!.Title} ×{p.Value}"));
 
@@ -58,9 +57,8 @@ public sealed class DeckSubmissionViewModel : ViewModelBase
     public string Opening { get => _opening; set { if (SetProperty(ref _opening, value ?? "")) Changed(); } }
     public string Game { get => _game; set { if (SetProperty(ref _game, value ?? "")) Changed(); } }
     public string Credit { get => _credit; set { if (SetProperty(ref _credit, value ?? "")) Changed(); } }
-    public int Region { get => _region; set { if (value >= 0 && SetProperty(ref _region, value)) Changed(); } }
-    public int Purpose { get => _purpose; set { if (value >= 0 && SetProperty(ref _purpose, value)) Changed(); } }
-    public int Style { get => _style; set { if (value >= 0 && SetProperty(ref _style, value)) Changed(); } }
+    public int Region { get => _region; set { if (value >= 0 && value < Regions.Length && SetProperty(ref _region, value)) Changed(); } }
+    public int Style { get => _style; set { if (value >= 0 && value < Styles.Length && SetProperty(ref _style, value)) Changed(); } }
     public bool Consent { get => _consent; set { if (SetProperty(ref _consent, value)) OnPropertyChanged(nameof(CanSubmit)); } }
     public bool CanSubmit => Consent && _preview.Valid && !string.IsNullOrWhiteSpace(Name) && !string.IsNullOrWhiteSpace(Summary);
 
@@ -75,6 +73,7 @@ public sealed class DeckSubmissionViewModel : ViewModelBase
     private static readonly JsonSerializerOptions Options = new()
     {
         WriteIndented = true,
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
         Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),
     };
 
@@ -82,7 +81,7 @@ public sealed class DeckSubmissionViewModel : ViewModelBase
     public string Body => !_preview.Valid ? "" : JsonSerializer.Serialize(new
     {
         name = Name.Trim(), code = _preview.Code, author = string.IsNullOrWhiteSpace(Author) ? "匿名" : Author.Trim(),
-        region = Regions[Region], purpose = Purposes[Purpose], style = Styles[Style], game = Game.Trim(),
+        region = Regions[Region], style = Style == 0 ? null : Styles[Style], game = Game.Trim(),
         summary = Summary.Trim(), opening = Opening.Trim(), guide = Guide.Trim(), credit = Credit.Trim(), community = true,
     }, Options);
 
