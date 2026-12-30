@@ -16,7 +16,8 @@ public partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var launch = desktop.Args?.Contains("--start-game") == true;
-            var viewModel = new MainWindowViewModel(desktop.Args?.Contains("--windows") == true, launch);
+            var viewModel = new MainWindowViewModel(desktop.Args?.Contains("--windows") == true, launch,
+                elevated: WindowsHdAdmin.IsElevated());
             var preferences = viewModel.Preferences;
             AppearanceService.Apply(preferences.ThemeName, preferences.AccentName);
             var window = new MainWindow
@@ -34,7 +35,7 @@ public partial class App : Application
                 if (launch)
                     await viewModel.LaunchWindowsAsync(new("launcher",
                         Foreground: desktop.Args?.Contains("--launcher-foreground") == true));
-                else if (preferences.RunDailyOnLaunch && viewModel.StandardProfile)
+                else if (DesktopStartup.ShouldRunDaily(desktop.Args, preferences, viewModel.StandardProfile))
                     await viewModel.RunOnLaunchAsync();
             }
             viewModel.ExitRequested += window.ExitAfterRun;

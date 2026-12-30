@@ -16,8 +16,8 @@ internal static partial class Program
         Check(SettingsStore.WithLayout("""{"Preferences":{"RememberWindow":false}}""", bounds)
             == """{"Preferences":{"RememberWindow":false}}""", "Disabled position tracking stored layout");
         var prefs = legacy.Preferences;
-        Check(legacy.SaveDraw && prefs.SingleInstance && prefs.ConfirmExit && !prefs.RunDailyOnLaunch &&
-            !prefs.GlobalHotkeys && !prefs.MinimizeToTray, "Unsafe desktop defaults");
+        Check(legacy.SaveDraw && prefs.SingleInstance && prefs.ConfirmExit && prefs.ElevateOnHdStartup &&
+            !prefs.RunDailyOnLaunch && !prefs.GlobalHotkeys && !prefs.MinimizeToTray, "Unsafe desktop defaults");
         Check(DesktopShortcuts.Parse(prefs).Count == 4, "Missing desktop shortcuts");
         prefs.StartKey = "Ctrl+1";
         Check(DesktopShortcuts.Parse(prefs)[ShortcutAction.Start].Key == Avalonia.Input.Key.D1, "Numeric shortcut");
@@ -49,6 +49,7 @@ internal static partial class Program
             DesktopStartup.Identify("\"C:\\Other.exe\" --login", executable) == LoginState.Occupied,
             "Login entry did not distinguish old installations from unrelated commands");
         using var fixture = new Fixture("normal");
+        CheckMainWindowElevation(fixture.Root);
         DailyViewModel Open(bool hd = false) => new(_source, _ => throw new Exception("Preset ran a task"),
             new RelayCommand(() => { }), fixture.Root, platform: hd ? RunnerPlatform.Windows : RunnerPlatform.Android);
         var daily = Open();
@@ -88,5 +89,69 @@ internal static partial class Program
         Check(!SchedulePathCheck.Matches(xml, plan, target with { Root = Path.Combine(fixture.Root, "new") }),
             "Moved schedule path was ignored");
         return Task.CompletedTask;
+    }
+
+    private static void CheckMainWindowElevation(string root)
+    {
+        var previous = SettingsStore.SettingsPath;
+        try
+        {
+            SettingsStore.SettingsPath = Path.Combine(root, "profile", "settings.json");
+            var settings = SettingsStore.ReadStored();
+            int? Start(string[] args, bool elevated = false, bool existing = false, int result = 0) =>
+                DesktopStartup.PrepareMainWindow(args, settings, elevated, () => existing, () => result);
+            Check(settings.Preferences.ElevateOnHdStartup && Start([]) is null && Start(["--login"]) is null,
+                "HD elevation must default on without requesting permission for Android");
+            settings.Steam = true;
+            Check(Start([]) is null && Start(["--login"]) is null, "Steam requested elevation");
+            Check(Start(["--require-admin"], elevated: true) == 1223, "Elevation continued after switching to Steam");
+            settings.WindowsHd = true;
+            Check(Start([]) is null && settings.SelectedPlatform == RunnerPlatform.Steam,
+                "Legacy Steam selection was treated as CN HD");
+            settings = JsonSerializer.Deserialize<FrontendSettings>("""{"WindowsHd":true,"Preferences":{}}""")!;
+            Check(Start([]) == 0 && Start(["--login"], result: 1223) == 1223 &&
+                Start([], existing: true, result: 1223) == 0, "Legacy HD elevation, cancellation or reuse failed");
+            settings.Preferences.ElevateOnHdStartup = false;
+            SettingsStore.Save(settings);
+            SettingsStore.SaveLayout(new(1, 2, 1120, 760, false), false);
+            settings = SettingsStore.ReadStored();
+            Check(settings.SelectedPlatform == RunnerPlatform.Windows && !settings.Preferences.ElevateOnHdStartup &&
+                Start([]) is null && Start(["--login"]) is null &&
+                SettingsStore.ReadStored(windowsProfile: true).Preferences.ElevateOnHdStartup,
+                "HD opt-out did not persist in the main profile");
+            Check(Start(["--require-admin"], elevated: true) == 1223, "Elevation continued after opt-out");
+            settings.Preferences.ElevateOnHdStartup = true;
+            settings.Preferences.SingleInstance = false;
+            Check(Start([], existing: true, result: 1223) == 1223, "Multiple windows setting ignored");
+            Check(Start([], elevated: true) is null && Start(["--require-admin"], elevated: true) is null &&
+                Start(["--require-admin"]) == 740, "Elevated child looped or continued without permission");
+            Check(Start(["--no-admin"]) is null && Start(["--no-admin", "--login"]) == 2 &&
+                Start(["--login", "--start-game"]) == 2, "Elevation accepted an unintended startup route");
+            settings.Preferences.RunDailyOnLaunch = true;
+            Check(!DesktopStartup.ShouldRunDaily(["--no-admin"], settings.Preferences, true) &&
+                DesktopStartup.ShouldRunDaily(["--require-admin"], settings.Preferences, true) &&
+                !DesktopStartup.ShouldRunDaily(["--windows"], settings.Preferences, false),
+                "Recovery or independent window started daily tasks, or the main window skipped them");
+            var request = WindowsHdAdmin.ElevationRequest(Path.Combine(root, "MaaSVWB.exe"), false, false,
+                windowsProfile: false);
+            Check(request.Verb == "runas" && request.UseShellExecute && request.WorkingDirectory == root &&
+                request.ArgumentList.SequenceEqual(["--require-admin"]), "Main window changed profile or forwarded commands");
+            try
+            {
+                WindowsHdAdmin.ElevationRequest(request.FileName, true, false, windowsProfile: false);
+                throw new Exception("Main elevation accepted a game launch command");
+            }
+            catch (ArgumentException) { }
+            foreach (var client in new string?[] { null, "国服-高清客户端（前台）", "国际服-Steam（前台）" })
+            {
+                var title = WindowsHdAdmin.Title(false, true, client);
+                Check(WindowsHdAdmin.MatchesTitle(title, false) && !WindowsHdAdmin.MatchesTitle(title, true) &&
+                    !WindowsHdAdmin.MatchesTitle(WindowsHdAdmin.Title(false, false, client), false),
+                    "Admin activation confused desktop profiles or permission levels");
+            }
+            Check(WindowsHdAdmin.Title(true, true, null) == WindowsHdAdmin.WindowTitle &&
+                !WindowsHdAdmin.MatchesTitle(WindowsHdAdmin.WindowTitle, false), "HD admin title changed");
+        }
+        finally { SettingsStore.SettingsPath = previous; }
     }
 }

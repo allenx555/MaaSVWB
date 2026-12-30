@@ -16,6 +16,9 @@ public sealed class FrontendSettings
 
     public bool WindowsHd { get; set; }
     public bool Steam { get; set; }
+    internal Services.RunnerPlatform SelectedPlatform => Steam ? Services.RunnerPlatform.Steam
+        : WindowsHd ? Services.RunnerPlatform.Windows : Services.RunnerPlatform.Android;
+
     public bool SteamAutoStart { get; set; }
     public bool SteamRestart { get; set; }
     public bool SteamClose { get; set; }

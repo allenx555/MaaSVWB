@@ -1,6 +1,7 @@
 using System.Security.Principal;
 using Microsoft.Win32;
 using Avalonia.Threading;
+using MaaSVWB.Desktop.Models;
 
 namespace MaaSVWB.Desktop.Services;
 
@@ -10,6 +11,28 @@ public static class DesktopStartup
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string Entry = "MaaSVWB";
+
+    // Only the normal desktop entry and our login entry may opt into elevation.
+    // A hand-off exits the parent even when the user cancels, before discovery or daily tasks.
+    internal static int? PrepareMainWindow(string[] args, FrontendSettings settings, bool elevated,
+        Func<bool> showExisting, Func<int> request)
+    {
+        var elevateHd = settings.Preferences.ElevateOnHdStartup && settings.SelectedPlatform == RunnerPlatform.Windows;
+        if (args is ["--require-admin"])
+        {
+            if (!elevated) return 740;
+            // Settings or even the Windows account can change during the UAC prompt.
+            return elevateHd ? null : 1223;
+        }
+        if (args is ["--no-admin"]) return null;
+        if (args is not ([] or ["--login"])) return 2;
+        if (elevated || !elevateHd) return null;
+        if (settings.Preferences.SingleInstance && showExisting()) return 0;
+        return request();
+    }
+
+    internal static bool ShouldRunDaily(string[]? args, DesktopPreferences preferences, bool standardProfile) =>
+        standardProfile && preferences.RunDailyOnLaunch && args is not ["--no-admin"];
 
     public static string LoginCommand(string path)
     {

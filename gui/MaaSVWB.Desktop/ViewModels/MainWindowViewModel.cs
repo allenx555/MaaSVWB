@@ -30,18 +30,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private bool _logRefreshPending;
     private string _statusText = "准备就绪";
     private bool _isBusy;
-    public MainWindowViewModel(bool windowsProfile = false, bool launchOnOpen = false)
+    public MainWindowViewModel(bool windowsProfile = false, bool launchOnOpen = false, bool elevated = false)
     {
         _windowsProfile = windowsProfile;
-        ElevatedHd = windowsProfile && WindowsHdAdmin.IsElevated();
-        var settings = SettingsStore.Load(windowsProfile);
-        _platform = windowsProfile ? RunnerPlatform.Windows : settings.Steam ? RunnerPlatform.Steam
-            : settings.WindowsHd ? RunnerPlatform.Windows : RunnerPlatform.Android;
+        IsElevated = elevated;
+        var settings = SettingsStore.Load(windowsProfile, elevated);
+        _platform = windowsProfile ? RunnerPlatform.Windows : settings.SelectedPlatform;
         _hdStartup = new WindowsStartupViewModel(settings);
         _steamStartup = new WindowsStartupViewModel(settings, steam: true);
         _projectRoot = settings.ProjectRoot;
         _pythonPath = settings.PythonPath;
-        if (ElevatedHd) (_projectRoot, _pythonPath) = WindowsHdAdmin.LocalRuntime();
         _catalogRoot = _projectRoot;
         _adbPath = settings.AdbPath;
         _deviceSerial = settings.DeviceSerial;
@@ -75,7 +73,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
         ResetLayout = new RelayCommand(() => ResetLayoutRequested?.Invoke());
         TestNotification = new RelayCommand(() => SendNotification("测试通知，MaaSVWB 已就绪。"));
-        Maintenance = new(settings.Maintenance, _catalogRoot, () => Runtime, () => IsBusy || Activity.Exporting, ElevatedHd, Activity);
+        Maintenance = new(settings.Maintenance, _catalogRoot, () => Runtime, () => IsBusy || Activity.Exporting, IsElevated, Activity);
         Activity.LogLimit = Maintenance.LogLimit;
         Maintenance.PropertyChanged += (_, args) =>
         {
@@ -180,9 +178,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     private void SaveDailyStartup()
     {
-        var settings = SettingsStore.Load(_windowsProfile);
-        (settings.ProjectRoot, settings.PythonPath) =
-            ProjectLocator.RuntimeForSettings(settings.ProjectRoot, settings.PythonPath);
+        var settings = SettingsStore.ReadStored(_windowsProfile);
         SaveClients(settings);
         SettingsStore.Save(settings, _windowsProfile);
         StatusText = "启动设置已保存";
@@ -198,9 +194,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private string ClientName => Platforms[PlatformIndex].Title;
     public WindowsStartupViewModel Startup => Steam ? _steamStartup : _hdStartup;
     public bool CanChangePlatform => !_windowsProfile && !IsBusy;
-    public bool ElevatedHd { get; }
-    public string WindowTitle => ElevatedHd ? WindowsHdAdmin.WindowTitle
-        : WindowsHd ? $"MaaSVWB · {ClientName}" : "MaaSVWB";
+    public bool IsElevated { get; }
+    public string WindowTitle => WindowsHdAdmin.Title(_windowsProfile, IsElevated, WindowsHd ? ClientName : null);
     public string RefreshLabel => WindowsHd ? "刷新窗口" : "刷新设备";
     public string SettingsHint => _windowsProfile
         ? "本次使用独立的 settings.windows.json，不会改动安卓版设置。"
@@ -551,7 +546,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     private void OpenWindowsAdmin()
     {
-        if (!NetEaseHd || IsBusy || ElevatedHd) return;
+        if (!NetEaseHd || IsBusy || IsElevated) return;
         try
         {
             StatusText = WindowsHdAdmin.ShowExisting() ? "高清版管理员窗口已打开，请在该窗口中操作"
@@ -575,7 +570,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         try
         {
             StatusText = $"正在启动并检查{ClientName}标题页…";
-            var (code, scene) = await _automation.LaunchAsync(Runtime, _platform, startup, ElevatedHd,
+            var (code, scene) = await _automation.LaunchAsync(Runtime, _platform, startup, IsElevated,
                 AppendLog, state => Activity.LastHdr = state);
             var stopped = _automation.WasStopped;
             if (!ShowHdrWarning(stopped))
@@ -801,16 +796,17 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     private void SaveSettings(bool savePreferences = false)
     {
-        var (root, runner) = ProjectLocator.RuntimeForSettings(ProjectRoot, PythonPath, _catalogRoot);
-        var settings = SettingsStore.Load(_windowsProfile);
+        var settings = SettingsStore.ReadStored(_windowsProfile);
         if (savePreferences)
         {
             settings.Preferences = Preferences;
             settings.Maintenance = Maintenance.Settings;
             if (!Preferences.RememberWindow) settings.Layout = null;
         }
-        settings.ProjectRoot = root;
-        settings.PythonPath = runner;
+        // An elevated session always uses the local Runner. Keep the user's ordinary runtime intact.
+        if (!IsElevated)
+            (settings.ProjectRoot, settings.PythonPath) =
+                ProjectLocator.RuntimeForSettings(ProjectRoot, PythonPath, _catalogRoot);
         settings.AdbPath = AdbPath;
         settings.DeviceSerial = DeviceSerial;
         settings.SaveDraw = SaveDraw;

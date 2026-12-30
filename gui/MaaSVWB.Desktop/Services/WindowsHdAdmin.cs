@@ -8,6 +8,18 @@ namespace MaaSVWB.Desktop.Services;
 public static class WindowsHdAdmin
 {
     public const string WindowTitle = "MaaSVWB · Windows 高清版（管理员）";
+    private const string MainAdminTitle = "MaaSVWB（管理员）";
+
+    internal static string Title(bool windowsProfile, bool elevated, string? client)
+    {
+        if (windowsProfile && elevated) return WindowTitle;
+        var name = elevated ? MainAdminTitle : "MaaSVWB";
+        return client is null ? name : $"{name} · {client}";
+    }
+
+    internal static bool MatchesTitle(string title, bool windowsProfile) => windowsProfile
+        ? title == WindowTitle
+        : title == MainAdminTitle || title.StartsWith(MainAdminTitle + " · ", StringComparison.Ordinal);
 
     [DllImport("user32.dll")]
     private static extern bool IsIconic(nint window);
@@ -17,7 +29,7 @@ public static class WindowsHdAdmin
     private static extern bool SetForegroundWindow(nint window);
 
     // Only show an existing window. Never send commands across the elevation boundary.
-    public static bool ShowExisting()
+    public static bool ShowExisting(bool windowsProfile = true)
     {
         using var self = Process.GetCurrentProcess();
         foreach (var other in Process.GetProcessesByName(self.ProcessName))
@@ -27,7 +39,7 @@ public static class WindowsHdAdmin
                 try
                 {
                     if (other.Id == self.Id || other.SessionId != self.SessionId ||
-                        other.MainWindowTitle != WindowTitle || other.MainWindowHandle == 0) continue;
+                        !MatchesTitle(other.MainWindowTitle, windowsProfile) || other.MainWindowHandle == 0) continue;
                     var handle = other.MainWindowHandle;
                     if (IsIconic(handle)) ShowWindowAsync(handle, 9); // SW_RESTORE
                     SetForegroundWindow(handle);
@@ -47,11 +59,14 @@ public static class WindowsHdAdmin
 
     // Only relaunch our apphost. Never forward paths, Android selection or a
     // caller-provided command to the elevated process.
-    public static ProcessStartInfo ElevationRequest(string executable, bool startGame, bool foreground)
+    public static ProcessStartInfo ElevationRequest(string executable, bool startGame, bool foreground,
+        bool windowsProfile = true)
     {
         if (!Path.IsPathFullyQualified(executable) ||
             !string.Equals(Path.GetFileName(executable), "MaaSVWB.exe", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("请使用 MaaSVWB.exe 启动高清版。");
+            throw new InvalidOperationException("请使用 MaaSVWB.exe 启动管理员助手。");
+        if (!windowsProfile && startGame)
+            throw new ArgumentException("启动游戏参数仅适用于独立高清版窗口。");
         if (foreground && !startGame)
             throw new ArgumentException("前台鼠标选项需要 --start-game。");
         var info = new ProcessStartInfo(executable)
@@ -61,19 +76,19 @@ public static class WindowsHdAdmin
             WorkingDirectory = Path.GetDirectoryName(executable)!,
             WindowStyle = ProcessWindowStyle.Normal,
         };
-        info.ArgumentList.Add("--windows");
+        if (windowsProfile) info.ArgumentList.Add("--windows");
         info.ArgumentList.Add("--require-admin");
         if (startGame) info.ArgumentList.Add("--start-game");
         if (foreground) info.ArgumentList.Add("--launcher-foreground");
         return info;
     }
 
-    public static int Request(bool startGame = false, bool foreground = false)
+    public static int Request(bool startGame = false, bool foreground = false, bool windowsProfile = true)
     {
         try
         {
-            using var child = Process.Start(ElevationRequest(Environment.ProcessPath ?? "", startGame, foreground));
-            if (child is null) throw new InvalidOperationException("未启动高清版管理员进程。");
+            using var child = Process.Start(ElevationRequest(Environment.ProcessPath ?? "", startGame, foreground, windowsProfile));
+            if (child is null) throw new InvalidOperationException("未启动管理员助手。");
             return 0;
         }
         catch (Win32Exception e) when (e.NativeErrorCode == 1223)
@@ -87,7 +102,7 @@ public static class WindowsHdAdmin
         var root = ProjectLocator.FindProjectRoot(useEnvironment: false);
         var runner = ProjectLocator.FindPython(root);
         if (!Path.IsPathFullyQualified(runner) || !File.Exists(runner))
-            throw new FileNotFoundException("高清版管理员模式需要程序自带的 Runner 或项目的 .venv。");
+            throw new FileNotFoundException("管理员模式需要程序自带的 Runner 或项目的 .venv。");
         return (root, runner);
     }
 

@@ -19,7 +19,8 @@ public static class SettingsStore
     private static string ProfilePath(bool windowsProfile) =>
         windowsProfile ? Path.ChangeExtension(SettingsPath, "windows.json") : SettingsPath;
 
-    public static FrontendSettings Load(bool windowsProfile = false)
+    // Startup and settings writes must not resolve (or replace) a custom Runner.
+    internal static FrontendSettings ReadStored(bool windowsProfile = false)
     {
         var path = ProfilePath(windowsProfile);
         FrontendSettings settings;
@@ -36,9 +37,15 @@ public static class SettingsStore
         }
         settings.Preferences ??= new();
         settings.Maintenance ??= new();
+        return settings;
+    }
 
-        (settings.ProjectRoot, settings.PythonPath) =
-            ProjectLocator.ResolveRuntime(settings.ProjectRoot, settings.PythonPath);
+    public static FrontendSettings Load(bool windowsProfile = false, bool elevated = false)
+    {
+        var settings = ReadStored(windowsProfile);
+        (settings.ProjectRoot, settings.PythonPath) = elevated
+            ? WindowsHdAdmin.LocalRuntime()
+            : ProjectLocator.ResolveRuntime(settings.ProjectRoot, settings.PythonPath);
         if (!windowsProfile && string.IsNullOrWhiteSpace(settings.AdbPath))
         {
             settings.AdbPath = ProjectLocator.FindAdb();

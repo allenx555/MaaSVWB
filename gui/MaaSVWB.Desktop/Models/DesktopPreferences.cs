@@ -7,6 +7,7 @@ public sealed record WindowLayout(int X, int Y, double Width, double Height, boo
 
 public sealed class DesktopPreferences : INotifyPropertyChanged
 {
+    public bool ElevateOnHdStartup { get; set; } = true;
     public bool RunDailyOnLaunch { get; set; }
     public bool MinimizeToTray { get; set; }
     public bool ConfirmExit { get; set; } = true;

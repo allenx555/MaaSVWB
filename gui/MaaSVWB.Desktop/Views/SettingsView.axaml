@@ -122,12 +122,16 @@
             <StackPanel Spacing="9">
               <TextBlock Classes="panelTitle" Text="管理员权限" />
               <Border Height="1" Background="{DynamicResource SvDividerBrush}" />
-              <Button Classes="secondary compact" IsVisible="{Binding !ElevatedHd}" Command="{Binding OpenWindowsAdminCommand}"
+              <CheckBox Content="以国服高清版启动助手时请求管理员权限" IsVisible="{Binding StandardProfile}"
+                        IsChecked="{Binding Preferences.ElevateOnHdStartup, Mode=TwoWay}" />
+              <TextBlock Classes="hint" IsVisible="{Binding StandardProfile}" TextWrapping="Wrap"
+                         Text="默认开启，保存后重启生效。上次保存的是安卓或 Steam 时跳过 UAC。切换客户端不会改变当前窗口的权限。" />
+              <Button Classes="secondary compact" IsVisible="{Binding !IsElevated}" Command="{Binding OpenWindowsAdminCommand}"
                       Content="以管理员身份打开高清版助手" />
-              <TextBlock Classes="hint" IsVisible="{Binding !ElevatedHd}"
-                         Text="Windows 会请求确认。新窗口使用独立的高清版配置，保留当前窗口。" />
-              <TextBlock Classes="hint" IsVisible="{Binding ElevatedHd}" Foreground="{DynamicResource SvWarningBrush}"
-                         Text="正在以管理员身份运行。仅限高清版，使用本地项目或程序自带的 Runner。" />
+              <TextBlock Classes="hint" IsVisible="{Binding !IsElevated}"
+                         Text="此按钮单独打开高清版管理员窗口，保留当前窗口。" />
+              <TextBlock Classes="hint" IsVisible="{Binding IsElevated}" Foreground="{DynamicResource SvWarningBrush}"
+                         Text="当前助手已以管理员身份运行，使用本地项目或程序自带的 Runner。" />
             </StackPanel>
           </Border>
         </StackPanel>
@@ -291,13 +295,15 @@
             </Expander.Header>
             <StackPanel Spacing="8">
               <TextBlock FontSize="13" Text="项目目录" />
-              <TextBox Text="{Binding ProjectRoot, Mode=TwoWay}" IsReadOnly="{Binding ElevatedHd}"
+              <TextBox Text="{Binding ProjectRoot, Mode=TwoWay}" IsReadOnly="{Binding IsElevated}"
                        Watermark="留空以跟随当前安装目录" AutomationProperties.Name="项目目录" />
               <TextBlock FontSize="13" Text="自动化运行程序（Runner / Python）" />
-              <TextBox Text="{Binding PythonPath, Mode=TwoWay}" IsReadOnly="{Binding ElevatedHd}"
+              <TextBox Text="{Binding PythonPath, Mode=TwoWay}" IsReadOnly="{Binding IsElevated}"
                        Watermark="留空以自动选择运行程序" AutomationProperties.Name="自动化运行程序" />
-              <TextBlock Classes="hint" IsVisible="{Binding !ElevatedHd}"
+              <TextBlock Classes="hint" IsVisible="{Binding !IsElevated}"
                          Text="更改项目目录后，保存并重启助手再运行任务或创建计划。仅更改运行程序无需重启。" />
+              <TextBlock Classes="hint" IsVisible="{Binding IsElevated}"
+                         Text="管理员模式只使用本地项目或程序自带的 Runner。普通模式的自定义路径会保留。" />
             </StackPanel>
           </Expander>
         </StackPanel>
