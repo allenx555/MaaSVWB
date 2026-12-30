@@ -26,6 +26,8 @@ try {
     if ($handle.Length -gt 2MB) { throw "Deck library exceeds 2 MiB." }
     $baseline = @()
     if ($Previous) { $baseline = @((Get-Item -LiteralPath $Previous).FullName) }
+    # Always compare with the offline library, even before deck-resources exists.
+    # An explicit -Previous is an additional, strictly older snapshot.
     & $DotNet run --project $project -- --validate-decks $root $file.FullName @baseline
     if ($LASTEXITCODE -ne 0) { throw "Invalid deck library." }
     if (-not $Publish) {
@@ -52,10 +54,19 @@ try {
     $temp = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
     $oldIndex = $env:GIT_INDEX_FILE
     try {
+        $previousTree = $parent
         if ($parent) {
             Invoke-DeckGit fetch --no-tags --no-write-fetch-head $remote $branch
+            $parents = @("-p", $parent)
+        }
+        elseif (Invoke-DeckGit diff --name-only HEAD -- assets/decks/library.json) {
+            # An in-place edit has changed the candidate and the baseline together. Check the committed
+            # offline baseline as well, without parenting the resource branch to the app history.
+            $previousTree = "HEAD:assets/decks"
+        }
+        if ($previousTree) {
             # Read a single fixed path from the previous public snapshot, preserving UTF-8.
-            Invoke-DeckGit archive --format=zip "--output=$temp.zip" $parent library.json
+            Invoke-DeckGit archive --format=zip "--output=$temp.zip" $previousTree library.json
             Add-Type -AssemblyName System.IO.Compression.FileSystem
             $archive = [IO.Compression.ZipFile]::OpenRead("$temp.zip")
             try {
@@ -66,7 +77,6 @@ try {
             finally { $archive.Dispose() }
             & $DotNet run --no-build --project $project -- --validate-decks $root $file.FullName "$temp.json"
             if ($LASTEXITCODE -ne 0) { throw "Rejected deck version or revision change." }
-            $parents = @("-p", $parent)
         }
 
         # Use a fresh index. Never stage application changes, user decks or local files.

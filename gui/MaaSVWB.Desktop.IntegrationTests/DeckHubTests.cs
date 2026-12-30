@@ -9,6 +9,14 @@ internal static partial class Program
 {
     private static byte[] DeckBytes(DeckCatalog catalog) => JsonSerializer.SerializeToUtf8Bytes(catalog, DeckCatalog.Json);
 
+    private static void CheckDeckPublication(DeckCatalog bundled, DeckCatalog next)
+    {
+        // Publishing the bundled snapshot itself is valid, but a different snapshot needs a new
+        // version and must upgrade the decks already available in offline installations.
+        if (next.Version == bundled.Version && DeckBytes(bundled).SequenceEqual(DeckBytes(next))) return;
+        DeckFeed.CheckUpgrade(bundled, next);
+    }
+
     // Also used by the dry-run publisher. Validate the exact bytes the desktop will load.
     private static int ValidateDecks(string root, string path, string? previous)
     {
@@ -17,6 +25,9 @@ internal static partial class Program
             var library = new TrackerLibrary(root);
             DeckCatalog Read(string file) => DeckCatalog.Read(File.ReadAllBytes(file), library);
             var next = Read(path);
+            // Read the source file: an incremental build can retain an older embedded resource
+            // when a maintainer copies a library with its original timestamp.
+            CheckDeckPublication(Read(Path.Combine(root, "assets", "decks", "library.json")), next);
             if (previous != null) DeckFeed.CheckUpgrade(Read(previous), next);
             Console.WriteLine($"Deck catalog {next.Version}: {next.Latest.Count()} lists, " +
                 $"{next.Decks.Length} revisions, {next.Collections.Length} collections.");
@@ -283,5 +294,30 @@ internal static partial class Program
         }));
         await hub.UpdateAsync(local);
         Check(feed.Load(newerCards, out _).Decks.Last() == added, "Old index silently rewrote a newer revision");
+    }
+
+    private static Task DeckHubPublication()
+    {
+        using var fixture = new Fixture("tracker");
+        var tracker = HubTracker(fixture.Root);
+        var bundled = new DeckFeed(HubCache(fixture.Root)).Load(tracker.Library, out _);
+        var old = bundled.Decks[0];
+        var change = old with { Code = Alternate };
+        var next = bundled with { Version = bundled.Version + 1 };
+        CheckDeckPublication(bundled, bundled);
+        CheckDeckPublication(bundled, next with
+        {
+            Decks = [.. bundled.Decks, change with { Revision = old.Revision + 1 }]
+        });
+        void Reject(DeckCatalog candidate)
+        {
+            try { CheckDeckPublication(bundled, candidate); }
+            catch (InvalidDataException) { return; }
+            throw new Exception("First publication bypassed bundle compatibility");
+        }
+        Reject(bundled with { Version = bundled.Version - 1 });
+        Reject(bundled with { Collections = [] });
+        Reject(next with { Decks = [change, .. bundled.Decks.Skip(1)] });
+        return Task.CompletedTask;
     }
 }
