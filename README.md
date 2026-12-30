@@ -18,6 +18,8 @@
 
 [公告与已知问题](https://github.com/allenx555/MaaSVWB/issues/5) · [开发路线图](https://github.com/allenx555/MaaSVWB/issues/4) · [开发看板](https://github.com/users/allenx555/projects/1) · [提问指南](https://github.com/allenx555/MaaSVWB/issues/3) · [社区讨论](https://github.com/allenx555/MaaSVWB/discussions)
 
+**用户交流 QQ 群：1136051853**
+
 </div>
 <!-- markdownlint-restore -->
 

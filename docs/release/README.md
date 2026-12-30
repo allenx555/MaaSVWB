@@ -274,6 +274,8 @@ MuMu 使用多个独立显示屏时，程序会定位《影之诗》所在的屏
 
 ## 问题反馈
 
+**用户交流 QQ 群：1136051853**
+
 请先查看[公告与已知问题](https://github.com/allenx555/MaaSVWB/issues/5)和[常见问题](https://github.com/allenx555/MaaSVWB/issues/3)。使用上的疑问可到[使用提问](https://github.com/allenx555/MaaSVWB/discussions/categories/使用提问-q-a)交流，改进想法可到[功能建议](https://github.com/allenx555/MaaSVWB/discussions/categories/功能建议-ideas)讨论。反馈故障时请按以下步骤操作。
 
 1. 在“设置 → 调试”中运行“环境自检”，再点击“导出可分享诊断报告”。若要反馈某次日常，请先在“历史记录”中选中该次运行。
