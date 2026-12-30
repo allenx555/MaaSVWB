@@ -93,6 +93,8 @@ class MidrangeTests(unittest.TestCase):
             backend.hand_cost_gems.return_value = [(250 + 106 * i, 582, True) for i in range(count)]
             with patch.object(observer, "_cost_at", return_value=2):
                 hand = observer.read_battle_hand(frame, 3, hand_count=count)
+            if hand is None:
+                self.fail(f"Expected a readable hand with {count} cost gems")
             self.assertEqual(len(hand.cards), count)
             if count < 5:
                 backend.recognize.assert_called_once_with(BATTLE_HAND_NAMES, frame=frame)
