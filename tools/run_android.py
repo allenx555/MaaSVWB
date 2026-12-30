@@ -672,8 +672,8 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
         if run:
             raise Blocked("日常截图缩放后应为 1280×720，请检查游戏画面是否为 16:9 横屏。")
         raise RuntimeError(
-            "当前 Maa 截图为 "
-            f"{screenshot_size[0]}x{screenshot_size[1]}，必须将模拟器设为 1280x720 后再执行"
+            f"安卓截图缩放后为 {screenshot_size[0]}×{screenshot_size[1]}，应为 1280×720。"
+            "请检查游戏画面是否为 16:9 横屏且无黑边。"
         )
 
     if window is not None and for_input and not input_allowed(window):
