@@ -6,7 +6,7 @@
     "description": "基于 MaaFramework 的安卓模拟器教程与盘面解密自动操作工具。",
     "license": "AGPL-3.0-only",
     "github": "https://github.com/allenx555/MaaSVWB",
-    "welcome": "请将游戏和 MaaFramework 截图输出设为 1280×720。桌面前端会从目录自动显示已录入的解法。",
+    "welcome": "请保持游戏画面为 16:9 横屏、无黑边。MaaFramework 会将截图缩放到 1280×720 进行识别，游戏可以使用更高的分辨率。MaaSVWB 桌面端会在“解密与教程”页列出已收录的关卡。",
     "version": "0.1.0",
     "controller": [
         {

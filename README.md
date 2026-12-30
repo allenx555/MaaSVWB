@@ -31,12 +31,11 @@
       <td>自由编排领取奖励、刷新任务、单人对战和乐园活动。安卓支持定时运行和失败补跑。</td>
     </tr>
     <tr>
-      <td nowrap>🧩 <a href="./docs/release/README.md#盘面解密">盘面解密</a></td>
-      <td>已收录 <strong>78/78</strong> 关，可指定单关或批量执行未完成的关卡。</td>
-    </tr>
-    <tr>
-      <td nowrap>📖 <a href="./docs/release/README.md#对战教程">对战教程</a></td>
-      <td>已收录 <strong>62/62</strong> 关，可指定单关或按顺序重玩全部教程。</td>
+      <td nowrap>🧩 <a href="./docs/release/README.md#解密与教程">解密与教程</a></td>
+      <td>
+        <a href="./docs/release/README.md#盘面解密">盘面解密</a>已收录 <strong>78/78</strong> 关，可指定单关或批量执行未完成的关卡。<br />
+        <a href="./docs/release/README.md#对战教程">对战教程</a>已收录 <strong>62/62</strong> 关，可指定单关或按顺序重玩全部教程。
+      </td>
     </tr>
     <tr>
       <td nowrap>⚔️ <a href="./docs/release/README.md#地城试炼">地城试炼</a></td>
