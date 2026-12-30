@@ -142,6 +142,15 @@ CI 在 Windows 上运行桌面进程测试；发布流水线在 Windows x64/ARM6
 上的 Release 不作为起点。中间仅有 tag、没有成功发布 Release 的修改会合并到当前版本
 说明中。首次发布包含全部历史；获取 Release 列表失败时终止生成，避免误用比较范围。
 
+### 发布后同步社区公告
+
+主仓库的 `install.yml` 在安装包发布成功后运行两个独立任务。
+
+- `release_discussion` 只为正式版在[更新公告](https://github.com/allenx555/MaaSVWB/discussions/categories/更新公告-announcements)创建关联讨论。已有讨论时重跑不会再发一篇。修改分类名称时请同步更新工作流的 `discussion_category_name`。
+- `release_index` 在正式版、Beta 或 RC 发布后刷新[置顶公告 #5](https://github.com/allenx555/MaaSVWB/issues/5)。只显示版本号高于正式版的公开测试版。卡图资源、其他预发布版和分支构建都跳过。
+
+维护者可随时编辑兼容提示和已知问题，请将人工内容放在 `<!-- maasvwb:releases:start -->` 与 `<!-- maasvwb:releases:end -->` 标记围成的区域之外。保留 `announcement` 标签。同步失败时，检查分类名、标签和标记，再单独重跑失败的任务，无需重新打包。
+
 ## 平台和性能检查
 
 Windows 高清版和 Steam 在 `resource/layouts/daily.json` 的基础上加载 `daily_pc.json` 的账号标记、

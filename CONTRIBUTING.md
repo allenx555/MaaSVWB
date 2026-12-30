@@ -4,7 +4,7 @@
 
 ## 反馈问题
 
-先看[使用说明](./docs/release/README.md)并搜索已有讨论。向社区提问请用[使用提问](https://github.com/allenx555/MaaSVWB/discussions/categories/使用提问-q-a)，解决后可以标记答案。新想法先到[功能建议](https://github.com/allenx555/MaaSVWB/discussions/categories/功能建议-ideas)说明场景，也可以在原帖投票或补充细节。
+先看[提问指南](https://github.com/allenx555/MaaSVWB/issues/3)、[使用说明](./docs/release/README.md)和[已知问题](https://github.com/allenx555/MaaSVWB/issues/5)。向社区提问请用[使用提问](https://github.com/allenx555/MaaSVWB/discussions/categories/使用提问-q-a)，解决后可以标记答案。新想法先到[功能建议](https://github.com/allenx555/MaaSVWB/discussions/categories/功能建议-ideas)说明场景，也可以在原帖投票或补充细节。
 
 需要跟踪具体改动时，使用[新建议题](https://github.com/allenx555/MaaSVWB/issues/new/choose)。每条议题只跟踪一个问题。
 
@@ -15,7 +15,7 @@
 | 功能需求 | Feature | 指向原讨论，说明已明确的需求、使用场景和预期结果。 |
 | 开发任务 | Task | 维护、重构或测试的目标、范围和验收条件。 |
 
-维护者确认范围后将工作加入[开发看板](https://github.com/users/allenx555/projects/1)。计划纳入某个版本时，再关联[里程碑](https://github.com/allenx555/MaaSVWB/milestones)。提交建议或获得投票不会自动安排发版。
+维护者确认范围后，为开放的议题添加 `status: confirmed` 标签，GitHub 会将它自动加入[开发看板](https://github.com/users/allenx555/projects/1)。可从[路线图](https://github.com/allenx555/MaaSVWB/issues/4)查看待排期、审查中和已发布的工作。计划纳入某个版本时，再关联[里程碑](https://github.com/allenx555/MaaSVWB/milestones)。提交建议或获得投票不会自动安排发版。
 
 标题尽量写清客户端、场景和现象，例如「Steam 完成善恶的抉择后停在结算页」。出现相同问题时，在原议题补充版本和复现条件即可。标记为 `status: needs-info` 后可编辑原文补齐信息。
 

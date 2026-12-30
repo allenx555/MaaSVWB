@@ -1,17 +1,17 @@
 blank_issues_enabled: false
 contact_links:
   - name: 使用提问 / Q&A
-    url: https://github.com/allenx555/MaaSVWB/discussions/categories/使用提问-q-a
-    about: 安装、连接和使用问题，可标记答案 / Ask for help and mark a solution
+    url: https://github.com/allenx555/MaaSVWB/discussions/new?category=使用提问-q-a&body=%23%23%23%20版本与客户端%20%2F%20Version%20and%20client%0A%0A%0A%23%23%23%20使用问题%20%2F%20Question%0A%0A%0A%23%23%23%20已尝试的方法%20%2F%20What%20you%20tried%0A%0A
+    about: 先看提问指南，公开发帖请脱敏 / Ask for help without posting personal information
   - name: 功能建议 / Ideas
-    url: https://github.com/allenx555/MaaSVWB/discussions/categories/功能建议-ideas
-    about: 提出想法、补充场景或投票 / Suggest and discuss improvements
+    url: https://github.com/allenx555/MaaSVWB/discussions/new?category=功能建议-ideas&body=%23%23%23%20使用场景%20%2F%20Use%20case%0A%0A%0A%23%23%23%20希望达到的效果%20%2F%20Desired%20outcome%0A%0A
+    about: 描述使用场景和期望的改进 / Describe your use case and desired outcome
   - name: 开发看板 / Development board
     url: https://github.com/users/allenx555/projects/1
     about: 查看已采纳的工作及其进度 / Track planned work
-  - name: 使用说明 / User guide
-    url: https://github.com/allenx555/MaaSVWB/blob/main/docs/release/README.md
-    about: 查看客户端设置、任务运行和诊断报告说明 / Setup and diagnostics
+  - name: 提问指南与常见问题 / FAQ
+    url: https://github.com/allenx555/MaaSVWB/issues/3
+    about: 选择反馈入口、查阅手册和导出脱敏报告 / Where to ask, setup and diagnostics
   - name: 已有问题 / Search existing issues
     url: https://github.com/allenx555/MaaSVWB/issues?q=is%3Aissue
     about: 包括已关闭的问题 / Includes closed issues
