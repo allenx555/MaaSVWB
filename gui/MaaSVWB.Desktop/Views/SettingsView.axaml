@@ -53,7 +53,7 @@
           <TextBlock Classes="sectionTitle" Text="连接与启动" />
           <views:ConnectionView />
           <TextBlock Classes="hint" Foreground="{DynamicResource SvWarningBrush}" IsVisible="{Binding WindowsHd}"
-                     Text="任务会占用鼠标，游戏失焦时会尝试自动切回前台。请保持窗口无遮挡，并关闭游戏的自动 HDR。" />
+                     Text="请关闭游戏的自动 HDR。游戏失焦时，助手会尝试切回前台。" />
           <Expander Classes="inline" IsExpanded="True" IsVisible="{Binding !WindowsHd}">
             <Expander.Header>
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">

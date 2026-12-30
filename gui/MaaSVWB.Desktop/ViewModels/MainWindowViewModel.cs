@@ -186,7 +186,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     public ObservableCollection<string> Devices { get; } = [];
 
-    public IReadOnlyList<WindowsStartupChoice> Platforms => WindowsStartupViewModel.Clients;
+    public IReadOnlyList<ClientChoice> Platforms => WindowsStartupViewModel.Clients;
     public ObservableCollection<GameWindow> Windows { get; } = [];
     public bool WindowsHd => _platform != RunnerPlatform.Android;
     public bool NetEaseHd => _platform == RunnerPlatform.Windows;

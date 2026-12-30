@@ -3,6 +3,13 @@ using MaaSVWB.Desktop.Services;
 
 namespace MaaSVWB.Desktop.ViewModels;
 
+public sealed record ClientChoice(RunnerPlatform Platform, string Label, string Description)
+{
+    public int Id => (int)Platform;
+    public string Title => Platform.Title();
+    public override string ToString() => Title;
+}
+
 public sealed record WindowsStartupChoice(int Id, string Title, string Description)
 {
     public override string ToString() => Title;
@@ -16,11 +23,11 @@ public sealed record WindowsLoginPlatformChoice(string Id, string Title)
 public sealed class WindowsStartupViewModel : ViewModelBase
 {
     // Both selectors use these same three clients. A launch policy is local to one client.
-    public static IReadOnlyList<WindowsStartupChoice> Clients { get; } =
+    public static IReadOnlyList<ClientChoice> Clients { get; } =
     [
-        new(0, RunnerPlatform.Android.Title(), "通过 ADB 在所选的安卓设备上启动游戏。"),
-        new(1, RunnerPlatform.Windows.Title(), "优先复用高清版游戏或官方启动器。两者都未打开时，启动 MuMu 并打开高清版，点击「开始游戏」。"),
-        new(2, RunnerPlatform.Steam.Title(), "请登录 Steam 并将游戏设为简体中文。首次登录或账号关联请手动处理。"),
+        new(RunnerPlatform.Android, "安卓-后台", "通过 ADB 在所选的安卓设备上启动游戏。"),
+        new(RunnerPlatform.Windows, "高清版-前台", "优先复用高清版游戏或官方启动器。两者都未打开时，启动 MuMu 并打开高清版，点击「开始游戏」。"),
+        new(RunnerPlatform.Steam, "Steam-前台", "请登录 Steam 并将游戏设为简体中文。首次登录或账号关联请手动处理。"),
     ];
 
     private static readonly WindowsStartupChoice Manual = new(0, "只连接当前画面", "请先手动进入游戏");

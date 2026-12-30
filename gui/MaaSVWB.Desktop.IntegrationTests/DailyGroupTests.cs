@@ -90,6 +90,12 @@ internal static partial class Program
             "A legacy preset lost selected or inactive tasks");
         Check(again.LaunchModes.Select(x => x.Title).SequenceEqual(
             ["国服-安卓（后台）", "国服-高清客户端（前台）", "国际服-Steam（前台）"]), "Wrong client choices");
+        foreach (var client in again.LaunchModes)
+        {
+            var foreground = new AutomationRequest.Execute("daily").UsesForeground(new(Platform: client.Platform));
+            Check(client.Label.EndsWith(foreground ? "-前台" : "-后台", StringComparison.Ordinal),
+                $"Client button disagrees with daily mouse usage: {client.Title}");
+        }
         again.LaunchMode = again.LaunchModes[1];
         var hd = Open(true);
         Check(ReferenceEquals(hd.LaunchModes, again.LaunchModes) && hd.LaunchMode == hd.LaunchModes[1],

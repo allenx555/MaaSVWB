@@ -72,17 +72,19 @@
         </Grid>
       </Expander.Header>
 
-      <StackPanel Spacing="10">
+      <StackPanel Spacing="8">
         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
           <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
             <Path Classes="glyph" Width="12" Height="12" StrokeThickness="1.2"
                   Data="M1,1.5 H11 V8.5 H1 Z M6,8.5 V10.5 M4,10.5 H8" />
             <TextBlock Classes="caption" Text="控制器" VerticalAlignment="Center" />
           </StackPanel>
-          <ComboBox Grid.Column="1" IsEnabled="{Binding CanChangePlatform}"
+          <TabStrip Grid.Column="1" Classes="clientPicker" HorizontalAlignment="Right" IsEnabled="{Binding CanChangePlatform}"
                     ItemsSource="{Binding Platforms}" SelectedIndex="{Binding PlatformIndex, Mode=TwoWay}"
                     AutomationProperties.Name="控制器" />
         </Grid>
+        <TextBlock Classes="hint" IsVisible="{Binding WindowsHd}" Foreground="{DynamicResource SvWarningBrush}"
+                   Text="请保持游戏窗口在前台且无遮挡，自动操作会占用鼠标。" />
         <Grid ColumnDefinitions="*,32,32" ColumnSpacing="6" IsEnabled="{Binding !IsBusy}">
           <ComboBox IsVisible="{Binding !WindowsHd}" PlaceholderText="选择安卓设备" ItemsSource="{Binding Devices}"
                     SelectedItem="{Binding SelectedDevice, Mode=TwoWay}" AutomationProperties.Name="安卓设备" />

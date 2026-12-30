@@ -122,7 +122,7 @@
                   </Grid>
                 </Border>
                 <StackPanel Spacing="8" IsVisible="{Binding StartupExpanded}" Margin="65,10,12,12">
-                  <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding LaunchModes}" AutomationProperties.Name="启动方式"
+                  <TabStrip Classes="clientPicker" ItemsSource="{Binding LaunchModes}" AutomationProperties.Name="启动方式"
                             SelectedItem="{Binding LaunchMode, Mode=TwoWay}" />
                   <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding LaunchHint}" />
                   <views:AndroidStartupView IsVisible="{Binding Android}" />
@@ -292,7 +292,7 @@
             <TextBlock Classes="hint" Foreground="{DynamicResource SvWarningBrush}" IsVisible="{Binding Schedule.HasPathWarning, FallbackValue=False}"
                        Text="定时计划需要检查，请打开「定时计划」核对运行路径。" />
             <TextBlock Classes="hint" Foreground="{DynamicResource SvWarningBrush}" IsVisible="{Binding !Android}"
-                       Text="任务会占用鼠标，游戏失焦时会尝试自动切回前台。请保持游戏窗口无遮挡。" />
+                       Text="游戏失焦时，助手会尝试切回前台。需要使用鼠标时请先停止日常。" />
             <Grid ColumnDefinitions="Auto,*,Auto">
               <Button Classes="secondary compact" IsVisible="{Binding CanSchedule}" IsEnabled="{Binding Idle}"
                       VerticalAlignment="Center" AutomationProperties.Name="定时计划">

@@ -175,9 +175,9 @@ public sealed partial class DailyViewModel
         OnPropertyChanged(nameof(LaunchSummary));
         OnPropertyChanged(nameof(CloseSummary));
     }
-    public IReadOnlyList<WindowsStartupChoice> LaunchModes => _switchPlatform is null
+    public IReadOnlyList<ClientChoice> LaunchModes => _switchPlatform is null
         ? [LaunchMode] : WindowsStartupViewModel.Clients;
-    public WindowsStartupChoice LaunchMode
+    public ClientChoice LaunchMode
     {
         get => WindowsStartupViewModel.Clients[(int)Platform];
         set

@@ -145,6 +145,39 @@
       <Setter Property="IsVisible" Value="False" />
     </Style>
 
+    <Style Selector="TabStrip.clientPicker">
+      <Setter Property="ItemsPanel">
+        <ItemsPanelTemplate><WrapPanel ItemSpacing="4" LineSpacing="4" /></ItemsPanelTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="TabStrip.clientPicker:disabled">
+      <Setter Property="Opacity" Value="0.65" />
+    </Style>
+    <Style Selector="TabStrip.clientPicker TabStripItem">
+      <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
+      <Setter Property="ToolTip.Tip" Value="{Binding Title}" />
+      <Setter Property="MinHeight" Value="20" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="Normal" />
+      <Setter Property="Background" Value="{DynamicResource SvWindowBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource SvMutedBrush}" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border CornerRadius="6" Padding="8,2" Background="{TemplateBinding Background}">
+            <TextBlock Text="{Binding Label}" VerticalAlignment="Center" TextAlignment="Center" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="TabStrip.clientPicker TabStripItem:pointerover">
+      <Setter Property="Background" Value="{DynamicResource SvAccentTintBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource SvAccentStrongBrush}" />
+    </Style>
+    <Style Selector="TabStrip.clientPicker TabStripItem:selected">
+      <Setter Property="Background" Value="{DynamicResource SvAccentBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource SvOnAccentBrush}" />
+    </Style>
+
     <Style Selector="RadioButton.tab">
       <Setter Property="FontSize" Value="13" />
       <Setter Property="MinHeight" Value="26" />
