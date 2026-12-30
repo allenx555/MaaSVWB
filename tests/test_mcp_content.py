@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from tools.maasvwb_mcp import content
+from tools.maasvwb_mcp.runs import Access, Manager
 from tools.maasvwb_mcp.sync import stage
 from runtime.paths import load_layout
 from solution_engine.repository import SolutionRepository
@@ -87,6 +88,56 @@ class ContentTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.dict(os.environ, MAASVWB_ROOT=str(self.root)))
         self.enterContext(patch.object(content, "ROOT", self.root))
         self.enterContext(patch.object(content, "SOLUTIONS", SolutionRepository.for_project(self.root)))
+
+    async def test_invalid_play_target_never_starts_a_worker(self):
+        step = self.puzzle["steps"][1]
+        step["target"] = {"type": "enemy_follower"}
+        write_json(self.solutions / "puzzle_001.json", self.puzzle)
+        manager = Manager(Access(allow_input=True, serial="offline"))
+        with patch("asyncio.create_subprocess_exec") as launch:
+            with self.assertRaisesRegex(ValueError, r"第 2 步.*target.index"):
+                content.validated("puzzle_001")
+            with self.assertRaisesRegex(ValueError, r"第 2 步.*target.index"):
+                await manager.start("puzzle_001")
+            launch.assert_not_called()
+        with self.assertRaisesRegex(ValueError, "target.index"):
+            content.validate_manual(step, "puzzle")
+
+    def test_manual_and_scripted_steps_use_the_same_static_checks(self):
+        for step in (
+            dict(action="play_card", hand_index=3, hand_count=2),
+            dict(action="attack", attacker_index=3, ally_count=2, target={"type": "enemy_leader"}),
+            dict(action="attack", attacker_index=1, target={"type": "ally_leader"}),
+            dict(action="select_target", target={"type": "ally_follower", "index": 2, "count": 1}),
+            dict(action="evolve", target={"type": "enemy_follower", "index": 1}),
+            dict(action="evolve"),
+            dict(action="select_target", target={"type": "enemy_leader"}, change_roi="unknown"),
+        ):
+            with self.subTest(step=step):
+                self.puzzle["steps"][1] = step
+                write_json(self.solutions / "puzzle_001.json", self.puzzle)
+                with self.assertRaisesRegex(ValueError, "第 2 步"):
+                    content.validated("puzzle_001")
+                with self.assertRaises(ValueError):
+                    content.validate_manual(step, "puzzle")
+
+    def test_script_preflight_checks_other_actions_and_allows_dynamic_counts(self):
+        for step in (
+            dict(action="activate_amulet", ally_count=1, amulet_index=2),
+            dict(action="select_choice", choice_count=2, choice_index=3),
+            dict(action="select_hand_card", hand_count=5, hand_index=1),
+            dict(action="swipe", **{"from": "unknown", "to": [0, 0]}),
+            dict(action="wait"),
+        ):
+            with self.subTest(step=step):
+                self.puzzle["steps"][1] = step
+                write_json(self.solutions / "puzzle_001.json", self.puzzle)
+                with self.assertRaisesRegex(ValueError, "第 2 步"):
+                    content.validated("puzzle_001")
+        self.puzzle["steps"][1] = dict(action="attack", attacker_index=1,
+                                       target={"type": "enemy_follower", "index": 1})
+        write_json(self.solutions / "puzzle_001.json", self.puzzle)
+        content.validated("puzzle_001")
 
     def test_new_catalog_entry_validates_without_restarting(self):
         content.validated("puzzle_001")

@@ -129,7 +129,7 @@ class Session:
                         self.send("resumed", request=command["request"])
                         return
                     step = command["step"]
-                    validate_manual(step, solution.category)
+                    validate_manual(step, solution.category, backend.layout)
                     require_current(backend, solution, anchor, current)
                 except (ValueError, RuntimeError, KeyError) as error:
                     self.send("reply", request=command["request"], error=str(error))
