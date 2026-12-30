@@ -12,6 +12,7 @@ from routine.device import Cancelled
 from routine.runner import Outcome, RoutineRunner
 from runtime.puzzle_identity import puzzle_catalog
 from runtime.runner import run_solution
+from solution_engine.models import SolutionError
 from solution_engine.repository import validate_solution
 
 
@@ -30,8 +31,14 @@ def execute_batch(context: Context, run: RoutineRunner, stopped: Callable[[], bo
             raise Cancelled()
 
     def solve(name: str) -> Outcome:
-        played = run_solution(context, name, category=run.plan.category, skip_completed=run.plan.category == "puzzle",
-                              require_list=True, checkpoint=check)
+        try:
+            played = run_solution(
+                context, name, category=run.plan.category, skip_completed=run.plan.category == "puzzle",
+                require_list=True, allow_menu=name == run.plan.tasks[0], checkpoint=check,
+            )
+        except SolutionError as error:
+            check()
+            return Outcome("failed", str(error), "solution_failed")
         if not played:
             if any(item["id"] == name and item["series"] == "解谜" for item in puzzle_catalog()):
                 return Outcome("succeeded", f"{name} 已完成，跳过", "already_completed")

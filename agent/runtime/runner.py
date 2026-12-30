@@ -34,6 +34,7 @@ from .events import emit_event
 from .paths import load_layout, resolve_project_root
 from .puzzle_identity import PuzzleIdentity
 from .puzzle_navigator import ListNavigationNodes, PuzzleNavigator
+from .solo_menu import open_solo_list
 from .tutorial import tutorial_edition, wait_prompt
 
 
@@ -193,6 +194,7 @@ def run_solution(
     reset_before_execute: bool = False,
     start_step: int = 1,
     require_list: bool = False,
+    allow_menu: bool = True,
     checkpoint: Callable[[], None] | None = None,
     before_first_input: Callable[[], None] | None = None,
     on_ready: Callable[[MaaBackend, Solution, SolutionExecutor], None] | None = None,
@@ -226,13 +228,16 @@ def run_solution(
 
     frame = backend.capture_frame()
     entered_from_list = solution.navigation is not None and backend.verify(list_node, frame)
+    if (not entered_from_list and solution.navigation is not None and allow_menu
+            and start_step == 1 and not reset_before_execute):
+        entered_from_list = open_solo_list(backend, frame, list_node)
     if entered_from_list and reset_before_execute and on_ready:
         raise SolutionError("交互调试重置必须从目标关卡内开始")
     if entered_from_list and start_step != 1:
         raise SolutionError("中途续跑必须从对应关卡内开始")
     if not entered_from_list:
         if require_list:
-            raise SolutionError(f"批量执行前未确认{list_label}列表")
+            raise SolutionError(f"未确认{list_label}列表，请从游戏主页或{list_label}列表开始")
         if identity and identity.repeated:
             raise SolutionError("同名关卡无法仅凭盘面确认系列和分类，请从盘面解密列表启动")
         # A guided step (including a debug resume) must see its instruction

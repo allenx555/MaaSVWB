@@ -28,6 +28,7 @@ from .battle_runner import BattleOutcome, BattleRunner
 from .dungeon_session import DungeonSession, DungeonSettlementAction
 from .events import emit_event
 from .paths import load_layout, resolve_project_root
+from .solo_menu import open_solo_list
 
 
 LOGGER = logging.getLogger("maasvwb.dungeon")
@@ -97,6 +98,7 @@ class DungeonRunner:
         challenged = False
         deck_confirmed = False
         replay_attempts = 0
+        check_menu = not replay
         while time.monotonic() < deadline:
             if self.backend.is_stopping():
                 raise SolutionError("地城试炼已停止")
@@ -104,6 +106,13 @@ class DungeonRunner:
             if frame is None:
                 time.sleep(0.5)
                 continue
+            # The home screen advertises ranked play. Route it only on a cold
+            # start, then re-read the dungeon list with all battle guards intact.
+            listed = not replay and not challenged and self.backend.verify(DUNGEON_LIST, frame)
+            if check_menu:
+                check_menu = False
+                if not listed and open_solo_list(self.backend, frame, DUNGEON_LIST):
+                    continue
             blocked = self.backend.probe(DUNGEON_BLOCKED, frame)
             if blocked is None:
                 raise SolutionError("未能排除地城冲突提示，已停止地城试炼")
@@ -143,7 +152,7 @@ class DungeonRunner:
                 # The stage and challenge button can still be visible behind
                 # the dialog. They do not prove this session opened it.
                 raise SolutionError("未确认地城模式，请返回地城关卡列表重新开始")
-            elif self.backend.verify(DUNGEON_LIST, frame):
+            elif listed:
                 # The stage and the button must belong to this exact frame.
                 challenge = self.backend.recognize(DUNGEON_CHALLENGE, frame=frame)
                 if challenge and challenge.hit:

@@ -99,7 +99,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             new TaskDefinition(
                 "盘面解密",
                 "从列表定位指定关卡，并按人工录入的固定解法自动操作。",
-                "请在游戏中打开盘面解密列表，保持 16:9 横屏、无黑边。助手会自动选关并点击“决定”。",
+                "可从游戏主页或盘面解密列表开始。保持 16:9 横屏、无黑边。助手会自动选关并点击“决定”。",
                 "puzzle",
                 "选择类别",
                 "选择具体解密",
@@ -114,7 +114,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             new TaskDefinition(
                 "对战教程",
                 "识别教程对话、说明弹窗和可操作状态，自动完成已录入流程。",
-                "请在游戏中打开对战教程列表，保持 16:9 横屏、无黑边。批量执行会重玩已完成的教程。",
+                "可从游戏主页或对战教程列表开始。保持 16:9 横屏、无黑边。批量执行会重玩已完成的教程。",
                 "tutorial",
                 "选择系列 / 分类",
                 "选择具体教程",

@@ -76,6 +76,36 @@ class LiveScreen(_DailyActions):
         self.steam_account = steam_account
         self.frame = 0
 
+    def _page_words(self, image: np.ndarray) -> list[Word]:
+        result = self.backend.recognize("识别_日常页面", frame=image)
+        return [Word.from_ocr(r.box, r.score, r.text)
+                for r in result.all_results if isinstance(r, OCRResult)] if result else []
+
+    def _lit(self, image: np.ndarray, key: str) -> bool:
+        # OCR can still read a page behind a modal. Check the undimmed tab too.
+        x, y, w, h = self.reader.regions[key]
+        pixels = image[y:y+h, x:x+w, :3]
+        return bool(np.percentile(pixels.min(axis=2), 99) >= 222)
+
+    def read_solo_menu(self, image: np.ndarray | None, target: str) -> Screen | None:
+        """Inspect a standalone task's frame without running daily login or reward handling."""
+        if not isinstance(image, np.ndarray) or image.shape != (720, 1280, 3):
+            return None
+        home, solo = self._lit(image, "nav_home"), self._lit(image, "nav_solo")
+        if not (home or solo):
+            return None
+        self.frame += 1
+        captured = time.monotonic()
+        words = self._page_words(image)
+        page = self.reader.read(words, self.frame, captured, True, solo_target=target)
+        if target == "dungeon" and solo and page.page == "unknown":
+            confirmed = self._confirm_computer_label(image, words)
+            if confirmed:
+                page = self.reader.read([*words, confirmed], self.frame, captured, True, solo_target=target)
+        if not page.button or not (home if page.page == "home" else solo):
+            return None
+        return page
+
     def read(self) -> Screen:
         self.frame += 1
         captured = time.monotonic()
@@ -84,18 +114,10 @@ class LiveScreen(_DailyActions):
             raise Transient("日常截图中断")
         if image.shape[:2] != (720, 1280):
             raise Blocked("日常需要有效的 1280×720 横屏截图")
-        result = self.backend.recognize("识别_日常页面", frame=image)
-        words = [Word.from_ocr(r.box, r.score, r.text)
-                 for r in result.all_results if isinstance(r, OCRResult)] if result else []
-        # The active home/shop tab is bright white even on dark backgrounds.
-        # OCR can still read the page behind a modal, so check the undimmed tab too.
-        def lit(key: str) -> bool:
-            x, y, w, h = self.reader.regions[key]
-            pixels = image[y:y+h, x:x+w, :3]
-            return bool(np.percentile(pixels.min(axis=2), 99) >= 222)
+        words = self._page_words(image)
         x, y, w, h = self.reader.regions["park_daily_entry"]
         active = bool(np.median(image[y:y+h, x:x+w, :3].min(axis=2)) >= 220)
-        nav_lit = any(lit(k) for k in ("nav_home", "nav_shop", "nav_solo", "nav_park"))
+        nav_lit = any(self._lit(image, k) for k in ("nav_home", "nav_shop", "nav_solo", "nav_park"))
         cues = visual_cues(image, self.reader, words)
         screen = self.reader.read(words, self.frame, captured, nav_lit, active, cues)
         if self.reader.steam:
@@ -103,7 +125,7 @@ class LiveScreen(_DailyActions):
                 raise Blocked("缺少有效的 Steam 登录会话，停止输入。")
         else:
             account = self._windows_account(image, words, screen.account) if self.reader.windows_hd else screen.account
-        if screen.page == "unknown" and account and nav_lit and lit("nav_solo"):
+        if screen.page == "unknown" and account and nav_lit and self._lit(image, "nav_solo"):
             confirmed = self._confirm_computer_label(image, words)
             if confirmed:
                 screen = self.reader.read([*words, confirmed], self.frame, captured, nav_lit, active, cues)

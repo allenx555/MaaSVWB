@@ -82,15 +82,15 @@ powershell -ExecutionPolicy Bypass -File .\tools\run_gui.ps1
 .\.venv\Scripts\python.exe tools\run_android.py
 ```
 
-在游戏中打开盘面解密列表，运行指定解法。
+从已登录的游戏主页或盘面解密列表运行指定解法。
 
 ```powershell
 .\.venv\Scripts\python.exe tools\run_android.py --task puzzle --solution puzzle_001 --execute
 ```
 
-批量运行盘面解密或对战教程时，指定 `--task puzzle` 或 `--task tutorial`，再传 `--batch ID1,ID2 --execute`。用[关卡清单](../solution-status.md)中的实际 ID 替换占位符，游戏停在对应列表，单轮只连接一次。
+批量运行盘面解密或对战教程时，指定 `--task puzzle` 或 `--task tutorial`，再传 `--batch ID1,ID2 --execute`。用[关卡清单](../solution-status.md)中的实际 ID 替换占位符，游戏停在主页或对应列表，单轮只连接一次。只有首项允许从主页导航，后续各项都要确认已回到对应列表。调试重置或中途续跑时不会从主页选关。
 
-先选好无限制牌组并停在地城关卡列表。下面两条命令分别使用通用中速和快梦，目标均为 3 胜。选择与游戏内牌组对应的一条。中断后需手动返回列表。
+先选好无限制牌组并停在游戏主页或地城关卡列表。下面两条命令分别使用通用中速和快梦，目标均为 3 胜。选择与游戏内牌组对应的一条。中断后需手动返回主页或关卡列表。
 
 ```powershell
 .\.venv\Scripts\python.exe tools\run_android.py --task dungeon --battle-count 3 --execute

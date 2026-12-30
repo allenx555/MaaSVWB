@@ -24,6 +24,7 @@ from routine.scheduled import _wait
 from routine.runner import Outcome, RoutineRunner
 from routine.schedule import Schedule, Trigger
 from runtime.navigation import Navigator
+from solution_engine.models import SolutionError
 from test_daily import Simulation, battle, card, park_card, lobby, step, word
 import run_android
 
@@ -506,3 +507,16 @@ class ScheduleTests(unittest.TestCase):
             solve.assert_called_once()
             self.assertEqual(run.results[first].reason, "already_claimed")
             self.assertEqual(run.results[second].state, "skipped")
+
+    def test_only_first_item_can_navigate_and_batch_reports_why_the_list_was_lost(self):
+        plan = batch_plan(ROOT, "puzzle", "puzzle_001,spec_amulet_bishop_1_01,puzzle_047")
+        context = Mock()
+        context.tasker.stopping = False
+        with (closing(Journal(self.folder, plan, "device")) as journal,
+              patch("routine.batch.run_solution", side_effect=[False, SolutionError("未确认盘面解密列表")]) as solve):
+            run = RoutineRunner(plan, journal, lambda: False)
+            self.assertFalse(execute_batch(context, run, run.stopped))
+            self.assertEqual(run.finish(False), 1)
+            self.assertEqual([c.kwargs["allow_menu"] for c in solve.call_args_list], [True, False])
+            self.assertEqual([r.state for r in run.results.values()], ["succeeded", "failed", "skipped"])
+            self.assertEqual(run.reason, "未确认盘面解密列表")

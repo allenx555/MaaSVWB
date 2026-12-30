@@ -55,7 +55,7 @@
 
             <Border Background="{DynamicResource SvAccentLightBrush}" CornerRadius="8" Padding="12,10" Margin="0,4,0,0">
               <StackPanel Spacing="5">
-                <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource SvAccentStrongBrush}" Text="开始前请停在地城试炼关卡列表" />
+                <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource SvAccentStrongBrush}" Text="可从游戏主页或地城试炼关卡列表开始" />
                 <TextBlock Classes="hint" Text="助手会使用游戏中已选定的无限制牌组，不会核对名称或切换牌组。" />
                 <TextBlock Classes="hint" IsVisible="{Binding !WindowsHd}" Text="请保持游戏画面为 16:9 横屏、无黑边。" />
                 <TextBlock Classes="hint" IsVisible="{Binding WindowsHd}" Text="请保持游戏画面为 16:9 横屏、无黑边，运行期间不要最小化窗口。" />

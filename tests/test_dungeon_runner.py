@@ -28,6 +28,7 @@ class DungeonRunnerTests(unittest.TestCase):
         self.backend = MagicMock()
         self.backend.is_stopping.return_value = False
         signals = {
+            "home": {DUNGEON_BLOCKED},  # The ranked tile is visible on the home screen.
             "list": {DUNGEON_LIST, DUNGEON_FIRST},
             "shifted": {DUNGEON_LIST, DUNGEON_SHIFTED},
             "other": {DUNGEON_SHIFTED},
@@ -136,6 +137,26 @@ class DungeonRunnerTests(unittest.TestCase):
     def test_first_entry_confirms_dungeon_stage_and_uses_observed_deck_button(self) -> None:
         self.backend.capture_frame.side_effect = ["list", "selected", "deck", "mulligan"]
         self.runner.play_one()
+        self.assertEqual(self.backend.tap.call_args_list, [call(640, 400), call(930, 530), call(766, 629)])
+        self.battle.run.assert_called_once()
+
+    def test_home_navigation_is_only_for_cold_start_and_does_not_authorize_a_challenge(self):
+        with patch("runtime.dungeon_runner.open_solo_list", return_value=True) as navigate:
+            self.backend.capture_frame.side_effect = ["home", "paid"]
+            with self.assertRaisesRegex(SolutionError, "消费"):
+                self.runner.play_one()
+            self.backend.capture_frame.side_effect = ["home"]
+            with self.assertRaises(SolutionError):
+                self.runner._enter_or_resume_battle(replay=True)
+            navigate.assert_called_once_with(self.backend, "home", DUNGEON_LIST)
+        self.backend.tap.assert_not_called()
+        self.battle.run.assert_not_called()
+
+    def test_home_navigation_hands_off_to_regular_stage_and_deck_checks(self):
+        self.backend.capture_frame.side_effect = ["home", "list", "selected", "deck", "mulligan"]
+        with patch("runtime.dungeon_runner.open_solo_list", return_value=True) as navigate:
+            self.runner.play_one()
+            navigate.assert_called_once_with(self.backend, "home", DUNGEON_LIST)
         self.assertEqual(self.backend.tap.call_args_list, [call(640, 400), call(930, 530), call(766, 629)])
         self.battle.run.assert_called_once()
 

@@ -150,7 +150,8 @@ class Reader:
         return self.platform == Platform.STEAM
 
     def read(self, words: Iterable[Word], frame: int, captured: float, nav_lit: bool,
-             park_card_active: bool = False, cues: frozenset[str] = frozenset()) -> Screen:
+             park_card_active: bool = False, cues: frozenset[str] = frozenset(), *,
+             solo_target: str = "") -> Screen:
         all_words = [w for w in words if w.text]
 
         def region(key: str, minimum: float = 0.84) -> list[Word]:
@@ -393,6 +394,16 @@ class Reader:
         if (not has("nav_home", "主界面") or not has("nav_shop", "商店")
                 or re.search(r"确认|取消|关闭|注意事项|登录奖励|点击空白|公告|维护中|重新连接", middle)):
             return screen("unknown")
+        if solo_target:
+            if danger or not has("nav_solo", "单人模式"):
+                return screen("unknown")
+            if solo_target in {"puzzle", "tutorial"}:
+                if has("title", "单人模式"):
+                    return screen("solo", "guide", unique_button(region("battle_guide"), {"对战指南", "對戰指南"}))
+                if has("title", "[对對][战戰]指南"):
+                    labels = ({"盘面解谜", "盘面解密", "盤面解謎", "盤面解密"} if solo_target == "puzzle"
+                              else {"对战教程", "對戰教程"})
+                    return screen("guide", solo_target, unique_button(region(solo_target + "_option"), labels))
         if has("title", "任务") and has("regular", "常规") and has("refresh", "离下一个任务更新还有.*"):
             missions = tuple(read_mission(region(f"mission_{i}", 0)) for i in range(1, 4))
             return screen("missions", missions=missions)
@@ -431,6 +442,8 @@ class Reader:
         if has("level", "收藏等级") and has("pass", "对战通行证.*"):
             if has("home_center", ".{2,}"):
                 return screen("unknown")
+            if solo_target:
+                return screen("home", "solo", unique_button(region("nav_solo"), {"单人模式"}))
             options = []
             if "gift_icon" in cues:
                 options.append(("gift_box", self.points["open_gift_box"]))
