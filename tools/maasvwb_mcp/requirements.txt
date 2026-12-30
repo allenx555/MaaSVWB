@@ -1,0 +1,2 @@
+-r ../../requirements-dev.txt
+mcp==1.29.1

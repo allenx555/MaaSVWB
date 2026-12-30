@@ -64,7 +64,8 @@ public sealed class TaskTabViewModel : ViewModelBase
         get => _selectedSolutionGroup;
         set
         {
-            if (SetProperty(ref _selectedSolutionGroup, value))
+            // The shared ComboBox briefly clears its selection when switching catalogs.
+            if (value is not null && SetProperty(ref _selectedSolutionGroup, value))
             {
                 RefreshVisibleSolutions();
             }

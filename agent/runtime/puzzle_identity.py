@@ -7,17 +7,25 @@ import unicodedata
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from pipeline_nodes import PUZZLE_TITLE
 from solution_engine.models import Solution, SolutionError
 
-from .backend import MaaBackend
 from .paths import find_resource_root
+
+if TYPE_CHECKING:
+    from .backend import MaaBackend
 
 
 @lru_cache(maxsize=4)
+def _catalog_items(text: str) -> tuple[dict[str, str], ...]:
+    # Cache parsing by content so edits and file replacements are immediately visible.
+    return tuple(json.loads(text)["items"])
+
+
 def catalog_items(path: Path) -> tuple[dict[str, str], ...]:
-    return tuple(json.loads(path.read_text(encoding="utf-8"))["items"])
+    return _catalog_items(path.read_text(encoding="utf-8"))
 
 
 def puzzle_catalog() -> tuple[dict[str, str], ...]:

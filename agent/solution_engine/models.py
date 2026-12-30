@@ -66,8 +66,24 @@ class Solution:
                     raise SolutionError(f"第 {index} 步 mulligan 需要不重复的起手序号 1 到 4")
             if action not in SUPPORTED_ACTIONS:
                 raise SolutionError(f"第 {index} 步包含未知动作: {action!r}")
-            if action in {"wait_free_play", "inspect_card"} and data["category"] != "tutorial":
+            if action in {
+                "wait_free_play", "inspect_card", "inspect_crest", "confirm_activation", "show_spellboost",
+                "open_battle_record", "show_battle_info", "inspect_invocation",
+            } and data["category"] != "tutorial":
                 raise SolutionError(f"第 {index} 步 {action} 只支持教程")
+            if action == "inspect_invocation":
+                name = step.get("card_name")
+                if not isinstance(name, str) or not name.strip():
+                    raise SolutionError("查看瞬念召唤卡牌需要卡名")
+            if action == "inspect_crest":
+                crest = step.get("crest_index")
+                if type(crest) is not int or not 1 <= crest <= 5:
+                    raise SolutionError("查看己方纹章需要序号 1 到 5")
+            if action == "confirm_activation":
+                previous = raw_steps[index - 2] if index > 1 else {}
+                if (previous.get("action") != "inspect_card"
+                        or previous.get("target", {}).get("type") != "ally_follower"):
+                    raise SolutionError("确认启动前必须先查看己方场上的卡牌")
             if action == "inspect_card":
                 if "target" in step:
                     if "hand_index" in step or "hand_count" in step:
@@ -83,8 +99,16 @@ class Solution:
                     hand, card = step.get("hand_count"), step.get("hand_index")
                     if type(hand) is not int or type(card) is not int or not 1 <= card <= hand <= 9:
                         raise SolutionError("查看手牌需要有效的手牌数和位置")
-            if "tutorial_prompt" in step:
-                prompt = step["tutorial_prompt"]
+            if "advance_prompt" in step and (
+                "tutorial_prompt" not in step or not isinstance(step["advance_prompt"], bool)
+            ):
+                raise SolutionError("advance_prompt 必须为布尔值且需指定 tutorial_prompt")
+            if "material_prompt" in step and action != "fuse_card":
+                raise SolutionError("material_prompt 仅用于融合素材选择")
+            for field in ("tutorial_prompt", "material_prompt"):
+                if field not in step:
+                    continue
+                prompt = step[field]
                 if data["category"] != "tutorial" or not isinstance(prompt, str) or not prompt.strip():
                     raise SolutionError(f"第 {index} 步需要有效的教程提示")
                 try:

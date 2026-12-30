@@ -103,9 +103,9 @@ class DisplayMappingTests(unittest.TestCase):
                 self.assertFalse(controller.post_click(640, 360).wait().succeeded)
         self.assertFalse(self.inputs)
 
-    def test_standalone_battle_and_tracker_probe_use_the_game_display(self):
+    def test_standalone_probes_use_the_game_display(self):
         self.set_frame(Image.new("RGB", self.size, "gray"))
-        for task in ("dungeon", "tracker"):
+        for task in ("dungeon", "tracker", "tutorial"):
             args = Namespace(task=task, platform="android", execute=False)
             stop = threading.Event()
             device = Mock(address="offline")

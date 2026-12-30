@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 import sys
 import unittest
 from pathlib import Path
@@ -7,13 +8,19 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import numpy as np
+from maa.define import OCRResult, Rect
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "agent"), str(ROOT / "tools")]
 
-from pipeline_nodes import BATTLE_DEFEAT, BATTLE_PLAYER_TURN, TUTORIAL_LIST
+from pipeline_nodes import (
+    BATTLE_DEFEAT, BATTLE_END_CONFIRM, BATTLE_PLAYER_TURN, TUTORIAL_BATTLE_INFO,
+    TUTORIAL_INVOCATION, TUTORIAL_LIST, TUTORIAL_NAME, TUTORIAL_REWARD, TUTORIAL_SPELLBOOST,
+    TUTORIAL_TIMEOUT_RETRY,
+)
 from runtime.backend import MaaBackend
-from runtime.tutorial import panel, wait_prompt
+from runtime.puzzle_navigator import ListNavigationNodes, PuzzleNavigator
+from runtime.tutorial import card_still_guided, panel, tutorial_edition, wait_prompt
 from solution_engine.executor import SolutionExecutor
 from solution_engine.layout import BoardLayout
 from solution_engine.models import Solution, SolutionError
@@ -31,6 +38,13 @@ def dialogue(y: int, arrow: bool = False) -> np.ndarray:
 
 
 class TutorialCommandsTests(unittest.TestCase):
+    def test_numbered_dialogue_variants_keep_their_own_instruction(self):
+        rows = [[1, 7, 71], [2, 7, 54, "ON", "0:9:BTT_12@0:9:BTT_12_2"],
+                [3, 7, 31, "AllyField", "12:0"]]
+        labels = {"BTT_12": "获得了纹章", "BTT_12_2": "请启动护符"}
+        prompts = outline(rows, labels)["steps"][0]["prompts"]
+        self.assertEqual([p["touch"] for p in prompts], list(labels.values()))
+
     def test_skip_setup_keep_platform_prompts_and_stop_at_free_play(self):
         rows = [[1, 7, 1, "3:11"], [2, 7, 71, "BTT_01"], [3, 7, 54, "ON", "0:1:BTT_02"],
                 [4, 7, 31, "AllyHand", "99:0"], [5, 7, 8, "9:25", "Super"],
@@ -56,6 +70,92 @@ class TutorialCommandsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             outline(rows[1:], {})
 
+    def test_crest_prompt_is_not_merged_into_the_next_field_instruction(self):
+        rows = [[1, 7, 71], [2, 7, 54, "ON", "BTT_01"], [3, 7, 31, "AllyCrest", "32:0"],
+                [4, 7, 54, "ON", "BTT_02"], [5, 7, 31, "AllyField", "27:0"]]
+        crest, field = outline(rows, {"BTT_01": "查看纹章", "BTT_02": "启动护符"})["steps"]
+        self.assertEqual(crest["candidate"], "inspect_crest")
+        self.assertEqual([p["touch"] for p in field["prompts"]], ["启动护符"])
+
+    def test_selection_uses_only_a_matching_highlight_and_never_invents_slots(self):
+        rows = [[1, 7, 71], [2, 7, 10, "ON", "27:0"], [3, 7, 54, "ON", "BTT_01"],
+                [4, 7, 28, "99:27"], [5, 7, 28, "101:27"], [6, 7, 21, "ON", "42:1", "Ally"],
+                [7, 7, 28, "72:42"], [8, 7, 10, "ON", "420:0"], [9, 7, 28, "72:42"],
+                [10, 7, 28, "2:0"]]
+        hand, other, ally, mismatch, face = outline(rows, {"BTT_01": "舍弃这张卡牌"})["steps"]
+        self.assertEqual(hand["candidate"], "select_hand_card")
+        self.assertNotIn("hand_index", hand)
+        self.assertEqual(other["candidate"], "select_target")
+        self.assertEqual(ally["target"], {"type": "ally_follower"})
+        self.assertEqual(mismatch["candidate"], "select_target")
+        self.assertEqual(face["target"], {"type": "enemy_leader"})
+
+    def test_activation_is_distinct_from_inspection_and_target_selection(self):
+        rows = [[1, 7, 71], [2, 7, 31, "AllyField", "27:0"], [3, 7, 54, "ON", "BTT_04"],
+                [4, 7, 7, "89:27", "Select"], [5, 7, 28, "34:20"]]
+        inspect, activate, target = outline(rows, {"BTT_04": "按下启动按钮"})["steps"]
+        self.assertEqual(inspect["candidate"], "inspect_card")
+        self.assertEqual(activate["candidate"], "confirm_activation")
+        self.assertEqual(activate["prompts"][-1]["touch"], "按下启动按钮")
+        self.assertEqual(target["candidate"], "select_target")
+
+    def test_record_instructions_exclude_auto_close_and_opponent_card(self):
+        rows = [[1, 7, 71], [2, 7, 54, "ON", "BTT_01"], [3, 7, 36, "ON"],
+                [4, 7, 43, "Information"], [5, 7, 45, "10404110", "Ally"],
+                [6, 7, 36, "OFF"], [7, 7, 45, "3", "Oppo"]]
+        steps = outline(rows, {"BTT_01": "打开对战记录"})["steps"]
+        self.assertEqual([s["candidate"] for s in steps],
+                         ["open_battle_record", "show_battle_info", "inspect_invocation"])
+        self.assertEqual(steps[0]["prompts"][-1]["touch"], "打开对战记录")
+
+    def test_boost_indicator_has_its_own_instruction(self):
+        rows = [[1, 8, 71], [2, 8, 54, "ON", "BTT_06"], [3, 8, 38],
+                [4, 8, 54, "ON", "BTT_07"], [5, 8, 1, "3:12"]]
+        show, play = outline(rows, {"BTT_06": "请点击这边的按钮", "BTT_07": "使用法术"})["steps"]
+        self.assertEqual(show["candidate"], "show_spellboost")
+        self.assertEqual([p["touch"] for p in play["prompts"]], ["使用法术"])
+
+
+class TutorialNavigationTests(unittest.TestCase):
+    @patch("runtime.puzzle_navigator.time.sleep")
+    def test_search_reverses_at_the_end_even_if_the_preview_animates(self, _sleep):
+        backend = MagicMock()
+        nav = PuzzleNavigator(backend, ListNavigationNodes(name=TUTORIAL_NAME))
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        animated = frame.copy()
+        animated[:, 580:] = 200
+        found = SimpleNamespace(hit=True, box=Rect(90, 194, 120, 22))
+        backend.capture_frame.side_effect = [frame, animated, frame, animated, animated]
+        backend.recognize.side_effect = [None, None, None, found, found]
+        result = nav.find_in_scroll_list(TUTORIAL_NAME, "亡者梦[魇魔]", (430, 260), (430, 570), 25)
+        self.assertIsNotNone(result)
+        self.assertEqual(backend.swipe.call_count, 3)
+        backend.swipe.assert_called_with(430, 260, 430, 570, 900)
+
+    def test_same_name_needs_badge_on_the_same_row(self):
+        self.assertEqual(tutorial_edition("tutorial_spec_11_midrange_nightmare"), "最新弹")
+        edition = tutorial_edition("tutorial_spec_07_midrange_nightmare")
+        self.assertEqual(edition, "第7弹")
+        backend = MagicMock()
+        nav = PuzzleNavigator(backend, ListNavigationNodes(name=TUTORIAL_NAME), tutorial_edition=edition)
+        row1 = OCRResult(Rect(90, 194, 120, 22), 0.96, "中速梦魇")
+        row2 = OCRResult(Rect(90, 322, 120, 22), 0.98, "中速梦魇")
+        result = SimpleNamespace(hit=True, box=row1.box, filtered_results=[row1, row2])
+
+        def recognize(node, overrides, *, frame):
+            params = overrides[node]
+            if "roi" not in params:
+                return result
+            return SimpleNamespace(hit=params["expected"] == "第7弹" and params["roi"][1] > 240)
+
+        backend.recognize.side_effect = recognize
+        match = nav._find_visible(TUTORIAL_NAME, "^中速梦魇$", None)
+        self.assertIsNotNone(match)
+        assert match is not None
+        self.assertEqual(match.box.y, 322)
+        result.filtered_results = [row1]
+        self.assertIsNone(nav._find_visible(TUTORIAL_NAME, "^中速梦魇$", None))
+
 
 @patch("runtime.tutorial.time.sleep")
 class TutorialRuntimeTests(unittest.TestCase):
@@ -66,16 +166,196 @@ class TutorialRuntimeTests(unittest.TestCase):
         self.backend.recognize.return_value = None
         self.backend.verify.return_value = False
 
+    def test_record_stops_when_expected_invocation_card_is_missing(self, _sleep):
+        solution = Solution.from_dict(dict(
+            id="record", name="对战记录", category="tutorial", reference_resolution=[1280, 720],
+            steps=[{"action": "open_battle_record"}, {"action": "show_battle_info"},
+                   {"action": "inspect_invocation", "card_name": "圣德芬"}, {"action": "end_turn"}],
+        ))
+        self.backend.tap_recognition.side_effect = [True, False]
+        with self.assertRaisesRegex(SolutionError, "查看瞬念召唤卡牌"):
+            SolutionExecutor(self.backend, layout=self.backend.layout).execute(solution)
+        self.backend.tap.assert_called_once_with(*self.backend.layout.fixed_point("battle_record"))
+        self.backend.tap_recognition.assert_any_call(TUTORIAL_BATTLE_INFO, 5000)
+        self.backend.tap_recognition.assert_called_with(TUTORIAL_INVOCATION, 5000, expected_text="圣德芬")
+
+    def test_free_play_end_turn_stops_if_the_unused_cards_prompt_remains(self, _sleep):
+        solution = Solution.from_dict(dict(
+            id="free_play", name="自由操作", category="tutorial", reference_resolution=[1280, 720],
+            steps=[{"action": "end_turn"}, {"action": "use_extra_energy"}],
+        ))
+        self.backend.wait_recognition.return_value = True
+        self.backend.wait_recognition_gone.return_value = False
+        with self.assertRaisesRegex(SolutionError, "等待结束回合确认消失"):
+            SolutionExecutor(self.backend, layout=self.backend.layout).execute(solution)
+        self.backend.tap_recognition.assert_called_once_with(BATTLE_END_CONFIRM, 1500)
+        self.backend.tap.assert_called_once_with(*self.backend.layout.fixed_point("end_turn"))
+
     def test_only_advance_dialogue_then_wait_for_the_requested_instruction(self, _sleep):
         sheet = dialogue(633)
         self.assertIsNone(panel(np.full_like(sheet, [188, 165, 138])))
         self.backend.capture_frame.side_effect = [dialogue(360, True), sheet, sheet, sheet]
         self.backend.recognize.side_effect = [
-            SimpleNamespace(all_results=[SimpleNamespace(text=t)])
+            SimpleNamespace(all_results=[OCRResult(Rect(460, 605, 240, 24), 0.98, t)])
             for t in ("结束回合", "请使用『随从』", "请使用『随从』")
         ]
         self.assertTrue(wait_prompt(self.backend, "使用随从"))
         self.backend.tap.assert_called_once_with(*self.backend.layout.fixed_point("puzzle_prompt_blank"))
+
+    def test_split_instruction_keeps_reading_order_across_frames(self, _sleep):
+        first = OCRResult(Rect(453, 605, 390, 24), 0.98, "接下来，用『洋葱军团兵』进行攻击，")
+        left = OCRResult(Rect(458, 638, 161, 24), 0.99, "通过【攻击时】")
+        # Native recognition may deserialize a box as a list instead of Rect.
+        right = SimpleNamespace(box=[619, 637, 203, 27], text="能力发动魔力增幅。")
+        self.backend.capture_frame.side_effect = [dialogue(633), dialogue(633)]
+        self.backend.recognize.side_effect = [
+            SimpleNamespace(all_results=[first, right, left]),
+            SimpleNamespace(all_results=[first, left, right]),
+        ]
+        self.assertTrue(wait_prompt(self.backend, "进行攻击通过攻击时能力"))
+        self.backend.tap.assert_not_called()
+
+    def test_card_retry_needs_the_same_highlight_and_instruction_after_drag(self, _sleep):
+        highlighted = dialogue(227)
+        highlighted[350:699, [405, 688]] = (245, 201, 116)
+        with patch("runtime.tutorial._text", return_value="请使用魔女的炼金炉"):
+            self.backend.capture_frame.return_value = highlighted
+            self.assertTrue(card_still_guided(self.backend, "使用魔女", 540))
+            self.assertFalse(card_still_guided(self.backend, "使用魔女", 800))
+            self.assertFalse(card_still_guided(self.backend, "使用怨灵", 540))
+            self.backend.capture_frame.side_effect = [highlighted, dialogue(227)]
+            self.assertFalse(card_still_guided(self.backend, "使用魔女", 540))
+
+    def test_pc_evolve_tooltip_only_covers_the_top_half_of_the_portrait(self, _sleep):
+        sheet = dialogue(227)
+        sheet[:235, 320:440] = (40, 30, 22)
+        sheet[235:265, 320:440] = (203, 190, 142)
+        self.assertEqual(panel(sheet), (640, 227, False))
+        sheet[179, 450:960] = 0
+        self.assertIsNone(panel(sheet))
+
+    def test_pc_hand_tooltip_can_cover_the_portrait_only_for_a_play_instruction(self, _sleep):
+        sheet = dialogue(227)
+        sheet[175:279, 320:440] = 0
+        sheet[21, 60:400, 0] = 120
+        sheet[110:270, 433, 0] = 125
+        sheet[336:708, [485, 720]] = (250, 200, 60)
+        self.assertIsNone(panel(sheet))
+        with patch("runtime.tutorial._text", return_value="尝试一下使用跑酷吧"):
+            self.backend.capture_frame.side_effect = [sheet, sheet]
+            self.assertTrue(wait_prompt(self.backend, "使用跑酷", play_card=True))
+        self.backend.tap.assert_not_called()
+        sheet[21, 60:400, 0] = 0
+        self.assertIsNone(panel(sheet, play_card=True))
+
+    def test_mulligan_retries_only_the_unmoved_card_and_stops_before_confirm(self, _sleep):
+        solution = SolutionRepository.for_project(ROOT).load("tutorial_basic_battle_basics_mulligan")
+        self.backend.wait_recognition.return_value = True
+        self.backend.verify.return_value = True
+        self.backend.wait_changed.side_effect = [False, True, True, False, False]
+        with self.assertRaisesRegex(SolutionError, "第 4 张牌未移走"):
+            SolutionExecutor(self.backend, layout=self.backend.layout).execute(solution)
+        xs = [args[0] for args, _ in self.backend.swipe.call_args_list]
+        self.assertEqual(xs, [273, 273, 476, 884, 884])
+        self.backend.tap.assert_not_called()
+
+    def test_mulligan_advances_between_rows_without_hovering_an_opening_card(self, _sleep):
+        explanation = np.roll(dialogue(107, True), 190, axis=1)
+        instruction = np.roll(dialogue(107), 190, axis=1)
+        self.backend.capture_frame.side_effect = [explanation, instruction, instruction]
+        with patch("runtime.tutorial._text", return_value="将高费用的卡牌移动至上方框内"):
+            self.assertTrue(wait_prompt(self.backend, "将高费用的卡牌移"))
+        _, y = self.backend.tap.call_args.args
+        self.assertTrue(331 < y < 380)
+
+    def test_right_dialogue_advances_outside_the_long_card_detail_panel(self, _sleep):
+        explanation = np.roll(dialogue(227, True), 167, axis=1)
+        instruction = dialogue(227)
+        self.backend.capture_frame.side_effect = [explanation, instruction, instruction]
+        with patch("runtime.tutorial._text", return_value="使用卡特斯罗特"):
+            self.assertTrue(wait_prompt(self.backend, "使用卡特斯罗特"))
+        self.backend.tap.assert_called_once()
+        x, y = self.backend.tap.call_args.args
+        self.assertTrue(470 < x < 1140 and 177 < y < 277)
+
+    def test_centered_dialogue_retries_on_sheet_only_if_the_page_did_not_turn(self, _sleep):
+        first = dialogue(397, True)
+        second = first.copy()
+        second[380:401, 480:815] = 215
+        instruction = dialogue(397)
+        self.backend.capture_frame.side_effect = [first, second, second, instruction, instruction]
+        with patch("runtime.tutorial._text", return_value="选择生命值为3的随从吧"):
+            self.assertTrue(wait_prompt(self.backend, "生命值为3"))
+        blank = self.backend.layout.fixed_point("puzzle_prompt_blank")
+        self.assertEqual([call.args for call in self.backend.tap.call_args_list], [blank, blank, (640, 397)])
+
+    def test_guided_attack_waits_for_the_rest_of_the_sentence(self, _sleep):
+        self.backend.capture_frame.return_value = dialogue(633)
+        with patch("runtime.tutorial._text", side_effect=[
+            "可以立即攻击", "可以立即攻击主战者", "可以立即攻击主战者吧", "可以立即攻击主战者吧",
+        ]):
+            self.assertTrue(wait_prompt(self.backend, "可以立即攻击"))
+        self.assertEqual(self.backend.capture_frame.call_count, 4)
+
+    def test_instruction_must_stay_in_one_panel_despite_hand_title_noise(self, _sleep):
+        self.backend.capture_frame.side_effect = [dialogue(227), dialogue(633), dialogue(633)]
+        with patch("runtime.tutorial._text", side_effect=[
+            "查看大地之魔片", "薇儿的审讯查看大地之魔片", "查看大地之魔片",
+        ]):
+            self.assertTrue(wait_prompt(self.backend, "查看大地之魔片"))
+        self.assertEqual(self.backend.capture_frame.call_count, 3)
+        self.backend.tap.assert_not_called()
+
+    def test_late_dialogue_allows_the_next_instruction_but_cannot_extend_forever(self, _sleep):
+        now = 0
+
+        def capture():
+            nonlocal now
+            now += 4
+            if now >= 68 and not endless:
+                return dialogue(633)
+            return dialogue(397 if now % 8 else 227, True)
+
+        self.backend.capture_frame.side_effect = capture
+        with (patch("runtime.tutorial.time.monotonic", side_effect=lambda: now),
+              patch("runtime.tutorial._text", return_value="请点击羽翼石像查看能力")):
+            endless = False
+            self.assertTrue(wait_prompt(self.backend, "羽翼石像查看能力"))
+            now = 0
+            endless = True
+            with self.assertRaisesRegex(SolutionError, "未等到教程指引"):
+                wait_prompt(self.backend, "羽翼石像查看能力")
+            self.assertLessEqual(now, 100)
+
+    def test_continue_arrow_can_appear_after_the_card_name(self, sleep):
+        sheet = dialogue(227)
+        elapsed = 0.0
+
+        def advance(seconds):
+            nonlocal elapsed
+            elapsed += seconds
+
+        def capture():
+            if not self.backend.tap.called and elapsed >= 1.0:
+                return dialogue(227, True)
+            return sheet
+
+        sleep.side_effect = advance
+        self.backend.capture_frame.side_effect = capture
+        with patch("runtime.tutorial._text", side_effect=lambda *_:
+                   "使用妖精驯服者" if self.backend.tap.called else "比如这张卡牌妖精驯服者"):
+            self.assertTrue(wait_prompt(self.backend, "妖精驯服者"))
+        self.backend.tap.assert_called_once()
+
+    def test_arrow_only_move_waits_for_the_last_spoken_instruction_to_close(self, _sleep):
+        board = np.zeros((720, 1280, 3), dtype=np.uint8)
+        self.backend.capture_frame.side_effect = [
+            dialogue(227, True), board, dialogue(633), dialogue(633, True), *([board] * 5)
+        ]
+        with patch("runtime.tutorial._text", side_effect=["上一句", "用普通攻击打倒"]):
+            self.assertTrue(wait_prompt(self.backend, "用普通攻击", advance_prompt=True))
+        self.assertEqual(self.backend.tap.call_count, 2)
+        self.assertEqual(self.backend.capture_frame.call_count, 9)
 
     def test_free_play_needs_explicit_release_and_stable_player_turn(self, _sleep):
         board = np.zeros((720, 1280, 3), dtype=np.uint8)
@@ -86,12 +366,75 @@ class TutorialRuntimeTests(unittest.TestCase):
         self.backend.tap.assert_called_once()
         self.assertEqual(self.backend.capture_frame.call_count, 12)
 
+    def test_free_play_opens_a_collapsed_hand_before_dragging_the_last_card(self, _sleep):
+        repository = SolutionRepository.for_project(ROOT)
+        for lesson, count in (("tutorial_basic_01_puppet_nemesis", 5), ("tutorial_unlimited_02_ward_bishop", 3)):
+            solution = repository.load(lesson)
+            start = next(i for i, step in enumerate(solution.steps) if step["action"] == "wait_free_play")
+            opening = replace(solution, steps=solution.steps[start:start + 2])
+            for expanded in (False, True):
+                with self.subTest(lesson=lesson, expanded=expanded):
+                    self.backend.reset_mock()
+                    self.backend.read_hand_count.return_value = count
+                    self.backend.hand_is_expanded.return_value = expanded
+                    layout = self.backend.layout
+                    SolutionExecutor(self.backend, layout=layout).execute(opening)
+                    inputs = [(name, args[:2]) for name, args, _ in self.backend.method_calls
+                              if name in ("tap", "swipe")]
+                    expected = [] if expanded else [("tap", layout.fixed_point("hand_expand"))]
+                    self.assertEqual(inputs, [*expected, ("swipe", layout.indexed_point("hand", count, count))])
+
+    def test_crest_row_moves_up_only_above_the_spellboost_button(self, _sleep):
+        solution = Solution.from_dict(dict(
+            id="crests", name="查看纹章", category="tutorial", reference_resolution=[1280, 720],
+            steps=[dict(action="inspect_crest", crest_index=2)],
+        ))
+        for visible, center_y in ((False, 624), (True, 578)):
+            with self.subTest(spellboost=visible):
+                self.backend.reset_mock()
+                self.backend.verify.return_value = visible
+                SolutionExecutor(self.backend, layout=self.backend.layout).execute(solution)
+                self.backend.verify.assert_called_once_with(TUTORIAL_SPELLBOOST)
+                self.backend.inspect_card.assert_called_once()
+                x, y = self.backend.inspect_card.call_args.args
+                self.assertAlmostEqual(x, 121, delta=12)
+                self.assertAlmostEqual(y, center_y, delta=14)
+
+    def test_seven_card_fan_uses_the_exposed_area_on_the_right(self, _sleep):
+        self.backend.read_hand_count.return_value = 7
+        self.backend.hand_is_expanded.return_value = True
+        solution = Solution.from_dict(dict(
+            id="fan", name="中速梦魇", category="tutorial", reference_resolution=[1280, 720],
+            steps=[dict(action="inspect_card", hand_count=7, hand_index=5),
+                   dict(action="inspect_card", hand_count=7, hand_index=6),
+                   dict(action="play_card", hand_count=7, hand_index=7)],
+        ))
+        SolutionExecutor(self.backend, layout=self.backend.layout).execute(solution)
+        # The Steam fan still hovers the fourth card near x=730.
+        fifth, sixth = self.backend.inspect_card.call_args_list
+        self.assertIn(fifth.args[0], range(750, 810))
+        self.assertIn(sixth.args[0], range(855, 940))
+        self.assertIn(self.backend.swipe.call_args.args[0], range(960, 1080))
+
     def test_failed_sync_blocks_the_card_drag(self, _sleep):
         solution = SolutionRepository.for_project(ROOT).load("tutorial_basic_battle_basics_play_card")
         self.backend.wait_tutorial_prompt.return_value = False
         with self.assertRaises(SolutionError):
             SolutionExecutor(self.backend, layout=self.backend.layout).execute(solution)
         self.backend.swipe.assert_not_called()
+        self.backend.tap.assert_not_called()
+
+    def test_fusion_requires_the_material_hint_before_tapping_cards(self, _sleep):
+        solution = Solution.from_dict(dict(
+            id="fusion", name="双素材", category="tutorial", reference_resolution=[1280, 720],
+            steps=[dict(action="fuse_card", hand_count=7, hand_index=2, expand_hand=False,
+                        choice_count=4, choice_indices=[3, 4], material_prompt="就能制作创造物")],
+        ))
+        self.backend.read_hand_count.return_value = 7
+        self.backend.wait_tutorial_prompt.return_value = False
+        with self.assertRaisesRegex(SolutionError, "融合素材"):
+            SolutionExecutor(self.backend, layout=self.backend.layout).execute(solution)
+        self.backend.wait_tutorial_prompt.assert_called_once_with("就能制作创造物")
         self.backend.tap.assert_not_called()
 
     def test_finish_needs_list_and_rejects_loss(self, _sleep):
@@ -104,6 +447,34 @@ class TutorialRuntimeTests(unittest.TestCase):
         self.assertTrue(wait_prompt(self.backend, "", finish=True))
         self.backend.tap.assert_not_called()
 
+    def test_result_timeout_retries_once_and_still_requires_the_list(self, _sleep):
+        self.backend.capture_frame.return_value = np.zeros((720, 1280, 3), dtype=np.uint8)
+        retry = SimpleNamespace(hit=True, box=Rect(736, 516, 64, 36))
+        self.backend.recognize.side_effect = lambda node, **_: retry if node == TUTORIAL_TIMEOUT_RETRY else None
+        self.backend.verify.side_effect = lambda node, _: node == TUTORIAL_LIST and self.backend.tap.called
+        self.assertTrue(wait_prompt(self.backend, "", finish=True))
+        self.backend.tap.assert_called_once_with(768, 534)
+
+        self.backend.tap.reset_mock()
+        self.backend.verify.side_effect = None
+        with self.assertRaisesRegex(SolutionError, "重试后仍然超时"):
+            wait_prompt(self.backend, "", finish=True)
+        self.backend.tap.assert_called_once_with(768, 534)
+
+    def test_reward_may_ignore_early_input_but_must_close(self, _sleep):
+        self.backend.capture_frame.return_value = np.zeros((720, 1280, 3), dtype=np.uint8)
+        self.backend.verify.side_effect = lambda node, _: node == (
+            TUTORIAL_LIST if self.backend.tap.call_count == 2 else TUTORIAL_REWARD
+        )
+        self.assertTrue(wait_prompt(self.backend, "", finish=True))
+        self.assertEqual(self.backend.tap.call_count, 2)
+
+        self.backend.tap.reset_mock()
+        self.backend.verify.side_effect = lambda node, _: node == TUTORIAL_REWARD
+        with self.assertRaisesRegex(SolutionError, "奖励页未关闭"):
+            wait_prompt(self.backend, "", finish=True)
+        self.assertEqual(self.backend.tap.call_count, 3)
+
     def test_inspect_hand_preserves_y_and_only_clicks_on_touch(self, _sleep):
         with patch("runtime.backend.uses_pc_mouse", side_effect=[False, True]):
             MaaBackend.inspect_card(self.backend, 620, 665)
@@ -113,6 +484,12 @@ class TutorialRuntimeTests(unittest.TestCase):
 
     def test_reject_ambiguous_tutorial_steps(self, _sleep):
         for step in (dict(action="mulligan", choice_indices=[2, 2]),
+                     dict(action="confirm_activation"),
+                     dict(action="inspect_crest", crest_index=0),
+                     dict(action="inspect_crest", crest_index=True),
+                     dict(action="attack", advance_prompt=True),
+                     dict(action="attack", material_prompt="不适用于攻击"),
+                     dict(action="attack", tutorial_prompt="操作", advance_prompt="yes"),
                      dict(action="inspect_card", hand_count=4, hand_index=5),
                      dict(action="play_card", tutorial_prompt=".*"),
                      dict(action="play_card", tutorial_prompt="[")):

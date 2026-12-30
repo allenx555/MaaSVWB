@@ -3,18 +3,31 @@
     xmlns="https://github.com/avaloniaui"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <UserControl.Styles>
+    <Style Selector="RadioButton.tab">
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="Padding" Value="14,6" />
+    </Style>
+    <Style Selector="RadioButton.tab:checked /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SvAccentBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource SvOnAccentBrush}" />
+    </Style>
     <Style Selector="ComboBox">
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="FontSize" Value="13" />
     </Style>
   </UserControl.Styles>
 
-  <Grid ColumnDefinitions="1.42*,*">
+  <Grid ColumnDefinitions="1.42*,*" DataContext="{Binding SelectedSolutionTask}">
     <Border Classes="workspace">
       <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="12">
         <StackPanel Spacing="5">
           <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-            <TextBlock Classes="sectionTitle" VerticalAlignment="Center" Text="{Binding Title}" />
+            <Border Background="{DynamicResource SvWindowBrush}" Padding="3" CornerRadius="7">
+              <StackPanel Orientation="Horizontal" Spacing="2" DataContext="{Binding $parent[UserControl].DataContext}">
+                <RadioButton Classes="tab" Content="{Binding Puzzle.Title}" IsChecked="{Binding !TutorialSelected, Mode=OneWay}" />
+                <RadioButton Classes="tab" Content="{Binding Tutorial.Title}" IsChecked="{Binding TutorialSelected, Mode=TwoWay}" />
+              </StackPanel>
+            </Border>
             <Border Grid.Column="1" HorizontalAlignment="Left" VerticalAlignment="Center"
                     Background="{DynamicResource SvAccentLightBrush}" CornerRadius="6" Padding="8,3">
               <TextBlock FontSize="12" Foreground="{DynamicResource SvAccentStrongBrush}" Text="{Binding Solutions.Count, StringFormat='共 {0} 关'}" />

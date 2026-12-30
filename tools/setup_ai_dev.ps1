@@ -1,6 +1,8 @@
 param(
     [switch]$Force,
-    [switch]$WithMaaMcp
+    [switch]$WithMaaMcp,
+    [switch]$WithMaaSvwbMcp,
+    [switch]$ConfigureCodex
 )
 
 $ErrorActionPreference = "Stop"
@@ -115,11 +117,11 @@ function Install-MaaMcp {
     if ($LASTEXITCODE -ne 0) {
         throw "Failed to upgrade pip in the MaaMCP environment."
     }
-    & $environmentPython -m pip install --upgrade "$($server.package)==$($server.version)"
+    & $environmentPython -m pip install "$($server.package)==$($server.version)" "platformdirs==4.16.0" -r (Join-Path $projectRoot "requirements.txt")
     if ($LASTEXITCODE -ne 0) {
         throw "Failed to install MaaMCP."
     }
-    Write-Host "[ai] MaaMCP command: $(Join-Path $environment 'Scripts\maa-mcp.exe')"
+    Write-Host "[ai] MaaMCP command: $(Join-Path $PSScriptRoot 'run_maa_mcp.ps1')"
 }
 
 Set-Location -LiteralPath $projectRoot
@@ -129,8 +131,29 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Install-MaaFrameworkSkill
-if ($WithMaaMcp) {
+if ($WithMaaMcp -or $WithMaaSvwbMcp -or $ConfigureCodex) {
+    & python -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)"
+    if ($LASTEXITCODE -ne 0) { throw "MCP developer tools require Python 3.11 or newer." }
+    & python tools/setup_ocr.py
+    if ($LASTEXITCODE -ne 0) { throw "Failed to prepare the project OCR model." }
+}
+if ($WithMaaMcp -or $ConfigureCodex) {
     Install-MaaMcp
+    & (Join-Path $PSScriptRoot "sync_maa_mcp.ps1")
+}
+if ($WithMaaSvwbMcp -or $ConfigureCodex) {
+    $environment = Resolve-ProjectPath -RelativePath ".ai-tools/maasvwb-mcp"
+    $python = Join-Path $environment "Scripts/python.exe"
+    if (-not (Test-Path -LiteralPath $python)) {
+        & python -m venv $environment
+        if ($LASTEXITCODE -ne 0) { throw "Failed to create the MaaSVWB MCP environment." }
+    }
+    & $python -m pip install -r (Join-Path $PSScriptRoot "maasvwb_mcp/requirements.txt")
+    if ($LASTEXITCODE -ne 0) { throw "Failed to install MaaSVWB MCP dependencies." }
+    if ($ConfigureCodex) {
+        & $python -m tools.maasvwb_mcp.configure
+        if ($LASTEXITCODE -ne 0) { throw "Failed to configure local Codex MCP servers." }
+    }
 }
 
 Write-Host ""

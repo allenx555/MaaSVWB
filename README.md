@@ -31,12 +31,11 @@
       <td>自由编排领取奖励、刷新任务、单人对战和乐园活动。安卓支持定时运行和失败补跑。</td>
     </tr>
     <tr>
-      <td nowrap>🧩 <a href="./docs/release/README.md#盘面解密">盘面解密</a></td>
-      <td>已收录 <strong>78/78</strong> 关，可指定单关或批量执行未完成的关卡。</td>
-    </tr>
-    <tr>
-      <td nowrap>📖 <a href="./docs/release/README.md#对战教程">对战教程</a></td>
-      <td>已收录 <strong>9/62</strong> 关，可指定教程或依次执行已收录的教程。</td>
+      <td nowrap>🧩 <a href="./docs/release/README.md#解密与教程">解密与教程</a></td>
+      <td>
+        <a href="./docs/release/README.md#盘面解密">盘面解密</a>已收录 <strong>78/78</strong> 关，可指定单关或批量执行未完成的关卡。<br />
+        <a href="./docs/release/README.md#对战教程">对战教程</a>已收录 <strong>62/62</strong> 关，可指定单关或按顺序重玩全部教程。
+      </td>
     </tr>
     <tr>
       <td nowrap>⚔️ <a href="./docs/release/README.md#地城试炼">地城试炼</a></td>
@@ -59,9 +58,9 @@
 </picture>
 
 <details>
-<summary>查看盘面解密截图</summary>
+<summary>查看解密与教程截图</summary>
 
-选择「解谜」分类下的「善恶的抉择」单独执行。
+在左上角切换「盘面解密」和「对战教程」。下图选中了「解谜」分类下的「善恶的抉择」。
 
 ![盘面解密的执行方式、关卡分类和单关列表](./docs/images/readme/puzzles.png)
 
@@ -87,17 +86,17 @@
 | [国服高清客户端](./docs/zh_cn/windows-hd.md) | 前台 | 打开游戏或网易官方启动器，也可[通过 MuMu 启动高清版](./docs/zh_cn/windows-hd.md#通过-mumu-启动高清版)。 |
 | [国际服 Steam](./docs/zh_cn/windows-hd.md#国际服-steam前台) | 前台 | 登录 Steam，将游戏设为**简体中文**，手动完成首次登录和安全验证。 |
 
-关卡数字按已收录的解法统计。国服安卓已逐关验证全部 78 关解密，高清版和 Steam 的整轮日常仍待验收。详见[各平台关卡实测](./docs/zh_cn/solution-status.md#实机验证范围)和 [Windows 客户端实测](./docs/zh_cn/windows-hd.md#实机验证范围)。
+国服安卓 MuMu 和 Steam 简中版均已逐关通过全部 **62 关对战教程**。盘面解密在 MuMu 上已通过 **78/78** 关，在 Steam 上已抽测通过 **10/78** 关。详见[各平台关卡实测](./docs/zh_cn/solution-status.md#实机验证范围)。高清版和 Steam 的[整轮日常](./docs/zh_cn/windows-hd.md#实机验证范围)仍待验收。
 
 ## 下载与快速开始
 
 1. 从 [Releases](https://github.com/allenx555/MaaSVWB/releases) 下载 ZIP，完整解压到可写的新目录。Windows x64 选 `win-x86_64`，ARM64 选 `win-aarch64`。包内已含运行时。
 2. 按上表准备游戏，保持 **16:9 横屏、无黑边**。高清版和 Steam 请关闭游戏所在屏幕的 HDR，或单独[关闭游戏的自动 HDR](./docs/zh_cn/windows-hd.md#请勿开启-hdr) 后重启游戏。
 3. 运行 `MaaSVWB.exe`，在「日常 → 连接设置」选择客户端，刷新并选中设备或游戏窗口，点击「测试连接」。其他页面可从顶部「设备连接」打开同一面板。
-4. 初次使用可将游戏停在盘面解密列表，在助手中选「盘面解密 → 选择盘面解密」，展开「关卡选择」，选一关后点击「开始执行」。
+4. 初次使用可将游戏停在盘面解密列表，在助手中打开「解密与教程 → 盘面解密」。将「执行方式」设为「选择盘面解密」，在「关卡选择」中选一关后点击「开始执行」。
 
 > [!IMPORTANT]
-> 助手自动操作时，请勿同时点击或拖动游戏画面。高清版和 Steam 请保持游戏窗口可见、无遮挡，同一 Windows 登录会话一次只能运行一个[前台自动操作任务](./docs/zh_cn/windows-hd.md#前台鼠标)。需要中断时，可在助手中按 **F11** 停止。全局快捷键默认关闭。
+> 助手自动操作时，请勿同时点击或拖动游戏画面。高清版和 Steam 失焦时会尝试自动切回前台，请保持游戏窗口无遮挡。同一 Windows 登录会话一次只能运行一个[前台自动操作任务](./docs/zh_cn/windows-hd.md#前台鼠标)。需要中断时，可在助手中按 **F11** 停止。全局快捷键默认关闭。
 
 > [!WARNING]
 > 国服首次默认勾选「乐园周常」中的「发送公会表情」和「乐园观战」。**公会成员能看到发送的表情。** 如不希望发送，请在运行日常或新建计划前取消勾选。Steam 首次不预选日常任务。
@@ -125,7 +124,7 @@
 - [贡献关卡](./docs/zh_cn/develop/how_to_develop.md#添加解法)介绍如何编写解法、从视频制作草稿和验收单关。
 - [维护牌组广场](./docs/zh_cn/develop/deck-hub.md)介绍投稿审核、牌组修订与独立发布。
 - [贡献指南](./CONTRIBUTING.md)介绍如何反馈问题、创建分支和提交 PR。
-- [AI 辅助开发](./docs/zh_cn/develop/ai-development.md)介绍 MaaFramework Skill 和可选的 MaaMCP 配置。
+- [AI 辅助开发](./docs/zh_cn/develop/ai-development.md)介绍 MaaFramework Skill、MaaMCP 和 [MaaSVWB MCP 的调试流程](./docs/zh_cn/develop/maasvwb-mcp.md)。
 
 ## 致谢
 

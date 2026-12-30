@@ -6,6 +6,7 @@ import re
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -38,11 +39,18 @@ class FakeBackend:
 
     open_card_details = tap
 
+    def clear_card_hover(self) -> bool:
+        return True
+
+    def tutorial_card_pending(self, prompt: str, source_x: int) -> bool:
+        return False
+
     def inspect_card(self, x: int, y: int) -> bool:
         self.calls.append(("inspect_card", x, y))
         return True
 
-    def wait_tutorial_prompt(self, prompt: str, *, free_play: bool = False) -> bool:
+    def wait_tutorial_prompt(self, prompt: str, *, free_play: bool = False,
+                             advance_prompt: bool = False, play_card: bool = False) -> bool:
         self.calls.append(("tutorial_prompt", prompt, free_play))
         return True
 
@@ -94,7 +102,8 @@ class FakeBackend:
         return True
 
     def tap_recognition(
-        self, pipeline_node: str, timeout_ms: int, interval_ms: int = 250
+        self, pipeline_node: str, timeout_ms: int, interval_ms: int = 250,
+        *, expected_text: str | None = None,
     ) -> bool:
         self.calls.append(
             ("tap_recognition", pipeline_node, timeout_ms, interval_ms)
@@ -532,6 +541,38 @@ class SolutionEngineTests(unittest.TestCase):
                 ("tap_recognition", "识别_超进化按钮", 5000, 250),
             ],
         )
+
+    @patch("solution_engine.executor.time.sleep")
+    def test_pc_puzzle_effects_select_the_follower_image_without_moving_touch_targets(self, _sleep) -> None:
+        repository = SolutionRepository(self.solution_dir)
+        for puzzle, step, x, touch_y, mouse_y in (
+            ("spec_rodeo_bishop_02", 2, 720, 465, 405),  # 护符启动
+            ("puzzle_046", 8, 730, 465, 405),  # 进化后选择己方随从
+            ("spec_barbaros_02", 2, 720, 465, 405),  # 出牌选择己方随从
+            ("puzzle_046", 4, 550, 265, 265),  # 敌方目标不变
+        ):
+            solution = repository.load(puzzle)
+            effect = replace(solution, steps=(solution.steps[step - 1],))
+            for mouse, y in ((False, touch_y), (True, mouse_y)):
+                with self.subTest(puzzle=puzzle, step=step, mouse=mouse):
+                    backend = FakeBackend()
+                    SolutionExecutor(backend, layout=self.layout, pc_mouse=mouse).execute(effect)
+                    self.assertEqual(backend.calls[-1], ("tap", x, y))
+
+    @patch("solution_engine.executor.time.sleep")
+    def test_pc_play_clears_the_soldier_tooltip_before_evolving_the_leftmost_follower(self, _sleep) -> None:
+        solution = SolutionRepository(self.solution_dir).load("spec_enhance_royal_02")
+        opening = replace(solution, steps=solution.steps[:2])
+        backend = FakeBackend()
+        executor = SolutionExecutor(backend, layout=self.layout, pc_mouse=True)
+        with patch.object(backend, "clear_card_hover", return_value=False):
+            with self.assertRaisesRegex(SolutionError, "悬停指针"):
+                executor.execute(opening)
+        self.assertEqual(backend.calls[-1][0], "swipe")
+        backend.calls.clear()
+        executor.execute(opening)
+        self.assertEqual(backend.calls[-2], ("tap", 400, 465))
+        self.assertEqual(backend.calls[-1][:2], ("tap_recognition", "识别_教程超进化按钮"))
 
     def test_activate_amulet_clicks_button_and_effect_target(self) -> None:
         solution = Solution.from_dict(

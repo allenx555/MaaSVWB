@@ -28,6 +28,7 @@ from pipeline_nodes import (  # noqa: E402
     PUZZLE_OPERABLE,
     PUZZLE_REWARD_CLAIMED,
     PUZZLE_TIPS,
+    TUTORIAL_FUSE,
 )
 from routine.device import DeviceLease  # noqa: E402
 from runtime.backend import MaaBackend  # noqa: E402
@@ -282,6 +283,21 @@ class PuzzleFusionTests(unittest.TestCase):
             call(HAND_SELECTION_CONFIRM, 5_000), call(HAND_SELECTION_ENABLED, 3_000, 200)
         ])
         self.backend.wait_recognition_gone.assert_called_once_with(HAND_SELECTION_CONFIRM, 5_000)
+
+    @patch("solution_engine.executor.time.sleep")
+    def test_pc_fusion_leaves_expansion_card_before_hovering_source(self, _sleep):
+        self.backend.read_hand_count.return_value = 7
+        self.backend.tap.return_value = True
+        self.backend.clear_card_hover.return_value = True
+        self.backend.inspect_card.return_value = True
+        executor = SolutionExecutor(self.backend, layout=self.layout, pc_mouse=True)
+        executor.execute(solution(dict(self.fusion, hand_count=7)))
+        self.backend.assert_has_calls([
+            call.tap(*self.layout.fixed_point("hand_expand")),
+            call.clear_card_hover(),
+            call.inspect_card(*self.layout.indexed_point("hand", 7, 1)),
+            call.tap_recognition(TUTORIAL_FUSE, 5_000),
+        ])
 
     @patch("solution_engine.executor.time.sleep")
     def test_auto_confirm_selection_checks_prompt_without_a_confirm_tap(self, _sleep):

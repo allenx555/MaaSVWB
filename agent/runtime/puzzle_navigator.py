@@ -5,7 +5,7 @@ import re
 import time
 from dataclasses import dataclass
 
-from maa.define import Rect
+from maa.define import OCRResult, Rect
 import numpy as np
 
 from pipeline_nodes import (
@@ -84,10 +84,12 @@ class PuzzleNavigator:
         nodes: ListNavigationNodes | None = None,
         *,
         identity: PuzzleIdentity | None = None,
+        tutorial_edition: str | None = None,
     ) -> None:
         self.backend = backend
         self.nodes = nodes or ListNavigationNodes()
         self.identity = identity
+        self.tutorial_edition = tutorial_edition
         self._category: dict | None = None
 
     def _category_box(self, detail, category: dict, frame) -> Rect | None:
@@ -164,7 +166,10 @@ class PuzzleNavigator:
         return True
 
     def _find_visible(self, pipeline_node: str, expected: str, category: dict | None) -> _ListMatch | None:
-        frame = self.backend.capture_frame()
+        return self._find_in_frame(pipeline_node, expected, category, self.backend.capture_frame())
+
+    def _find_in_frame(self, pipeline_node: str, expected: str, category: dict | None,
+                       frame: np.ndarray | None) -> _ListMatch | None:
         if self.identity and (frame is None or not self.backend.verify(PUZZLE_LIST, frame)
                               or not self._series_selected(frame)):
             raise SolutionError(f"未确认盘面解密列表当前选中系列 {self.identity.series}")
@@ -187,6 +192,12 @@ class PuzzleNavigator:
         if not detail or not detail.hit or detail.box is None:
             return None
         box = detail.box
+        if pipeline_node == TUTORIAL_NAME and self.tutorial_edition:
+            rows = (Rect(*item.box) for item in detail.filtered_results if isinstance(item, OCRResult))
+            matches = [row for row in rows if self._edition_matches(frame, row)]
+            if len(matches) != 1:
+                return None
+            box = matches[0]
         if pipeline_node == self.nodes.category and self.identity and self._category:
             box = self._category_box(detail, self._category, frame)
             if box is None:
@@ -212,6 +223,16 @@ class PuzzleNavigator:
             return None
         return _ListMatch(box, frame, top, bottom)
 
+    def _edition_matches(self, frame, box: Rect) -> bool:
+        # The banner is above the title on the right edge of its row. Never
+        # borrow a badge from a neighbour or use a partially scrolled banner.
+        top = box.y + box.h // 2 - 56
+        if top < 144:
+            return False
+        params = {"roi": [208, top, 337, 40], "expected": self.tutorial_edition}
+        result = self.backend.recognize(TUTORIAL_NAME, {TUTORIAL_NAME: params}, frame=frame)
+        return bool(result and result.hit)
+
     def find_in_scroll_list(
         self,
         pipeline_node: str,
@@ -223,8 +244,17 @@ class PuzzleNavigator:
         category: dict | None = None,
     ) -> _ListMatch | None:
         """先让列表向下移动，再反向搜索，并等待 OCR 坐标稳定。"""
+        sample = None
+
         def find_visible():
-            return self._find_visible(pipeline_node, expected, category)
+            nonlocal sample
+            frame = self.backend.capture_frame()
+            if self.nodes.name == TUTORIAL_NAME:
+                if frame is None:
+                    raise SolutionError("无法确认教程列表，停止滚动")
+                # Only compare the scrolling banners, not the animated preview.
+                sample = frame[160:568:6, 66:507:6].astype(np.int16)
+            return self._find_in_frame(pipeline_node, expected, category, frame)
 
         def wait_until_stable(detail):
             previous = detail
@@ -254,13 +284,20 @@ class PuzzleNavigator:
         for start, end in ((list_bottom, list_top), (list_top, list_bottom)):
             if detail is not None:
                 break
+            stationary = 0
             for _ in range(max_swipes):
+                before = sample
                 if not self.backend.swipe(*start, *end, LIST_SWIPE_DURATION_MS):
                     return None
                 time.sleep(LIST_SWIPE_SETTLE_MS / 1000)
                 detail = find_visible()
                 if detail is not None:
                     break
+                if before is not None and sample is not None:
+                    stationary = stationary + 1 if np.mean(np.abs(sample - before)) < 3 else 0
+                    if stationary == 2:
+                        LOGGER.info("教程列表连续两次未滚动，结束当前方向的查找")
+                        break
         return wait_until_stable(detail) if detail is not None else None
 
     def select_puzzle(

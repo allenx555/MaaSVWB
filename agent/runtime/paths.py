@@ -1,7 +1,6 @@
 """Project files live beside the installed runtime, outside PyInstaller's bundle."""
 from __future__ import annotations
 
-from functools import lru_cache
 import os
 from pathlib import Path
 import sys
@@ -26,6 +25,6 @@ def find_resource_root(project_root: Path | None = None) -> Path:
     raise RuntimeError("找不到 MaaSVWB resource 目录")
 
 
-@lru_cache(maxsize=4)
 def load_layout(project_root: Path) -> BoardLayout:
+    # Each caller owns a snapshot. A long-lived MCP host must see edits between requests.
     return BoardLayout.load(find_resource_root(project_root) / "layouts" / "default.json")

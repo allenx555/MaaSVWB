@@ -38,8 +38,7 @@
       </ControlTemplate>
     </TabControl.Template>
     <TabItem Header="日常"><views:DailyView /></TabItem>
-    <TabItem Header="盘面解密"><views:TaskTabView DataContext="{Binding Puzzle}" /></TabItem>
-    <TabItem Header="对战教程"><views:TaskTabView DataContext="{Binding Tutorial}" /></TabItem>
+    <TabItem Header="解密与教程"><views:TaskTabView /></TabItem>
     <TabItem Header="地城试炼"><views:DungeonView /></TabItem>
     <TabItem x:Name="TrackerTab" Header="记牌器"><views:TrackerView x:Name="TrackerPanel" DataContext="{Binding Tracker}" /></TabItem>
     <TabItem Header="牌组广场"><views:DeckHubView x:Name="DeckHubPanel" DataContext="{Binding Tracker.Hub}" /></TabItem>

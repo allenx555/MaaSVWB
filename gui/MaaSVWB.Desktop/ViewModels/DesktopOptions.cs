@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Windows.Input;
 using MaaSVWB.Desktop.Models;
 using MaaSVWB.Desktop.Services;
 
@@ -109,12 +108,6 @@ public sealed partial class MainWindowViewModel
         _cancelStartup = true;
         _discovering?.Cancel();
     }
-
-    public ICommand? StartForTab(int tab) => tab switch
-    {
-        0 => Daily.Start, 1 => Puzzle.RunCommand, 2 => Tutorial.RunCommand,
-        3 => DungeonRunCommand, 4 => Tracker.StartCommand, _ => null
-    };
 
     private void NotifyTask(string? category, bool success)
     {

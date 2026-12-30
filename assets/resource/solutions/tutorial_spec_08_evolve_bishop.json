@@ -1,0 +1,51 @@
+{
+    "id": "tutorial_spec_08_evolve_bishop",
+    "name": "进化主教 · 命运编年史（第8弹）",
+    "category": "tutorial",
+    "reference_resolution": [
+        1280,
+        720
+    ],
+    "navigation": {
+        "display_name": "进化主教",
+        "name_pattern": "^进化主教$",
+        "categories": [
+            {
+                "display_name": "指定系列",
+                "pattern": "指定系列",
+                "scope": "tab"
+            }
+        ],
+        "entry_wait_ms": 2300,
+        "search_swipes": 25
+    },
+    "steps": [
+        {"action": "inspect_card", "tutorial_prompt": "手牌中的天司长", "hand_count": 6, "hand_index": 5, "expand_hand": false},
+        {"action": "play_card", "tutorial_prompt": "使随从超进化", "hand_count": 6, "hand_index": 1, "expand_hand": false},
+        {"action": "evolve", "tutorial_prompt": "卡诗黛儿进行超进化", "target": {"type": "ally_follower", "count": 2, "index": 1}, "evolution_type": "super"},
+        {"action": "attack", "tutorial_prompt": "赶快来试着攻击", "ally_count": 2, "attacker_index": 1, "target": {"type": "enemy_follower", "count": 4, "index": 1}},
+        {"action": "attack", "tutorial_prompt": "继续攻击", "ally_count": 2, "attacker_index": 1, "target": {"type": "enemy_follower", "count": 3, "index": 1}},
+        {"action": "attack", "tutorial_prompt": "也能攻击2次", "ally_count": 2, "attacker_index": 2, "target": {"type": "enemy_follower", "count": 2, "index": 1}, "after_ms": 4300},
+        {"action": "attack", "ally_count": 2, "attacker_index": 2, "target": {"type": "enemy_follower", "count": 1, "index": 1}},
+        {"action": "end_turn", "tutorial_prompt": "结束回合吧"},
+        {"action": "play_card", "tutorial_prompt": "请使用涸绝的显现", "hand_count": 7, "hand_index": 2, "expand_hand": false},
+        {"action": "select_target", "tutorial_prompt": "请选择对手的随从", "target": {"type": "enemy_follower", "count": 3, "index": 3}},
+        {"action": "evolve", "tutorial_prompt": "让吉尔内莉莎进行超进化", "target": {"type": "ally_follower", "count": 1, "index": 1}, "evolution_type": "super"},
+        {"action": "select_target", "tutorial_prompt": "就选自己吧", "target": {"type": "ally_follower", "count": 1, "index": 1}},
+        {"action": "attack", "tutorial_prompt": "来试着进行攻击", "ally_count": 1, "attacker_index": 1, "target": {"type": "enemy_follower", "count": 3, "index": 3}},
+        {"action": "attack", "tutorial_prompt": "发起攻击吧", "ally_count": 1, "attacker_index": 1, "target": {"type": "enemy_follower", "count": 2, "index": 2}},
+        {"action": "play_card", "tutorial_prompt": "来使用圣洁驱魔人", "hand_count": 6, "hand_index": 5, "expand_hand": false},
+        {"action": "end_turn", "tutorial_prompt": "结束回合吧"},
+        {"action": "play_card", "tutorial_prompt": "使用奥莉薇吧", "hand_count": 6, "hand_index": 1, "expand_hand": false},
+        {"action": "evolve", "tutorial_prompt": "马上进行超进化吧", "target": {"type": "ally_follower", "count": 1, "index": 1}, "evolution_type": "super"},
+        {"action": "attack", "tutorial_prompt": "利用纹章进行2次攻击", "ally_count": 1, "attacker_index": 1, "target": {"type": "enemy_follower", "count": 2, "index": 1}, "after_ms": 4300},
+        {"action": "attack", "ally_count": 1, "attacker_index": 1, "target": {"type": "enemy_follower", "count": 1, "index": 1}},
+        {"action": "end_turn", "tutorial_prompt": "结束回合吧"},
+        {"action": "wait_free_play"},
+        {"action": "play_card", "hand_count": 6, "hand_index": 6, "after_ms": 5800},
+        {"action": "evolve", "target": {"type": "ally_follower", "count": 1, "index": 1}, "evolution_type": "super", "after_ms": 12500},
+        {"action": "attack", "ally_count": 1, "attacker_index": 1, "target": {"type": "enemy_follower", "count": 2, "index": 2}, "after_ms": 5500},
+        {"action": "attack", "ally_count": 1, "attacker_index": 1, "target": {"type": "enemy_follower", "count": 1, "index": 1}, "after_ms": 5800},
+        {"action": "play_card", "hand_count": 5, "hand_index": 2}
+    ]
+}

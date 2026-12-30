@@ -180,7 +180,7 @@ def connect_for_start(window: hd.GameWindow, stopped: Callable[[], bool], *, for
     deadline = time.monotonic() + 30
     while True:
         check_stop(stopped)
-        if for_input and not window.steam:
+        if for_input:
             restore_game(window, stopped)
         hd.check_window(window)
         try:
@@ -281,7 +281,7 @@ def prepare_game(root: Path, window: hd.GameWindow, controller, stopped: Callabl
             raise Blocked("未能向游戏窗口发送点击。")
         return True
 
-    status("游戏将使用前台鼠标，请保持窗口无遮挡" if window.steam else "游戏会自动切回前台并占用鼠标，请暂停操作")
+    status("游戏会尝试自动切回前台并占用鼠标，请暂停操作")
     mouse.focus()
     return wait_for_daily(observe, click, stopped, status, can_restart, login if on_login else None)
 

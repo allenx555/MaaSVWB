@@ -1,0 +1,52 @@
+{
+    "id": "tutorial_spec_11_midrange_nightmare",
+    "name": "中速梦魇 · 最新弹",
+    "category": "tutorial",
+    "reference_resolution": [
+        1280,
+        720
+    ],
+    "navigation": {
+        "display_name": "中速梦魇",
+        "name_pattern": "^中速梦[魇魘魔]$",
+        "categories": [
+            {
+                "display_name": "指定系列",
+                "pattern": "指定系列",
+                "scope": "tab"
+            }
+        ],
+        "entry_wait_ms": 2300,
+        "search_swipes": 25
+    },
+    "steps": [
+        {"action": "play_card", "tutorial_prompt": "快使用斑比", "hand_count": 7, "hand_index": 5, "expand_hand": false},
+        {"action": "attack", "tutorial_prompt": "虹吸用它攻击", "ally_count": 2, "attacker_index": 2, "target": {"type": "enemy_follower", "count": 3, "index": 2}},
+        {"action": "evolve", "tutorial_prompt": "进化斑比", "target": {"type": "ally_follower", "count": 1, "index": 1}, "evolution_type": "normal"},
+        {"action": "attack", "tutorial_prompt": "用蝙蝠和斑比", "ally_count": 2, "attacker_index": 2, "target": {"type": "enemy_follower", "count": 2, "index": 1}, "after_ms": 4600},
+        {"action": "attack", "ally_count": 1, "attacker_index": 1, "target": {"type": "enemy_follower", "count": 1, "index": 1}},
+        {"action": "end_turn", "tutorial_prompt": "结束回合吧"},
+        {"action": "play_card", "tutorial_prompt": "使用圣夜狱焰", "hand_count": 7, "hand_index": 6, "expand_hand": false},
+        {"action": "evolve", "tutorial_prompt": "进化凯尔贝", "target": {"type": "ally_follower", "count": 2, "index": 1}, "evolution_type": "normal"},
+        {"action": "play_card", "tutorial_prompt": "使用米米和可可", "hand_count": 8, "hand_index": 8, "expand_hand": false, "after_ms": 4500},
+        {"action": "play_card", "hand_count": 7, "hand_index": 7, "expand_hand": false},
+        {"action": "attack", "tutorial_prompt": "试着用米米攻击", "ally_count": 5, "attacker_index": 4, "target": {"type": "enemy_follower", "count": 3, "index": 1}},
+        {"action": "attack", "tutorial_prompt": "也用可可攻击", "ally_count": 4, "attacker_index": 4, "target": {"type": "enemy_follower", "count": 3, "index": 1}},
+        {"action": "attack", "tutorial_prompt": "蝙蝠和凯尔贝洛斯", "ally_count": 3, "attacker_index": 2, "target": {"type": "enemy_follower", "count": 3, "index": 1}, "after_ms": 4800},
+        {"action": "attack", "ally_count": 2, "attacker_index": 2, "target": {"type": "enemy_follower", "count": 3, "index": 1}, "after_ms": 4800},
+        {"action": "attack", "ally_count": 1, "attacker_index": 1, "target": {"type": "enemy_follower", "count": 2, "index": 2}},
+        {"action": "inspect_card", "tutorial_prompt": "渊底上校吧", "hand_count": 6, "hand_index": 4, "expand_hand": false},
+        {"action": "play_card", "tutorial_prompt": "试着以结晶使用", "hand_count": 6, "hand_index": 4, "expand_hand": false},
+        {"action": "end_turn", "tutorial_prompt": "请结束回合"},
+        {"action": "play_card", "tutorial_prompt": "请使用伊斯坦", "hand_count": 6, "hand_index": 5, "expand_hand": false},
+        {"action": "evolve", "tutorial_prompt": "还可以进一步", "target": {"type": "ally_follower", "count": 5, "index": 2}, "evolution_type": "super"},
+        {"action": "attack", "tutorial_prompt": "盖特攻击", "ally_count": 5, "attacker_index": 2, "target": {"type": "enemy_follower", "count": 3, "index": 2}},
+        {"action": "end_turn", "tutorial_prompt": "请结束回合"},
+        {"action": "wait_free_play"},
+        {"action": "play_card", "hand_count": 6, "hand_index": 5, "after_ms": 7600},
+        {"action": "evolve", "target": {"type": "ally_follower", "count": 5, "index": 4}, "evolution_type": "super", "after_ms": 12300},
+        {"action": "attack", "ally_count": 5, "attacker_index": 1, "target": {"type": "enemy_leader"}, "after_ms": 4500},
+        {"action": "attack", "ally_count": 5, "attacker_index": 2, "target": {"type": "enemy_leader"}, "after_ms": 4500},
+        {"action": "attack", "ally_count": 5, "attacker_index": 3, "target": {"type": "enemy_leader"}}
+    ]
+}
