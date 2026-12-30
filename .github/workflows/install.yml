@@ -169,6 +169,8 @@ jobs:
   release:
     if: ${{ needs.meta.outputs.is_release == 'true' }}
     needs: [meta, install, changelog]
+    outputs:
+      release_id: ${{ steps.publish.outputs.id }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -177,7 +179,8 @@ jobs:
           pattern: MaaSVWB-*
           merge-multiple: true
 
-      - uses: softprops/action-gh-release@v2
+      - id: publish
+        uses: softprops/action-gh-release@v2
         with:
           files: assets/*.zip
           tag_name: ${{ needs.meta.outputs.tag }}
@@ -197,3 +200,51 @@ jobs:
           gh workflow run --repo $GITHUB_REPOSITORY mirrorchyan_release_note.yml -f tag=${{ needs.meta.outputs.tag }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  release_discussion:
+    name: Link the stable release to Announcements
+    needs: [meta, release]
+    if: >-
+      github.repository == 'allenx555/MaaSVWB' && needs.meta.outputs.is_release == 'true' &&
+      needs.meta.outputs.is_prerelease == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      discussions: write
+    steps:
+      # Updating only this field leaves assets and release notes intact. GitHub
+      # ignores it if the release already has a discussion, including on reruns.
+      - name: Create the linked discussion
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.release.outputs.release_id }}
+        run: |
+          [[ "$RELEASE_ID" =~ ^[0-9]+$ ]]
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
+            --raw-field 'discussion_category_name=更新公告 Announcements' --jq '.html_url'
+
+  release_index:
+    name: Refresh the pinned release summary
+    needs: [meta, release]
+    if: >-
+      github.repository == 'allenx555/MaaSVWB' && needs.meta.outputs.is_release == 'true' &&
+      (needs.meta.outputs.is_prerelease == 'false' || contains(needs.meta.outputs.tag, '-beta') ||
+      contains(needs.meta.outputs.tag, '-rc'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: maasvwb-pinned-release-summary
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: tools
+      - name: Refresh stable and public preview links
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 tools/update_release_index.py
