@@ -1,5 +1,6 @@
 name: "解谜与教程反馈（中文）"
 description: "具体关卡的解法、出牌顺序或教程问题"
+type: Bug
 labels: ["content"]
 body:
   - type: markdown

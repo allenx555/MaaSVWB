@@ -1,0 +1,22 @@
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先[搜索已有讨论](https://github.com/allenx555/MaaSVWB/discussions)。已能复现的问题请用 [Bug 或关卡表单](https://github.com/allenx555/MaaSVWB/issues/new/choose)。
+        这里的内容公开可见。请打码，勿附原始日志、账号、令牌或本机路径。安全问题请[私下报告](https://github.com/allenx555/MaaSVWB/security/advisories/new)。
+        Search first. Use Issues for reproducible bugs. Redact screenshots and keep private data out of public posts.
+  - type: textarea
+    id: need
+    attributes:
+      label: 使用场景 / Use case
+      description: 哪个客户端、什么任务、目前有什么不方便？ / What gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 希望达到的效果 / Desired outcome
+      description: 说明改进后的具体行为。已有类似想法可在原帖补充。 / Describe the desired behavior or contribute to an existing idea.
+    validations:
+      required: true

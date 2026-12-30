@@ -1,5 +1,6 @@
 name: "Puzzle or tutorial (English)"
 description: "Stage-specific solutions, card order or tutorial steps"
+type: Bug
 labels: ["content"]
 body:
   - type: markdown

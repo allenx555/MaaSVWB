@@ -1,10 +1,12 @@
 name: "Feature request (English)"
-description: "Describe a use case and the improvement you need"
+description: "Track a scoped feature after discussion in Ideas"
+type: Feature
 labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
+        Discuss ideas in [Ideas](https://github.com/allenx555/MaaSVWB/discussions/categories/功能建议-ideas) first. For a scoped feature, link the discussion here.
         [Search existing issues](https://github.com/allenx555/MaaSVWB/issues?q=is%3Aissue) first. Describe one problem per issue and use a specific title.
         **This report is public.** Omit raw logs, screenshot archives, settings and account details. Redact screenshots. [Report security issues privately](https://github.com/allenx555/MaaSVWB/security/advisories/new).
   - type: dropdown

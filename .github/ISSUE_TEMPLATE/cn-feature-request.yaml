@@ -1,10 +1,12 @@
-name: "功能建议（中文）"
-description: "描述使用场景以及希望改进的地方"
+name: "功能需求（中文）"
+description: "跟踪范围已明确的功能，想法请先到讨论区"
+type: Feature
 labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
+        尚在讨论的想法请先到[功能建议](https://github.com/allenx555/MaaSVWB/discussions/categories/功能建议-ideas)。已明确范围的需求请附上原讨论链接。
         请先[搜索已有议题](https://github.com/allenx555/MaaSVWB/issues?q=is%3Aissue)，每条只讨论一个问题。标题请写清场景和现象。
         **内容将公开。** 请勿上传原始日志、截图 ZIP、配置文件或账号信息。截图请先打码。[私下报告安全问题](https://github.com/allenx555/MaaSVWB/security/advisories/new)。
   - type: dropdown

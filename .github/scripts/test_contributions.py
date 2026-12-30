@@ -55,6 +55,21 @@ class ContributionTests(unittest.TestCase):
         self.assertEqual(triage.issue_labels(body, {"enhancement"}), {"platform: android", "area: dungeon"})
         self.assertEqual(triage.issue_labels("### Client\npriority: high", {"bug"}), {triage.NEEDS})
 
+    def test_indexes_and_task_forms(self):
+        for label in ("announcement", "guide", "roadmap"):
+            item = {"number": 5, "labels": [{"name": label}], "body": "Community information"}
+            with (patch.dict(os.environ, GITHUB_EVENT_PATH="event", GITHUB_REPOSITORY="owner/repo"),
+                  patch.object(Path, "read_text", return_value=json.dumps({"issue": item})),
+                  patch("triage.subprocess.run") as cli):
+                triage.main()
+            cli.assert_not_called()
+        for body in ("### 客户端\n多端或不适用\n### 功能模块\n其他或不确定\n### 任务目标和范围\n测试\n### 验收条件\n通过",
+                     "### Client\nMultiple\n### Area\nOther\n### Goal and scope\nTest\n### Acceptance criteria\nPass"):
+            self.assertEqual(triage.issue_labels(body, {"task"}), set())
+            self.assertEqual(triage.issue_labels(body.rsplit("###", 1)[0], {"task"}), {triage.NEEDS})
+        self.assertEqual(triage.issue_labels("announcement", {"bug"}), {triage.NEEDS})
+        self.assertEqual(scope([".github/DISCUSSION_TEMPLATE/使用提问-q-a.yml"]), (False, False, False))
+
     def test_pr_paths_and_pagination(self):
         event = {"pull_request": {"number": 15, "labels": [{"name": "priority: high"}]}}
         pages = [[{"filename": ".github/workflows/pr-title.yml"}],

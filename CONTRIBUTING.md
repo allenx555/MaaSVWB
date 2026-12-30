@@ -4,14 +4,18 @@
 
 ## 反馈问题
 
-先查看[使用说明](./docs/release/README.md)。仍需帮助时，请在[新建议题](https://github.com/allenx555/MaaSVWB/issues/new/choose)中选择一种表单，每条议题讨论一个问题。
+先看[使用说明](./docs/release/README.md)并搜索已有讨论。向社区提问请用[使用提问](https://github.com/allenx555/MaaSVWB/discussions/categories/使用提问-q-a)，解决后可以标记答案。新想法先到[功能建议](https://github.com/allenx555/MaaSVWB/discussions/categories/功能建议-ideas)说明场景，也可以在原帖投票或补充细节。
 
-| 类型 | 请提供的信息 |
-| --- | --- |
-| Bug 反馈 | 版本、客户端、功能、复现步骤、预期与实际结果。回归问题请尽量补充最后正常的版本。 |
-| 解谜与教程 | 关卡名称或 ID、出错步骤、盘面状态，以及是否能返回关卡列表。 |
-| 功能建议 | 遇到的困难、使用场景和希望达到的效果。 |
-| 使用问题 | 想完成的操作、已尝试的方法和卡住的位置。 |
+需要跟踪具体改动时，使用[新建议题](https://github.com/allenx555/MaaSVWB/issues/new/choose)。每条议题只跟踪一个问题。
+
+| 表单 | 类型 | 请提供的信息 |
+| --- | --- | --- |
+| Bug 反馈 | Bug | 版本、客户端、功能、复现步骤、预期与实际结果。回归问题请尽量补充最后正常的版本。 |
+| 解谜与教程 | Bug | 关卡名称或 ID、出错步骤、盘面状态，以及是否能返回关卡列表。 |
+| 功能需求 | Feature | 指向原讨论，说明已明确的需求、使用场景和预期结果。 |
+| 开发任务 | Task | 维护、重构或测试的目标、范围和验收条件。 |
+
+维护者确认范围后将工作加入[开发看板](https://github.com/users/allenx555/projects/1)。计划纳入某个版本时，再关联[里程碑](https://github.com/allenx555/MaaSVWB/milestones)。提交建议或获得投票不会自动安排发版。
 
 标题尽量写清客户端、场景和现象，例如「Steam 完成善恶的抉择后停在结算页」。出现相同问题时，在原议题补充版本和复现条件即可。标记为 `status: needs-info` 后可编辑原文补齐信息。
 
@@ -44,6 +48,6 @@
 
 To [submit a deck](https://github.com/allenx555/MaaSVWB/issues/new?template=cn-deck.yaml), include its name, full 40-card deck code, a short description and any source credits. For revisions, include the original `SV-` number. GitHub issues show your account even if you leave the deck author blank.
 
-Use the [issue forms](https://github.com/allenx555/MaaSVWB/issues/new/choose) for one problem at a time. Include the client, version and steps to reproduce. Share only a reviewed diagnostic report or redacted screenshots. [Report security issues privately](./SECURITY.md).
+Ask a [usage question](https://github.com/allenx555/MaaSVWB/discussions/categories/使用提问-q-a) or [discuss an idea](https://github.com/allenx555/MaaSVWB/discussions/categories/功能建议-ideas) first. Use the [issue forms](https://github.com/allenx555/MaaSVWB/issues/new/choose) for one problem at a time. Include the client, version and steps to reproduce. Share only a reviewed diagnostic report or redacted screenshots. [Report security issues privately](./SECURITY.md).
 
 Fork from `main`, use a focused branch such as `fix/stop-tracker` and open a PR against `main`. Use an English title such as `fix: stop tracking when the game closes`. Include your test commands, results and anything you could not verify on a device. Review all AI-assisted work yourself. Maintainers squash approved changes.
