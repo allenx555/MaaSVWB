@@ -47,7 +47,7 @@
 
 [发布脚本](../../../tools/publish_decks.ps1)核对 origin 和远端版本，使用独立临时 Git 索引原子推送 `deck-resources` 分支与新标签 `decks-版本号`。分支只含 `library.json`，无需合并到 main。要让下次主程序打包也包含新库，将审核后的同一文件同步到 `assets/decks/library.json`。线上更新入口固定在该资源分支，下载上限 2 MiB，不跟随重定向。校验后原子替换缓存，缓存损坏或新版与当前卡牌索引不兼容时保留可用版本。
 
-公开缓存位于 `%LOCALAPPDATA%\MaaSVWB\card-resources\deck-hub\library.json`。收藏按[记牌器配置](tracker.md#配置与对局记录)保存在各自的 `deck-favorites.json`，个人副本仍使用 `decks.json`。两者都不会上传。
+公开缓存位于 `%LOCALAPPDATA%\MaaSVWB\card-resources\deck-hub\library.json`。不同配置共享这一份缓存。若当前配置的卡牌索引较旧，客户端会暂时显示内置库，并保留磁盘上的新版及其修订记录。收藏按[记牌器配置](tracker.md#配置与对局记录)保存在各自的 `deck-favorites.json`，个人副本仍使用 `decks.json`。两者都不会上传。
 
 ## 针对性回归
 

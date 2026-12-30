@@ -244,4 +244,44 @@ internal static partial class Program
         await feed.ImportAsync(tracker.Library, original, local, default);
         Check(feed.Load(tracker.Library, out _).Version == next.Version + 2, "Could not replace corrupt cache");
     }
+
+    private static async Task DeckHubSharedCache()
+    {
+        using var fixture = new Fixture("tracker");
+        var tracker = HubTracker(fixture.Root);
+        var feed = new DeckFeed(HubCache(fixture.Root));
+        var original = feed.Load(tracker.Library, out _);
+        var baseline = File.ReadAllBytes(TrackerLibrary.IndexPath(_source));
+        var index = JsonNode.Parse(baseline)!;
+        index["cards"]!.AsArray().Add(new
+        {
+            id = "99999001", deck_code_id = "x_Z-0", name = "追加测试卡", aliases = Array.Empty<string>(),
+            base_cost = 3, type = "spell", image_id = "999990010"
+        });
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(index);
+        TrackerLibrary.ValidateIndex(bytes, baseline);
+        var newerCards = new TrackerLibrary(_source, bytes);
+        var added = original.Decks[0] with { Id = "SV-99000003", Code = Deck.Replace("cfgE", "x_Z-0") };
+        var latest = original with { Version = original.Version + 2, Decks = [.. original.Decks, added] };
+        var local = Path.Combine(fixture.Root, "manual.json");
+        File.WriteAllBytes(local, DeckBytes(latest));
+        await feed.ImportAsync(newerCards, original, local, default);
+        var hub = tracker.Hub;
+        hub.Open(false);
+        Check(hub.Version < original.Version, "An old index activated unknown cards");
+        foreach (var version in new[] { latest.Version - 1, latest.Version })
+        {
+            File.WriteAllBytes(local, DeckBytes(original with { Version = version }));
+            await hub.UpdateAsync(local);
+            Check(hub.Version < original.Version && hub.FeedStatus.Contains("保留") &&
+                feed.Load(newerCards, out _).Version == latest.Version, "Old index overwrote a newer shared snapshot");
+        }
+        var replacement = added with { Code = Deck };
+        File.WriteAllBytes(local, DeckBytes(latest with
+        {
+            Version = latest.Version + 1, Decks = [.. original.Decks, replacement]
+        }));
+        await hub.UpdateAsync(local);
+        Check(feed.Load(newerCards, out _).Decks.Last() == added, "Old index silently rewrote a newer revision");
+    }
 }

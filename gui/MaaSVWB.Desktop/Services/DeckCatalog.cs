@@ -64,6 +64,15 @@ public sealed record DeckCatalog(int Schema, long Version, DeckCollection[] Coll
 
     public static DeckCatalog Read(byte[] bytes, TrackerLibrary cards)
     {
+        var catalog = ReadSnapshot(bytes);
+        catalog.ValidateCards(cards);
+        return catalog;
+    }
+
+    // The cache is shared by profiles with potentially different card indexes. Its version and
+    // revision history must still be available when a newer card cannot be previewed here.
+    internal static DeckCatalog ReadSnapshot(byte[] bytes)
+    {
         if (bytes.Length > MaxBytes) throw new InvalidDataException("牌组文件超过 2 MB。");
         var data = JsonSerializer.Deserialize<DeckCatalog>(bytes, Json);
         if (data is not { Schema: 1, Version: > 0, Decks.Length: > 0 and <= 3000, Collections.Length: <= 200 })
@@ -71,7 +80,6 @@ public sealed record DeckCatalog(int Schema, long Version, DeckCollection[] Coll
 
         var ids = new HashSet<string>();
         var revisions = new HashSet<(string, int)>();
-        var lists = new Dictionary<string, string>();
         foreach (var deck in data.Decks)
         {
             if (deck is null || !Regex.IsMatch(deck.Id, @"\ASV-[0-9]{4,8}\z") ||
@@ -81,14 +89,9 @@ public sealed record DeckCatalog(int Schema, long Version, DeckCollection[] Coll
                 !Text(deck.Guide, 4000, true) || !Text(deck.Credit, 500, true) || !Text(deck.Changes, 300, true) ||
                 !Regions.Contains(deck.Region) || !Purposes.Contains(deck.Purpose) || !Styles.Contains(deck.Style))
                 throw new InvalidDataException($"牌组 {deck?.Id} 的编号、版本或内容无效。");
-            var preview = Parse(cards, deck.Code);
-            if (!preview.Valid || preview.Code != deck.Code)
-                throw new InvalidDataException($"{deck.Id} 长码无效，请核对牌表或更新卡牌资源。{preview.Message}");
+            if (!Regex.IsMatch(deck.Code, @"\A[12]\.[1-7](?:\.[A-Za-z0-9_-]{4,5}){40}\z"))
+                throw new InvalidDataException($"{deck.Id} 需要一份完整的 40 张牌组长码。");
             ids.Add(deck.Id);
-            var key = Fingerprint(preview);
-            if (lists.TryGetValue(key, out var previous) && previous != deck.Id)
-                throw new InvalidDataException($"{deck.Id} 与 {previous} 的牌表相同。");
-            lists[key] = deck.Id;
         }
         var collections = new HashSet<string>();
         foreach (var group in data.Collections)
@@ -99,6 +102,21 @@ public sealed record DeckCatalog(int Schema, long Version, DeckCollection[] Coll
                 throw new InvalidDataException("合集编号、名称或引用的牌组无效。");
         }
         return data;
+    }
+
+    internal void ValidateCards(TrackerLibrary cards)
+    {
+        var lists = new Dictionary<string, string>();
+        foreach (var deck in Decks)
+        {
+            var preview = Parse(cards, deck.Code);
+            if (!preview.Valid || preview.Code != deck.Code)
+                throw new InvalidDataException($"{deck.Id} 长码无效，请核对牌表或更新卡牌资源。{preview.Message}");
+            var key = Fingerprint(preview);
+            if (lists.TryGetValue(key, out var previous) && previous != deck.Id)
+                throw new InvalidDataException($"{deck.Id} 与 {previous} 的牌表相同。");
+            lists[key] = deck.Id;
+        }
     }
 
     private static bool Text(string value, int limit, bool optional = false) =>

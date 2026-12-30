@@ -25,16 +25,13 @@ public sealed class DeckFeed(string directory, HttpClient? http = null)
         status = "内置牌组";
         try
         {
-            if (File.Exists(_file))
+            var cached = ReadCache();
+            if (cached != null && cached.Version > catalog.Version)
             {
-                if (new FileInfo(_file).Length > DeckCatalog.MaxBytes) throw new InvalidDataException();
-                var cached = DeckCatalog.Read(File.ReadAllBytes(_file), cards);
-                if (cached.Version > catalog.Version)
-                {
-                    CheckUpgrade(catalog, cached);
-                    status = "本地缓存";
-                    return cached;
-                }
+                CheckUpgrade(catalog, cached);
+                cached.ValidateCards(cards);
+                status = "本地缓存";
+                return cached;
             }
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
@@ -42,6 +39,20 @@ public sealed class DeckFeed(string directory, HttpClient? http = null)
             status = "缓存不可用，使用内置牌组";
         }
         return catalog;
+    }
+
+    private DeckCatalog? ReadCache()
+    {
+        try
+        {
+            using var file = new FileStream(_file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            if (file.Length > DeckCatalog.MaxBytes) throw new InvalidDataException();
+            var bytes = new byte[file.Length];
+            file.ReadExactly(bytes);
+            return DeckCatalog.ReadSnapshot(bytes);
+        }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
     }
 
     public static void CheckUpgrade(DeckCatalog current, DeckCatalog next)
@@ -100,9 +111,23 @@ public sealed class DeckFeed(string directory, HttpClient? http = null)
                 // Multiple desktop profiles can share this cache. Never replace a newer valid snapshot.
                 using var writer = new FileStream(_file + ".lock", FileMode.OpenOrCreate,
                     FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
-                var cached = Load(cards, out _);
-                if (cached.Version >= next.Version) return cached;
-                CheckUpgrade(cached, next);
+                // Load() may fall back to the bundle for display. Never use that fallback as the
+                // on-disk version, and never overwrite the cache when reading it failed with an I/O error.
+                var bundled = Bundled(cards);
+                CheckUpgrade(bundled, next);
+                DeckCatalog? cached;
+                try { cached = ReadCache(); }
+                catch (Exception ex) when (ex is JsonException or InvalidDataException) { cached = null; }
+                if (cached != null && cached.Version > bundled.Version)
+                {
+                    if (cached.Version >= next.Version)
+                    {
+                        CheckUpgrade(bundled, cached);
+                        cached.ValidateCards(cards);
+                        return cached;
+                    }
+                    CheckUpgrade(cached, next);
+                }
                 token.ThrowIfCancellationRequested();
                 File.Move(temporary, _file, overwrite: true);
                 return next;
