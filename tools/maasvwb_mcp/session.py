@@ -20,7 +20,8 @@ class Session:
     def __init__(self, folder: Path, send: Callable[..., None], commands: Queue,
                  *, until: int | None, idle: int, start: int = 1):
         self.folder, self.send, self.commands = folder, send, commands
-        self.until, self.idle, self.done = until, idle, start - 1
+        self.until, self.idle, self.start = until, idle, start
+        self.done = 0  # Only checked steps from this session count as completed.
         self.backend: MaaBackend | None = None
         self.solution: Solution | None = None
         self.phase = "navigation"
@@ -30,11 +31,15 @@ class Session:
         self.diverged = False
         self.executor: SolutionExecutor | None = None
 
+    @property
+    def next_step(self) -> int:
+        return self.done + 1 if self.done else self.start
+
     def ready(self, backend: MaaBackend, solution: Solution, executor: SolutionExecutor) -> None:
         self.backend, self.solution = backend, solution
         self.executor = executor
         executor.step_boundary = self.boundary
-        if self.until == self.done:
+        if self.until == self.next_step - 1:
             self.pause()
 
     def boundary(self, index: int, finished: bool) -> None:
@@ -117,7 +122,7 @@ class Session:
                         target = command.get("until")
                         if self.diverged:
                             raise ValueError("已执行自定义动作，请重置或重新启动解法")
-                        if target is not None and not self.done < target <= len(solution.steps):
+                        if target is not None and not self.next_step <= target <= len(solution.steps):
                             raise ValueError("断点应位于后续步骤")
                         require_current(backend, solution, anchor, current, finishing=self.done == len(solution.steps))
                         self.until = target

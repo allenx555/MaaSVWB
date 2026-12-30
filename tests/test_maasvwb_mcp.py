@@ -179,6 +179,30 @@ class RunnerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(run.state["completed_step"], 0)
             self.assertFalse(list(run.folder.glob("*.png")))
 
+    async def test_midstart_navigation_failure_does_not_count_skipped_steps(self):
+        self.mode = "list"
+        run = self.manager.get((await self.manager.start("puzzle_001", start=3))["run_id"])
+        await self.wait_for(run, "failed")
+        self.assertEqual(run.state["start_step"], 3)
+        self.assertEqual(run.state["completed_step"], 0)
+        assert run.failure
+        self.assertEqual(run.failure["phase"], "navigation")
+        self.assertEqual(run.failure["completed_step"], 0)
+        record = json.loads((run.folder / "result.json").read_text(encoding="utf-8"))
+        self.assertEqual(record["failure"]["completed_step"], record["summary"]["completed_step"])
+
+    async def test_midstart_breakpoint_uses_absolute_indexes(self):
+        run = self.manager.get((await self.manager.start("puzzle_001", start=3, until=2))["run_id"])
+        token = await self.wait_for(run, "paused")
+        self.assertEqual(run.state["completed_step"], 0)
+        with self.assertRaisesRegex(ValueError, "后续步骤"):
+            await run.command("resume", token, until=2)
+        await run.command("resume", token, until=3)
+        await self.wait_for(run, "paused")
+        self.assertEqual(run.state["completed_step"], 3)
+        run.stop()
+        await self.wait_for(run, "stopped")
+
     async def test_reset_rejects_list(self):
         self.mode = "list"
         run = self.manager.get((await self.manager.start("puzzle_001", until=0, reset=True))["run_id"])

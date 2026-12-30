@@ -61,7 +61,7 @@ class Run:
         request = event.pop("request", "")
         if kind == "failure":
             self.failure = event
-            self.state.update(error=event["error"], phase=event["phase"])
+            self.state.update(error=event["error"], phase=event["phase"], completed_step=event["completed_step"])
             self.state.pop("pause_id", None)
             self.state.pop("can_resume", None)
         elif kind == "error":
