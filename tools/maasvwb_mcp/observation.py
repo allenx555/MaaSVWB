@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import numpy as np
@@ -48,6 +48,69 @@ def difference(before: np.ndarray, after: np.ndarray) -> float:
     return round(float(np.abs(before[::4, ::4].astype(np.int16) - after[::4, ::4]).mean()), 3)
 
 
+@dataclass(frozen=True)
+class PauseBoard:
+    hand: int | None
+    energy: tuple[int, int] | None
+    turn: str | None
+    ally: int | None
+    enemy: int | None
+
+    @classmethod
+    def read(cls, backend: MaaBackend, frame: np.ndarray) -> PauseBoard:
+        return cls(backend.read_hand_count(frame=frame), backend.read_energy_points(frame=frame),
+                   backend.read_turn(frame), backend.read_follower_count("ally", frame=frame),
+                   backend.read_follower_count("enemy", frame=frame))
+
+
+def _check_regions(backend: MaaBackend, paused: np.ndarray, current: np.ndarray) -> None:
+    # A single replaced card can have little effect on the average of the whole screen.
+    # Compare roughly 80 px tiles inside the configured play areas, ignoring the rest of the UI.
+    for name in ("battle_board", "hand_and_board"):
+        x, y, w, h = backend.layout.region(name)
+        if x < 0 or y < 0 or x + w > current.shape[1] or y + h > current.shape[0]:
+            raise ValueError(f"局部检查区域越界，请核对 {name}")
+        before = paused[y:y+h:4, x:x+w:4].astype(np.int16)
+        after = current[y:y+h:4, x:x+w:4]
+        delta = np.abs(before - after)
+        for row in np.array_split(delta, max(1, h // 80)):
+            if any(tile.mean() > 24 for tile in np.array_split(row, max(1, w // 80), axis=1)):
+                raise ValueError(f"暂停后局部画面变化，拒绝继续，请核对 {name}")
+
+
+def _check_follower(backend: MaaBackend, frame: np.ndarray, side: str, visible: int | None,
+                    index: int, slots: int | None) -> None:
+    if not visible or (slots is None and index > visible):
+        raise ValueError("无法确认动作所需的随从")
+    if slots is None or slots == visible:
+        return
+    # Authored slots include amulets. When the counts differ, require a stat badge at
+    # the actual addressed position, using the same centre offset as observe_board_state.
+    if visible < slots:
+        x, _ = backend.layout.indexed_point(f"{side}_followers", slots, index)
+        peaks = backend._follower_stat_peaks(side, frame=frame)
+        if peaks and any(abs(peak + 46 - x) <= 40 for peak in peaks):
+            return
+    raise ValueError("随从位置与动作预期不符")
+
+
+def _check_action(backend: MaaBackend, frame: np.ndarray, board: PauseBoard, step: dict) -> None:
+    action = step["action"]
+    if board.turn == BATTLE_OPPONENT_TURN and action not in ("wait", "verify", "read_energy", "wait_free_play"):
+        raise ValueError("当前为对方回合，拒绝输入")
+    if "hand_count" in step and board.hand != step.get("source_hand_count", step["hand_count"]):
+        raise ValueError("无法确认动作所需的手牌数")
+    if action == "attack":
+        _check_follower(backend, frame, "ally", board.ally, step["attacker_index"], step.get("ally_count"))
+    # A play or an amulet can change the field before the target prompt opens.
+    target = step.get("target")
+    if action in ("attack", "evolve", "select_target", "inspect_card") and target:
+        if target["type"].endswith("_follower"):
+            side = target["type"].split("_")[0]
+            visible = board.ally if side == "ally" else board.enemy
+            _check_follower(backend, frame, side, visible, target["index"], target.get("count"))
+
+
 def _require_instruction(backend: MaaBackend, solution: Solution, index: int,
                          paused: np.ndarray, current: np.ndarray) -> None:
     # wait_tutorial_prompt may advance dialogue. A manual preflight must be read-only.
@@ -67,8 +130,9 @@ def _require_instruction(backend: MaaBackend, solution: Solution, index: int,
 
 
 def require_current(backend: MaaBackend, solution: Solution, paused: np.ndarray, current: np.ndarray,
-                    *, next_step: int, manual: bool = False) -> None:
-    if not manual and next_step > len(solution.steps):
+                    *, baseline: PauseBoard, next_step: int, manual: dict | None = None) -> None:
+    finishing = manual is None and next_step > len(solution.steps)
+    if finishing:
         # The last step may have transitioned to the reward or list while paused.
         terminal = ((PUZZLE_LIST, PUZZLE_REWARD) if solution.category == "puzzle"
                     else (TUTORIAL_LIST, TUTORIAL_REWARD))
@@ -80,7 +144,7 @@ def require_current(backend: MaaBackend, solution: Solution, paused: np.ndarray,
         if not backend.verify(PUZZLE_OPERABLE, current):
             raise ValueError("无法确认可操作盘面")
         PuzzleIdentity.for_solution(solution).require_title(backend, current)
-    elif manual:
+    elif manual is not None:
         _require_instruction(backend, solution, next_step, paused, current)
     elif 1 < next_step <= len(solution.steps) and solution.steps[next_step - 1]["action"] == "confirm_mulligan":
         if not (solution.steps[next_step - 2]["action"] == "mulligan"
@@ -89,6 +153,16 @@ def require_current(backend: MaaBackend, solution: Solution, paused: np.ndarray,
             raise ValueError("未确认教程换牌决定按钮")
     elif not (tutorial.panel(current) or backend.verify(TUTORIAL_LEADER_OPERABLE, current)):
         raise ValueError("未确认教程面板或可操作状态")
+    if finishing:
+        return
+    _check_regions(backend, paused, current)
+    board = PauseBoard.read(backend, current)
+    if board != baseline:
+        raise ValueError("暂停后手牌、能量、回合或随从数量变化，拒绝继续")
+    step = manual if manual is not None else solution.steps[next_step - 1]
+    # Guided playback first synchronizes dialogue. Its hand is often still obscured here.
+    if manual is not None or not step.get("tutorial_prompt"):
+        _check_action(backend, current, board, step)
 
 
 def board_state(backend: MaaBackend, frame: np.ndarray) -> dict:

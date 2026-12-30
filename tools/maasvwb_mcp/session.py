@@ -13,7 +13,7 @@ from solution_engine.executor import SolutionExecutor
 from solution_engine.models import Solution
 
 from .content import validate_manual
-from .observation import board_state, difference, frame_from, observe, png, require_current
+from .observation import PauseBoard, board_state, difference, frame_from, observe, png, require_current
 
 
 class Session:
@@ -88,6 +88,7 @@ class Session:
         manual_reply = None
         manual_step = self.next_step
         while True:
+            baseline = PauseBoard.read(backend, anchor) if self.solution else None
             token = uuid4().hex
             self.phase = "paused" if self.solution else "observe"
             self.index, self.step, self.before = None, None, None
@@ -115,7 +116,7 @@ class Session:
                         result = observe(backend, self.folder, op, command.get("name", ""))
                         self.send("reply", request=command["request"], result=result)
                         continue
-                    if self.solution is None:
+                    if self.solution is None or baseline is None:
                         raise ValueError("只读会话拒绝输入")
                     solution = self.solution
                     current = frame_from(backend)
@@ -125,13 +126,15 @@ class Session:
                             raise ValueError("已执行自定义动作，请重置或重新启动解法")
                         if target is not None and not self.next_step <= target <= len(solution.steps):
                             raise ValueError("断点应位于后续步骤")
-                        require_current(backend, solution, anchor, current, next_step=self.next_step)
+                        require_current(backend, solution, anchor, current, baseline=baseline,
+                                        next_step=self.next_step)
                         self.until = target
                         self.send("resumed", request=command["request"])
                         return
                     step = command["step"]
                     validate_manual(step, solution.category, backend.layout)
-                    require_current(backend, solution, anchor, current, next_step=manual_step, manual=True)
+                    require_current(backend, solution, anchor, current, baseline=baseline,
+                                    next_step=manual_step, manual=step)
                 except (ValueError, RuntimeError, KeyError) as error:
                     self.send("reply", request=command["request"], error=str(error))
                     continue

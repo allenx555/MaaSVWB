@@ -221,6 +221,19 @@ class RunnerTests(unittest.IsolatedAsyncioTestCase):
         run.stop()
         await self.wait_for(run, "stopped")
 
+    async def test_local_attacker_change_blocks_the_third_swipe(self):
+        self.mode = "local_change"
+        run = self.manager.get((await self.manager.start("puzzle_001", until=2))["run_id"])
+        token = await self.wait_for(run, "paused")
+        with self.assertRaisesRegex(ValueError, "局部画面变化"):
+            await run.command("resume", token, until=3)
+        with self.assertRaisesRegex(ValueError, "局部画面变化"):
+            await run.command("manual", token, step=get_solution("puzzle_001")["steps"][2])
+        self.assertEqual(run.state["completed_step"], 2)
+        self.assertEqual(run.state["pause_id"], token)
+        run.stop()
+        await self.wait_for(run, "stopped")
+
     async def test_generic_mulligan_cannot_authorize_tutorial_input(self):
         self.mode = "mulligan"
         launch = await self.manager.start("tutorial_basic_battle_basics_play_card", until=0)
