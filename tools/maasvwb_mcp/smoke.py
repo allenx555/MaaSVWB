@@ -35,7 +35,8 @@ async def check(name: str, config: dict) -> None:
             else:
                 required = {"get_devices", "get_logs", "control_desktop", "get_history", "run_solution",
                             "run_until_step", "get_failure_context", "execute_step", "resume_solution",
-                            "observe_game", "get_board_state", "verify_step", "stop_run"}
+                            "observe_game", "get_board_state", "verify_step", "stop_run",
+                            "start_battle", "get_battle_state", "battle_action"}
                 for tool, arguments, success in (
                     ("capabilities", {}, True),
                     ("inspect_layout", {}, True),
@@ -46,6 +47,8 @@ async def check(name: str, config: dict) -> None:
                     ("get_solution", {"solution_id": "../bad"}, False),
                     ("run_solution", {"solution_id": "puzzle_001"}, False),
                     ("observe_game", {}, False),
+                    ("start_battle", {}, False),
+                    ("battle_action", {"run_id": "fake", "pause_id": "fake", "action": "end_turn"}, False),
                     ("control_desktop", {"pid": 123, "operation": "stop", "snapshot": "fake"}, False),
                 ):
                     result = await client.call_tool(tool, arguments)
@@ -54,6 +57,8 @@ async def check(name: str, config: dict) -> None:
                         assert isinstance(result.structuredContent, dict), (tool, result)
                         if tool == "validate_solution":
                             assert result.structuredContent["steps"] == 4
+                        if tool == "capabilities":
+                            assert result.structuredContent["battle_input"] is False
             assert required <= names, required - names
             print(f"OK {name} {info.serverInfo.version}: {len(names)} tools", flush=True)
 

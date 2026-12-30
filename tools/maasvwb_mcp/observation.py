@@ -63,10 +63,11 @@ class PauseBoard:
                    backend.read_follower_count("enemy", frame=frame))
 
 
-def _check_regions(backend: MaaBackend, paused: np.ndarray, current: np.ndarray) -> None:
+def check_regions(backend: MaaBackend, paused: np.ndarray, current: np.ndarray,
+                  regions: tuple[str, ...] = ("battle_board", "hand_and_board")) -> None:
     # A single replaced card can have little effect on the average of the whole screen.
     # Compare roughly 80 px tiles inside the configured play areas, ignoring the rest of the UI.
-    for name in ("battle_board", "hand_and_board"):
+    for name in regions:
         x, y, w, h = backend.layout.region(name)
         if x < 0 or y < 0 or x + w > current.shape[1] or y + h > current.shape[0]:
             raise ValueError(f"局部检查区域越界，请核对 {name}")
@@ -155,7 +156,7 @@ def require_current(backend: MaaBackend, solution: Solution, paused: np.ndarray,
         raise ValueError("未确认教程面板或可操作状态")
     if finishing:
         return
-    _check_regions(backend, paused, current)
+    check_regions(backend, paused, current)
     board = PauseBoard.read(backend, current)
     if board != baseline:
         raise ValueError("暂停后手牌、能量、回合或随从数量变化，拒绝继续")

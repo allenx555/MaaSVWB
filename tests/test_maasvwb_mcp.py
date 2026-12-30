@@ -48,6 +48,13 @@ class OfflineTests(unittest.IsolatedAsyncioTestCase):
                     await Manager(access).start("puzzle_001")
             with self.assertRaises(ValueError):
                 await Manager(Access()).start(None)
+            for access in (Access(serial="offline", allow_input=True), Access(serial="offline", allow_battle=True),
+                           Access(allow_input=True, allow_battle=True)):
+                with self.assertRaises(ValueError):
+                    await Manager(access).start(None, battle=True)
+            with self.assertRaises(ValueError):
+                await Manager(Access(serial="offline", allow_battle=True, allow_input=True)).start(
+                    "puzzle_001", battle=True)
             create.assert_not_called()
         self.assertIn("--window-pid", Access(platform="windows", hwnd=5, window_pid=6).target())
 
@@ -63,6 +70,7 @@ class OfflineTests(unittest.IsolatedAsyncioTestCase):
             path = root / ".codex/config.toml"
             config = tomllib.loads(path.read_text(encoding="utf-8"))["mcp_servers"]
             self.assertNotIn("--allow-input", config["MaaSVWB"]["args"])
+            self.assertNotIn("--allow-battle", config["MaaSVWB"]["args"])
             self.assertNotIn("--allow-control", config["MaaSVWB"]["args"])
             self.assertNotIn("run_pipeline", config["MaaMCP"]["enabled_tools"])
             self.assertEqual(config["MaaMCP"]["env"]["WIN_PD_OVERRIDE_LOCAL_APPDATA"],
@@ -118,6 +126,8 @@ class RunnerTests(unittest.IsolatedAsyncioTestCase):
     async def test_pause_resume_and_finish(self):
         run = self.manager.get((await self.manager.start("puzzle_001", until=0))["run_id"])
         token = await self.wait_for(run, "paused")
+        with self.assertRaisesRegex(ValueError, "独立对战"):
+            await run.command("battle_action", token, step={"action": "end_turn"})
         with self.assertRaises(ValueError):
             await self.manager.start("puzzle_001")
         with self.assertRaises(ValueError):
@@ -274,6 +284,8 @@ class RunnerTests(unittest.IsolatedAsyncioTestCase):
         token = await self.wait_for(run, "paused")
         with self.assertRaises(ValueError):
             await run.command("manual", token, step={})
+        with self.assertRaisesRegex(ValueError, "独立对战"):
+            await run.command("battle_action", token, step={"action": "end_turn"})
         self.assertEqual((await run.command("scene"))["turn"], "player")
         self.assertIn("visible", await run.command("prompt"))
         board = await run.command("board")
@@ -286,3 +298,49 @@ class RunnerTests(unittest.IsolatedAsyncioTestCase):
         assert run.proc.stdin
         run.proc.stdin.close()
         await self.wait_for(run, "stopped")
+
+    async def test_battle_actions_wait_and_settle_without_replay(self):
+        self.mode = "battle"
+        self.manager.access = Access(serial="offline", allow_battle=True, allow_input=True)
+        run = self.manager.get((await self.manager.start(None, battle=True))["run_id"])
+        token = await self.wait_for(run, "paused")
+        self.assertEqual(run.state["battle"]["phase"], "player")
+        with self.assertRaises(ValueError):
+            await run.command("resume", token)
+        with self.assertRaises(ValueError):
+            await run.command("manual", token, step={"action": "attack"})
+        with self.assertRaises(ValueError):
+            await self.manager.start(None)
+        passed = await run.command("battle_action", token, step={"action": "end_turn"})
+        self.assertEqual(passed["battle"]["phase"], "opponent")
+        self.assertEqual(passed["last_action"]["evidence"], "turn_changed")
+        with self.assertRaisesRegex(ValueError, "pause_id"):
+            await run.command("battle_action", token, step={"action": "end_turn"})
+        with self.assertRaisesRegex(ValueError, "当前阶段"):
+            await run.command("battle_action", passed["pause_id"], step={"action": "end_turn"})
+        ready = await run.command("battle_state", wait_seconds=5)
+        self.assertEqual(ready["battle"]["phase"], "player")
+        self.assertNotEqual(passed["pause_id"], ready["pause_id"])
+        with self.assertRaisesRegex(ValueError, "pause_id"):
+            await run.command("battle_action", passed["pause_id"], step={"action": "end_turn"})
+        result = await run.command("battle_action", ready["pause_id"],
+                                   step={"action": "attack", "index": 1, "target": "enemy_leader"})
+        self.assertEqual(result["battle"], {"phase": "ended", "outcome": "victory"})
+        await self.wait_for(run, "succeeded")
+        self.assertEqual(run.state["completed_step"], 2)
+        self.assertNotIn("pause_id", run.state)
+        self.assertTrue(run.verify("manual", "battle_board", .5)["changed"])
+
+    async def test_battle_dispatch_failure_is_terminal(self):
+        self.mode = "battle_failure"
+        self.manager.access = Access(serial="offline", allow_battle=True, allow_input=True)
+        run = self.manager.get((await self.manager.start(None, battle=True))["run_id"])
+        token = await self.wait_for(run, "paused")
+        with self.assertRaisesRegex(RuntimeError, "结束回合失败"):
+            await run.command("battle_action", token, step={"action": "end_turn"})
+        await self.wait_for(run, "failed")
+        assert run.failure
+        self.assertEqual(run.failure["action"], {"action": "end_turn"})
+        self.assertEqual(run.failure["phase"], "battle_action")
+        self.assertEqual(run.state["completed_step"], 0)
+        self.assertIn("before", run.failure["images"])

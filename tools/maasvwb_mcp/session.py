@@ -12,6 +12,7 @@ from runtime.backend import MaaBackend
 from solution_engine.executor import SolutionExecutor
 from solution_engine.models import Solution
 
+from .battle import Battle
 from .content import validate_manual
 from .observation import PauseBoard, board_state, difference, frame_from, observe, png, require_current
 
@@ -68,7 +69,7 @@ class Session:
                     frame = self.before if key == "before" else frame_from(self.backend)
                     if frame is not None:
                         images[key] = png(frame, self.folder / f"failure_{key}.png")
-                        if key == "after" and self.phase in ("step", "manual"):
+                        if key == "after" and self.phase in ("step", "manual", "battle_action"):
                             observed = board_state(self.backend, frame)
                 except Exception:
                     # Evidence is best-effort, never hide the original failure.
@@ -76,6 +77,67 @@ class Session:
         self.send("failure", phase=self.phase, failed_step=self.index, action=self.step,
                   completed_step=self.done, error=str(error) or type(error).__name__, images=images,
                   observed=observed)
+
+    def _next_command(self, deadline: float) -> dict:
+        assert self.backend
+        while True:
+            if self.backend.is_stopping():
+                raise Cancelled()
+            if time.monotonic() >= deadline:
+                raise TimeoutError("调试会话空闲超时，已结束等待")
+            try:
+                return self.commands.get(timeout=.15)
+            except Empty:
+                continue
+
+    def run_battle(self) -> None:
+        assert self.backend
+        self.phase = "battle"
+        battle = Battle(self.backend)
+        view = battle.read()
+        request = ""
+        last = None
+        while True:
+            self.phase, self.index, self.step, self.before = "battle", None, None, None
+            state = battle.describe(view)
+            if view.phase == "ended":
+                self.send("progress", request=request, phase="settlement", battle=state,
+                          last_action=last, completed_step=self.done)
+                return
+            token = uuid4().hex
+            self.send("paused", request=request, phase="battle", battle=state, last_action=last,
+                      pause_id=token, completed_step=self.done, can_resume=False, idle_seconds=self.idle)
+            deadline = time.monotonic() + self.idle
+            while True:
+                command = self._next_command(deadline)
+                request, op = command["request"], command["op"]
+                try:
+                    if command.get("pause_id") != token:
+                        raise ValueError("对战盘面已变化，请重新获取状态")
+                    deadline = time.monotonic() + self.idle
+                    if op == "battle_state":
+                        view = battle.read(command.get("wait_seconds", 0))
+                        break
+                    if op != "battle_action":
+                        result = observe(self.backend, self.folder, op, command.get("name", ""))
+                        self.send("reply", request=request, result=result)
+                        continue
+                    step = command["step"]
+                    current = battle.prepare(view, step)
+                    if current.phase == "ended":
+                        view = current
+                        break
+                except (ValueError, KeyError) as error:
+                    self.send("reply", request=request, error=str(error))
+                    continue
+                self.phase, self.index, self.step, self.before = "battle_action", self.done + 1, step, current.frame
+                self.send("progress", phase=self.phase)
+                view, evidence = battle.dispatch(current, step)
+                self.done += 1
+                last = {"action": step, "evidence": evidence, "image_delta": difference(current.frame, view.frame),
+                        "before": png(current.frame, self.folder / "manual_before.png"),
+                        "after": png(view.frame, self.folder / "manual_after.png")}
+                break
 
     def pause(self) -> None:
         assert self.backend
@@ -99,14 +161,7 @@ class Session:
                 self.send("reply", request=request, result=dict(result, pause_id=token, can_resume=False))
                 manual_reply = None
             while True:
-                if backend.is_stopping():
-                    raise Cancelled()
-                if time.monotonic() >= deadline:
-                    raise TimeoutError("调试会话空闲超时，已结束等待")
-                try:
-                    command = self.commands.get(timeout=.15)
-                except Empty:
-                    continue
+                command = self._next_command(deadline)
                 op = command["op"]
                 try:
                     if command.get("pause_id") != token:

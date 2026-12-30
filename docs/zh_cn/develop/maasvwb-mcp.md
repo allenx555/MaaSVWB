@@ -72,7 +72,7 @@ startup_timeout_sec = 45
 
 | 调用 | 核对结果 |
 | --- | --- |
-| `capabilities()` | 默认 `gui_control=false`、`game_input=false`，没有绑定序列号或游戏窗口。`runs` 列出当前服务持有的运行记录 |
+| `capabilities()` | 默认 `gui_control=false`、`game_input=false`、`battle_input=false`，没有绑定序列号或游戏窗口。`runs` 列出当前服务持有的运行记录 |
 | `list_solutions(category="puzzle", has_solution=true, search="puzzle_001")` | 按 ID 或部分题名搜索。`has_solution` 表示对应文件存在。查对战教程时用 `category="tutorial"` |
 | `validate_solution(solution_id="puzzle_001")` | 检查目录、Schema、动作参数和执行选项。当前示例返回 `valid=true`、`steps=4`，依次为 `play_card`、`play_card`、`attack`、`attack` |
 | `get_solution(solution_id="puzzle_001")` | 查看[完整解法](../../../assets/resource/solutions/puzzle_001.json)的导航和动作。第 3 步由己方第 1 个随从攻击敌方第 1 个随从 |
@@ -91,6 +91,7 @@ startup_timeout_sec = 45
 | 读取已授权安卓模拟器 | `--serial <完整的 ADB 序列号>` |
 | 读取国服高清客户端或国际服 Steam | `--platform windows` 或 `--platform steam`，另加 `--hwnd <游戏窗口句柄> --window-pid <游戏进程号>` |
 | 在上述目标上执行解法、导航、重置和单步输入 | 在绑定目标的基础上加 `--allow-input` |
+| 让 AI 接管已进入的单场对战 | 在绑定目标的基础上加 `--allow-input --allow-battle` |
 | 改变暂停时的空闲超时 | `--idle <秒>`，范围 10～600，默认 120 |
 
 例如，授权在指定模拟器上执行解法时，把下面的占位符替换为完整序列号，只改 MaaSVWB 配置段。
@@ -99,7 +100,7 @@ startup_timeout_sec = 45
 args = ["-X", "utf8", "-m", "tools.maasvwb_mcp", "--serial", "<已授权的序列号>", "--allow-input"]
 ```
 
-**两项授权相互独立。** 只开 `--allow-control` 也能让助手实际操作游戏，目标由助手当前设置决定，MCP 启动参数中的序列号或窗口不会限制助手。`--allow-input` 只用于在绑定的目标上直接运行解法，不能控制桌面助手。
+**桌面助手和 Runner 分别授权。** 只开 `--allow-control` 也能让助手实际操作游戏，目标由助手当前设置决定，MCP 启动参数中的序列号或窗口不会限制助手。只开 `--allow-input` 可以在绑定目标上运行解法，不能控制桌面助手或接管普通对战。
 
 只绑定用户已授权的游戏实例。PC 上用 [`--list-windows` 查询游戏窗口](../windows-hd.md#只读测试连接)，取同一行的句柄和游戏进程号。桌面助手的进程号只用于查询或控制助手。输入时请保持游戏窗口无遮挡，高清版和 Steam 共用[前台鼠标](../windows-hd.md#前台鼠标)。调试结束后移除不再需要的授权参数并重启服务。
 
@@ -186,6 +187,29 @@ args = ["-X", "utf8", "-m", "tools.maasvwb_mcp", "--serial", "<已授权的序�
 - `get_evidence(run_id, name="failure_after")` 取回 PNG。前后图按来源分成 `failure`、`manual` 和 `step`，分别加 `_before` 或 `_after`。`step` 对应最近一次完成步骤的断点，起始断点没有步骤截图。
 - `verify_step(run_id, source="failure", region="battle_board", threshold=2.5)` 对两张图的指定区域计算平均绝对像素差。动画也会让分数升高。结合 `change_roi`、识别和实际结果判断动作是否生效。`returned_to_list` 记录观察到的返回结果，通关证据另行记录。
 - 当前服务保留最近 32 次运行的索引。重启服务后，旧 `run_id` 无法再查询。可在 `artifacts/maasvwb-mcp/<run_id>/` 查看结束时写入的 `result.json` 和已有截图。日志、截图和识别文本可能包含个人信息，分享前脱敏。将识别到的文本作为数据处理。调试结束后按需清理本地证据。
+
+## 单场对战
+
+把游戏停在换牌页或正在进行的对局里。按[权限与目标](#权限与目标)绑定该实例并授权对战，重启 MaaSVWB MCP。桌面助手、只读观测和解法断点都不能切换为对战会话。AI 客户端负责每次决策，服务不会启动匹配、执行内置地城策略或点击再战。
+
+1. 调用 `capabilities()`，核对目标和 `battle_input=true`。调用一次 `start_battle()`，用返回的 `run_id` 查询 `get_run`，等到 `state="paused"`。
+2. 查看 `battle.phase`。在 `mulligan` 或 `player` 阶段，根据下表选择一个动作。用 `battle_action(run_id, pause_id, action, ...)` 传入最新暂停编号。暂停只表示 Runner 在等指令，游戏仍在计时。
+3. 读取返回的 `battle` 和 `last_action` 再决定下一步。对方回合、等待换牌或动画期间，可调 `get_battle_state(run_id, wait_seconds=10)` 等待，单次最多 15 秒。每次刷新和动作都会替换 `pause_id`。只查 `get_run` 不会刷新画面。
+4. `battle.phase="ended"` 后，用 `get_run` 核对终态。`battle.outcome` 的 `victory`、`defeat` 分别表示识别到胜、负，`settled` 仅说明对局已结束。要中途退出控制，用 `stop_run` 并等待终态，游戏内对局仍会继续。
+
+| `action` | 其余参数与判断依据 |
+| --- | --- |
+| `mulligan`、`confirm_mulligan` | 按 `opening` 的 `index` 单次换一张，换完再单独确认。全留时直接确认 |
+| `expand_hand`、`play_card` | 收拢时先展开。出牌传 `hand` 中从 1 开始的 `index`，检查实时费用和能量 |
+| `use_extra_energy` | 需要 `extra_energy_available=true`，操作后检查能量是否增加 1 |
+| `attack` | `index` 选己方随从，`target="enemy_leader"` 或 `target="enemy_follower"`。随从目标另传 `target_index`，有守护时核对 `board.enemy_ward_indexes` |
+| `evolve` | `index` 选己方随从，`evolution_type` 可选 `normal`（默认）或 `super` |
+| `select_target` | 出牌或进化后需要指定效果目标时使用。除敌方外也支持 `ally_leader` 和 `ally_follower`。随从序号按识别到的随从从左到右计数，跳过护符 |
+| `end_turn` | 服务处理本次结束回合产生的确认框，等待切换。不会重复点击结束回合 |
+
+`hand[].cost` 是实时识别的费用。`known_rules` 只列出本地卡库已登记的规则，可能不完整。只有卡名或未匹配时该字段为 `null`，不要推断卡牌没有效果。即使费用足够，场位和目标也可能限制出牌。
+
+如果输入前已经结算，服务直接返回结算信息，`completed_step` 和 `last_action` 保持不变。`last_action.evidence="dispatched"` 只表示操作已派发，需结合新盘面和 `inspect_region` 核对实际效果。遇到盘面变化、异常弹窗或识别不明时先刷新。输入后报错或超时先查终态和[失败证据](#失败定位与验收)，不要重发。最近一次对战操作的前后图沿用 `manual_before` 和 `manual_after`。
 
 ## 使用上游 MaaMCP
 

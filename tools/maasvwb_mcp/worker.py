@@ -51,11 +51,16 @@ class DebugAction(DeviceAction):
         session = self.session
         with self.device(context) as device:
             try:
-                session.backend = MaaBackend(context, load_layout(ROOT), checkpoint=self.lease.checkpoint)
+                session.backend = MaaBackend(context, load_layout(ROOT), checkpoint=self.lease.checkpoint,
+                                             before_first_input=partial(interrupt_scheduled_retry, device))
                 if self.options["observe"]:
                     session.phase = "observe"
                     session.pause()
                     return False
+                if self.options["battle"]:
+                    session.run_battle()
+                    self.completed = True
+                    return True
                 params = json.loads(argv.custom_action_param)
                 if params.get("solution") != self.options["solution"]:
                     raise ValueError("Runner 与调试会话的关卡不一致")
@@ -76,13 +81,18 @@ def main() -> int:
     runner.configure_utf8_stdio()
     args = runner.parse_args()
     options = json.loads(os.environ.pop("MAASVWB_DEBUG_OPTIONS"))
+    # A running stdio host can still launch new workers before it is restarted.
+    options.setdefault("battle", False)
     folder = args.stop_file.parent.resolve()
     if folder.parent != RUNS.resolve() or args.stop_file.resolve() != folder / "stop":
         raise ValueError("无效的调试运行目录")
     platform = args.platform
     if (platform.pc and not (args.hwnd and args.window_pid)) or (not platform.pc and not args.serial):
         raise ValueError("必须指定完整设备标识")
-    if not options["observe"]:
+    if options["battle"]:
+        if options["observe"] or args.task != "dungeon" or args.solution or options["solution"] is not None:
+            raise ValueError("对战回调与请求不一致")
+    elif not options["observe"]:
         solution = validated(args.solution, args.start_step, args.reset_before_execute)
         if solution.category != args.task or solution.id != options["solution"]:
             raise ValueError("解法与请求不一致")
@@ -100,9 +110,9 @@ def main() -> int:
             if args.stop_file.exists():
                 return 130
             code = runner.run_device(args, device, args.solution, threading.Event(), None, lease=lease,
-                                     solution_action=action, observe_only=options["observe"])
-        if code == 0 and action.completed and session.solution:
-            send("completed", returned_to_list=True if session.solution.navigation else None)
+                                     debug_action=action, observe_only=options["observe"])
+        if code == 0 and action.completed and (session.solution or options["battle"]):
+            send("completed", returned_to_list=True if session.solution and session.solution.navigation else None)
             return 0
         return code or 1
     finally:

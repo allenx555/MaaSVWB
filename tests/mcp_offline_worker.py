@@ -15,9 +15,10 @@ sys.path.insert(0, str(ROOT))
 from tools.maasvwb_mcp import session, worker
 from test_game_screens import ReadOnlyController
 from pipeline_nodes import (
-    BATTLE_MULLIGAN, BATTLE_PLAYER_TURN, PUZZLE_LIST, PUZZLE_OPERABLE, TUTORIAL_LEADER_OPERABLE,
+    BATTLE_MULLIGAN, BATTLE_OPPONENT_TURN, BATTLE_PLAYER_TURN, BATTLE_VICTORY,
+    PUZZLE_LIST, PUZZLE_OPERABLE, TUTORIAL_LEADER_OPERABLE,
 )
-from runtime.backend import MaaBackend
+from runtime.backend import MaaBackend, ObservedBoardState
 from runtime.puzzle_identity import PuzzleIdentity
 
 
@@ -50,7 +51,7 @@ def main() -> int:
     def connected(device, stopped=None):
         assert device.address == "offline"
         # Tutorials must use the game display, never the emulator's default display.
-        assert (stopped is not None) == (mode in ("tutorial", "mulligan"))
+        assert (stopped is not None) == (mode in ("tutorial", "mulligan", "battle", "battle_failure"))
         assert controller.post_connection().wait().succeeded
         return controller
 
@@ -102,6 +103,37 @@ def main() -> int:
             result = worker.main()
             assert controller.inputs == 0
             return result
+        if mode in ("battle", "battle_failure"):
+            assert sys.argv[sys.argv.index("--task") + 1] == "dungeon"
+            assert isinstance(controller, SyntheticController)
+            turns = iter([BATTLE_OPPONENT_TURN, BATTLE_OPPONENT_TURN])
+
+            def read_turn(frame):
+                return next(turns, BATTLE_PLAYER_TURN) if controller.inputs else BATTLE_PLAYER_TURN
+
+            with (
+                patch.object(MaaBackend, "probe", side_effect=lambda node, frame: (
+                    node == BATTLE_VICTORY and controller.drags > 0)),
+                patch.object(MaaBackend, "read_turn", side_effect=read_turn),
+                patch.object(MaaBackend, "read_energy_points", return_value=(2, 2)),
+                patch.object(MaaBackend, "read_hand_count", return_value=0),
+                patch.object(MaaBackend, "read_leader_health", return_value=None),
+                patch.object(MaaBackend, "observe_board_state", return_value=ObservedBoardState(1, 0, (), (3,))),
+                patch.object(MaaBackend, "_follower_stat_peaks", return_value=(594,)),
+                patch.object(worker, "interrupt_scheduled_retry") as interrupt,
+            ):
+                if mode == "battle_failure":
+                    def uncertain(self, x, y):
+                        controller.inputs += 1
+                        return False
+                    with patch.object(MaaBackend, "tap", uncertain):
+                        code = worker.main()
+                    assert controller.inputs == 1
+                else:
+                    code = worker.main()
+                    assert (controller.inputs, controller.drags) == (2, 1)
+                    interrupt.assert_called_once_with("offline")
+                return code
         with (
             patch.object(session, "frame_from", debug_frame),
             patch.object(MaaBackend, "probe", probe),

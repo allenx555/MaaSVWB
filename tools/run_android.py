@@ -599,12 +599,13 @@ def run_daily_device(args: argparse.Namespace, device, solution_id: str | None, 
 def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_event: threading.Event,
                run: RoutineRunner | None, *, lease: DeviceLease | None = None, prepared: TaskSession | None = None,
                expected_size: tuple[int, int] | None = None,
-               solution_action: DeviceAction | None = None, observe_only: bool = False) -> int:
-    if (observe_only or solution_action is not None) and (
-        solution_action is None or not args.execute or args.task not in ("puzzle", "tutorial")
+               debug_action: DeviceAction | None = None, observe_only: bool = False) -> int:
+    if (observe_only or debug_action is not None) and (
+        debug_action is None or not args.execute or args.task not in ("puzzle", "tutorial", "dungeon")
+        or (args.task == "dungeon" and (observe_only or solution_id is not None))
         or run is not None or prepared is not None or args.batch is not None
     ):
-        raise ValueError("开发调试仅允许单关回调")
+        raise ValueError("开发调试仅允许单关或单场对战回调")
     if args.execute and (lease is None or not lease.matches(str(device.address))):
         raise Blocked("当前任务未持有目标设备锁")
     print(f"连接设备: {device.name} ({device.address})")
@@ -635,7 +636,7 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
         controller = prepared.controller if prepared is not None else connect_windows(
             window, mouse=Input.Seize if for_input else Input.PostMessage)
         check_window(window)
-        screenshot_size = save_screenshot(controller, save=run is None and solution_action is None, platform=platform)
+        screenshot_size = save_screenshot(controller, save=run is None and debug_action is None, platform=platform)
     elif run and args.task == "daily":
         try:
             controller = connect_daily_controller(device, run.stopped)
@@ -649,7 +650,7 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
             controller = connect_daily_controller(device, stop_event.is_set)
         else:
             controller = connect_controller(device)
-        screenshot_size = save_screenshot(controller, save=run is None and solution_action is None, for_input=for_input)
+        screenshot_size = save_screenshot(controller, save=run is None and debug_action is None, for_input=for_input)
 
     if not args.execute:
         if window is not None:
@@ -688,14 +689,18 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
     from actions.registry import instances
 
     actions = instances(run, lease=lease)
-    if solution_action is not None:
-        solution_action.lease = lease
-        actions["ExecuteSolution"] = solution_action
+    if debug_action is not None:
+        debug_action.lease = lease
+        # Reuse the battle display and input guards, replacing the entire dungeon
+        # callback before registration. No navigation, policy or replay runs here.
+        actions["ExecuteDungeon" if args.task == "dungeon" else "ExecuteSolution"] = debug_action
     tasker = (prepared.register(actions) if prepared is not None
               else create_tasker(PROJECT_ROOT, controller, extra_actions=actions))
     tasker.add_sink(JsonTaskEventSink())
     tasker.add_context_sink(JsonContextEventSink())
     entry, display_target, override = task_entry(args, solution_id, run.plan if run else None)
+    if debug_action is not None and args.task == "dungeon":
+        display_target = "MCP 单场对战"
     done_event = threading.Event()
     submission_lock = threading.Lock()
     assert lease is not None

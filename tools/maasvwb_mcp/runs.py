@@ -28,6 +28,11 @@ class Access:
     hwnd: int | None = None
     window_pid: int | None = None
     idle: int = 120
+    allow_battle: bool = False
+
+    @property
+    def battle_input(self) -> bool:
+        return self.allow_input and self.allow_battle
 
     def target(self) -> list[str]:
         if self.platform == "android":
@@ -42,9 +47,10 @@ class Access:
 
 
 class Run:
-    def __init__(self, folder: Path, solution: str | None, proc: asyncio.subprocess.Process):
+    def __init__(self, folder: Path, solution: str | None, proc: asyncio.subprocess.Process, *, battle: bool = False):
         self.folder, self.proc = folder, proc
         self.state: dict = {"run_id": folder.name, "solution": solution, "state": "starting",
+                            "mode": "battle" if battle else "solution" if solution else "observe",
                             "completed_step": 0, "returned_to_list": None}
         self.failure: dict | None = None
         self.log: deque = deque(maxlen=100)
@@ -124,6 +130,10 @@ class Run:
         token = self.state["pause_id"]
         if op in ("manual", "resume") and (pause_id != token or not self.state["solution"]):
             raise ValueError("需要可操作会话和最新 pause_id")
+        if op in ("battle_state", "battle_action") and self.state["mode"] != "battle":
+            raise ValueError("需要独立对战会话")
+        if op == "battle_action" and pause_id != token:
+            raise ValueError("请用最新对战盘面的 pause_id")
         request = uuid4().hex
         future = asyncio.get_running_loop().create_future()
         self.pending[request] = future
@@ -181,14 +191,21 @@ class Manager:
         return self.lock.locked() or any(not run.finished.done() for run in self.runs.values())
 
     async def start(self, solution_id: str | None, until: int | None = None,
-                    start: int = 1, reset: bool = False) -> dict:
+                    start: int = 1, reset: bool = False, *, battle: bool = False) -> dict:
         if self.busy:
             raise ValueError("已有调试会话，须先等待结束或请求停止")
         async with self.lock:
-            observe = solution_id is None
+            observe = solution_id is None and not battle
+            if battle:
+                if not self.access.battle_input:
+                    raise ValueError("对战需要绑定目标并在启动时授权 --allow-input --allow-battle")
+                if solution_id is not None or until is not None or start != 1 or reset:
+                    raise ValueError("对战会话不能混用解法参数")
             if not observe and not self.access.allow_input:
                 raise ValueError("只读模式。启动服务时明确授权 --allow-input 和目标设备")
             args = self.access.target()
+            if battle:
+                args += ["--task", "dungeon"]
             if solution_id is not None:
                 solution = validated(solution_id, start, reset)
                 if until is not None and not start - 1 <= until <= len(solution.steps):
@@ -200,7 +217,7 @@ class Manager:
                     args += ["--reset-before-execute"]
             folder = RUNS.resolve() / uuid4().hex
             folder.mkdir(parents=True)
-            options = dict(solution=solution_id, observe=observe, until=until, idle=self.access.idle)
+            options = dict(solution=solution_id, observe=observe, battle=battle, until=until, idle=self.access.idle)
             env = dict(os.environ, MAASVWB_ROOT=str(ROOT), MAASVWB_DEBUG_OPTIONS=json.dumps(options))
             env.pop("MAASVWB_STOP_EVENT", None)
             proc = await asyncio.create_subprocess_exec(
@@ -209,7 +226,7 @@ class Manager:
                 cwd=ROOT, env=env, creationflags=subprocess.CREATE_NO_WINDOW, stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, limit=1024 * 1024,
             )
-            run = Run(folder, solution_id, proc)
+            run = Run(folder, solution_id, proc, battle=battle)
             run.state["start_step"] = start if solution_id else None
             if len(self.runs) >= 32:
                 self.runs.pop(next(iter(self.runs)))
