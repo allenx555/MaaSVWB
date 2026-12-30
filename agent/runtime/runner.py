@@ -34,7 +34,7 @@ from .events import emit_event
 from .paths import load_layout, resolve_project_root
 from .puzzle_identity import PuzzleIdentity
 from .puzzle_navigator import ListNavigationNodes, PuzzleNavigator
-from .tutorial import wait_prompt
+from .tutorial import tutorial_edition, wait_prompt
 
 
 LOGGER = logging.getLogger("maasvwb.solution")
@@ -220,6 +220,7 @@ def run_solution(
                 confirm=TUTORIAL_CONFIRM,
                 confirm_enabled=TUTORIAL_CONFIRM_ENABLED,
             ),
+            tutorial_edition=tutorial_edition(solution.id),
         )
 
     frame = backend.capture_frame()

@@ -38,11 +38,18 @@ class FakeBackend:
 
     open_card_details = tap
 
+    def clear_card_hover(self) -> bool:
+        return True
+
+    def tutorial_card_pending(self, prompt: str, source_x: int) -> bool:
+        return False
+
     def inspect_card(self, x: int, y: int) -> bool:
         self.calls.append(("inspect_card", x, y))
         return True
 
-    def wait_tutorial_prompt(self, prompt: str, *, free_play: bool = False) -> bool:
+    def wait_tutorial_prompt(self, prompt: str, *, free_play: bool = False,
+                             advance_prompt: bool = False, play_card: bool = False) -> bool:
         self.calls.append(("tutorial_prompt", prompt, free_play))
         return True
 
@@ -94,7 +101,8 @@ class FakeBackend:
         return True
 
     def tap_recognition(
-        self, pipeline_node: str, timeout_ms: int, interval_ms: int = 250
+        self, pipeline_node: str, timeout_ms: int, interval_ms: int = 250,
+        *, expected_text: str | None = None,
     ) -> bool:
         self.calls.append(
             ("tap_recognition", pipeline_node, timeout_ms, interval_ms)
