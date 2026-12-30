@@ -86,7 +86,10 @@ public sealed class TrackerLibrary
     {
         if (_byCode.Count == 0) return new("", [], _version, false);
         var codes = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
-            .Where(t => CodePattern.IsMatch(t)).Take(2).ToArray();
+            .Where(t => CodePattern.IsMatch(t)).ToArray();
+        // A game version such as 11.11.0 also matches CodePattern. Keep partial previews for a lone
+        // token, but disambiguate shares by the two header fields and 40 card IDs before parsing.
+        if (codes.Length > 1) codes = codes.Where(t => t.Count(c => c == '.') == 41).Take(2).ToArray();
         if (codes.Length != 1) return new("", [], "请粘贴一份完整的 40 张牌组码", false);
         var parts = codes[0].Split('.')[2..];
         Dictionary<string, int> counts = [];

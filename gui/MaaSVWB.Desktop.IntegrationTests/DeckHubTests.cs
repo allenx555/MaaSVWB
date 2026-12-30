@@ -44,7 +44,7 @@ internal static partial class Program
         {
             var code = DungeonProfile.Load(_source).Single(p => p.Id == "aggro_nightmare").RecommendedCode!;
             var main = new PublishedDeck(MainId, 1, new DateOnly(2026, 12, 30), "快攻梦魇", code,
-                "测试", "国服", "地城", "快攻", "测试构筑", Featured: true);
+                "测试", "国服", "地城", "快攻", "适配 11.11.0 版本", Featured: true);
             var variant = main with { Id = VariantId, Name = "变体", Code = code.Replace("fndG", "e4Gg"), Featured = false };
             var catalog = new DeckCatalog(1, DeckFeed.Bundled(tracker.Library).Version + 1,
                 [new("SC-0001", "单套", [MainId]), new("SC-0002", "对比", [VariantId, MainId])],
@@ -116,10 +116,10 @@ internal static partial class Program
         separate.Section = 2;
         Check(!separate.HasDeck && separate.Tracker.SavedDecks.Length == 0, "Profile leaked");
         separate.Query = main.Share;
-        Check(separate.Current?.Code == main.Code, "Share did not round trip");
+        Check(separate.Current?.Code == main.Code, "Versioned share did not round trip");
         separate.Query = main.Portal;
         Check(separate.Current?.Code == main.Code && !separate.Current.IsPublic, "Portal preview failed");
-        separate.Query = main.Code + "\n" + variant.Code;
+        separate.Query = main.Share + "\n" + variant.Code;
         Check(!separate.HasDeck, "Ambiguous share accepted");
         return Task.CompletedTask;
     }
@@ -131,7 +131,7 @@ internal static partial class Program
         var hub = tracker.Hub;
         hub.Open(false);
         var draft = hub.Draft();
-        draft.Input = "private-account-name\n" + hub.Current!.Code + "\nprivate-log";
+        draft.Input = "private-account-name\n" + hub.Current!.Share + "\nprivate-log";
         draft.Name = "测试 & 练习";
         draft.Summary = "用来测试分享。";
         Check(!draft.CanSubmit && draft.Warning.Contains(hub.Current.Id), "Missing duplicate warning or consent gate");
