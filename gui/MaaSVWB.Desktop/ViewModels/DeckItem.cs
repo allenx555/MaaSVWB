@@ -51,7 +51,7 @@ public sealed class DeckItem
     public string Code => Preview.Code;
     public string Id => Entry?.Id ?? "";
     public string Reference => Entry == null ? "" : $"{Id}@{Entry.Revision}";
-    public string Key => Entry == null ? Name + "\n" + Code : Reference;
+    public string Key => Entry?.Id ?? Name + "\n" + Code;
     public string Leader => DeckCatalog.Leader(Code);
     public string Format => DeckCatalog.Format(Code);
     public string Strategy { get; }

@@ -7,6 +7,8 @@ using MaaSVWB.Desktop.ViewModels;
 
 internal static partial class Program
 {
+    private static byte[] DeckBytes(DeckCatalog catalog) => JsonSerializer.SerializeToUtf8Bytes(catalog, DeckCatalog.Json);
+
     // Also used by the dry-run publisher. Validate the exact bytes the desktop will load.
     private static int ValidateDecks(string root, string path, string? previous)
     {
@@ -27,10 +29,31 @@ internal static partial class Program
         }
     }
 
-    private static TrackerViewModel HubTracker(string dir) =>
-        new(_source, "", new TrackerStore(dir), _ => throw new Exception("unexpected start"),
+    private const string MainId = "SV-99000001", VariantId = "SV-99000002";
+    private static string HubCache(string dir) => Path.Combine(dir, "cards", "deck-hub");
+
+    // Keep the actual bundle in the validation path, but do not require specific live IDs, revisions
+    // or collection membership. Each isolated profile starts with a small, already revised catalog.
+    private static TrackerViewModel HubTracker(string dir)
+    {
+        var tracker = new TrackerViewModel(_source, "", new TrackerStore(dir), _ => throw new Exception("unexpected start"),
             () => throw new Exception("unexpected stop"), _ => throw new Exception("unexpected input"),
             Path.Combine(dir, "cards"));
+        var path = Path.Combine(HubCache(dir), "library.json");
+        if (!File.Exists(path))
+        {
+            var code = DungeonProfile.Load(_source).Single(p => p.Id == "aggro_nightmare").RecommendedCode!;
+            var main = new PublishedDeck(MainId, 1, new DateOnly(2026, 12, 30), "快攻梦魇", code,
+                "测试", "国服", "地城", "快攻", "测试构筑", Featured: true);
+            var variant = main with { Id = VariantId, Name = "变体", Code = code.Replace("fndG", "e4Gg"), Featured = false };
+            var catalog = new DeckCatalog(1, DeckFeed.Bundled(tracker.Library).Version + 1,
+                [new("SC-0001", "单套", [MainId]), new("SC-0002", "对比", [VariantId, MainId])],
+                [main, variant, variant with { Revision = 2, Guide = "第二版" }]);
+            Directory.CreateDirectory(HubCache(dir));
+            File.WriteAllBytes(path, DeckBytes(catalog));
+        }
+        return tracker;
+    }
 
     private static Task DeckHubBrowsing()
     {
@@ -38,8 +61,8 @@ internal static partial class Program
         var tracker = HubTracker(fixture.Root);
         var hub = tracker.Hub;
         hub.Open(false);
-        var main = hub.Results.Single(d => d.Id == "SV-0001");
-        var variant = hub.Results.Single(d => d.Id == "SV-0003");
+        var main = hub.Results.Single(d => d.Id == MainId);
+        var variant = hub.Results.Single(d => d.Id == VariantId);
         Check(main.Exclusive && !variant.Exclusive && main.Cards.Length == 15 &&
             main.Curve.Select(c => c.Count).SequenceEqual(new[] { 0, 9, 26, 3, 2, 0, 0, 0, 0 }), "Wrong deck or strategy");
         hub.Query = "莉莉姆";
@@ -54,13 +77,13 @@ internal static partial class Program
         hub.Selected = main;
         hub.ToggleComparison();
         hub.Selected = variant;
-        Check(hub.Comparison.Contains("34/40") && hub.Comparison.Contains("幽冥中尉 ×3"), "Comparison reversed or wrong");
+        Check(hub.Comparison.Contains("37/40") && hub.Comparison.Contains("移除  幽冥中尉 ×3"), "Comparison reversed or wrong");
         hub.ToggleFavorite();
         hub.Section = 2;
         Check(hub.Results.Single().Favorite && hub.Current?.Id == variant.Id, "Favorite disappeared");
         hub.SaveCopy();
         Check(tracker.SavedDecks.Single().Code == variant.Code && tracker.DeckCode == "", "Saving changed preview");
-        hub.Query = "sv-0001@1";
+        hub.Query = main.Reference.ToLowerInvariant();
         hub.CopyName = variant.Name;
         hub.SaveCopy();
         Check(tracker.SavedDecks.Length == 2 && tracker.SavedDecks.Any(d => d.Name == variant.Name && d.Code == variant.Code),
@@ -69,7 +92,7 @@ internal static partial class Program
         Check(tracker.SavedDecks.Length == 2 && hub.LoadTracker() && tracker.DeckCode == main.Code && tracker.Total == 40,
             "Duplicate save or preview failed");
         tracker.Begin(true);
-        hub.Query = "SV-0002";
+        hub.Query = Deck;
         hub.SaveCopy();
         Check(!hub.LoadTracker() && tracker.DeckCode == main.Code && tracker.SavedDecks.Length == 2,
             "Live deck or saved lists were overwritten");
@@ -121,23 +144,22 @@ internal static partial class Program
         payload["id"] = "SV-8888";
         payload["revision"] = 1;
         payload["updated"] = "2026-12-30";
-        var catalog = DeckFeed.Bundled(tracker.Library);
+        var catalog = new DeckFeed(HubCache(fixture.Root)).Load(tracker.Library, out _);
         var accepted = payload.Deserialize<PublishedDeck>(DeckCatalog.Json)!;
-        byte[] Bytes(DeckCatalog file) => JsonSerializer.SerializeToUtf8Bytes(file, DeckCatalog.Json);
-        DeckCatalog.Read(Bytes(catalog with { Decks = [accepted], Collections = [] }), tracker.Library);
+        DeckCatalog.Read(DeckBytes(catalog with { Decks = [accepted], Collections = [] }), tracker.Library);
         void Reject(byte[] bytes)
         {
             try { DeckCatalog.Read(bytes, tracker.Library); }
             catch (Exception ex) when (ex is JsonException or InvalidDataException) { return; }
             throw new Exception("Invalid deck snapshot accepted");
         }
-        Reject(Bytes(catalog with { Decks = [.. catalog.Decks, accepted] }));
-        Reject(Bytes(catalog with { Collections = [new("SC-0001", "空引用", ["SV-8888"])] }));
-        Reject(Bytes(catalog with { Decks = [.. catalog.Decks, null!] }));
-        Reject(Bytes(catalog with { Decks = [accepted with { Code = Deck + ".cfgE" }], Collections = [] }));
-        Reject(Bytes(catalog with { Decks = [accepted with { Code = "3.5." + accepted.Code[4..] }], Collections = [] }));
+        Reject(DeckBytes(catalog with { Decks = [.. catalog.Decks, accepted] }));
+        Reject(DeckBytes(catalog with { Collections = [new("SC-0001", "空引用", ["SV-8888"])] }));
+        Reject(DeckBytes(catalog with { Decks = [.. catalog.Decks, null!] }));
+        Reject(DeckBytes(catalog with { Decks = [accepted with { Code = Deck + ".cfgE" }], Collections = [] }));
+        Reject(DeckBytes(catalog with { Decks = [accepted with { Code = "3.5." + accepted.Code[4..] }], Collections = [] }));
         Reject(new byte[DeckCatalog.MaxBytes + 1]);
-        var node = JsonNode.Parse(Bytes(catalog))!;
+        var node = JsonNode.Parse(DeckBytes(catalog))!;
         node["decks"]![0]!["strategy"] = "untrusted";
         Reject(JsonSerializer.SerializeToUtf8Bytes(node));
         draft.Input = Deck.Replace("cfgE", "cfTu");
@@ -153,53 +175,68 @@ internal static partial class Program
     {
         using var fixture = new Fixture("tracker");
         var tracker = HubTracker(fixture.Root);
-        var original = DeckFeed.Bundled(tracker.Library);
-        var old = original.Latest.Single(d => d.Id == "SV-0001");
-        var updated = old with { Revision = 2, Code = Deck, Name = "巫师测试稿", Community = true };
+        var directory = HubCache(fixture.Root);
+        var original = new DeckFeed(directory).Load(tracker.Library, out _);
+        var old = original.Latest.Single(d => d.Id == VariantId);
+        var updated = old with { Revision = old.Revision + 1, Code = Deck, Name = "巫师测试稿", Community = true };
         var next = original with { Version = original.Version + 1, Decks = [.. original.Decks, updated] };
-        static byte[] Bytes(DeckCatalog file) => JsonSerializer.SerializeToUtf8Bytes(file, DeckCatalog.Json);
-        var body = Bytes(next);
+        var body = DeckBytes(next);
         using var client = new HttpClient(new ResourceHost(uri =>
         {
             Check(uri.AbsoluteUri == "https://raw.githubusercontent.com/allenx555/MaaSVWB/refs/heads/deck-resources/library.json",
                 "Unexpected resource URL");
             return new(HttpStatusCode.OK) { Content = new ByteArrayContent(body) };
         }));
-        var directory = Path.Combine(fixture.Root, "feed");
         var feed = new DeckFeed(directory, client);
         var hub = new DeckHubViewModel(tracker, new TrackerStore(fixture.Root), feed, DungeonProfile.Load(_source));
         hub.Open(false);
-        hub.Query = old.Id;
+        hub.Selected = hub.Results.Single(d => d.Id == old.Id);
         hub.ToggleFavorite();
-        hub.SaveCopy();
+        hub.BeginCopy();
+        hub.CopyName = "更新前的构筑";
         await hub.UpdateAsync(null);
-        Check(hub.Version == next.Version && hub.Current is { Updated: true, Exclusive: false, Code: Deck }
-            && tracker.SavedDecks.Single().Code == old.Code, "Update did not leave the local copy alone");
+        Check(hub.Version == next.Version && hub.Selected?.Id == old.Id &&
+            hub.Current is { Updated: true, Exclusive: false, Code: Deck }, "Refresh switched to another list entry");
+        Check(hub.CopyName == "更新前的构筑" && hub.CopySource?.Code == old.Code, "Refresh changed pending save");
+        hub.SaveCopy();
+        hub.EndCopy();
+        Check(tracker.SavedDecks.Single() == new SavedDeck("更新前的构筑", old.Code) && hub.CopySource == null,
+            "Refresh changed saved deck or title");
         hub.ShowRevision(old);
-        Check(hub.Current!.Code == old.Code && hub.Current.Share.Contains("SV-0001@1"), "History reference moved");
+        Check(hub.Current!.Code == old.Code && hub.Current.Share.Contains($"{old.Id}@{old.Revision}"), "History reference moved");
         hub.SaveCopy();
         Check(hub.Current!.Code == old.Code, "Saving historical content jumped to a different version");
-        hub.Query = "SV-0001@2";
+        hub.Query = $"{updated.Id}@{updated.Revision}";
         Check(hub.Current!.Code == Deck, "Explicit revision lookup retained previous history");
         hub.ToggleFavorite(true);
         Check(hub.Current!.Favorite && !hub.Current.Updated, "Acknowledgment lost favorite");
-        body = Bytes(original);
+        hub.ShowRevision(old);
+        hub.ToggleFavorite();
+        Check(!hub.Current!.Favorite && hub.Current.Entry == old, "Unfavoriting reset manually selected history");
+        hub.ToggleFavorite();
+        Check(hub.Current!.Favorite && hub.Current.Entry == old, "Favoriting reset manually selected history");
+        hub.Query = updated.Id;
+        Check(hub.Current!.Entry == updated, "Fresh ID lookup did not open latest revision");
+        body = DeckBytes(original);
         await hub.UpdateAsync(null);
         Check(hub.Version == next.Version, "Rolled back to an old version");
-        body = Bytes(next with { Version = next.Version + 1, Decks = [.. original.Decks, updated with { Code = Alternate }] });
+        body = DeckBytes(next with { Version = next.Version + 1, Decks = [.. original.Decks, updated with { Code = Alternate }] });
         await hub.UpdateAsync(null);
         Check(hub.Version == next.Version && hub.FeedStatus.Contains("保留"), "Changed historical code accepted");
-        body = Bytes(next with { Version = next.Version + 1, Decks = next.Decks.Where(d => d != old).ToArray() });
+        body = DeckBytes(next with { Version = next.Version + 1, Decks = next.Decks.Where(d => d != old).ToArray() });
         await hub.UpdateAsync(null);
         Check(hub.Version == next.Version && hub.FeedStatus.Contains("保留"), "Missing revision accepted");
         body = new byte[DeckCatalog.MaxBytes + 1];
         await hub.UpdateAsync(null);
         Check(feed.Load(tracker.Library, out _).Version == next.Version, "Bad feed destroyed valid cache");
         var local = Path.Combine(fixture.Root, "manual.json");
-        File.WriteAllBytes(local, Bytes(next with { Version = next.Version + 2 }));
+        File.WriteAllBytes(local, DeckBytes(next with { Version = next.Version + 2 }));
         await hub.UpdateAsync(local);
-        Check(hub.Version == next.Version + 2, "Manual import failed");
+        Check(hub.Version == next.Version + 2 && tracker.SavedDecks.Single().Code == old.Code, "Manual import changed copy");
         File.WriteAllText(Path.Combine(directory, "library.json"), "{");
-        Check(feed.Load(tracker.Library, out _).Version == original.Version, "Corrupt cache broke offline fallback");
+        Check(feed.Load(tracker.Library, out _).Version == DeckFeed.Bundled(tracker.Library).Version,
+            "Corrupt cache broke offline fallback");
+        await feed.ImportAsync(tracker.Library, original, local, default);
+        Check(feed.Load(tracker.Library, out _).Version == next.Version + 2, "Could not replace corrupt cache");
     }
 }

@@ -16,8 +16,24 @@ public partial class DeckHubView : UserControl
     public DeckHubView()
     {
         InitializeComponent();
+        var save = SaveButton.Flyout!;
+        DeckHubViewModel? copyOwner = null;
+        save.Opened += (_, _) =>
+        {
+            copyOwner = Hub;
+            copyOwner?.BeginCopy();
+        };
+        save.Closed += (_, _) =>
+        {
+            copyOwner?.EndCopy();
+            copyOwner = null;
+        };
         Loaded += (_, _) => Hub?.Open();
-        DataContextChanged += (_, _) => { if (IsLoaded) Hub?.Open(); };
+        DataContextChanged += (_, _) =>
+        {
+            if (save.IsOpen) save.Hide();
+            if (IsLoaded) Hub?.Open();
+        };
     }
 
     private void OnReset(object? sender, RoutedEventArgs e) => Hub?.ResetFilters();
@@ -46,7 +62,7 @@ public partial class DeckHubView : UserControl
 
     private void OnSave(object? sender, RoutedEventArgs e)
     {
-        Hub?.SaveCopy();
+        if (Hub is { CopySource: not null } hub) hub.SaveCopy();
         SaveButton.Flyout?.Hide();
     }
 

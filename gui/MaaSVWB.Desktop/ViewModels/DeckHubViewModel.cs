@@ -47,6 +47,7 @@ public sealed class DeckHubViewModel : ViewModelBase
         set { if (SetProperty(ref _status, value)) OnPropertyChanged(nameof(HasStatus)); }
     }
     public bool HasStatus => Status.Length > 0;
+    public DeckItem? CopySource { get; private set; }
     public string CopyName { get => _copyName; set => SetProperty(ref _copyName, value ?? ""); }
     public string[] Sections { get; } = ["全部牌组", "精选合集", "我的收藏", "本地牌组"];
     public string[] Leaders { get; } = ["全部职业", .. DeckCatalog.Classes];
@@ -75,7 +76,7 @@ public sealed class DeckHubViewModel : ViewModelBase
     }
     public bool ShowCollections => Section == 1;
     public bool ShowPublicFilters => Section != 3;
-    public string Query { get => _query; set { if (SetProperty(ref _query, value ?? "")) Filter(); } }
+    public string Query { get => _query; set { if (SetProperty(ref _query, value ?? "")) Filter(queryChanged: true); } }
     public int Leader { get => _leader; set { if (value >= 0 && SetProperty(ref _leader, value)) Filter(); } }
     public int Format { get => _format; set { if (value >= 0 && SetProperty(ref _format, value)) Filter(); } }
     public int Purpose { get => _purpose; set { if (value >= 0 && SetProperty(ref _purpose, value)) Filter(); } }
@@ -199,7 +200,7 @@ public sealed class DeckHubViewModel : ViewModelBase
         Filter();
     }
 
-    private void Filter()
+    private void Filter(bool queryChanged = false)
     {
         var query = Query.Trim();
         IEnumerable<DeckItem> items = Section switch
@@ -249,14 +250,15 @@ public sealed class DeckHubViewModel : ViewModelBase
             _ => items.OrderByDescending(d => d.Entry?.Featured == true).ThenByDescending(d => d.Entry?.Updated),
         };
         var key = Selected?.Key;
-        var historical = Current != Selected && !query.Contains('@') ? Current?.Reference : null;
+        // A new lookup chooses its requested revision. Rebuilding the same lookup keeps the user's choice.
+        var historical = !queryChanged && Current != Selected ? Current?.Entry : null;
         Results = items.ToArray();
         OnPropertyChanged(nameof(Results));
         OnPropertyChanged(nameof(ResultInfo));
         OnPropertyChanged(nameof(EmptyText));
         Select(Results.FirstOrDefault(d => d.Key == key) ?? Results.FirstOrDefault());
         if (historical != null && Selected?.Key == key &&
-            Revisions.FirstOrDefault(d => $"{d.Id}@{d.Revision}" == historical) is { } revision)
+            Revisions.FirstOrDefault(d => d.Revision == historical.Revision) is { } revision)
             ShowRevision(revision);
     }
 
@@ -272,7 +274,7 @@ public sealed class DeckHubViewModel : ViewModelBase
     private void Show(DeckItem? item)
     {
         Current = item;
-        CopyName = item?.Name ?? "";
+        if (CopySource == null) CopyName = item?.Name ?? "";
         OnPropertyChanged(nameof(Current));
         OnPropertyChanged(nameof(OpeningText));
         OnPropertyChanged(nameof(GuideText));
@@ -307,10 +309,24 @@ public sealed class DeckHubViewModel : ViewModelBase
         Rebuild();
     }
 
+    public void BeginCopy()
+    {
+        CopySource = Current;
+        CopyName = CopySource?.Name ?? "";
+        OnPropertyChanged(nameof(CopySource));
+    }
+
+    public void EndCopy()
+    {
+        CopySource = null;
+        CopyName = Current?.Name ?? "";
+        OnPropertyChanged(nameof(CopySource));
+    }
+
     public void SaveCopy()
     {
-        if (Current == null) return;
-        Status = string.IsNullOrWhiteSpace(CopyName) ? "请填写本地牌组名称。" : Tracker.SaveFromHub(CopyName.Trim(), Current.Code);
+        if ((CopySource ?? Current) is not { } source) return;
+        Status = string.IsNullOrWhiteSpace(CopyName) ? "请填写本地牌组名称。" : Tracker.SaveFromHub(CopyName.Trim(), source.Code);
     }
 
     public bool LoadTracker() => Current != null && Tracker.PreviewFromHub(Current.Name, Current.Code);

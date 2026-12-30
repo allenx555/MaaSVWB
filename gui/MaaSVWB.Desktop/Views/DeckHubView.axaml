@@ -246,6 +246,8 @@
                   <Flyout Placement="Top">
                     <StackPanel Width="250" Spacing="9">
                       <TextBlock Classes="panelTitle" Text="另存到本地牌组" />
+                      <TextBlock Classes="caption" Text="{Binding CopySource.Reference}"
+                                 IsVisible="{Binding CopySource.IsPublic, FallbackValue=False}" />
                       <TextBox Text="{Binding CopyName, Mode=TwoWay}" MaxLength="48" Watermark="牌组名称" />
                       <TextBlock Classes="hint" Text="同名时自动添加序号。不会切换正在预览的牌组。" />
                       <Button Classes="primary compact" Content="保存副本" Click="OnSave" />
