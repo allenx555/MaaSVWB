@@ -71,6 +71,8 @@ HDR 可能使截图过曝，导致文字和按钮无法识别。可关闭游戏�
 .\.venv\Scripts\python.exe tools\run_android.py --platform windows --hwnd 123456 --window-pid 1234
 ~~~
 
+用 [MaaSVWB MCP 绑定窗口](./develop/maasvwb-mcp.md#权限与目标)时，将同一组 `--platform`、`--hwnd` 和 `--window-pid` 加到服务启动参数。高清版用 `windows`，Steam 用 `steam`。游戏重启后重新查询句柄和进程号。`list_instances` 返回的是桌面助手的进程号，不能用作游戏的 `--window-pid`。
+
 测试图保存在 `debug/windows/smoke.png` 或 `debug/steam/smoke.png`。截图和框架日志可能包含账号信息，分享前请检查。游戏权限高于 Runner 或权限未知时，程序只允许只读连接与只读监听，不会自动提权。
 
 ## 打开高清版管理员窗口

@@ -125,6 +125,7 @@
 | 地城策略怎么改 | [自定义策略与换牌规则](./docs/zh_cn/battle-profile.md) |
 | 找牌组、复制长码或投稿 | [使用牌组广场](./docs/release/README.md#牌组广场) · [投稿牌组](./CONTRIBUTING.md#投稿牌组) |
 | 用 PowerShell 启停任务或订阅日志 | [本机控制与访问权限](./docs/release/README.md#本机控制)（默认开启，可在「设置 → 通用」关闭） |
+| 让 AI 查日志、校验解法或调试单关 | [MCP 调试](#mcp-调试) · [调试提示词](./docs/zh_cn/develop/ai-development.md#mcp-调试提示词) |
 
 ## 问题反馈
 
@@ -136,7 +137,25 @@
 - [贡献关卡](./docs/zh_cn/develop/how_to_develop.md#添加解法)介绍如何编写解法、从视频制作草稿和验收单关。
 - [维护牌组广场](./docs/zh_cn/develop/deck-hub.md)介绍投稿审核、牌组修订与独立发布。
 - [贡献指南](./CONTRIBUTING.md)介绍如何反馈问题、创建分支和提交 PR。
-- [AI 辅助开发](./docs/zh_cn/develop/ai-development.md)介绍 MaaFramework Skill、MaaMCP 和 [MaaSVWB MCP 的调试流程](./docs/zh_cn/develop/maasvwb-mcp.md)。
+- [AI 辅助开发](./docs/zh_cn/develop/ai-development.md)介绍 MaaFramework Skill 和可直接使用的调试提示词。
+
+### MCP 调试
+
+AI 客户端可以通过 MCP（模型上下文协议）调用本机的开发工具。以下两套服务都可选，发行包不含这些工具，日常使用无需安装。
+
+| 服务 | 可以让 AI 做什么 |
+| --- | --- |
+| [MaaSVWB MCP](./docs/zh_cn/develop/maasvwb-mcp.md) | 离线查询关卡、校验解法，读取助手状态、日志和日常历史。授权后可按界面选择启停任务，或在指定设备上[按关卡 ID 设置断点、查看盘面和定位失败步骤](./docs/zh_cn/develop/maasvwb-mcp.md#从离线校验到单步调试)。 |
+| [MaaMCP](./docs/zh_cn/develop/maasvwb-mcp.md#使用上游-maamcp) | 查 MaaFramework 协议、加载 Pipeline，在授权模拟器上用 OCR 和截图核对识别区域。 |
+
+在 Windows 上准备 Python 3.11 或更高版本。从源码根目录运行以下命令，为当前项目安装两套服务并生成 Codex 配置。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\setup_ai_dev.ps1 -ConfigureCodex
+```
+
+重开项目会话后可直接试用「先调用 MaaSVWB 的 `capabilities`，再离线校验 `puzzle_001`，按顺序列出动作。不要连接设备或访问桌面助手」。
+MaaSVWB MCP 默认只读，控制助手和向游戏输入需要[分别授权](./docs/zh_cn/develop/maasvwb-mcp.md#权限与目标)。只安装其中一个服务或使用其他客户端时，见[安装与自检](./docs/zh_cn/develop/maasvwb-mcp.md#安装与自检)。
 
 ## 致谢
 

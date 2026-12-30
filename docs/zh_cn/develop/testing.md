@@ -29,6 +29,26 @@ CI 和发布流水线仍按各自的工作流执行。
 .\tools\test_gui.ps1
 ```
 
+### MCP 离线验证
+
+在项目 `.venv` 中可直接运行以下测试，无需安装 MCP 服务或连接设备。按改动选择文件或用 `-k` 指定单个用例。
+
+| 改动范围 | 测试文件 | 覆盖内容 |
+| --- | --- | --- |
+| 解法与资源同步 | [test_mcp_content.py](../../../tests/test_mcp_content.py) | 正式步骤与试做动作的静态检查、目录和布局重载、上游资源副本更新及失败回滚 |
+| 暂停时的输入检查 | [test_mcp_pause.py](../../../tests/test_mcp_pause.py) | 画面与随从位置变化、对方回合、教程指引和换牌确认 |
+| 服务权限与 Runner | [test_maasvwb_mcp.py](../../../tests/test_maasvwb_mcp.py) | 保留已有配置、拒绝未授权操作、桌面状态快照、断点续跑、失败截图、停止和断开 |
+
+例如，检查断点续跑和返回列表时运行以下命令。
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p test_maasvwb_mcp.py -k test_pause_resume_and_finish -v
+```
+
+`RunnerTests` 在 Windows 上用[离线子进程](../../../tests/mcp_offline_worker.py)替代实际设备，需要项目 OCR 模型。缺少模型或平台不符时会跳过，检查输出中的 `skipped`。
+
+改动服务启动、工具注册或上游集成时，按[安装与自检](./maasvwb-mcp.md#安装与自检)选择对应的检查。`tools.maasvwb_mcp.smoke` 验证两套服务的 stdio 调用，`tests/mcp_upstream.py` 验证上游 OCR 和项目 Agent 连接。两者均不验证现有助手、真实输入或游戏内通关。桌面命名管道另有[独立回归命令](./how_to_develop.md#接入其他客户端)。
+
 ### 大版本更新
 
 以下命令运行全套检查。`tools/test.ps1` 已包含 Python 类型检查和桌面进程集成测试。
@@ -144,6 +164,8 @@ Windows 高清版和 Steam 在 `resource/layouts/daily.json` 的基础上加载 
    后确认没有该次运行的 Runner 残留。
 5. 若改动涉及记牌，展开手牌并等待确认，核对估计值、状态，以及停止后保留的结果。
 6. 保存相关日志和必要截图，记录每项的预期、实际结果及未覆盖边界。
+
+通过 MCP 调试单关时，按[失败定位与验收](./maasvwb-mcp.md#失败定位与验收)记录关卡 ID、起始步骤和第一个偏差。`completed_step` 只记录已完成检查的步骤，`returned_to_list` 只记录返回列表的结果。试做或从中途启动后，要验收整关仍需从列表完整复跑并核对通关状态。
 
 每次只运行与改动相关的流程；发布前按发布范围补齐验收。构建成功、退出码 0 或
 `--self-check` 成功都不替代这些实机结果。

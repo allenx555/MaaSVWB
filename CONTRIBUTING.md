@@ -35,6 +35,8 @@
 
 先查[关卡进度](./docs/zh_cn/solution-status.md)，确认关卡名称、系列和 ID。已有解法运行失败时，可在[议题表单](https://github.com/allenx555/MaaSVWB/issues/new/choose)中选“解谜与教程反馈（中文）”。补充或修正解法时，请按[添加解法](./docs/zh_cn/develop/how_to_develop.md#添加解法)操作，并在 PR 中说明做过的检查和实测客户端。
 
+可选用 [MaaSVWB MCP](./docs/zh_cn/develop/maasvwb-mcp.md) 离线校验单关，或在授权设备上定位失败步骤。反馈时请写明从列表开始还是从中途调试、最后完成的步骤和首个偏差。请勿直接上传 `artifacts/maasvwb-mcp/` 下的原始截图或运行记录。
+
 ## 提交改动
 
 1. 可从[开发与验收清单](./TODO.md)中选择任务。外部贡献请 Fork 后从最新 `main` 创建分支，例如 `fix/stop-tracker`。较大的新功能建议先开议题确认方向。

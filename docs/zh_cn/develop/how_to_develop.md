@@ -6,6 +6,7 @@
 | 要做的改动 | 从这里开始 |
 | --- | --- |
 | 启动开发版，定位代码 | [准备仓库](#准备仓库) · [代码与资源边界](#代码与资源边界) · [直接运行 Runner](#直接运行-runner) |
+| 通过 MCP 排查问题 | [安装与自检](./maasvwb-mcp.md#安装与自检) · [查询助手和任务](./maasvwb-mcp.md#查询助手和任务) · [单步调试](./maasvwb-mcp.md#从离线校验到单步调试) · [调试提示词](./ai-development.md#mcp-调试提示词) |
 | 补充解密或教程 | [添加解法](#添加解法) · [解法格式](../solution-format.md) · [从视频制作单关](./video-solution-start.md) |
 | 调整日常任务 | [日常架构](./daily-architecture.md) · [常规任务对照](../daily-missions.md) · [离线回放与回归测试](./daily-architecture.md#离线回放与回归测试) |
 | 调整地城或记牌器 | [对战策略](../battle-profile.md) · [记牌器开发与验证](./tracker.md) |
@@ -39,6 +40,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\run_gui.ps1
 | 要查的行为 | 代码与资源入口 |
 | --- | --- |
 | 从桌面发起、停止和接收事件 | [Avalonia 前端](../../../gui/MaaSVWB.Desktop/)、[AutomationRequest](../../../gui/MaaSVWB.Desktop/Services/AutomationRequest.cs)、[AutomationService](../../../gui/MaaSVWB.Desktop/Services/AutomationService.cs) → [Runner](../../../tools/run_android.py) → [命令行校验](../../../agent/runtime/runner_cli.py)和[事件输出](../../../agent/runtime/events.py) |
+| MaaSVWB MCP | [工具注册与权限](../../../tools/maasvwb_mcp/__main__.py) · [离线校验](../../../tools/maasvwb_mcp/content.py) · [桌面控制](../../../tools/maasvwb_mcp/desktop.py) · [Runner 进程管理](../../../tools/maasvwb_mcp/runs.py) · [断点](../../../tools/maasvwb_mcp/session.py)与[盘面检查](../../../tools/maasvwb_mcp/observation.py) |
 | 关卡选择与执行 | [关卡目录](../../../assets/catalog/)、[正式解法](../../../assets/resource/solutions/)、[解法模型和执行器](../../../agent/solution_engine/)、[列表导航与执行](../../../agent/runtime/runner.py) |
 | 识别与位置 | [Pipeline](../../../assets/resource/pipeline/)、[布局](../../../assets/resource/layouts/)、[项目 Schema](../../../assets/schemas/)。统一按 1280×720 识别，Windows 日常还需 `daily_pc.json`。 |
 | 日常队列 | [任务目录](../../../assets/catalog/automation_tasks.json)、[队列、记录和定时](../../../agent/routine/)、[任务处理器](../../../agent/daily/tasks.py)、[导航](../../../agent/runtime/navigation.py)和[单局入口](../../../agent/runtime/solo.py)。完整调用链见[日常架构](./daily-architecture.md)。 |
@@ -54,7 +56,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\run_gui.ps1
 2. 按[本地验证范围](./testing.md#本地运行)选择最小回归用例及必要检查。只改文档时检查差异、受影响的命令和链接。大版本更新才在本地跑全套测试。
 3. 涉及实机行为时，仅在明确授权的设备上验证，分别记录运行环境和观察到的结果。提交前阅读 [PR 规范](./pull_request_guidelines.md)及 [AI 辅助开发说明](./ai-development.md)。
 
-不要提交 `.venv/`、`.dotnet/`、OCR 模型、完整解包数据、原始视频、调试截图或构建产物。
+不要提交 `.venv/`、`.dotnet/`、`.ai-tools/`、`.codex/config.toml`、OCR 模型、完整解包数据、原始视频、调试截图或构建产物。
 
 ### 添加解法
 
@@ -67,6 +69,8 @@ powershell -ExecutionPolicy Bypass -File .\tools\run_gui.ps1
 .\.venv\Scripts\python.exe tools\validate_content.py
 .\.venv\Scripts\python.exe tools\generate_interface.py --check
 ```
+
+使用 MaaSVWB MCP 时，可以先[按 ID 校验单关](./maasvwb-mcp.md#离线校验单关)，再在已授权的目标上[逐步核对动作](./maasvwb-mcp.md#核对第-3-步攻击)。单关校验只覆盖该解法，正式接入仍按上面的命令检查全项目内容和接口。
 
 ## 直接运行 Runner
 
@@ -116,6 +120,8 @@ powershell -ExecutionPolicy Bypass -File .\tools\run_gui.ps1
 
 `accepted` 和 `stopping` 分别表示已受理启动和停止请求。等 `status` 返回 `busy=false` 后，结合日志和 `history` 中的日常结果判断是否成功。请求超时先查状态，避免重复启动。解谜、教程、地城和记牌器的命令见[完整命令表](../../release/README.md#本机控制)。
 
+通过 [MaaSVWB MCP 控制助手](./maasvwb-mcp.md#查询助手和任务)时，`desktop.py` 调用同一份 `control.ps1`，并根据 `get_status` 返回的 `snapshot` 复核目标、忙闲和选择。按关卡 ID 调试时，[worker.py](../../../tools/maasvwb_mcp/worker.py) 独立启动 Runner，沿用设备锁和 PC 前台鼠标锁。两条路径分别用 `control_desktop` 和 `stop_run` 停止。
+
 ### 接入其他客户端
 
 [LocalControlServer](../../../gui/MaaSVWB.Desktop/Services/LocalControlServer.cs) 使用 Windows 命名管道。[LocalControl](../../../gui/MaaSVWB.Desktop/ViewModels/LocalControl.cs) 在 GUI 线程上读取状态，调用与界面按钮相同的命令。`instances` 由脚本在本机枚举，管道命名和进程号校验见脚本。
@@ -142,6 +148,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\run_gui.ps1
 - [仓库首页](../../../README.md)介绍功能、平台要求和第一次运行的步骤。界面截图放在 [docs/images/readme](../../images/readme/)，使用独立配置并检查日志、账号和本地路径。
 - [发行包手册](../../release/README.md)提供完整操作步骤、默认值和故障排查。[install.py](../../../tools/install.py) 将它单独复制到 `install/README.md`。手册内的操作说明应能离线阅读，避免依赖源码目录下的图片和文档。
 - [日常任务](../daily.md)、[Windows 连接](../windows-hd.md)和[对战策略](../battle-profile.md)分别维护高级选项、平台差异和 JSON 配置。实现细节与测试步骤放在对应的开发文档中。
+- [MCP 指南](./maasvwb-mcp.md)维护安装、工具参数、授权和取证流程。[AI 辅助开发](./ai-development.md)提供任务提示词，[MCP 离线验证](./testing.md#mcp-离线验证)列出各模块的回归方法。
 - 修改关卡目录或正式解法时，同步更新[关卡进度](../solution-status.md)和两份 README 中的收录数。按平台记录实际通关情况。登录、前台操作与整轮日常的验证范围单独记在 [Windows 客户端实测](../windows-hd.md#实机验证范围)。
 
 ## 版本号与发版规则

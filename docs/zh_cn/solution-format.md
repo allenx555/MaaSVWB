@@ -594,6 +594,17 @@ PC 端的卡牌详情可能出现在画面任一侧，执行器会在两侧查�
 
 ## 本地运行与调试
 
+### 用 MCP 逐步检查解法
+
+已配置 [MaaSVWB MCP](./develop/maasvwb-mcp.md#安装与自检) 时，先调用 `capabilities()`，再用 `validate_solution(solution_id="puzzle_001")` 离线检查正式解法。`get_solution` 返回完整的 `steps`，可对照动作前的手牌数、场上占位和目标检查序号。
+
+在授权设备上调试第 N 步时，用 `run_until_step` 停在第 N−1 步完成后。检查第 1 步时传 `step=0`。等 `get_run` 返回 `paused` 再核对盘面，使用最新的 `pause_id` 选择下一步。
+
+- **按原解法执行**时，调用 `resume_solution` 并将 `until_step` 设为 N。它会执行原步骤的动作、后置检查和等待。完整示例见[核对第 3 步攻击](./develop/maasvwb-mcp.md#核对第-3-步攻击)。
+- **试做新动作**时，`execute_step` 只接受 `play_card`、`attack`、`select_target` 和 `evolve`，可用 `change_roi` 和 `post_timeout_ms` 检查画面变化。试做不接受 `wait_for`、`change_threshold` 等字段，也不会写回 JSON。成功后仍可读盘和试做，不能在本次会话里续跑原解法。参数见[尝试一条新动作](./develop/maasvwb-mcp.md#尝试一条新动作)。
+
+### 用命令行运行单关
+
 只运行一个盘面解密解法：
 
 ```powershell

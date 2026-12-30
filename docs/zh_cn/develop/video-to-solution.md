@@ -96,6 +96,8 @@ $videoPython = '.ai-tools/video/Scripts/python.exe'
 此命令只检查当前 Schema、解法加载器及已填写的序号/数量边界，不执行设备操作，
 不自动加入目录，不证明操作或通关成功。下载、抽帧和校验脚本均不调用模型。
 
+若候选稿与现有解法同名，仍用上面的命令检查草稿。MaaSVWB MCP 的[离线校验](./maasvwb-mcp.md#离线校验单关)按 ID 读取正式资源目录中的文件，可能读到旧解法。
+
 ## 固定制作流程
 
 1. **确认关卡。** 记录 BV、P、版本、题名、目录 ID、目标、初始手牌和双方占位。
@@ -130,6 +132,8 @@ $videoPython = '.ai-tools/video/Scripts/python.exe'
 9. **模拟器验收。** 在获授权的 1280×720 安卓模拟器中从列表进入目标关卡。
    运行器按 ID 加载 `assets/resource/solutions/<id>.json`，不能把草稿路径当作
    `--solution` 参数。需要临时放入资源目录时，先确认同名文件并保留原内容。
+   用 [MaaSVWB MCP 调试](./maasvwb-mcp.md#从离线校验到单步调试)时，先核对 `capabilities` 中的授权目标和 `get_solution` 返回的步骤。
+   可在首次偏差前暂停，将盘面与视频状态表逐项比对。结束后用 `stop_run` 停止仍在运行的会话，确认终态再从列表复验。
    使用 `tools/run_android.py` 时显式传入 `--serial`、`--task puzzle`、`--solution`
    和 `--execute`。不加 `--execute` 仍会连接并截图。不要用跳过已完成或中途续跑的
    结果证明整关已通过。随机关重复重置验证，同时保留固定操作成立的理由。

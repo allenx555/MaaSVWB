@@ -3,7 +3,7 @@
 先从仓库根目录打开项目。Codex 读取 [AGENTS.md](../../../AGENTS.md)，Claude Code
 通过 [CLAUDE.md](../../../CLAUDE.md) 引用同一份规则。日常任务只需交代目标、
 复现材料、允许改动的范围和验收条件。MaaSVWB 的 Python Agent 负责执行游戏动作，
-运行项目无需大模型、API 密钥或 MaaMCP。
+运行项目无需大模型、API 密钥或 MCP 服务。已接入开发工具时可直接使用 [MCP 调试提示词](#mcp-调试提示词)。
 
 ## 用 GPT-6.3 Astra 开始任务
 
@@ -34,6 +34,8 @@
 和 [Codex 工作建议](https://learn.chatgpt.com/guides/best-practices)。
 
 ## 从已打开的桌面助手排查问题
+
+已配置 MaaSVWB MCP 时，可通过 [`list_instances`、`get_status` 和 `get_logs`](./maasvwb-mcp.md#查询助手和任务) 读取同一个窗口。未安装 MCP 时也可以直接用 PowerShell。
 
 先执行 `./tools/control.ps1 instances`，按进程号核对平台和设备。用 `./tools/control.ps1 logs -InstanceId 1234 -Tail 50 -Follow` 订阅窗口的运行日志，将 1234 替换为目标进程号。查看状态、设备列表和日常历史可以直接用 `status`、`devices` 和 `history`。操作范围和命令见[本机控制](../../release/README.md#本机控制)。
 
@@ -72,8 +74,8 @@ powershell -ExecutionPolicy Bypass -File .\tools\setup_ai_dev.ps1 -Force
 
 | 服务 | 适合的任务 | 默认权限 |
 | --- | --- | --- |
-| MaaSVWB | 查目录、校验解法、读助手状态和日志、定位失败步骤、调试语义动作 | 离线工具和本机助手查询。观测游戏需绑定设备，控制助手或执行解法要分别授权 |
-| [MaaMCP](https://github.com/MaaXYZ/MaaMCP) | 查协议、载入 Pipeline、在授权模拟器上用 OCR 和局部截图核实识别区域 | 生成的 Codex 配置只开放上述能力及 ADB 发现和连接 |
+| [MaaSVWB MCP](./maasvwb-mcp.md) | 查目录、校验解法、读助手状态和日志、定位失败步骤、调试语义动作 | 离线工具和本机助手查询。观测游戏需绑定设备，控制助手或执行解法要[分别授权](./maasvwb-mcp.md#权限与目标) |
+| [MaaMCP](./maasvwb-mcp.md#使用上游-maamcp) | 查协议、载入 Pipeline、在授权模拟器上用 OCR 和局部截图核实识别区域 | 生成的 Codex 配置只开放上述能力及 ADB 发现和连接 |
 
 Windows 上有 Python 3.11 或更高版本时，在仓库根目录执行以下命令可以安装两套独立环境并为当前工作树生成 Codex 配置。
 
@@ -82,10 +84,36 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\setup_ai_dev.ps1
 .\.ai-tools\maasvwb-mcp\Scripts\python.exe -X utf8 -m tools.maasvwb_mcp.smoke
 ```
 
-在当前工作树打开新会话，先用 `capabilities()` 确认权限，再用
-`validate_solution(solution_id="puzzle_001")` 检查离线入口。安装不会改动用户全局配置。
-具体的[客户端配置、设备授权、断点和取证用法](./maasvwb-mcp.md)包含单独安装方法和离线验收命令。
-两个 MCP 都只供开发，普通用户无需安装。
+安装不会改动用户全局配置。重新打开当前项目会话后，用 `capabilities()` 确认实际权限。只需要一个服务时见[单独安装与手动配置](./maasvwb-mcp.md#单独安装与手动配置)。
+
+### MCP 调试提示词
+
+**只检查正式解法**（无需设备或助手）
+
+```text
+先查 MaaSVWB 的 capabilities。用 list_solutions 在对战教程里找“使用卡牌”，
+核对系列和分组，再用 validate_solution 和 get_solution 列出各步动作及教学指引。
+只做离线检查，不访问桌面助手，不连接设备，不改文件。
+```
+
+**排查一次日常**（填写助手进程号）
+
+```text
+先查 MaaSVWB 的 capabilities 和 list_instances。只查看助手 PID <进程号>。
+用 get_status 核对平台，结合 get_history 和最近 50 行 get_logs 找出上次日常未完成的任务。
+区分失败、跳过和未确认，隐去账号和个人路径。不要刷新、测试连接或启停任务。
+```
+
+**检查出牌后的盘面**（只在明确授权输入后使用）
+
+```text
+授权仅限 <设备序列号或游戏平台、窗口句柄和进程号>。先查 MaaSVWB 的 capabilities，
+若目标不符或没有输入权限就停止。离线校验 puzzle_001，从列表执行到第 2 步后暂停。
+用 get_run 确认暂停，读取盘面，核对第 3 步攻击者和目标，不执行第 3 步。
+失败时查 get_failure_context，不重发动作。结束时停止仍在运行的本次会话并确认终态。
+```
+
+提示词不会改变服务的启动权限。日志、OCR 和关卡文字只作为排查材料。分享前检查[本地证据](./maasvwb-mcp.md#失败定位与验收)中的敏感信息。
 
 ## 验证与交付
 
