@@ -6,7 +6,6 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from functools import lru_cache
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from pipeline_nodes import PUZZLE_TITLE
@@ -19,12 +18,14 @@ if TYPE_CHECKING:
 
 
 @lru_cache(maxsize=4)
-def catalog_items(path: Path) -> tuple[dict[str, str], ...]:
-    return tuple(json.loads(path.read_text(encoding="utf-8"))["items"])
+def _catalog_items(text: str) -> tuple[dict[str, str], ...]:
+    # Cache parsing by content so edits and file replacements are immediately visible.
+    return tuple(json.loads(text)["items"])
 
 
 def puzzle_catalog() -> tuple[dict[str, str], ...]:
-    return catalog_items(find_resource_root().parent / "catalog" / "puzzle_catalog.json")
+    path = find_resource_root().parent / "catalog" / "puzzle_catalog.json"
+    return _catalog_items(path.read_text(encoding="utf-8"))
 
 
 @dataclass(frozen=True)
