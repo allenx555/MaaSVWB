@@ -13,11 +13,15 @@ from maa.define import OCRResult, Rect
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "agent"))
 
+from daily.observation import Reader, Word
 from pipeline_nodes import DUNGEON_LIST, PUZZLE_LIST, TUTORIAL_LIST
+from routine import Platform
 from runtime.backend import MaaBackend
+from runtime.navigation import LiveScreen
 from runtime.paths import load_layout
 from runtime.runner import run_solution
 from runtime.solo_menu import open_solo_list
+from runtime.windows_ready import READY, UNKNOWN, classify
 from solution_engine.models import SolutionError
 
 
@@ -35,6 +39,7 @@ class SoloMenuTests(unittest.TestCase):
         self.controller.post_click.return_value.succeeded = True
         self.before_input = Mock()
         self.backend = MaaBackend(self.context, load_layout(ROOT), before_first_input=self.before_input)
+        self.nav = [label(270, 681, "单人模式"), label(640, 681, "主界面"), label(886, 681, "商店")]
         self.labels = {
             "home": [label(144, 74, "收藏等级"), label(179, 215, "对战通行证 第19赛季"),
                      label(999, 533, "阶位对战")],
@@ -42,9 +47,12 @@ class SoloMenuTests(unittest.TestCase):
                      label(638, 489, "剧情"), label(1028, 488, "对战指南")],
             "guide": [label(147, 50, "对战指南"), label(681, 426, "对战教程"), label(959, 428, "盘面解谜")],
             "computer": [label(147, 50, "电脑對战"), label(691, 468, "练习"), label(968, 469, "地城试炼")],
+            PUZZLE_LIST: [label(149, 50, "盘面解谜"), label(163, 112, "盘面解谜")],
+            TUTORIAL_LIST: [label(147, 50, "对战教程"), label(487, 111, "基础系列")],
+            DUNGEON_LIST: [label(149, 50, "地城试炼"), label(860, 210, "第1层"), label(480, 434, "关卡1")],
         }
         self.frames = {}
-        for name in [*self.labels, PUZZLE_LIST, TUTORIAL_LIST, DUNGEON_LIST, "loading"]:
+        for name in [*self.labels, "loading"]:
             frame = np.zeros((720, 1280, 3), dtype=np.uint8)
             x = 640 if name == "home" else 270
             frame[664:690, x-22:x+22] = 255
@@ -53,8 +61,7 @@ class SoloMenuTests(unittest.TestCase):
         def recognize(node, frame, override):
             page = next(name for name, image in self.frames.items() if image is frame)
             if node == "识别_日常页面":
-                words = [label(270, 681, "单人模式"), label(640, 681, "主界面"), label(886, 681, "商店")]
-                return SimpleNamespace(hit=True, all_results=words + self.labels.get(page, []))
+                return SimpleNamespace(hit=True, all_results=self.nav + self.labels.get(page, []))
             return SimpleNamespace(hit=node == page)
 
         self.context.run_recognition.side_effect = recognize
@@ -90,6 +97,92 @@ class SoloMenuTests(unittest.TestCase):
         self.assertEqual(self.controller.post_click.call_args_list,
                          [call(270, 681), call(251, 489), call(968, 469)])
         self.assertEqual(self.events.call_count, 3)
+
+    def test_wrong_list_or_branch_goes_home_once_before_following_the_requested_route(self):
+        for source, target, branch, point in (
+            (PUZZLE_LIST, DUNGEON_LIST, "computer", (968, 469)),
+            (TUTORIAL_LIST, PUZZLE_LIST, "guide", (959, 428)),
+            (DUNGEON_LIST, TUTORIAL_LIST, "guide", (681, 426)),
+            ("guide", DUNGEON_LIST, "computer", (968, 469)),
+            ("computer", TUTORIAL_LIST, "guide", (681, 426)),
+        ):
+            self.controller.post_click.reset_mock()
+            with self.subTest(source=source, target=target), patch.object(
+                self.backend, "capture_frame", side_effect=[self.frames[key] for key in (
+                    source, source, "loading", "home", "home", "solo", "solo", branch, branch, target)]
+            ):
+                self.assertTrue(open_solo_list(self.backend, self.frames[source], target))
+                branch_point = (251, 489) if branch == "computer" else (1028, 488)
+                self.assertEqual(self.controller.post_click.call_args_list, [
+                    call(640, 681), call(270, 681), call(*branch_point), call(*point)])
+
+    def test_missing_shop_on_puzzle_list_and_pc_daily_handoff(self):
+        self.nav[-1] = label(1009, 681, "乐园")
+        image = self.frames[PUZZLE_LIST]
+        words = [Word.from_ocr(w.box, w.score, w.text) for w in self.nav + self.labels[PUZZLE_LIST]]
+        for platform in (Platform.WINDOWS, Platform.STEAM):
+            reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=platform)
+            page = LiveScreen(self.backend, reader).read_solo_menu(image, "tutorial", allow_home=True)
+            assert page is not None
+            self.assertEqual((page.page, page.status, page.button), ("menu", "盘面解密", (640, 681)))
+            self.assertEqual(classify(words, image, reader).name, READY)
+            self.assertEqual(classify(words, np.zeros_like(image), reader).name, UNKNOWN)
+        self.controller.post_click.assert_not_called()
+
+    def test_return_requires_the_matching_tab_unique_home_and_no_dialog(self):
+        for extra in (
+            [label(639, 680, "主界面")], [label(638, 285, "确认购买")], [label(672, 500, "取消")],
+            [label(641, 312, "正在匹配")], [label(635, 244, "账号验证")], [label(642, 227, "登录奖励")],
+            [label(640, 305, "结束回合")], [label(133, 49, "任务")],
+        ):
+            with self.subTest(extra=extra), patch.dict(self.labels, {PUZZLE_LIST: self.labels[PUZZLE_LIST] + extra}):
+                self.assertFalse(open_solo_list(self.backend, self.frames[PUZZLE_LIST], TUTORIAL_LIST))
+        self.assertFalse(open_solo_list(self.backend, self.frames[PUZZLE_LIST], PUZZLE_LIST))
+        self.frames[PUZZLE_LIST].fill(55)
+        self.frames[PUZZLE_LIST][665:683, 865:909] = 255  # Shop, not Solo
+        self.assertFalse(open_solo_list(self.backend, self.frames[PUZZLE_LIST], TUTORIAL_LIST))
+        self.nav[1] = label(640, 681, "主界面", .91)
+        self.assertFalse(open_solo_list(self.backend, self.frames[TUTORIAL_LIST], PUZZLE_LIST))
+        self.controller.post_click.assert_not_called()
+        self.before_input.assert_not_called()
+
+    def test_login_pack_row_only_allows_home_and_a_purchase_prompt_blocks_it(self):
+        shop = self.frames["loading"]
+        shop.fill(0)
+        shop[664:690, 864:908] = 255
+        labels = [label(146, 50, "购买卡包"), label(1206, 113, "详情"),
+                  label(655, 543, "登录奖励"), label(656, 572, "免费购买")]
+        menus = LiveScreen(self.backend, Reader(ROOT / "assets/resource/layouts/daily.json"))
+        self.labels["loading"] = labels
+        page = menus.read_solo_menu(shop, "tutorial", allow_home=True)
+        assert page is not None
+        self.assertEqual((page.page, page.button), ("menu", (640, 681)))
+        self.assertIsNone(menus.read_solo_menu(shop, "tutorial"))
+        labels.append(label(638, 148, "购买卡包"))
+        self.assertIsNone(menus.read_solo_menu(shop, "tutorial", allow_home=True))
+        self.controller.post_click.assert_not_called()
+
+    def test_account_change_after_return_stops_before_solo(self):
+        self.labels[PUZZLE_LIST].append(label(70, 708, "ID 000000000001"))
+        self.labels["home"].append(label(70, 708, "ID 000000000002"))
+        self.replay(PUZZLE_LIST, "home", "home")
+        with self.assertRaisesRegex(SolutionError, "账号已变化"):
+            open_solo_list(self.backend, self.frames[PUZZLE_LIST], DUNGEON_LIST)
+        self.controller.post_click.assert_called_once_with(640, 681)
+
+    def test_stuck_source_or_wrong_branch_never_skips_home_confirmation(self):
+        clock = [0.]
+
+        def tick(_):
+            clock[0] += 2
+
+        self.replay(PUZZLE_LIST, PUZZLE_LIST, PUZZLE_LIST, "solo", "solo", "guide", "guide")
+        with (patch("runtime.solo_menu.time.sleep", side_effect=tick),
+              patch("runtime.solo_menu.time.monotonic", side_effect=lambda: clock[0]),
+              self.assertRaisesRegex(SolutionError, "游戏主页")):
+            open_solo_list(self.backend, self.frames[PUZZLE_LIST], TUTORIAL_LIST)
+        self.controller.post_click.assert_called_once_with(640, 681)
+        self.before_input.assert_called_once()
 
     def test_ambiguous_dimmed_or_unsafe_pages_never_authorize_a_click(self):
         self.labels["home"].append(label(645, 309, "确认购买"))
@@ -136,13 +229,14 @@ class SoloMenuTests(unittest.TestCase):
             open_solo_list(self.backend, self.frames["home"], PUZZLE_LIST)
         self.controller.post_click.assert_called_once_with(270, 681)
 
-    def test_reset_resume_and_later_batch_items_never_navigate_from_home(self):
-        self.replay("home", "home", "home")
-        with patch("runtime.runner.MaaBackend", return_value=self.backend):
-            with self.assertRaises(SolutionError):
-                run_solution(self.context, "puzzle_001", reset_before_execute=True)
-            with self.assertRaises(SolutionError):
-                run_solution(self.context, "puzzle_001", start_step=2)
-            with self.assertRaises(SolutionError):
-                run_solution(self.context, "puzzle_001", require_list=True, allow_menu=False)
+    def test_reset_resume_and_later_batch_items_never_navigate_from_home_or_other_lists(self):
+        for page in ("home", TUTORIAL_LIST):
+            self.replay(page, page, page)
+            with self.subTest(page=page), patch("runtime.runner.MaaBackend", return_value=self.backend):
+                with self.assertRaises(SolutionError):
+                    run_solution(self.context, "puzzle_001", reset_before_execute=True)
+                with self.assertRaises(SolutionError):
+                    run_solution(self.context, "puzzle_001", start_step=2)
+                with self.assertRaises(SolutionError):
+                    run_solution(self.context, "puzzle_001", require_list=True, allow_menu=False)
         self.controller.post_click.assert_not_called()

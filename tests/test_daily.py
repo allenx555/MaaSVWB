@@ -291,6 +291,28 @@ class DailyTests(DailyReplayCase):
         ], code=3)
         self.assertEqual(io.actions, ["missions"])
 
+    def test_daily_can_start_on_a_puzzle_list_but_must_confirm_home_and_the_same_account(self):
+        labels = [word(80, 708, "ID 000000000001"), word(149, 50, "盘面解谜"), word(270, 681, "单人模式"),
+                  word(638, 681, "主界面"), word(1010, 681, "乐园")]
+        entry = dict(nav_lit=True, active_tab="nav_solo", expect="home", point=[640, 681], ocr=labels)
+        done = [word(x, 325, "完成") for x in (470, 780, 1088)]
+        with patch("runtime.navigation.emit_event") as event:
+            _, io = self.play("scan_missions", [
+                entry, step("home", "missions"), step("missions", extra=done)
+            ], finish="stay")
+            self.assertEqual(io.actions, ["home", "missions"])
+            event.assert_called_once_with("navigation", "盘面解密 → 游戏主页")
+            for after in (entry, step("missions", extra=done), step("home", account="000000000002")):
+                _, io = self.play("scan_missions", [entry, after], code=3)
+                self.assertEqual(io.actions, ["home"])
+            run, io = self.play("scan_missions,daily_free_pack", [entry, step("shop")], code=3)
+            self.assertEqual(io.actions, ["home"])
+            self.assertEqual(run.results["daily_free_pack"].state, "skipped")
+            for bad in (dict(entry, nav_lit=False), dict(entry, ocr=labels[1:]),
+                        dict(entry, active_tab="nav_shop")):
+                _, io = self.play("scan_missions", [bad], code=3)
+                self.assertEqual(io.actions, [])
+
     def test_login_and_pack_evidence_and_same_day_deduplication(self):
         free = [word(1140, 547, "每日免费1包")]
         used = [word(1130, 547, "今日免费次数已用完")]

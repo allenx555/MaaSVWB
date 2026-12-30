@@ -1,4 +1,4 @@
-"""Forward-only navigation to a standalone task's list, before selecting any stage."""
+"""Navigate to a standalone task's list, optionally returning home once at startup."""
 from __future__ import annotations
 
 import time
@@ -24,14 +24,20 @@ def open_solo_list(backend: MaaBackend, frame: np.ndarray | None, list_node: str
     target = _TARGETS[list_node]
     route = ("home", "solo", "computer" if target == "dungeon" else "guide", target)
     menus = LiveScreen(backend, Reader(find_resource_root() / "layouts" / "daily.json"))
-    current = menus.read_solo_menu(frame, target)
+    current = menus.read_solo_menu(frame, target, allow_home=True)
+    labels = _LABELS
+    if current and current.page == "menu":
+        route = ("menu", *route)
+        labels = {**_LABELS, "menu": current.status}
     if not current or current.page not in route[:-1]:
         return False
+    account = current.account
 
     # Start at the first recognised menu. Never repeat a click while the old
     # page is fading out, or let a different menu redirect the requested task.
     for index in range(route.index(current.page), len(route) - 1):
         source, destination = route[index:index + 2]
+        expected = labels[source] if source == "menu" else destination
         deadline = time.monotonic() + 12
         previous = None
         while True:
@@ -39,13 +45,19 @@ def open_solo_list(backend: MaaBackend, frame: np.ndarray | None, list_node: str
                 raise SolutionError("已停止单人模式导航")
             now = time.monotonic()
             if now >= deadline:
-                raise SolutionError(f"未能在{_LABELS[source]}确认{_LABELS[destination]}入口，请检查遮挡或弹窗")
-            if (current and current.page == source and current.status == destination
+                if source == "home" and "menu" in labels:
+                    raise SolutionError("点击主界面后未确认游戏主页和单人模式入口，已停止")
+                raise SolutionError(f"未能在{labels[source]}确认{labels[destination]}入口，请检查遮挡或弹窗")
+            if current and current.account:
+                if account and current.account != account:
+                    raise SolutionError("导航时游戏账号已变化，停止操作")
+                account = current.account
+            if (current and current.page == source and current.status == expected
                     and current.button and now - current.captured <= 4):
                 if previous and previous.agrees_with(current):
-                    emit_event("navigation", f"{_LABELS[source]} → {_LABELS[destination]}")
+                    emit_event("navigation", f"{labels[source]} → {labels[destination]}")
                     if not backend.tap(*current.button):
-                        raise SolutionError(f"点击{_LABELS[destination]}入口失败")
+                        raise SolutionError(f"点击{labels[destination]}入口失败")
                     current = None
                     break
                 previous = current
@@ -54,8 +66,8 @@ def open_solo_list(backend: MaaBackend, frame: np.ndarray | None, list_node: str
             time.sleep(0.3)
             if backend.is_stopping():
                 raise SolutionError("已停止单人模式导航")
-            current = menus.read_solo_menu(backend.capture_frame(), target)
+            current = menus.read_solo_menu(backend.capture_frame(), target, allow_home=source == "menu")
 
     if not backend.wait_recognition(list_node, 15_000, 300):
-        raise SolutionError(f"已点击{_LABELS[target]}，未确认目标列表，请检查游戏画面")
+        raise SolutionError(f"已点击{labels[target]}，未确认目标列表，请检查游戏画面")
     return True

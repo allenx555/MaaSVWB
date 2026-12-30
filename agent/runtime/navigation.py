@@ -11,6 +11,7 @@ from typing import Callable, Protocol
 import numpy as np
 from maa.define import OCRResult
 
+from daily.menu import home_link
 from daily.observation import COMPUTER_LABELS, Point, Reader, Screen, Word
 from daily.visual import visual_cues
 from routine import digest
@@ -18,6 +19,7 @@ from routine.config import Plan
 from routine.device import Blocked, Cancelled, InputBlocked, ItemBlocked, NotSubmitted, Transient
 from routine.journal import Journal
 from runtime.backend import MaaBackend
+from runtime.events import emit_event
 
 
 class ParkSetupRequired(Blocked):
@@ -87,13 +89,15 @@ class LiveScreen(_DailyActions):
         pixels = image[y:y+h, x:x+w, :3]
         return bool(np.percentile(pixels.min(axis=2), 99) >= 222)
 
-    def read_solo_menu(self, image: np.ndarray | None, target: str) -> Screen | None:
+    def read_solo_menu(self, image: np.ndarray | None, target: str, *, allow_home: bool = False) -> Screen | None:
         """Inspect a standalone task's frame without running daily login or reward handling."""
         if not isinstance(image, np.ndarray) or image.shape != (720, 1280, 3):
             return None
         home, solo = self._lit(image, "nav_home"), self._lit(image, "nav_solo")
-        if not (home or solo):
-            return None
+        if not home and not solo:
+            other_tabs = ("nav_shop", "nav_park", "nav_battle", "nav_arena", "nav_cards")
+            if not allow_home or not any(self._lit(image, key) for key in other_tabs):
+                return None
         self.frame += 1
         captured = time.monotonic()
         words = self._page_words(image)
@@ -102,9 +106,12 @@ class LiveScreen(_DailyActions):
             confirmed = self._confirm_computer_label(image, words)
             if confirmed:
                 page = self.reader.read([*words, confirmed], self.frame, captured, True, solo_target=target)
-        if not page.button or not (home if page.page == "home" else solo):
-            return None
-        return page
+        branch = "computer" if target == "dungeon" else "guide"
+        if page.button and ((page.page == "home" and home) or (page.page in {"solo", branch} and solo)):
+            return page
+        if allow_home:
+            return home_link(self.reader, page, words, lambda key: self._lit(image, key), target=target)
+        return None
 
     def read(self) -> Screen:
         self.frame += 1
@@ -129,6 +136,8 @@ class LiveScreen(_DailyActions):
             confirmed = self._confirm_computer_label(image, words)
             if confirmed:
                 screen = self.reader.read([*words, confirmed], self.frame, captured, nav_lit, active, cues)
+        if screen.page == "unknown" and account:
+            screen = home_link(self.reader, screen, words, lambda key: self._lit(image, key)) or screen
         if self.reader.windows_hd:
             # Use validated session evidence, never a number found in full-frame OCR.
             return replace(screen, account=account)
@@ -224,6 +233,8 @@ class Replay(_DailyActions):
         words = [Word.from_ocr(*entry) for entry in step["ocr"]]
         screen = self.reader.read(words, self.frame, time.monotonic(), step["nav_lit"],
                                   step.get("park_card_active", False), frozenset(step.get("cues", ())))
+        if screen.page == "unknown" and step["nav_lit"] and step.get("active_tab"):
+            screen = home_link(self.reader, screen, words, lambda key: key == step["active_tab"]) or screen
         if self.reader.steam:
             if not self.steam_account:
                 raise Blocked("Steam 回放缺少模拟账号")
@@ -288,6 +299,7 @@ class Navigator:
         self.retries = plan.recovery_attempts
         self.last_frame = 0
         self.starting = plan.auto_start
+        self._first_page = True
         self.title_sent = False
         self.reconnects = 0
 
@@ -401,6 +413,17 @@ class Navigator:
                 self.journal.bind_active(current.account)
                 self.last_frame = current.frame
                 self.starting = False
+                first, self._first_page = self._first_page, False
+                if current.page == "menu":
+                    if not first or self.journal.pending_match() or "pending" in self.journal.operations().values():
+                        raise Blocked("任务已开始或有待核对的操作，未自动返回主页")
+                    emit_event("navigation", f"{current.status} → 游戏主页")
+                    self.input(current, "home", current.button)
+                    try:
+                        return self.observe({"home"}, extra_reads=8)
+                    except ItemBlocked as error:
+                        # Do not let per-item recovery send the same input again.
+                        raise Blocked("点击主界面后未确认已返回游戏主页，已停止") from error
                 return current
             previous = current
         raise ItemBlocked("未能连续确认目标页面，请检查登录、遮罩及分辨率")

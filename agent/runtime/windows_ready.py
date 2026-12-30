@@ -13,6 +13,7 @@ from maa.pipeline import JOCR, JRecognitionType
 from maa.tasker import Tasker
 import numpy as np
 
+from daily.menu import home_link
 from daily.observation import Point, Reader, Word
 from daily.visual import visual_cues
 from daily.session import (
@@ -91,12 +92,15 @@ def classify(words: list[Word], image: np.ndarray, reader: Reader, login_platfor
     page = reader.read(words, 1, time.monotonic(), nav_lit, cues=visual_cues(image, reader, words))
     if page.page == "blocked":
         return Scene(BLOCKED)
+    if page.page == "unknown":
+        page = home_link(reader, page, words, lit) or page
     if (page.page in {"park_receipt", "login_pack_result", "reward_receipt"}
             or (page.page == "pack_animation" and page.status == "skip_verified")) and page.button:
         # The daily queue re-reads the receipt and checks the reservation before
         # any input. Startup has no authority to dismiss a reward dialog.
         return Scene(READY, page=page.page, account=page.account)
-    if page.page in {"home", "missions", "shop", "packs", "solo", "park", "login", "notice", "dungeon",
+    if page.page in {"home", "menu", "missions", "shop", "packs", "solo", "computer", "park", "park_lobby",
+                     "login", "notice", "dungeon",
                      "legacy_progress", "beginner_mission", "beginner_preview", "special_login",
                      "pass_intro", "pass_notice", "park_setup"}:
         return Scene(READY, page=page.page, account=page.account)

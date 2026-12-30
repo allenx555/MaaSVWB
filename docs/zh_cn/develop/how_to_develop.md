@@ -82,7 +82,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\run_gui.ps1
 .\.venv\Scripts\python.exe tools\run_android.py
 ```
 
-从已登录的游戏主页或盘面解密列表运行指定解法。
+可从已登录的游戏主页或盘面解密列表运行指定解法。日常、解密、教程和地城启动时，若停在其他关卡列表或可识别的普通菜单，助手会核对标题和底栏，连续两帧确认“主界面”按钮后点击一次，确认已回主页再继续。
 
 ```powershell
 .\.venv\Scripts\python.exe tools\run_android.py --task puzzle --solution puzzle_001 --execute

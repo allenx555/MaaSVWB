@@ -211,11 +211,11 @@ public sealed partial class DailyViewModel
 
     private string LaunchTarget => !StartEmulator ? LaunchMode.Title :
         EmulatorIndex is null ? "自动检测 MuMu" : $"MuMu 实例 {EmulatorIndex}";
-    public string LaunchSummary => !AutoStart ? "手动进入游戏主页" :
+    public string LaunchSummary => !AutoStart ? "手动登录游戏" :
         $"{LaunchTarget} · " +
         (UseResolution ? $"不支持时改为 {Resolution}" : "继续当前账号登录");
     public string LaunchHint => StartEmulator ? "先连接所选设备。连接失败时检查 MuMu，实例未运行才启动，正在启动时等待就绪。"
-        : !Android && !AutoStart ? "仅连接当前游戏画面。请先进入游戏主页。"
+        : !AutoStart ? "请先登录游戏。若停在其他关卡列表，助手会先返回主页。"
         : !Android && Startup.Selected.Id == 1 ? "在已打开的高清版游戏中，从标题页继续登录。"
         : Android ? LaunchMode.Description : Startup.TitleHint;
 
