@@ -1,0 +1,60 @@
+# 维护牌组广场
+
+[内置牌组库](../../../assets/decks/library.json)编译进桌面程序，源代码版和发行包都能离线使用。后续可独立发布单个库文件，无需重发主程序。浏览与操作见[使用说明](../../release/README.md#牌组广场)。
+
+## 收稿
+
+「我要投稿」在本地解析一份长码，去掉周围的分享文本，生成只含公开字段的 JSON。用户可复制给维护者，也可以打开[牌组投稿表单](../../../.github/ISSUE_TEMPLATE/cn-deck.yaml)。表单合入默认分支后才可从 GitHub 使用。用户在浏览器中确认提交，客户端不保存 GitHub 凭据。手写稿可用同一窗口重新整理。
+
+1. 核对公开授权、署名、出处、赛制、区服和当前版本是否可用。清除个人信息、无关内容和未经核实的战绩。攻略是纯文本。
+2. 先搜索同类牌表。客户端按基础卡牌 ID 和张数合并异画。重复牌表可以补充攻略，相关构筑可收在同一合集。
+3. 将审核过的稿件 JSON 保存为本地文件，不含 Markdown 代码围栏。只将审核后的牌组库纳入版本管理。勿提交原始投稿、截图、对局记录或本地配置。
+4. 投稿中不能指定自动化策略、卡图路径、脚本或执行命令。“专属策略”由客户端核对本地地城策略的推荐长码和初始牌表得出。它不代表实机战斗验收。
+
+## 准备新版
+
+在仓库根目录使用 PowerShell。需要 .NET 10 SDK，默认优先使用仓库的 `.dotnet`，也可以传入 `-DotNet` 指定 SDK 可执行文件。**以最近发布的完整库为基线**，尚未独立发布时使用默认的内置库。一次准备多份稿件时，将上一步输出传给下一步的 `-Catalog`。
+
+```powershell
+# 首次收录，自动分配编号，加入已有合集
+./tools/prepare_deck.ps1 -Draft artifacts/submission.json -Collections SC-0003 -Output artifacts/review-1.json
+
+# 若新稿分配到 SV-0004，下一次修订使用相同编号并保留旧版
+./tools/prepare_deck.ps1 -Catalog artifacts/review-1.json -Draft artifacts/revised.json -Id SV-0004 -Changes '换两张低费随从' -Output artifacts/review-2.json
+```
+
+[准备脚本](../../../tools/prepare_deck.ps1)只生成新文件，已有输出不会被覆盖。默认按社区稿收录，自己整理的牌组加 `-AsMaintainer`，精选加 `-Featured`。下架过最大编号时，用 `-Id` 显式选择未使用过的编号。图文说明可用客户端投稿窗口准备，自己维护时只需复制内容，无需发 Issue。
+
+也可直接编辑 JSON。库内有 `schema`、递增的 `version`、`collections` 和 `decks`。每个合集有固定的 `SC-` 编号、名称和有序的牌组 ID 数组。每个公开版本有独立的 `id`、`revision`、`updated`（YYYY-MM-DD）和投稿字段。同一牌组保留固定 `SV-` 编号，每次换牌新增一项并递增修订号。完全下架时删除全部修订及合集引用，不要复用已分配的编号。修正错误时递增库版本，不能用旧文件回退用户缓存。
+
+## 校验与发布
+
+```powershell
+# 默认只校验内置牌组库
+./tools/publish_decks.ps1
+
+# 将候选版本与上一个版本比较，不对外发布
+./tools/publish_decks.ps1 -Catalog artifacts/review-2.json -Previous artifacts/review-1.json
+```
+
+[校验器](../../../gui/MaaSVWB.Desktop/Services/DeckCatalog.cs)与桌面端共用，检查文件大小、字段、重复编号、合集引用、重复牌表、40 张长码、卡牌索引和同卡三张上限。赛制合法性、实际导入和战斗表现由维护者另行核实。可用“导入牌组库”在测试配置下检查更高版本的候选库。导入成功会写入该用户的公共牌组缓存。
+
+只有明确决定对外发布时，才使用以下命令。
+
+```powershell
+./tools/publish_decks.ps1 -Catalog artifacts/review-2.json -Publish
+```
+
+[发布脚本](../../../tools/publish_decks.ps1)核对 origin 和远端版本，使用独立临时 Git 索引原子推送 `deck-resources` 分支与新标签 `decks-版本号`。分支只含 `library.json`，无需合并到 main。要让下次主程序打包也包含新库，将审核后的同一文件同步到 `assets/decks/library.json`。线上更新入口固定在该资源分支，下载上限 2 MiB，不跟随重定向。校验后原子替换缓存，缓存损坏或新版与当前卡牌索引不兼容时保留可用版本。
+
+公开缓存位于 `%LOCALAPPDATA%\MaaSVWB\card-resources\deck-hub\library.json`。收藏按[记牌器配置](tracker.md#配置与对局记录)保存在各自的 `deck-favorites.json`，个人副本仍使用 `decks.json`。两者都不会上传。
+
+## 针对性回归
+
+```powershell
+./.dotnet/dotnet.exe build gui/MaaSVWB.Desktop/MaaSVWB.Desktop.csproj
+./.dotnet/dotnet.exe run --project gui/MaaSVWB.Desktop.IntegrationTests -- $PWD.Path "$PWD/.venv/Scripts/python.exe" --tracker
+./.dotnet/dotnet.exe run --project gui/MaaSVWB.Desktop.IntegrationTests -- $PWD.Path "$PWD/.venv/Scripts/python.exe" --dungeon
+```
+
+[广场用例](../../../gui/MaaSVWB.Desktop.IntegrationTests/DeckHubTests.cs)使用独立临时目录和模拟 HTTP 响应。不会打开网页、提交 Issue 或连接游戏。

@@ -1,0 +1,45 @@
+name: "牌组广场投稿"
+description: "提交一套牌组或为已收录的牌组补充攻略"
+title: "[牌组投稿] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这里的内容会公开。请只填写牌组和攻略，勿粘贴日志、账号、设备信息或未授权的内容。
+        从「牌组广场 → 我要投稿」复制的内容可直接粘贴到下方，提交后由维护者审核。
+  - type: dropdown
+    id: client
+    attributes:
+      label: "客户端"
+      options:
+        - "多端或不适用"
+        - "国服安卓"
+        - "国服高清客户端"
+        - "国际服 Steam（简体中文）"
+      default: 0
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: "功能模块"
+      options:
+        - "牌组广场"
+      default: 0
+    validations:
+      required: true
+  - type: textarea
+    id: deck
+    attributes:
+      label: "牌组投稿"
+      description: "粘贴客户端生成的投稿内容，或手填名称、完整 40 张长码、用途、适用区服、简介和出处。修订请附 SV 编号。"
+      render: text
+    validations:
+      required: true
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: "发布确认"
+      options:
+        - label: "我确认有权公开分享以上内容，并同意维护者审核后收入牌组广场。"
+          required: true

@@ -8,6 +8,29 @@ public sealed record DungeonProfile(string Id, string Name, string Description, 
     public const string DefaultId = "default_midrange";
     public string Label => Id == DefaultId ? $"{Name}（默认）" : Name;
     public bool CanCopyDeck => !string.IsNullOrWhiteSpace(RecommendedCode);
+    private Dictionary<string, int>? InitialCards { get; init; }
+
+    internal bool MatchesDeck(DeckPreview deck, TrackerLibrary library)
+    {
+        if (!HasDeck || RecommendedCode == null || InitialCards == null || !deck.Valid) return false;
+        var recommended = library.Parse(RecommendedCode);
+        return recommended.Valid && DeckCatalog.Fingerprint(recommended) == DeckCatalog.Fingerprint(deck)
+            && InitialCards.Count == deck.Counts.Count
+            && InitialCards.All(c => deck.Counts.GetValueOrDefault(c.Key) == c.Value);
+    }
+
+    private static Dictionary<string, int>? ReadCards(JsonElement deck)
+    {
+        var cards = new Dictionary<string, int>();
+        foreach (var row in deck.EnumerateArray())
+            if (row.ValueKind != JsonValueKind.Object ||
+                !row.TryGetProperty("card_id", out var id) || id.ValueKind != JsonValueKind.String ||
+                !row.TryGetProperty("copies", out var count) || count.ValueKind != JsonValueKind.Number ||
+                !count.TryGetInt32(out var copies) || copies <= 0 || !cards.TryAdd(id.GetString()!, copies))
+                return null;
+        return cards;
+    }
+
     public string TrackerHint => HasDeck ? "对战时自动记牌，可在“记牌器”查看。" : "无需牌组码，只记录牌库剩余张数。";
 
     public static DungeonProfile? Select(IReadOnlyList<DungeonProfile> profiles, string savedId) =>
@@ -42,7 +65,10 @@ public sealed record DungeonProfile(string Id, string Name, string Description, 
                     var description = root.TryGetProperty("description", out var text) ? text.GetString() : null;
                     var code = root.TryGetProperty("recommended_deck_code", out var value) ? value.GetString() : null;
                     profiles.Add(new(id, name, string.IsNullOrWhiteSpace(description) ? "此策略未提供说明。" : description,
-                        hasDeck, code is { Length: <= 512 } ? code : null));
+                        hasDeck, code is { Length: <= 512 } ? code : null)
+                    {
+                        InitialCards = ReadCards(root.GetProperty("deck"))
+                    });
                 }
                 catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException
                                             or IOException or UnauthorizedAccessException)

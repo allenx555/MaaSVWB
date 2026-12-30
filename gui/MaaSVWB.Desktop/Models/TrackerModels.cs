@@ -38,9 +38,18 @@ public sealed record TrackerSnapshot(IReadOnlyList<TrackerEntry> Entries, int To
 public sealed record SavedDeck(string Name, string Code);
 public sealed record CardOption(string CardId, string Label);
 public sealed record TrackerRecord(string Label, string SessionId, TrackerEvent[] History);
+public interface ICardArtwork
+{
+    string ImageId { get; }
+    string ArtDirectory { get; }
+    bool ShowArt { get; }
+    byte[]? PackedArt { get; }
+    string ArtRevision { get; }
+}
+
 public sealed record TrackerRow(string CardId, string Name, int? Cost, string ImageId, int Min, int Max,
     string ArtDirectory, bool ShowArt, ICommand PlusCommand, ICommand MinusCommand,
-    byte[]? PackedArt = null, string ArtRevision = "")
+    byte[]? PackedArt = null, string ArtRevision = "") : ICardArtwork
 {
     public bool IsEmpty => Max == 0;
     public double RowOpacity => IsEmpty ? .42 : 1;

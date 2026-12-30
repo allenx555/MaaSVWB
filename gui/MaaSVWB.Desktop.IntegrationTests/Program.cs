@@ -17,6 +17,8 @@ internal static partial class Program
 
     public static async Task<int> Main(string[] args)
     {
+        if (args.Length is 3 or 4 && args[0] == "--validate-decks")
+            return ValidateDecks(args[1], args[2], args.ElementAtOrDefault(3));
         if (args.Length != 2 && (args.Length != 3 || args[2] is not ("--tracker" or "--control" or "--windows" or "--android" or "--dungeon")))
             throw new ArgumentException("Expected source root and Python executable, optionally --tracker, --control, --windows, --android or --dungeon");
         _source = Path.GetFullPath(args[0]);

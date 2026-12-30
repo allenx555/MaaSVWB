@@ -1,9 +1,44 @@
 using MaaSVWB.Desktop.Models;
+using MaaSVWB.Desktop.Services;
 
 namespace MaaSVWB.Desktop.ViewModels;
 
 public sealed partial class TrackerViewModel
 {
+    private DeckHubViewModel? _hub;
+    public DeckHubViewModel Hub => _hub ??= new(this, _store, new DeckFeed(Path.Combine(_cache, "deck-hub")),
+        DungeonProfile.Load(_root), _resourceLifetime.Token);
+    internal TrackerLibrary Library => _library;
+    internal string EffectiveArtDirectory => ActivePack is null && ArtDirectory.Length == 0 ? _legacyArtDirectory : ArtDirectory;
+
+    internal bool PreviewFromHub(string name, string code)
+    {
+        if (!CanEdit || !_library.Parse(code).Valid) return false;
+        SelectedRecord = Live;
+        SelectedDeck = SavedDecks.FirstOrDefault(d => d.Code == code);
+        DeckName = SelectedDeck?.Name ?? AvailableName(name);
+        if (DeckCode == code) Preview();
+        else DeckCode = code;
+        return true;
+    }
+
+    private string AvailableName(string name)
+    {
+        var next = name;
+        for (var i = 2; SavedDecks.Any(d => string.Equals(d.Name, next, StringComparison.OrdinalIgnoreCase)); i++)
+            next = $"{name} ({i})";
+        return next;
+    }
+
+    internal string SaveFromHub(string name, string code)
+    {
+        if (!CanEdit) return "任务运行中，暂不能保存牌组。";
+        if (!_library.Parse(code).Valid) return "请更新卡牌资源后再保存。";
+        if (SavedDecks.FirstOrDefault(d => d.Code == code) is { } existing) return $"本地已有「{existing.Name}」。";
+        var copy = new SavedDeck(AvailableName(name), code);
+        return StoreDeck(copy) ? $"已保存「{copy.Name}」，可在本地牌组查看。" : Status;
+    }
+
     public SavedDeck[] SavedDecks { get; private set; }
     private SavedDeck? _selectedDeck, _selectedMatch;
     private string _matchStatus = "";
@@ -31,14 +66,20 @@ public sealed partial class TrackerViewModel
     private void SaveDeck()
     {
         var saved = new SavedDeck(DeckName.Trim(), _preview.Code);
-        var decks = SavedDecks.Where(d => !string.Equals(d.Name, saved.Name, StringComparison.OrdinalIgnoreCase))
-            .Append(saved).OrderBy(d => d.Name).ToArray();
-        if (!Save("decks", decks)) return;
-        SavedDecks = decks;
-        OnPropertyChanged(nameof(SavedDecks));
+        if (!StoreDeck(saved)) return;
         SelectedDeck = saved;
         Status = $"已保存「{saved.Name}」";
+    }
+
+    private bool StoreDeck(SavedDeck saved)
+    {
+        var decks = SavedDecks.Where(d => !string.Equals(d.Name, saved.Name, StringComparison.OrdinalIgnoreCase))
+            .Append(saved).OrderBy(d => d.Name).ToArray();
+        if (!Save("decks", decks)) return false;
+        SavedDecks = decks;
+        OnPropertyChanged(nameof(SavedDecks));
         UpdateMatches();
+        return true;
     }
 
     private void LoadDeck()

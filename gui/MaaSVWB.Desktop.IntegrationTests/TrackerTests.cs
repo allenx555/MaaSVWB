@@ -9,6 +9,9 @@ internal static partial class Program
     private static readonly (string Name, Func<Task> Run)[] TrackerTests =
     [
         ("tracker card index, alternate printings and opening matches", TrackerCards),
+        ("deck hub browsing, comparison, local copies and tracker guards", DeckHubBrowsing),
+        ("deck hub submissions, preview privacy and public catalog checks", DeckHubSubmissions),
+        ("deck hub online updates, revisions and offline recovery", DeckHubUpdates),
         ("card resource pack validation and recovery", CardResourcePackTests),
         ("resource feed, import, deferred activation and Python catalog", CardResourceUpdates),
         ("tracker session, corrections, undo and opponent history over stdin", TrackerPipe),

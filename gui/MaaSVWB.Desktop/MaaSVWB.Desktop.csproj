@@ -27,6 +27,7 @@
     <None Include="..\..\docs\release\THIRD_PARTY_NOTICES.md" Pack="true" PackagePath="licenses/" />
     <AvaloniaResource Include="Assets\**" />
     <EmbeddedResource Include="..\..\tools\project_versions.json" LogicalName="MaaSVWB.project_versions.json" />
+    <EmbeddedResource Include="..\..\assets\decks\library.json" LogicalName="MaaSVWB.decks.json" />
     <PackageReference Include="Avalonia" Version="11.3.20" />
     <PackageReference Include="Avalonia.Win32" Version="11.3.20" />
     <PackageReference Include="Avalonia.Skia" Version="11.3.20" />

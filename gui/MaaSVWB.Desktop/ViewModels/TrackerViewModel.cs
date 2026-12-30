@@ -249,7 +249,7 @@ public sealed partial class TrackerViewModel
     private void BuildRows()
     {
         var rows = new List<TrackerRow>();
-        var directory = ActivePack is null && ArtDirectory.Length == 0 ? _legacyArtDirectory : ArtDirectory;
+        var directory = EffectiveArtDirectory;
         _rowButtons.Clear();
         void Add(string id, int min, int max, string? fallback = null)
         {
