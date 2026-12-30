@@ -1,0 +1,23 @@
+<UserControl
+    x:Class="MaaSVWB.Desktop.Views.TaskLogView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Border Classes="panel">
+    <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="9">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <TextBlock Classes="panelTitle" Text="运行日志" VerticalAlignment="Center" />
+        <Button Grid.Column="1" Classes="secondary compact" Command="{Binding ClearLogCommand}" Content="清空" />
+      </Grid>
+      <Border Grid.Row="1" CornerRadius="6" Background="{DynamicResource SvAccentLightBrush}" Padding="10,7">
+        <TextBlock FontSize="13" Foreground="{DynamicResource SvAccentStrongBrush}" Text="{Binding StatusText}"
+                   MaxLines="2" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" ToolTip.Tip="{Binding StatusText}" />
+      </Border>
+      <TextBox x:Name="LogBox" Grid.Row="2" Classes="logBox" Text="{Binding LogText, Mode=OneWay}"
+               IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap" AutomationProperties.Name="运行日志"
+               ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Auto"
+               SelectionBrush="{DynamicResource SvAccentBrush}" SelectionForegroundBrush="{DynamicResource SvOnAccentBrush}"
+               TextChanged="LogBox_OnTextChanged" />
+      <TextBlock Grid.Row="3" Classes="hint" Text="解密、教程和地城共用运行日志。清空不会删除本地日志文件。" />
+    </Grid>
+  </Border>
+</UserControl>

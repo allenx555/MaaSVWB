@@ -1,7 +1,8 @@
 <UserControl
     x:Class="MaaSVWB.Desktop.Views.DungeonView"
     xmlns="https://github.com/avaloniaui"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:views="clr-namespace:MaaSVWB.Desktop.Views">
   <Grid ColumnDefinitions="1.42*,*">
     <Border Classes="workspace">
       <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
@@ -61,6 +62,12 @@
                 <TextBlock Classes="hint" IsVisible="{Binding WindowsHd}" Text="请保持游戏画面为 16:9 横屏、无黑边，运行期间不要最小化窗口。" />
               </StackPanel>
             </Border>
+            <Expander Classes="inline" Header="结算与再战" IsExpanded="True">
+              <StackPanel Spacing="5">
+                <TextBlock Classes="hint" Text="每次获胜都会清零连败次数，达到目标胜场后返回地城。" />
+                <TextBlock Classes="hint" Text="失败后自动再战。连续失败 3 次或无法确认结算结果时停止。" />
+              </StackPanel>
+            </Expander>
           </StackPanel>
         </ScrollViewer>
 
@@ -79,24 +86,16 @@
       </Grid>
     </Border>
 
-    <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-      <StackPanel Margin="14" Spacing="12">
-        <Border Classes="panel">
-          <StackPanel Spacing="12">
-            <TextBlock Classes="panelTitle" Text="{Binding SelectedDungeonProfile.Name, FallbackValue=对战策略}" />
-            <Border Height="1" Background="{DynamicResource SvDividerBrush}" />
+    <Grid Grid.Column="1" RowDefinitions="Auto,*" RowSpacing="12" Margin="14">
+      <Border Classes="panel">
+        <StackPanel Spacing="9">
+          <TextBlock Classes="panelTitle" Text="{Binding SelectedDungeonProfile.Name, FallbackValue=对战策略}" />
+          <ScrollViewer MaxHeight="128" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <TextBlock Classes="hint" TextWrapping="Wrap" Text="{Binding SelectedDungeonProfile.Description}" />
-          </StackPanel>
-        </Border>
-        <Border Classes="panel">
-          <StackPanel Spacing="10">
-            <TextBlock Classes="panelTitle" Text="结算与再战" />
-            <Border Height="1" Background="{DynamicResource SvDividerBrush}" />
-            <TextBlock Classes="hint" Text="从首局开始累计胜场。每次获胜都会清零连败次数，达到目标后返回地城。" />
-            <TextBlock Classes="hint" Text="失败后自动再战。连续失败 3 次或无法确认结算结果时停止。" />
-          </StackPanel>
-        </Border>
-      </StackPanel>
-    </ScrollViewer>
+          </ScrollViewer>
+        </StackPanel>
+      </Border>
+      <views:TaskLogView Grid.Row="1" />
+    </Grid>
   </Grid>
 </UserControl>
