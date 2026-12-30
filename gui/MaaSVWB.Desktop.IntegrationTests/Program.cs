@@ -49,6 +49,7 @@ internal static partial class Program
         var dungeon = new (string Name, Func<Task> Run)[]
         {
             ("profile discovery and saved selection", DungeonProfiles),
+            ("shared solution tab keeps puzzle and tutorial selections", SolutionTabSelection),
             ("solution, dungeon and tracker CLI routing", CategoryRouting),
         };
         var tests = new (string Name, Func<Task> Run)[]
@@ -716,6 +717,36 @@ internal static partial class Program
         File.Delete(custom);
         Check(DungeonProfile.Select(DungeonProfile.Load(fixture.Root), "aaa")?.Id == DungeonProfile.DefaultId,
               "Missing profile did not fall back to the default");
+        return Task.CompletedTask;
+    }
+
+    private static Task SolutionTabSelection()
+    {
+        using var fixture = new Fixture("normal");
+        var previous = SettingsStore.SettingsPath;
+        try
+        {
+            SettingsStore.SettingsPath = Path.Combine(fixture.Root, "profile", "settings.json");
+            SettingsStore.Save(new FrontendSettings { ProjectRoot = _source, PythonPath = _python });
+            using var model = new MainWindowViewModel(launchOnOpen: true);
+            Check(model.SelectedSolutionTask == model.Puzzle, "Expected puzzles by default");
+            var puzzle = model.Puzzle.VisibleSolutions.Last();
+            model.Puzzle.SelectedSolution = puzzle;
+            model.TutorialSelected = true;
+            Check(model.SelectedSolutionTask == model.Tutorial, "Tutorial did not become active");
+            model.Tutorial.SelectedRunMode = model.Tutorial.RunModes.Single(mode => mode.Id == "all_incomplete");
+            model.TutorialSelected = false;
+
+            // Rebinding the group ComboBox clears its selection before restoring the catalog's group.
+            var group = model.Puzzle.SelectedSolutionGroup;
+            model.Puzzle.SelectedSolutionGroup = null;
+            model.Puzzle.SelectedSolutionGroup = group;
+            Check(model.SelectedSolutionTask == model.Puzzle && model.Puzzle.SelectedSolution == puzzle
+                && !model.Puzzle.IsBatchModeSelected, "Switching catalogs reset the puzzle or changed its mode");
+            model.TutorialSelected = true;
+            Check(model.SelectedSolutionTask.IsBatchModeSelected, "Tutorial lost its batch selection");
+        }
+        finally { SettingsStore.SettingsPath = previous; }
         return Task.CompletedTask;
     }
 

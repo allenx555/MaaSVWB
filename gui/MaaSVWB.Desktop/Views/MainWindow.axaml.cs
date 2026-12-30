@@ -1,3 +1,4 @@
+using System.Windows.Input;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -115,6 +116,15 @@ public partial class MainWindow : Window
         Activate();
     }
 
+    private ICommand? CurrentStartCommand => WorkspaceTabs.SelectedContent switch
+    {
+        DailyView => _model.Daily.Start,
+        TaskTabView => _model.SelectedSolutionTask.RunCommand,
+        DungeonView => _model.DungeonRunCommand,
+        TrackerView => _model.Tracker.StartCommand,
+        _ => null
+    };
+
     private void HandleShortcut(ShortcutAction action)
     {
         if (_exiting || _prompting) return;
@@ -124,7 +134,7 @@ public partial class MainWindow : Window
                 if (_model.IsBusy) _model.StopCommand.Execute(null);
                 break;
             case ShortcutAction.Start:
-                if (!_model.IsBusy && _model.StartForTab(WorkspaceTabs.SelectedIndex) is { } start && start.CanExecute(null))
+                if (!_model.IsBusy && CurrentStartCommand is { } start && start.CanExecute(null))
                     start.Execute(null);
                 break;
             case ShortcutAction.Overlay: TrackerPanel.ToggleOverlay(this, _model.Tracker); break;

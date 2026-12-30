@@ -133,6 +133,19 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     }
 
     public TaskTabViewModel Puzzle { get; }
+    public TaskTabViewModel Tutorial { get; }
+    public TaskTabViewModel SelectedSolutionTask => TutorialSelected ? Tutorial : Puzzle;
+
+    private bool _tutorialSelected;
+    public bool TutorialSelected
+    {
+        get => _tutorialSelected;
+        set
+        {
+            if (SetProperty(ref _tutorialSelected, value))
+                OnPropertyChanged(nameof(SelectedSolutionTask));
+        }
+    }
 
     public DailyViewModel Daily { get; private set; }
     public ActivityViewModel Activity { get; }
@@ -173,8 +186,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         SettingsStore.Save(settings, _windowsProfile);
         StatusText = "启动设置已保存";
     }
-
-    public TaskTabViewModel Tutorial { get; }
 
     public ObservableCollection<string> Devices { get; } = [];
 

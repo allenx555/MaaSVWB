@@ -81,28 +81,6 @@
     <Style Selector="Border.folded">
       <Setter Property="VerticalAlignment" Value="Top" />
     </Style>
-    <Style Selector="RadioButton.tab">
-      <Setter Property="FontSize" Value="13" />
-      <Setter Property="MinHeight" Value="26" />
-      <Setter Property="Padding" Value="9,3" />
-      <Setter Property="Foreground" Value="{DynamicResource SvMutedBrush}" />
-      <Setter Property="Template">
-        <ControlTemplate>
-          <ContentPresenter Content="{TemplateBinding Content}" Padding="{TemplateBinding Padding}"
-                            Foreground="{TemplateBinding Foreground}" CornerRadius="4"
-                            VerticalContentAlignment="Center" HorizontalContentAlignment="Center"
-                            Background="Transparent" />
-        </ControlTemplate>
-      </Setter>
-    </Style>
-    <Style Selector="RadioButton.tab:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource SvAccentTintBrush}" />
-    </Style>
-    <Style Selector="RadioButton.tab:checked /template/ ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource SvSurfaceBrush}" />
-      <Setter Property="Foreground" Value="{DynamicResource SvTextBrush}" />
-      <Setter Property="BoxShadow" Value="0 1 3 0 #190D326A" />
-    </Style>
     <Style Selector="Button.icon, ToggleButton.icon">
       <Setter Property="Padding" Value="5" />
       <Setter Property="MinHeight" Value="26" />
