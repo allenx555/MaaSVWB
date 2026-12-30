@@ -1,0 +1,25 @@
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先[搜索已有讨论](https://github.com/allenx555/MaaSVWB/discussions)。已能复现的问题请用 [Bug 或关卡表单](https://github.com/allenx555/MaaSVWB/issues/new/choose)。
+        这里的内容公开可见。请打码，勿附原始日志、账号、令牌或本机路径。安全问题请[私下报告](https://github.com/allenx555/MaaSVWB/security/advisories/new)。
+        Search first. Use Issues for reproducible bugs. Redact screenshots and keep private data out of public posts.
+  - type: input
+    id: setup
+    attributes:
+      label: 版本与客户端 / Version and client
+      placeholder: 如 v0.21.0，国服安卓、国服高清或国际服 Steam
+  - type: textarea
+    id: question
+    attributes:
+      label: 使用问题 / Question
+      description: 想完成什么操作，在哪一步遇到了困难？ / What were you trying to do and where did you get stuck?
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: 已尝试的方法 / What you tried
+      description: 可以附上看过的文档和尝试结果。解决后请标记答案。 / Include the results and mark the answer that helped.

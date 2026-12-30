@@ -29,6 +29,7 @@ REQUIRED = {
     "content": ["MaaSVWB 版本|MaaSVWB version", "关卡名称或 ID|Stage name or ID",
                 "失败步骤和盘面状态|Failing step and board state", "预期结果|Expected result", "实际结果|Actual result"],
     "question": ["想完成的操作和遇到的问题|Goal and question", "已经尝试的方法和结果|What you tried and what happened"],
+    "task": ["任务目标和范围|Goal and scope", "验收条件|Acceptance criteria"],
     "enhancement": ["使用场景和遇到的困难|Use case and problem", "期望达到的效果|Desired outcome"],
 }
 PATHS = {
@@ -80,6 +81,10 @@ def main() -> None:
     repo = "repos/" + os.environ["GITHUB_REPOSITORY"]
     current = {label["name"] for label in item["labels"]}
     if "issue" in event:
+        # Maintainer indexes have their own format. Only trusted label metadata
+        # can exempt them, never an Issue title or a marker in a user report.
+        if current & {"announcement", "roadmap", "guide"}:
+            return
         wanted = issue_labels(item.get("body") or "", current)
         # Reconcile only values coming from the original form, keeping manual labels.
         old = event.get("changes", {}).get("body", {}).get("from")

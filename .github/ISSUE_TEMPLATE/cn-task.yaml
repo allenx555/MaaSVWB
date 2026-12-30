@@ -1,6 +1,7 @@
-name: "使用问题（中文）"
-description: "安装、配置或使用方面的疑问"
-labels: ["question"]
+name: "开发任务（中文）"
+description: "跟踪已明确范围的维护、测试或重构工作"
+type: Task
+labels: ["task"]
 body:
   - type: markdown
     attributes:
@@ -35,15 +36,15 @@ body:
     validations:
       required: true
   - type: textarea
-    id: question
+    id: scope
     attributes:
-      label: "想完成的操作和遇到的问题"
+      label: "任务目标和范围"
     validations:
       required: true
   - type: textarea
-    id: tried
+    id: acceptance
     attributes:
-      label: "已经尝试的方法和结果"
-      description: "可以注明查看过的文档或卡住的具体步骤。"
+      label: "验收条件"
+      description: "说明检查步骤和可验证的结果。"
     validations:
       required: true

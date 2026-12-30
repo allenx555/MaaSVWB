@@ -13,7 +13,8 @@ def scope(paths: list[str] | None) -> tuple[bool, bool, bool]:
         return True, True, True
     code = [
         p for p in paths
-        if not (p.endswith(".md") or p.startswith((".github/ISSUE_TEMPLATE/", ".github/scripts/"))
+        if not (p.endswith(".md") or p.startswith((".github/ISSUE_TEMPLATE/", ".github/DISCUSSION_TEMPLATE/",
+                                                  ".github/scripts/"))
                 or p in {".github/CODEOWNERS", ".github/workflows/pr-title.yml",
                          ".github/workflows/triage.yml"})
     ]

@@ -1,6 +1,7 @@
-name: "Usage question (English)"
-description: "Help with setup, configuration or usage"
-labels: ["question"]
+name: "Development task (English)"
+description: "Track scoped maintenance, testing or refactoring work"
+type: Task
+labels: ["task"]
 body:
   - type: markdown
     attributes:
@@ -35,15 +36,15 @@ body:
     validations:
       required: true
   - type: textarea
-    id: question
+    id: scope
     attributes:
-      label: "Goal and question"
+      label: "Goal and scope"
     validations:
       required: true
   - type: textarea
-    id: tried
+    id: acceptance
     attributes:
-      label: "What you tried and what happened"
-      description: "Include guides you read or the step where you got stuck."
+      label: "Acceptance criteria"
+      description: "Describe the checks and expected results."
     validations:
       required: true

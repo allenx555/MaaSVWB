@@ -1,5 +1,6 @@
 name: "Bug 反馈（中文）"
 description: "连接失败、识别错误、误操作、崩溃或更新问题"
+type: Bug
 labels: ["bug"]
 body:
   - type: markdown

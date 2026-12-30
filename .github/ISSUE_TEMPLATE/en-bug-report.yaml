@@ -1,5 +1,6 @@
 name: "Bug report (English)"
 description: "Connection, recognition, input, crash or update problems"
+type: Bug
 labels: ["bug"]
 body:
   - type: markdown
