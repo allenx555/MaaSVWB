@@ -36,7 +36,7 @@
     </tr>
     <tr>
       <td nowrap>📖 <a href="./docs/release/README.md#对战教程">对战教程</a></td>
-      <td>已收录 <strong>11/62</strong> 关，可指定教程或依次执行已收录的教程。</td>
+      <td>已收录 <strong>62/62</strong> 关，可指定单关或按顺序重玩全部教程。</td>
     </tr>
     <tr>
       <td nowrap>⚔️ <a href="./docs/release/README.md#地城试炼">地城试炼</a></td>
@@ -83,7 +83,7 @@
 | [国服高清客户端](./docs/zh_cn/windows-hd.md) | 前台 | 打开游戏或网易官方启动器，也可[通过 MuMu 启动高清版](./docs/zh_cn/windows-hd.md#通过-mumu-启动高清版)。 |
 | [国际服 Steam](./docs/zh_cn/windows-hd.md#国际服-steam前台) | 前台 | 登录 Steam，将游戏设为**简体中文**，手动完成首次登录和安全验证。 |
 
-关卡数字按已收录的解法统计。国服安卓已逐关验证全部 78 关解密，高清版和 Steam 的整轮日常仍待验收。详见[各平台关卡实测](./docs/zh_cn/solution-status.md#实机验证范围)和 [Windows 客户端实测](./docs/zh_cn/windows-hd.md#实机验证范围)。
+国服安卓 MuMu 和 Steam 简中版均已逐关通过全部 **62 关对战教程**。盘面解密在 MuMu 上已通过 **78/78** 关，在 Steam 上已抽测通过 **10/78** 关。详见[各平台关卡实测](./docs/zh_cn/solution-status.md#实机验证范围)。高清版和 Steam 的[整轮日常](./docs/zh_cn/windows-hd.md#实机验证范围)仍待验收。
 
 ## 下载与快速开始
 
