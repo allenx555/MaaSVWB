@@ -329,7 +329,8 @@ def run_solution(
     LOGGER.info("开始执行解法: %s (%s)", solution.id, solution.name)
     emit_event("solution", f"开始执行：{solution.name}", state="starting", name=solution.id)
     LOGGER.info("[解法] 开始执行：%s", solution.name)
-    SolutionExecutor(backend, LOGGER, layout).execute(solution, start_step=start_step)
+    executor = SolutionExecutor(backend, LOGGER, layout, pc_mouse=uses_pc_mouse())
+    executor.execute(solution, start_step=start_step)
     LOGGER.info("解法执行完成: %s", solution.id)
 
     if solution.navigation is not None and solution.category == "puzzle":

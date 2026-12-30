@@ -108,10 +108,13 @@ class SolutionExecutor:
         backend: ActionBackend,
         logger: logging.Logger | None = None,
         layout: BoardLayout | None = None,
+        *,
+        pc_mouse: bool = False,
     ) -> None:
         self.backend = backend
         self.logger = logger or logging.getLogger(__name__)
         self.layout = layout
+        self._pc_mouse = pc_mouse
         self._hand_expanded = False
 
     def execute(self, solution: Solution, start_step: int = 1) -> None:
@@ -407,7 +410,7 @@ class SolutionExecutor:
                 self.backend.swipe(*source, *destination, duration), index, "play_card"
             )
             # 鼠标留在出牌落点会弹出新随从详情，遮住下一个要悬停的场位。
-            if solution.category == "tutorial":
+            if self._pc_mouse or solution.category == "tutorial":
                 self._require_success(self.backend.clear_card_hover(), index, "移开出牌后的悬停指针")
             if solution.category != "tutorial":
                 break
@@ -482,9 +485,12 @@ class SolutionExecutor:
         """查看融合主体，只在识别到融合按钮后选择素材。"""
         source = self._hand_card_point(solution, step, index)
         guided = solution.category == "tutorial"
-        button = TUTORIAL_FUSE if guided else FUSE_BUTTON
+        button = TUTORIAL_FUSE if guided or self._pc_mouse else FUSE_BUTTON
         if not guided or not self.backend.wait_recognition(button, 900):
-            inspect = self.backend.inspect_card if guided else self.backend.tap
+            if self._pc_mouse and not guided:
+                # 展开手牌会悬停在右侧卡上，直接点另一张可能保留原详情。
+                self._require_success(self.backend.clear_card_hover(), index, "移开融合前的悬停指针")
+            inspect = self.backend.inspect_card if guided or self._pc_mouse else self.backend.tap
             self._require_success(inspect(*source), index, "fuse_card")
         self._require_success(self.backend.tap_recognition(button, 5_000), index, "融合按钮")
         self._select_materials(step, index, guided=guided)
@@ -550,7 +556,7 @@ class SolutionExecutor:
         layout = self._require_layout(index)
         evolution_type = step.get("evolution_type", "normal")
         # 鼠标悬停在左侧随从时，详情面板会移到右侧。
-        both_sides = solution.category == "tutorial"
+        both_sides = self._pc_mouse or solution.category == "tutorial"
         evolution_nodes = {
             "normal": TUTORIAL_EVOLVE if both_sides else EVOLVE_BUTTON,
             "super": TUTORIAL_SUPER_EVOLVE if both_sides else SUPER_EVOLVE_BUTTON,
@@ -618,7 +624,7 @@ class SolutionExecutor:
         # Guided tutorials already opened the details. A second tap would close them.
         self._require_success(
             self.backend.tap_recognition(
-                TUTORIAL_ACTIVATE if solution.category == "tutorial" else ACTIVATE_BUTTON,
+                TUTORIAL_ACTIVATE if self._pc_mouse or solution.category == "tutorial" else ACTIVATE_BUTTON,
                 self._milliseconds(
                     step.get("activation_timeout_ms", 5_000),
                     "activation_timeout_ms",
@@ -759,7 +765,7 @@ class SolutionExecutor:
     def _tap_target(self, layout: BoardLayout, target: object, index: int, *, guided: bool = False) -> None:
         point = self._target_point(layout, target, index)
         # PC 鼠标和教学高亮框可能不接受卡面底端的点击。保留场位横坐标，点随从图像中部。
-        if guided and isinstance(target, dict) and target.get("type") == "ally_follower":
+        if (guided or self._pc_mouse) and isinstance(target, dict) and target.get("type") == "ally_follower":
             point = (point[0], layout.fixed_point("puzzle_attack_row")[1])
         self._require_success(self.backend.tap(*point), index, "select_target")
 
