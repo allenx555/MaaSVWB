@@ -634,10 +634,11 @@ internal static partial class Program
         Check(!schedule.NotifyResult && schedule.RetryCount == 0 && schedule.RetryDelayMinutes == 3
             && schedule.LastResult.Length == 0, "New schedule inherited notifications, retries or stale results");
         Check(await fixture.Service.RunAsync((fixture.Root, _python), new(Serial: "test"),
-            new Execute("puzzle", Batch: ["puzzle_001", "puzzle_047"]), fixture.Output.Enqueue) == 0,
+            new Execute("puzzle", Batch: ["puzzle_001", "puzzle_047"], PuzzleListOrder: true), fixture.Output.Enqueue) == 0,
             string.Join(Environment.NewLine, fixture.Output));
         using var args = fixture.Arguments();
         Check(args.RootElement.GetProperty("batch").GetString() == "puzzle_001,puzzle_047"
+            && args.RootElement.GetProperty("puzzle_list_order").GetBoolean()
             && args.RootElement.GetProperty("solution").ValueKind == JsonValueKind.Null,
             "Batch did not use one invocation");
         var results = Path.Combine(fixture.Root, "results");
@@ -781,6 +782,8 @@ internal static partial class Program
             var args = new Execute(category, SolutionId: "测试 单关").BuildArguments(target, "end");
             Check(args.SequenceEqual(["--serial", "test", "--task", category, "--solution", "测试 单关",
                 "--execute", "--stop-file", "end"]), "Wrong solution routing");
+            Check(!new Execute(category, Batch: ["a", "b"]).BuildArguments(target, "end")
+                .Contains("--puzzle-list-order"), "An explicit selection lost its ordering");
         }
         var dungeon = new Execute("dungeon", ProfileId: "aggro_nightmare", BattleCount: 3);
         Check(dungeon.BuildArguments(target, "end").SequenceEqual(
@@ -798,6 +801,7 @@ internal static partial class Program
             (new("tracker", BattleCount: 2, DeckCode: share), "只有地城试炼可以指定场次。"),
             (new("dungeon", SolutionId: "wrong", ProfileId: "aggro"), "只有解密和教程可以指定解法。"),
             (new("tutorial", SolutionId: "a", ProfileId: "wrong"), "只有地城试炼可以指定策略。"),
+            (new("tutorial", Batch: ["a"], PuzzleListOrder: true), "只有批量盘面解密可以按游戏列表顺序选关。"),
             (new("puzzle", SolutionId: "a", Batch: ["b"]), "批量执行需要解法列表，且不能同时指定单关。")
         })
         {

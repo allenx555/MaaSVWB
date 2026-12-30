@@ -195,6 +195,7 @@ def run_solution(
     start_step: int = 1,
     require_list: bool = False,
     allow_menu: bool = True,
+    visible_only: bool = False,
     checkpoint: Callable[[], None] | None = None,
     before_first_input: Callable[[], None] | None = None,
     on_ready: Callable[[MaaBackend, Solution, SolutionExecutor], None] | None = None,
@@ -228,7 +229,7 @@ def run_solution(
 
     frame = backend.capture_frame()
     entered_from_list = solution.navigation is not None and backend.verify(list_node, frame)
-    if (not entered_from_list and solution.navigation is not None and allow_menu
+    if (not entered_from_list and solution.navigation is not None and allow_menu and not visible_only
             and start_step == 1 and not reset_before_execute):
         entered_from_list = open_solo_list(backend, frame, list_node)
     if entered_from_list and reset_before_execute and on_ready:
@@ -236,7 +237,7 @@ def run_solution(
     if entered_from_list and start_step != 1:
         raise SolutionError("中途续跑必须从对应关卡内开始")
     if not entered_from_list:
-        if require_list:
+        if require_list or visible_only:
             raise SolutionError(f"未确认{list_label}列表，请从游戏主页或{list_label}列表开始")
         if identity and identity.repeated:
             raise SolutionError("同名关卡无法仅凭盘面确认系列和分类，请从盘面解密列表启动")
@@ -269,27 +270,31 @@ def run_solution(
             list_bottom = layout.fixed_point("puzzle_list_bottom")
             search_swipes = solution.navigation.get("search_swipes", 20)
 
-            if not navigator.confirm_categories(
-                tab_categories, list_top, list_bottom, search_swipes
-            ):
-                raise SolutionError(f"未能确认{list_label}固定类别")
-            LOGGER.info("[导航 1/3] 已确认%s固定标签", list_label)
-
-            LOGGER.info("[导航 2/3] 确认列表类别")
-            LOGGER.info("[导航 3/3] 查找题目：%s", display_name)
+            if visible_only:
+                LOGGER.info("[批量选关] 复核当前列表中的题目：%s", display_name)
+            else:
+                if not navigator.confirm_categories(tab_categories, list_top, list_bottom, search_swipes):
+                    raise SolutionError(f"未能确认{list_label}固定类别")
+                LOGGER.info("[导航 1/3] 已确认%s固定标签", list_label)
+                LOGGER.info("[导航 2/3] 确认列表类别")
+                LOGGER.info("[导航 3/3] 查找题目：%s", display_name)
             for attempt in range(2):
                 if backend.is_stopping():
                     raise SolutionError("已停止选关")
                 if attempt:
                     LOGGER.info("[导航重试] 重新确认类别并查找题目")
-                selection = _select_puzzle(
-                    navigator,
-                    solution.navigation,
-                    list_categories,
-                    layout,
-                    search_swipes,
-                    skip_completed and solution.category == "puzzle",
-                )
+                if visible_only:
+                    # Recheck the current row without opening a tab or searching beyond this page.
+                    group = list_categories[0] if identity and identity.repeated and list_categories else None
+                    selection = navigator.select_puzzle(
+                        solution.navigation["name_pattern"], *layout.fixed_point("puzzle_confirm"),
+                        list_top, list_bottom, 0, skip_completed=skip_completed, visible_category=group,
+                    )
+                else:
+                    selection = _select_puzzle(
+                        navigator, solution.navigation, list_categories, layout, search_swipes,
+                        skip_completed and solution.category == "puzzle",
+                    )
                 if selection == "completed":
                     LOGGER.info("[跳过] 已完成：%s", display_name)
                     return False

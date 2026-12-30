@@ -31,6 +31,8 @@
     "regions": {
         "puzzle_goal_title": [315, 263, 650, 60],
         "puzzle_standalone_tab": [320, 125, 218, 6],
+        "puzzle_scrollbar_top": [545, 214, 8, 8],
+        "puzzle_standalone_scrollbar_top": [545, 151, 8, 8],
         "puzzle_standalone_row_left": [42, 0, 8, 40],
         "puzzle_standalone_row_right": [529, 0, 8, 40],
         "puzzle_reward_badge": [430, 0, 54, 26],

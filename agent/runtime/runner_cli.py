@@ -54,6 +54,7 @@ def parse_args() -> argparse.Namespace:
     selection.add_argument("--preset", help=argparse.SUPPRESS)
     selection.add_argument("--schedule", help="按已保存的定时计划触发一次日常")
     parser.add_argument("--batch", help="同类解法 ID 列表，逗号分隔，共用一个连接")
+    parser.add_argument("--puzzle-list-order", action="store_true", help="批量盘面解密按游戏列表从上到下选关")
     selection.add_argument("--daily-tasks", help="按顺序选择日常任务 ID，逗号分隔")
     parser.add_argument("--refresh-strategy", choices=REFRESH_STRATEGIES, help="每日任务的变更策略")
     parser.add_argument("--max-matches", type=int, choices=range(1, 11), help="本轮地城对局上限")
@@ -151,6 +152,8 @@ def parse_args() -> argparse.Namespace:
     if args.execute and args.task in ("puzzle", "tutorial"):
         if args.batch is not None:
             allowed.add("batch")
+            if args.task == "puzzle":
+                allowed.add("puzzle_list_order")
         else:
             allowed.update(("solution", "start_step", "skip_completed", "reset_before_execute"))
     if args.execute and args.task in ("tracker", "dungeon"):

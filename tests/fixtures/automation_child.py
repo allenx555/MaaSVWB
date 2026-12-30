@@ -79,7 +79,7 @@ def main() -> int:
         from routine.schedule import Trigger
 
         daily = Plan("queue", ("scan_missions",))
-        puzzle = batch_plan(source, args.task, args.batch)
+        puzzle = batch_plan(source, args.task, args.batch, scan_puzzle_list=args.puzzle_list_order)
         tutorial = batch_plan(source, "tutorial", "tutorial_basic_battle_basics_play_card")
         for index, plan in enumerate((daily, daily, daily, tutorial, puzzle)):
             trigger = Trigger("schedule_test", "2026-01-01T00:00:00Z") if index == 1 else None

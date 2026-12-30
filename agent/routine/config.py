@@ -45,6 +45,9 @@ class Plan:
     resolution: str | None = None
     close_game: bool = False
     restore_resolution: bool = False
+    # The desktop's all-incomplete puzzle mode follows the live list order.
+    # Explicit --batch ID lists retain their caller-supplied order.
+    scan_puzzle_list: bool = False
 
 
 class Catalog:

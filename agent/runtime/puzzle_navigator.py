@@ -126,7 +126,7 @@ class PuzzleNavigator:
         )
         return (top, bottom) if top < bottom else None
 
-    def _series_selected(self, frame: np.ndarray) -> bool:
+    def series_selected(self, frame: np.ndarray) -> bool:
         if self.identity is None or frame.ndim != 3 or frame.shape[2] < 3:
             return False
         if self.identity.series == "解谜":
@@ -171,7 +171,7 @@ class PuzzleNavigator:
     def _find_in_frame(self, pipeline_node: str, expected: str, category: dict | None,
                        frame: np.ndarray | None) -> _ListMatch | None:
         if self.identity and (frame is None or not self.backend.verify(PUZZLE_LIST, frame)
-                              or not self._series_selected(frame)):
+                              or not self.series_selected(frame)):
             raise SolutionError(f"未确认盘面解密列表当前选中系列 {self.identity.series}")
         if frame is None:
             return None
@@ -203,25 +203,22 @@ class PuzzleNavigator:
             if box is None:
                 return None
         if pipeline_node == PUZZLE_NAME:
-            # 锁定行也会显示前置关的题名，下一行注明“完成后解锁”。
-            locks = [
-                item.box[1] for item in getattr(detail, "all_results", ())
-                if re.search(r"完成[后後]解[锁鎖]", getattr(item, "text", ""))
-            ]
-            matches = getattr(detail, "filtered_results", ())
-            if locks:
-                available = [
-                    Rect(*item.box) for item in matches
-                    if not any(0 < y - item.box[1] <= 40 for y in locks)
-                ]
-                if len(available) != 1:
-                    return None
-                box = available[0]
-            elif len(matches) > 1:
+            box = self.puzzle_row_box(getattr(detail, "filtered_results", ()), getattr(detail, "all_results", ()), box)
+            if box is None:
                 return None
         if category and (box.y < top or box.y + box.h > bottom):
             return None
         return _ListMatch(box, frame, top, bottom)
+
+    @staticmethod
+    def puzzle_row_box(matches, results, best: Rect | None = None) -> Rect | None:
+        # 锁定行也会显示前置关的题名，下一行注明“完成后解锁”。
+        locks = [item.box[1] for item in results
+                 if re.search(r"完成[后後]解[锁鎖]", getattr(item, "text", ""))]
+        if not locks and best is not None and len(matches) <= 1:
+            return best
+        available = [item for item in matches if not any(0 < y - item.box[1] <= 40 for y in locks)]
+        return Rect(*available[0].box) if len(available) == 1 else None
 
     def _edition_matches(self, frame, box: Rect) -> bool:
         # The banner is above the title on the right edge of its row. Never
@@ -309,10 +306,12 @@ class PuzzleNavigator:
         list_bottom: tuple[int, int],
         max_swipes: int,
         skip_completed: bool = False,
+        *,
+        visible_category: dict | None = None,
     ) -> str | None:
-        if self.identity and self.identity.repeated and not self._category:
+        bounds = (visible_category or self._category) if self.nodes.name == PUZZLE_NAME else None
+        if self.identity and self.identity.repeated and not bounds:
             raise SolutionError("未确认同名关卡所在分类")
-        bounds = self._category if self.nodes.name == PUZZLE_NAME else None
         detail = self.find_in_scroll_list(
             self.nodes.name, name_pattern, list_top, list_bottom,
             0 if bounds else max_swipes, category=bounds,

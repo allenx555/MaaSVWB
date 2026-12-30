@@ -57,15 +57,23 @@ class RoutineRunner:
                    reason=outcome.reason, frame=outcome.frame)
 
     def execute(self, handlers: dict[str, Callable[[], Outcome]], check: Callable[[], None],
-                finish: Callable[[], None], *, recover: Callable[[], bool] | None = None) -> bool:
+                finish: Callable[[], None], *, recover: Callable[[], bool] | None = None,
+                select_next: Callable[[tuple[str, ...]], str] | None = None) -> bool:
         if self._executing or self.finished:
             return False
         self._executing = True
         active = ""
         failure: Outcome | None = None
         try:
-            for index, name in enumerate(self.plan.tasks):
+            pending = list(self.plan.tasks)
+            while pending:
                 check()
+                if select_next is None:
+                    name = pending.pop(0)
+                else:
+                    name = select_next(tuple(pending))
+                    check()
+                    pending.remove(name)
                 # A completed action can also satisfy a later item in this queue.
                 if name in self.results and self.results[name].state == "succeeded":
                     continue
@@ -79,7 +87,7 @@ class RoutineRunner:
                     continue
                 failure = failure or result
                 if (recover is not None and result.state in ("failed", "blocked")
-                        and any(key not in self.results for key in self.plan.tasks[index + 1:])):
+                        and any(key not in self.results for key in pending)):
                     check()
                     if recover():
                         continue

@@ -416,9 +416,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             return;
         }
         SaveSettings();
-        AppendLog($"从列表依次运行 {configured.Length} 个{batchNoun}，共用一次连接。");
+        var puzzle = configured[0].Category == "puzzle";
+        AppendLog(puzzle
+            ? $"按游戏列表从上到下查找未完成的解密，共 {configured.Length} 关。"
+            : $"从列表依次运行 {configured.Length} 个{batchNoun}，共用一次连接。");
         await RunAutomationAsync(new AutomationRequest.Execute(configured[0].Category,
-            Batch: configured.Select(item => item.Id).ToArray()), $"批量{batchNoun}");
+            Batch: configured.Select(item => item.Id).ToArray(), PuzzleListOrder: puzzle), $"批量{batchNoun}");
     }
 
     private async Task RefreshWindowsAsync(CancellationToken cancellationToken = default)

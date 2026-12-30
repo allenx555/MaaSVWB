@@ -202,6 +202,7 @@ with device_lock(data_directory(), 'localhost:5555'):
                       ["--start-step", "999", "--reset-before-execute"], ["--start-step", "0"],
                       ["--start-step", "2", "--skip-completed"], ["--task", "dungeon", "--start-step", "2"],
                       ["--task", "daily", "--solution", "puzzle_001"], ["--batch", "puzzle_001", "--skip-completed"],
+                      ["--puzzle-list-order"], ["--task", "tutorial", "--batch", "a", "--puzzle-list-order"],
                       ["--battle-count", "2"], ["--profile", "bad"], ["--deck-code", "abc"]):
             with (self.subTest(flags=flags), patch.object(sys, "argv", ["runner", "--execute", *flags]),
                   patch("sys.stderr"),

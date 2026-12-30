@@ -1,0 +1,252 @@
+"""Live list order using scripted OCR frames and the real batch journal."""
+from __future__ import annotations
+
+from contextlib import closing
+from pathlib import Path
+import re
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+from maa.define import OCRResult, Rect
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "agent"))
+
+from pipeline_nodes import (
+    PUZZLE_CATEGORY, PUZZLE_COMPLETED, PUZZLE_NAME, PUZZLE_REWARD_CLAIMED, PUZZLE_TAB,
+)
+from routine.batch import batch_plan, execute_batch
+from routine.journal import Journal
+from routine.runner import RoutineRunner
+from runtime.backend import MaaBackend
+from runtime.paths import load_layout
+from runtime.puzzle_batch import PuzzleListScanner
+from runtime.puzzle_identity import puzzle_catalog
+from runtime.runner import run_solution
+from solution_engine.models import SolutionError
+
+
+def word(text: str, y: int, x: int = 88) -> OCRResult:
+    return OCRResult(Rect(x, y, 100, 22), 1.0, text)
+
+
+def page(*words: OCRResult, top=True, standalone=False, expanded=True, shade=0):
+    frame = np.full((720, 1280, 3), shade, np.uint8)
+    if standalone:
+        frame[125:131, 320:538] = [250, 218, 123]
+    else:
+        frame[184:186, 45:283] = [190, 224, 240]
+    if top:
+        y = 151 if standalone else 214
+        frame[y:y + 8, 550:552] = 190
+    return SimpleNamespace(words=words, image=frame, expanded=expanded)
+
+
+class PuzzleBatchTests(unittest.TestCase):
+    def setUp(self):
+        self.backend = Mock(spec=MaaBackend, layout=load_layout(ROOT))
+        self.backend.is_stopping.return_value = False
+        self.backend.capture_frame.side_effect = lambda: self.current.image
+        self.backend.verify.return_value = True
+        self.backend.recognize.side_effect = self.recognize
+        self.backend.category_expanded.side_effect = lambda *args, **kwargs: self.current.expanded
+        self.context = Mock()
+        self.context.tasker.stopping = False
+        for mock in (patch("runtime.puzzle_batch.time.sleep"), patch("routine.runner.emit_event"),
+                     patch("routine.batch.MaaBackend", return_value=self.backend)):
+            mock.start()
+            self.addCleanup(mock.stop)
+
+    def recognize(self, node, override, *, frame):
+        self.assertIs(frame, self.current.image)
+        params = override[node]
+        words = self.current.words
+        if node == PUZZLE_TAB:
+            words = (word("盘面解谜", 105), word("解谜", 105, 410), word("指定系列", 156))
+        elif node not in (PUZZLE_CATEGORY, PUZZLE_NAME, PUZZLE_COMPLETED, PUZZLE_REWARD_CLAIMED):
+            self.fail(node)
+        x, y, w, h = params.get("roi", [45, 190, 500, 410] if node == PUZZLE_CATEGORY else [0, 0, 1280, 720])
+        inside = [hit for hit in words if x <= hit.box.x < x + w and y <= hit.box.y < y + h]
+        expected = params.get("expected", "完成" if node == PUZZLE_COMPLETED else "已领取")
+        hits = [hit for hit in inside if re.search(expected, hit.text)]
+        return SimpleNamespace(hit=bool(hits), box=hits[0].box if hits else None,
+                               all_results=inside, filtered_results=hits)
+
+    def batch(self, names, solve, *, auto=True):
+        plan = batch_plan(ROOT, "puzzle", ",".join(names), scan_puzzle_list=auto)
+        with (tempfile.TemporaryDirectory() as folder, closing(Journal(Path(folder), plan, "offline")) as journal,
+              patch("routine.batch.run_solution", side_effect=solve)):
+            run = RoutineRunner(plan, journal, lambda: False)
+            ok = execute_batch(self.context, run, run.stopped)
+            self.assertEqual(ok, run.finish(ok) == 0)
+            return run
+
+    def test_top_row_plays_before_catalog_first_and_list_is_read_again_after_each_return(self):
+        self.current = page(word("基本能力①", 240), expanded=False)
+        rows = page(word("基本能力①", 240), word("学习【超进化时】吧！", 451),
+                    word("【入场曲】【进化时】吧！", 375))
+        next_group = page(word("基本能力②", 240), word("学习【毁灭】吧！", 364))
+        complete = page(word("基本能力①", 240), word("完成", 335), word("已领取", 365, 430),
+                        word("【守护】【突进】【疾驰】吧！", 375))
+        played = []
+
+        def expand(x, y):
+            self.assertEqual((x, y), (138, 251))
+            self.current = rows
+            return True
+
+        def solve(context, name, **options):
+            self.assertTrue(options["visible_only"] and options["require_list"] and options["skip_completed"])
+            self.assertFalse(options["allow_menu"])
+            played.append(name)
+            self.current = next_group if len(played) == 1 else complete
+            return True
+
+        self.backend.tap.side_effect = expand
+        run = self.batch(("puzzle_001", "spec_basic_1_01", "spec_basic_2_01"), solve)
+        self.assertEqual(played, ["spec_basic_1_01", "spec_basic_2_01"])
+        self.assertEqual(run.results["puzzle_001"].reason, "already_claimed")
+        self.assertEqual(run.state, "succeeded")
+        self.backend.tap.assert_called_once()
+        self.backend.swipe.assert_not_called()
+
+    def test_scroll_back_from_middle_then_follow_the_visible_order_even_with_a_locked_copy(self):
+        ids = ("puzzle_001", "spec_basic_1_01")
+        self.current = page(word("基本能力①", 240), word("【守护】【突进】【疾驰】吧！", 375), top=False)
+
+        def scroll(x, y, end_x, end_y, duration):
+            self.assertLess(y, end_y)
+            self.current = page(word("基本能力①", 240), word("【入场曲】", 369),
+                                word("【入场曲】", 447), word("完成后解锁", 474), shade=75)
+            return True
+
+        self.backend.swipe.side_effect = scroll
+        row = PuzzleListScanner(self.backend, ROOT, ids).select_first(ids)
+        self.assertEqual(row.solution_id, "spec_basic_1_01")
+        self.assertFalse(row.completed)
+        self.backend.swipe.assert_called_once()
+
+    def test_completed_tab_is_verified_after_playing_the_unfinished_tab(self):
+        done = page(word("全部完成", 208, 51), word("基本能力①", 240), word("完成", 335),
+                    word("【守护】【突进】【疾驰】吧！", 375), word("已领取", 365, 430))
+        self.current = done
+        other = page(word("超越圣域", 175), standalone=True)
+
+        def switch(x, y):
+            self.current = other if x > 300 else done
+            return True
+
+        self.backend.tap.side_effect = switch
+        solve = Mock(return_value=True)
+        run = self.batch(("puzzle_001", "puzzle_049"), solve)
+        self.assertEqual(solve.call_count, 1)
+        self.assertEqual(solve.call_args.args[1], "puzzle_049")
+        self.assertEqual(run.results["puzzle_001"].reason, "already_claimed")
+        self.assertEqual(self.backend.tap.call_count, 3)
+        self.backend.swipe.assert_not_called()
+
+    def test_standalone_skips_only_visible_completed_rows_then_scrolls_for_remaining(self):
+        self.current = page(word("完成", 147, 53), word("超越圣域", 176), standalone=True)
+
+        def scroll(x, y, end_x, end_y, duration):
+            self.assertGreater(y, end_y)
+            self.current = page(word("善恶的抉择", 285), standalone=True, top=False, shade=70)
+            return True
+
+        self.backend.swipe.side_effect = scroll
+        solve = Mock(return_value=True)
+        run = self.batch(("puzzle_047", "puzzle_049"), solve)
+        self.assertEqual(run.results["puzzle_049"].reason, "already_completed")
+        self.assertEqual(run.results["puzzle_047"].reason, "solved")
+        self.backend.swipe.assert_called_once()
+        self.assertNotIn(PUZZLE_REWARD_CLAIMED, [c.args[0] for c in self.backend.recognize.call_args_list])
+
+    def test_missing_rows_stop_at_stationary_end_without_claiming_success_or_reversing(self):
+        self.current = page(word("基本能力①", 240), word("无法辨认", 365))
+        solve = Mock()
+        run = self.batch(("puzzle_001",), solve)
+        self.assertEqual(run.state, "blocked")
+        self.assertIn("核实", run.reason)
+        self.assertEqual(run.results["puzzle_001"].state, "skipped")
+        self.assertEqual(self.backend.swipe.call_count, 2)
+        self.assertTrue(all(c.args[1] > c.args[3] for c in self.backend.swipe.call_args_list))
+        solve.assert_not_called()
+
+    def test_long_group_can_continue_below_its_header_after_verified_skips(self):
+        self.current = page(word("基本能力①", 240), word("完成", 330), word("【入场曲】", 369),
+                            word("已领取", 364, 430))
+
+        def scroll(x, y, end_x, end_y, duration):
+            self.assertGreater(y, end_y)
+            self.current = page(word("学习【超进化时】吧！", 300), word("基本能力②", 488), top=False, shade=50)
+            return True
+
+        self.backend.swipe.side_effect = scroll
+        solve = Mock(return_value=True)
+        run = self.batch(("spec_basic_1_02", "spec_basic_1_01"), solve)
+        self.assertEqual(run.state, "succeeded")
+        self.backend.swipe.assert_called_once()
+        self.assertEqual(solve.call_args.args[1], "spec_basic_1_02")
+        self.assertEqual(run.results["spec_basic_1_01"].reason, "already_claimed")
+        self.assertEqual(run.results["spec_basic_1_02"].reason, "solved")
+
+    def test_completed_without_claim_is_not_skipped_and_a_failure_stops_the_queue(self):
+        self.current = page(word("基本能力①", 240), word("完成", 330), word("【入场曲】", 369),
+                            word("领取", 364, 430), word("【守护】【突进】【疾驰】吧！", 460))
+        solve = Mock(side_effect=SolutionError("未确认目标关卡已选中"))
+        run = self.batch(("puzzle_001", "spec_basic_1_01"), solve)
+        self.assertEqual(run.state, "failed")
+        self.assertEqual(run.results["spec_basic_1_01"].reason, "solution_failed")
+        self.assertEqual(run.results["puzzle_001"].state, "skipped")
+        solve.assert_called_once()
+        self.backend.swipe.assert_not_called()
+
+    def test_losing_the_list_after_play_does_not_navigate_from_home_again(self):
+        self.current = page(word("基本能力①", 240), word("【入场曲】", 369))
+
+        def lose_list(*args, **kwargs):
+            self.backend.verify.return_value = False
+            return True
+
+        with patch("runtime.puzzle_batch.open_solo_list") as menu:
+            run = self.batch(("puzzle_001", "spec_basic_1_01"), lose_list)
+        menu.assert_not_called()
+        self.assertEqual(run.state, "blocked")
+        self.assertEqual(run.results["spec_basic_1_01"].reason, "solved")
+        self.assertEqual(run.results["puzzle_001"].state, "skipped")
+        self.backend.swipe.assert_not_called()
+
+    def test_stop_during_selection_prevents_entry(self):
+        self.current = page(word("基本能力①", 240), word("【入场曲】", 375))
+
+        def stop(*args, **kwargs):
+            self.context.tasker.stopping = True
+            return True
+
+        self.backend.category_expanded.side_effect = stop
+        solve = Mock()
+        run = self.batch(("spec_basic_1_01",), solve)
+        self.assertEqual(run.state, "cancelled")
+        self.assertEqual(run.results["spec_basic_1_01"].state, "skipped")
+        solve.assert_not_called()
+
+    def test_visible_row_cannot_start_a_new_search_after_it_disappears(self):
+        self.current = page(word("基本能力①", 240), word("【入场曲】", 375))
+        with patch("runtime.runner.MaaBackend", return_value=self.backend), self.assertRaisesRegex(
+                SolutionError, "未能在列表中识别"):
+            run_solution(self.context, "puzzle_001", category="puzzle", skip_completed=True,
+                         visible_only=True, require_list=True, allow_menu=False)
+        self.backend.tap.assert_not_called()
+        self.backend.swipe.assert_not_called()
+
+    def test_explicit_full_catalog_never_enables_list_scanning_implicitly(self):
+        names = tuple(reversed([item["id"] for item in puzzle_catalog()]))
+        solve = Mock(return_value=True)
+        run = self.batch(names, solve, auto=False)
+        self.assertEqual(run.state, "succeeded")
+        self.assertEqual([c.args[1] for c in solve.call_args_list], list(names))
+        self.backend.capture_frame.assert_not_called()

@@ -318,7 +318,8 @@ def _run(args: argparse.Namespace) -> int:
         if args.task == "tracker" or args.deck_code is not None:
             DeckTracker.from_validated_code(args.deck_code, cards)
 
-    plan = batch_plan(PROJECT_ROOT, args.task, args.batch) if args.batch is not None else None
+    plan = (batch_plan(PROJECT_ROOT, args.task, args.batch, scan_puzzle_list=args.puzzle_list_order)
+            if args.batch is not None else None)
     if args.task == "daily" and (args.platform == Platform.ANDROID or args.execute or args.plan_only):
         from daily.tasks import HANDLERS
 

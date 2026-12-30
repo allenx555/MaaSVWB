@@ -37,7 +37,7 @@
     <tr>
       <td nowrap>🧩 <a href="./docs/release/README.md#解密与教程">解密与教程</a></td>
       <td>
-        <a href="./docs/release/README.md#盘面解密">盘面解密</a>已收录 <strong>78/78</strong> 关，可指定单关或批量执行未完成的关卡。<br />
+        <a href="./docs/release/README.md#盘面解密">盘面解密</a>已收录 <strong>78/78</strong> 关，可指定单关，或从游戏列表最上方的未完成关卡开始批量执行。<br />
         <a href="./docs/release/README.md#对战教程">对战教程</a>已收录 <strong>62/62</strong> 关，可指定单关或按顺序重玩全部教程。
       </td>
     </tr>

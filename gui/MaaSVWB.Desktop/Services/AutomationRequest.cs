@@ -39,7 +39,8 @@ public abstract record AutomationRequest
     public sealed record Probe : AutomationRequest;
     public sealed record Launch : AutomationRequest;
     public sealed record Execute(string Category, string? SolutionId = null, string? ProfileId = null,
-        int BattleCount = 1, string? DeckCode = null, DailyQueue? DailyQueue = null, string[]? Batch = null)
+        int BattleCount = 1, string? DeckCode = null, DailyQueue? DailyQueue = null, string[]? Batch = null,
+        bool PuzzleListOrder = false)
         : AutomationRequest;
 
     public bool IsExecution => this is Execute or Launch;
@@ -114,6 +115,8 @@ public abstract record AutomationRequest
             throw new ArgumentException("只有地城试炼可以指定场次。");
         if (task.Category is not ("puzzle" or "tutorial") && (task.SolutionId is not null || task.Batch is not null))
             throw new ArgumentException("只有解密和教程可以指定解法。");
+        if (task.PuzzleListOrder && (task.Category != "puzzle" || task.Batch is null))
+            throw new ArgumentException("只有批量盘面解密可以按游戏列表顺序选关。");
         if (task.Category != "daily" && task.DailyQueue is not null)
             throw new ArgumentException("只有日常任务可以指定日常队列。");
         args.Add(task.Category);
@@ -160,6 +163,7 @@ public abstract record AutomationRequest
                 if (task.Batch is not null) args.AddRange(["--batch", string.Join(",", task.Batch)]);
                 else if (!string.IsNullOrWhiteSpace(task.SolutionId)) args.AddRange(["--solution", task.SolutionId]);
                 else throw new ArgumentException("请选择解法。");
+                if (task.PuzzleListOrder) args.Add("--puzzle-list-order");
                 return;
             case "dungeon":
                 if (string.IsNullOrWhiteSpace(task.ProfileId)) throw new ArgumentException("请选择地城策略。");
