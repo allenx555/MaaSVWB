@@ -70,10 +70,15 @@ internal static partial class Program
         hub.Leader = 1;
         Check(!hub.HasDeck, "Filters were not combined");
         hub.ResetFilters();
-        hub.Query = "sc-0002";
-        Check(hub.Results.Length == 2, "Collection lookup failed");
         hub.Section = 1;
-        hub.Collection = hub.Collections.Single(c => c.Id == "SC-0002");
+        hub.Query = "sc-0002";
+        Check(hub.Collection?.Id == "SC-0002" && hub.ResultCollection == hub.Collection &&
+            hub.Results.SequenceEqual([variant, main]), "Collection lookup, order and copy target disagree");
+        hub.Collection = hub.Collections.First();
+        Check(hub.Query == "" && hub.Results.SequenceEqual([main]), "Dropdown did not replace collection lookup");
+        hub.Query = "SC-0009";
+        Check(hub.ResultCollection == null && !hub.HasDeck, "Invalid lookup kept a stale copy target");
+        hub.Query = "SC-0002";
         hub.Selected = main;
         hub.ToggleComparison();
         hub.Selected = variant;

@@ -110,7 +110,7 @@ public partial class DeckHubView : UserControl
 
     private async void OnCopyCollection(object? sender, RoutedEventArgs e)
     {
-        if (Hub?.Collection is { } group) await Copy(group.Id, $"已复制「{group.Name}」的合集编号。");
+        if (Hub?.ResultCollection is { } group) await Copy(group.Id, $"已复制「{group.Name}」的合集编号。");
     }
 
     private async Task Copy(string value, string message)

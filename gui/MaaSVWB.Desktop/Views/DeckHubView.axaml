@@ -96,8 +96,9 @@
           </Expander>
           <Grid Grid.Row="5" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
             <TextBlock Classes="caption" VerticalAlignment="Center" Text="{Binding ResultInfo}" />
-            <Button Grid.Column="1" Classes="secondary compact" Click="OnCopyCollection" IsVisible="{Binding ShowCollections}"
-                    Content="{Binding Collection.Id}" ToolTip.Tip="复制合集编号" />
+            <Button Grid.Column="1" Classes="secondary compact" Click="OnCopyCollection"
+                    IsVisible="{Binding ResultCollection, Converter={x:Static ObjectConverters.IsNotNull}}"
+                    Content="{Binding ResultCollection.Id}" ToolTip.Tip="复制合集编号" />
             <Button Grid.Column="2" Classes="secondary compact" Content="重置" Click="OnReset" />
           </Grid>
           <ListBox Grid.Row="6" ItemsSource="{Binding Results}" SelectedItem="{Binding Selected, Mode=TwoWay}"

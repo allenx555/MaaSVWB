@@ -61,8 +61,15 @@ public sealed class DeckHubViewModel : ViewModelBase
     public DeckCollection? Collection
     {
         get => _collection;
-        set { if (value != null && SetProperty(ref _collection, value)) Filter(); }
+        set
+        {
+            if (value == null || !SetProperty(ref _collection, value)) return;
+            if (IsCollectionLookup) Query = "";
+            else Filter();
+        }
     }
+    private bool IsCollectionLookup => Query.TrimStart().StartsWith("SC-", StringComparison.OrdinalIgnoreCase);
+    public DeckCollection? ResultCollection { get; private set; }
     public int Section
     {
         get => _section;
@@ -203,6 +210,7 @@ public sealed class DeckHubViewModel : ViewModelBase
     private void Filter(bool queryChanged = false)
     {
         var query = Query.Trim();
+        ResultCollection = null;
         IEnumerable<DeckItem> items = Section switch
         {
             1 => _published.Where(d => Collection?.Decks.Contains(d.Id) == true),
@@ -229,13 +237,16 @@ public sealed class DeckHubViewModel : ViewModelBase
                 .MaxBy(d => d.Revision);
             items = entry == null ? [] : [FromEntry(entry)];
         }
-        else if (query.StartsWith("SC-", StringComparison.OrdinalIgnoreCase))
+        else if (IsCollectionLookup)
         {
             var group = Collections.FirstOrDefault(c => c.Id.Equals(query, StringComparison.OrdinalIgnoreCase));
+            if (group != null) SetProperty(ref _collection, group, nameof(Collection));
+            ResultCollection = group;
             items = _published.Where(d => group?.Decks.Contains(d.Id) == true);
         }
         else
         {
+            if (ShowCollections) ResultCollection = Collection;
             items = items.Where(d =>
                 (Leader == 0 || d.Leader == Leaders[Leader]) && (Format == 0 || d.Format == Formats[Format]) &&
                 (Purpose == 0 || d.Entry?.Purpose == Purposes[Purpose]) && (Source == 0 || d.Source == Sources[Source]) &&
@@ -246,7 +257,7 @@ public sealed class DeckHubViewModel : ViewModelBase
         {
             1 => items.OrderByDescending(d => d.Entry?.Updated),
             2 => items.OrderByDescending(d => d.Id, StringComparer.Ordinal),
-            _ when Section == 1 && Collection != null => items.OrderBy(d => Array.IndexOf(Collection.Decks, d.Id)),
+            _ when ResultCollection is { } group => items.OrderBy(d => Array.IndexOf(group.Decks, d.Id)),
             _ => items.OrderByDescending(d => d.Entry?.Featured == true).ThenByDescending(d => d.Entry?.Updated),
         };
         var key = Selected?.Key;
@@ -254,6 +265,7 @@ public sealed class DeckHubViewModel : ViewModelBase
         var historical = !queryChanged && Current != Selected ? Current?.Entry : null;
         Results = items.ToArray();
         OnPropertyChanged(nameof(Results));
+        OnPropertyChanged(nameof(ResultCollection));
         OnPropertyChanged(nameof(ResultInfo));
         OnPropertyChanged(nameof(EmptyText));
         Select(Results.FirstOrDefault(d => d.Key == key) ?? Results.FirstOrDefault());
