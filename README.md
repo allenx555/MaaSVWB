@@ -47,7 +47,7 @@
     </tr>
     <tr>
       <td nowrap>📚 <a href="./docs/release/README.md#牌组广场">牌组广场</a></td>
-      <td>按赛制和职业筛选牌组，查看攻略、复制国服或国际服长码、载入记牌器或投稿。内置牌组可离线浏览。</td>
+      <td>按赛制和职业查找牌组，查看牌表与攻略，一键复制国服或国际服长码。支持收藏、载入记牌器和社区投稿。内置牌组可离线浏览。</td>
     </tr>
   </tbody>
 </table>
@@ -72,9 +72,18 @@
 载入「无限制快攻梦魇」牌组并勾选「卡图」，即可在主窗口和悬浮窗查看卡图与余量。图中为开局前的 40 张牌。
 
 <p align="center">
-  <a href="./docs/images/readme/tracker.png"><img width="67%" src="./docs/images/readme/tracker.png" alt="记牌器主窗口按费用排列 15 种卡牌的缩略图、名称和余量，右侧为悬浮窗设置和对局记录" /></a>
+  <a href="./docs/images/readme/tracker.png"><img width="67%" src="./docs/images/readme/tracker.png" alt="记牌器按费用排列 15 种卡牌，右侧展开牌组管理，可载入或投稿已保存的牌组" /></a>
   <a href="./docs/images/readme/tracker-overlay.png"><img width="30%" src="./docs/images/readme/tracker-overlay.png" alt="深色悬浮窗显示卡牌的费用、缩略图、名称和预计剩余张数" /></a>
 </p>
+
+</details>
+
+<details>
+<summary>查看牌组广场截图</summary>
+
+选中「无限制快攻梦魇」，右侧显示费用分布和牌表。可直接复制长码，也可点「载入记牌器」预览整副牌。
+
+![牌组广场左侧按赛制和职业筛选，右侧显示牌表、攻略和版本记录入口，底部有复制国服码和复制国际服码按钮](./docs/images/readme/deck-hub.png)
 
 </details>
 
@@ -89,6 +98,8 @@
 国服安卓 MuMu 和 Steam 简中版均已逐关通过全部 **62 关对战教程**。盘面解密在 MuMu 上已通过 **78/78** 关，在 Steam 上已抽测通过 **10/78** 关。详见[各平台关卡实测](./docs/zh_cn/solution-status.md#实机验证范围)。高清版和 Steam 的[整轮日常](./docs/zh_cn/windows-hd.md#实机验证范围)仍待验收。
 
 ## 下载与快速开始
+
+**只想找牌组或复制长码？** 完成第 1 步后运行 `MaaSVWB.exe`，直接打开[牌组广场](./docs/release/README.md#牌组广场)，无需启动游戏或连接设备。
 
 1. 从 [Releases](https://github.com/allenx555/MaaSVWB/releases) 下载 ZIP，完整解压到可写的新目录。Windows x64 选 `win-x86_64`，ARM64 选 `win-aarch64`。包内已含运行时。
 2. 按上表准备游戏，保持 **16:9 横屏、无黑边**。高清版和 Steam 请关闭游戏所在屏幕的 HDR，或单独[关闭游戏的自动 HDR](./docs/zh_cn/windows-hd.md#请勿开启-hdr) 后重启游戏。
@@ -112,6 +123,7 @@
 | 日常任务怎么安排 | [任务选项与预设](./docs/zh_cn/daily.md) · [定时计划与补跑](./docs/zh_cn/daily.md#定时运行) |
 | 关卡是否已有解法 | [解密与教程清单](./docs/zh_cn/solution-status.md) |
 | 地城策略怎么改 | [自定义策略与换牌规则](./docs/zh_cn/battle-profile.md) |
+| 找牌组、复制长码或投稿 | [使用牌组广场](./docs/release/README.md#牌组广场) · [投稿牌组](./CONTRIBUTING.md#投稿牌组) |
 | 用 PowerShell 启停任务或订阅日志 | [本机控制与访问权限](./docs/release/README.md#本机控制)（默认开启，可在「设置 → 通用」关闭） |
 
 ## 问题反馈
@@ -128,7 +140,7 @@
 
 ## 致谢
 
-感谢 [MaaFramework](https://github.com/MaaXYZ/MaaFramework)、[MaaAgentBinary](https://github.com/MaaXYZ/MaaAgentBinary) 和 [Avalonia](https://github.com/AvaloniaUI/Avalonia) 项目，也感谢每一位提交代码、补充关卡、参与测试和反馈问题的贡献者。
+感谢 [MaaFramework](https://github.com/MaaXYZ/MaaFramework)、[MaaAgentBinary](https://github.com/MaaXYZ/MaaAgentBinary) 和 [Avalonia](https://github.com/AvaloniaUI/Avalonia) 项目，也感谢每一位提交代码、补充关卡、分享牌组、参与测试和反馈问题的贡献者。
 
 ## 许可与声明
 

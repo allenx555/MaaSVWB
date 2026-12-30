@@ -15,6 +15,7 @@ CI 和发布流水线仍按各自的工作流执行。
 - 修改目录或正式解法时，用项目的 Python 运行 `tools/validate_content.py` 和 `tools/generate_interface.py --check`。
 - 修改 Pipeline 或接口配置时，运行 `npx @nekosu/maa-tools check`。
 - 修改 GUI 时，构建桌面项目。涉及进程通信或生命周期时，补跑 `tools/test_gui.ps1`。
+- 只改内置牌组库时，运行 `.\tools\publish_decks.ps1` 做本地校验，不加 `-Publish`。修改广场与记牌器的交互时，运行[牌组广场回归](./deck-hub.md#针对性回归)中的 `--tracker` 用例。涉及地城策略匹配时再跑 `--dungeon`。
 
 ```powershell
 # 按改动选择对应的 Python 集成测试
@@ -65,6 +66,7 @@ npx @nekosu/maa-tools check
 | 教程脚本 → 操作指引 → 语义解法 | 排除开局布场、双端文案、融合、自由操作、错误指引阻止出牌、失败与返回列表 | `tests/test_tutorial.py`、`tests/test_solution_engine.py` |
 | 旧教程录制 → 手势解析 → 回放 | 源码目录与解压目录的录制定位、缺失或损坏的录制、模拟点击与拖拽 | `tests/test_solution_runtime.py`、`tests/test_self_check.py` |
 | GUI 升级 → 项目与 Runner 定位 | 旧目录失效、新旧发布包并存、保留自定义项目和开发解释器 | `gui/MaaSVWB.Desktop.IntegrationTests/` |
+| [牌组广场](../../release/README.md#牌组广场) → 记牌器 | 长码解析、筛选与排序、收藏和本地副本、载入预览、投稿、版本校验与离线回退 | [DeckHubTests.cs](../../../gui/MaaSVWB.Desktop.IntegrationTests/DeckHubTests.cs) |
 | [本机控制](../../release/README.md#本机控制) → 桌面命令 → Runner | 临时配置、PowerShell 客户端、管道并发与断开、日志订阅、启停任务和日常历史 | [LocalControlTests.cs](../../../gui/MaaSVWB.Desktop.IntegrationTests/LocalControlTests.cs) |
 | AutomationService → 真实 Python 子进程 → 事件解析     | 含空格及中文的参数、UTF-8 事件、末行输出、错误事件、非零退出、优雅停止、强制终止、取消、Dispose、并发运行、失败后重试 | `gui/MaaSVWB.Desktop.IntegrationTests/`                       |
 | 最终 ZIP → 解压 → Runner/Agent/桌面程序 | 中文及空格路径、独立工作目录、原生库与资源加载、桌面程序定位目录和 Runner | `tools/smoke_release.py` |

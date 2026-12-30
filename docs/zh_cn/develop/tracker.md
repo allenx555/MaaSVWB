@@ -2,9 +2,11 @@
 
 ## 更新公共卡牌目录
 
-源码默认使用 `assets/cards/index.json`，安装版路径为 `cards/index.json`。当前索引来自 [SVWBData](https://github.com/allenx555/SVWBData) 的 `2026-12-27-wizard2-11.11.0` 快照。2,178 个短码对应 2,177 个基础 ID，68 条缺中文名，按短码占位。异画共用基础 ID 计数，短码区分大小写。
+源码默认使用 `assets/cards/index.json`，安装版路径为 `cards/index.json`。当前索引来自 [SVWBData](https://github.com/allenx555/SVWBData) 的 `2026-12-27-wizard2-11.11.0` 快照。2,178 个单卡编码对应 2,177 个基础 ID，68 条缺中文名，按单卡编码占位。单卡编码区分大小写，异画共用基础 ID 计数。
 
-SVWBData 提供短码、卡牌 ID 和名称。基础费用、类型及卡图 ID 取同版本的本地 Wizard2 普通卡变体表。更新前核对来源版本，更新时校验清单摘要、名称键、短码和基础 ID。索引中保留两个来源的 SHA-256，缺少本地 CSV 时仍可使用已提交的索引。
+SVWBData 提供单卡编码、卡牌 ID 和名称。基础费用、类型及卡图 ID 取同版本的本地 Wizard2 普通卡变体表。更新前核对来源版本，更新时校验清单摘要、名称键、单卡编码和基础 ID。索引中保留两个来源的 SHA-256，缺少本地 CSV 时仍可使用已提交的索引。
+
+[牌组广场](./deck-hub.md)使用完整牌组长码，前两段表示赛制和职业，后面 40 段分别是单卡编码。记牌器按基础 ID 汇总张数，复制长码时保留原有的卡牌顺序和异画编码。
 
 ```powershell
 .\.venv\Scripts\python.exe tools/sync_cards.py --svwb-data ..\SVWBData --variants ..\SVWBData-dev\snapshots\2026-12-27_11.11.0\decoded\card_variants.csv --check
@@ -54,6 +56,8 @@ $snap = '..\SVWBData-dev\snapshots\2026-12-27_11.11.0'
 | 普通窗口切换至国服高清版 | `settings.json` | `tracker` | `debug/windows/smoke.png` |
 | 独立高清版助手（`--windows`、`--windows-admin`） | `settings.windows.json` | `tracker.windows` | `debug/windows/smoke.png` |
 | 国际服 Steam | `settings.json` | `tracker.steam` | `debug/steam/smoke.png` |
+
+牌组广场和记牌器共用上表中的配置目录。`decks.json` 保存本地牌组的名称和完整长码，`deck-favorites.json` 记录收藏的公开牌组编号和已读修订号。各配置共享[公开牌组库缓存](./deck-hub.md#校验与发布)。更新公开库不会覆盖本地副本。
 
 对局历史只记录事件。即使未开启 `--save-draw`，[Runner](../../../tools/run_android.py) 在测试连接或启动独立监听时仍会把连接画面保存到上表路径。同平台再次保存会覆盖原文件。[调试文件清理](../../../gui/MaaSVWB.Desktop/Services/DiagnosticRetention.cs)保留 `smoke.png`，[导出日志 ZIP](../../../gui/MaaSVWB.Desktop/Services/DiagnosticExport.cs) 时若日志和时间范围匹配，可能包含该截图。反馈问题优先导出可分享诊断 TXT，分享原始日志和图片前请脱敏。
 
