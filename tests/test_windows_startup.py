@@ -178,6 +178,7 @@ class WindowsStartupTests(unittest.TestCase):
 
     def test_stuck_title_times_out_once_from_the_click_even_if_startup_was_slow(self):
         title = ready.boot_scene(TITLE)
+        assert title is not None
         tap = Mock()
         now = 0.0
 
