@@ -162,6 +162,51 @@ class WindowsStartupTests(unittest.TestCase):
                 self.assertEqual(observe.call_count, len(frames))
                 enter.assert_called_once_with()
 
+    def test_platform_login_waits_through_lingering_title_until_two_ready_frames(self):
+        platform = ready.Scene(ready.PLATFORM, (444, 357), page="官网安卓区")
+        title = ready.boot_scene(TITLE)
+        unknown = ready.Scene(ready.UNKNOWN)
+        home = ready.Scene(ready.READY, page="home")
+        frames = [ready.Scene(ready.NETEASE_LOGIN), title, platform, platform, unknown, title, title,
+                  title, title, unknown, title, title, home, unknown, home, home]
+        observe, tap, enter = Mock(side_effect=frames), Mock(), Mock()
+        with patch.object(ready, "pause"):
+            self.assertFalse(ready.wait_for_daily(observe, tap, running, Mock(), False, enter))
+        enter.assert_called_once_with()
+        self.assertEqual([c.args[0] for c in tap.call_args_list], [platform.button, (639, 643)])
+        self.assertEqual(observe.call_count, len(frames))
+
+    def test_stuck_title_times_out_once_from_the_click_even_if_startup_was_slow(self):
+        title = ready.boot_scene(TITLE)
+        tap = Mock()
+        now = 0.0
+
+        def advance(seconds, _stopped):
+            nonlocal now
+            now += seconds
+            self.assertLess(now, 221)  # A lingering title must never extend the deadline.
+
+        def observe():
+            nonlocal now
+            now = max(now, 100.0)
+            return title
+
+        with (patch.object(ready.time, "monotonic", side_effect=lambda: now),
+              patch.object(ready, "pause", side_effect=advance),
+              self.assertRaisesRegex(Blocked, "超时.*标题页")):
+            ready.wait_for_daily(observe, tap, running, Mock(), False)
+        self.assertGreaterEqual(now, 220)
+        tap.assert_called_once_with((639, 643))
+
+    def test_wait_after_title_still_honours_stop_and_manual_login(self):
+        title = ready.boot_scene(TITLE)
+        for end, error in ((title, Cancelled), (ready.Scene(ready.LOGIN), Blocked)):
+            observe, tap = Mock(side_effect=[title, title, title, title, end]), Mock()
+            with self.subTest(end=end), patch.object(ready, "pause"), self.assertRaises(error):
+                ready.wait_for_daily(observe, tap, lambda: end == title and observe.call_count == 5, Mock(), False)
+            self.assertEqual(observe.call_count, 5)
+            tap.assert_called_once_with((639, 643))
+
     def test_late_login_prevents_click_after_geometry_check(self):
         controller = Mock()
         with (patch.object(ready, "scene_reader", return_value=Mock(return_value=ready.boot_scene(TITLE))),
@@ -581,9 +626,6 @@ class WindowsStartupTests(unittest.TestCase):
                 self.assertRaises(Blocked, ready.wait_for_daily, Mock(return_value=scene), tap, running, Mock(), False)
                 tap.assert_not_called()
             self.assertRaises(Cancelled, ready.wait_for_daily, Mock(), tap, lambda: True, Mock(), True)
-            self.assertRaises(Blocked, ready.wait_for_daily, Mock(return_value=ready.boot_scene(TITLE)),
-                              tap, running, Mock(), False)
-            tap.assert_called_once_with((639, 643))
 
     def test_cli_handoff_and_optional_close_only_after_success_on_new_game(self):
         for started, success, restarts in ((True, True, 1), (False, True, 0), (True, False, 0)):

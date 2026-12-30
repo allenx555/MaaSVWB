@@ -30,6 +30,7 @@ from runtime.windows_resolution import verify_input_area
 
 NETEASE_LOGIN = "网易登录窗口"
 PLATFORM = "平台选择"
+READY_TIMEOUT = 120
 
 
 def check_no_login(window: hd.GameWindow) -> None:
@@ -110,31 +111,36 @@ def wait_for_daily(observe: Callable[[], Scene], click: Callable[[Point], bool |
     sent_title = False
     sent_platform = False
     sent_link = False
-    login_after_title = False
     reconnects = 0
-    deadline = time.monotonic() + 120
+    deadline = time.monotonic() + READY_TIMEOUT
     limit = time.monotonic() + 2700
     while time.monotonic() < min(deadline, limit):
         check_stop(stopped)
         captured = time.monotonic()
         current = observe()
         check_stop(stopped)
+        # The start prompt can linger or fade in and out while the game loads,
+        # regardless of whether the login dialog appeared before or after it.
+        if sent_title and current.name in (TITLE, UNKNOWN):
+            if previous is None or previous.name not in (TITLE, UNKNOWN):
+                status("已点击「开始游戏」，等待游戏加载完成")
+            previous = current
+            pause(0.6, stopped)
+            continue
         if previous is None or current.name != previous.name:
             status(current.name)
         if current.name == NETEASE_LOGIN:
             if not on_login:
                 raise Blocked(NETEASE_LOGIN)
             on_login()
-            login_after_title = sent_title
             previous = None
-            deadline = time.monotonic() + 120
+            deadline = time.monotonic() + READY_TIMEOUT
             continue
         if current.name in (LOGIN, BLOCKED):
             raise Blocked(current.name)
         if current.name in (DOWNLOAD, OPTIMIZE):
-            deadline = time.monotonic() + 120
-        # The old title can remain visible while the account is loading.
-        if current.matches(previous) and not (current.name == TITLE and login_after_title):
+            deadline = time.monotonic() + READY_TIMEOUT
+        if current.matches(previous):
             if current.name == READY:
                 return False
             if current.name in (TITLE, PLATFORM, RESTART, RECONNECT, ACCOUNT_LINK):
@@ -146,8 +152,6 @@ def wait_for_daily(observe: Callable[[], Scene], click: Callable[[Point], bool |
                     raise Blocked("游戏重连次数已用完，请检查网络。")
                 if current.name == RESTART and not can_restart:
                     raise Blocked("游戏有更新请重启。当前窗口未获自动重启授权或已重启一次。")
-                if current.name == TITLE and sent_title:
-                    raise Blocked("点击标题页后未进入游戏，不重复点击，请检查游戏窗口输入。")
                 if not current.button or time.monotonic() - captured > 4:
                     raise Blocked("按钮不唯一或画面已过期，未发送输入。")
                 check_stop(stopped)
@@ -167,11 +171,14 @@ def wait_for_daily(observe: Callable[[], Scene], click: Callable[[Point], bool |
                     status("已选择稍后设置，跳过账号关联")
                 else:
                     sent_title = True
+                    deadline = time.monotonic() + READY_TIMEOUT
                 previous = None
                 pause(1 if current.name == ACCOUNT_LINK else 3, stopped)
                 continue
         previous = current
         pause(2 if current.name in (DOWNLOAD, OPTIMIZE) else 0.2 if current.name == TITLE else 0.6, stopped)
+    if sent_title and previous and previous.name == TITLE:
+        raise Blocked("等待游戏就绪超时，仍显示标题页，未重复点击「开始游戏」。")
     raise Blocked(f"等待游戏就绪超时，当前状态为{previous.name if previous else UNKNOWN}。")
 
 
