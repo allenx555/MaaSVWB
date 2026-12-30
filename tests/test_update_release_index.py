@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import update_release_index as index  # noqa: E402
 
 
-def release(tag, *, date="2026-12-01", **options):
+def release(tag, *, date: str | None = "2026-12-01", **options):
     return {"tag_name": tag, "draft": False, "published_at": date, "prerelease": "-" in tag, **options}
 
 
