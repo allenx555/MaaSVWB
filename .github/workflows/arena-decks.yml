@@ -1,0 +1,58 @@
+name: Update AI arena decks
+
+on:
+  schedule:
+    - cron: "0 1 * * *" # 09:00 Beijing
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: arena-decks
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.repository == 'allenx555/MaaSVWB' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restore the desktop deck validator
+        run: dotnet restore gui/MaaSVWB.Desktop.IntegrationTests
+
+      - name: Collect the top 20 and validate the complete catalog
+        id: decks
+        run: python -I -X utf8 tools/arena_deck_feed.py
+
+      - name: Update the public deck feed
+        if: steps.decks.outputs.commit != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DECK_COMMIT: ${{ steps.decks.outputs.commit }}
+        shell: pwsh
+        run: |
+          # A concurrent maintainer update must reject this non-fast-forward push.
+          git -c credential.helper= -c "credential.helper=!gh auth git-credential" push --no-follow-tags origin "${env:DECK_COMMIT}:refs/heads/deck-resources"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "已更新 [library.json](https://github.com/allenx555/MaaSVWB/blob/deck-resources/library.json)。" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload the full deck catalog
+        if: steps.decks.outputs.commit != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arena-decks-${{ steps.decks.outputs.version }}
+          path: artifacts/arena-decks/daily/library.json
+          if-no-files-found: error
+          retention-days: 14

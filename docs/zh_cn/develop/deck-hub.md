@@ -32,6 +32,65 @@ $id = (Get-Content -Raw -Encoding UTF8 artifacts/review-1.json | ConvertFrom-Jso
 
 维护者可在每次收录或修订时加 `-SourceTag '超凡'` 或 `-SourceTag 'AI 竞技场'`。该参数写入可选的 `source_tag`，省略时不显示来源标签。来源与风格可以同时显示，支持搜索和分享。竞技场牌表请在 `credit` 中记录赛季、采集时间、参赛 AI 和出处。同一牌表有多位使用者时合并署名。
 
+## 每日更新 AI 竞技场牌组
+
+[Update AI arena decks](../../../.github/workflows/arena-decks.yml) 在 `allenx555/MaaSVWB` 的 `main` 分支上按北京时间每天 09:00 触发，GitHub 排队时可能延后。维护者也可在 Actions 里选择这个工作流，点 **Run workflow** 并选 `main`。手动触发同样会更新线上库。两种触发共用一个队列。
+
+1. [更新脚本](../../../tools/arena_deck_feed.py)从 Git 读取 `deck-resources` 当前提交中的完整库。首次运行还没有资源分支和牌组标签时，从内置库开始。读取失败时停止。
+2. [采集脚本](../../../tools/prepare_arena_decks.py)只请求一次 [SV AiRENA 参赛 AI 榜](https://sv-ai-arena.dev/leaderboard)的当季前 20 名。同牌表合并署名，按赛制、职业、基础卡 ID 和张数与所有历史修订去重。保留已收录的内容和来源，只追加新牌组，区服标为“未核实”。
+3. 脚本核对赛季、排名、两份卡牌明细、40 张牌、同卡上限、职业和指定卡池，再调用桌面校验器核对完整库。榜单受限、缺名次、卡池过期或任何校验失败时均不推送。
+4. 首次成功时建立资源分支，之后仅在有新增时递增库版本并提交。每次只推送 `deck-resources` 上的 `library.json`。若期间有其他人更新了分支，Git 会拒绝这次推送，重新运行即可按新基线生成。每日任务不修改 `main` 的内置库，不创建标签。需要正式标签时走下方手动发布流程。
+
+打开牌组广场会检查线上库，也可点“检查更新”。可直接下载[最新完整库](https://raw.githubusercontent.com/allenx555/MaaSVWB/refs/heads/deck-resources/library.json)。有推送的运行还会在 Actions 页面提供 `arena-decks-版本号` 附件，保留 14 天。附件只包含 `library.json`。原始响应和本地审核清单不上传。
+
+榜单来自非官方模拟器，不能据此确认游戏内导入或实战效果。[站点说明](https://sv-ai-arena.dev/about)请使用者避免再分发公开数据、销售和过量自动抓取。公开库包含整理后的牌表、署名和出处。维护者应确认使用许可，必要时可在 Actions 中停用该工作流。
+
+### 本地准备与回放
+
+在仓库根目录使用项目 Python 和 .NET 10 SDK。默认读取[指定卡池](../../../tools/arena_card_pool.json)和[卡牌索引](../../../assets/cards/index.json)，无需外部 CSV。本地命令只生成候选文件，不修改正式库、客户端缓存或 Git。
+
+```powershell
+# 首次使用或项目依赖变化时还原校验器依赖
+./.dotnet/dotnet.exe restore gui/MaaSVWB.Desktop.IntegrationTests
+
+# 手动运行一次
+./.venv/Scripts/python.exe -X utf8 tools/prepare_arena_decks.py
+```
+
+按北京时间在 `artifacts/arena-decks/YYYY-MM-DD/` 保存两个文件。同一天成功生成后，再次运行默认命令会直接跳过联网。
+
+- `review.txt` 列出赛季、采集时间、基线版本、每一名的 AI、作者、链接、牌组编号和修订号。先核对标为“新增”的行。候选名称按职业和代表卡生成，区服填“未核实”。署名过长时以清单为准。
+- `library.json` 是通过桌面校验的完整候选库。本地采集默认从 `deck-resources` 下载基线，返回 404 时使用内置库。可用 `--catalog` 指定本地完整基线。无新增时逐字节保留基线。
+
+已有本地榜单 JSON 时可离线回放。默认使用内置库，以文件修改时间记录回放样本时间，必须指定独立的新目录。
+
+```powershell
+./.venv/Scripts/python.exe -X utf8 tools/prepare_arena_decks.py --snapshot artifacts/leaderboard.json --output artifacts/arena-decks/replay
+```
+
+### 换季或更新卡牌索引
+
+当前支持 S11。先核对[采集脚本](../../../tools/prepare_arena_decks.py)中的 `SEASON` 和 `ROTATION`，再用生成当前卡牌索引时使用的 `decoded/card_variants.csv` 重建指定卡池。命令核对 CSV 的 SHA-256，只保存赛季、快照信息及合法基础卡的短码和职业。将更新后的卡池与索引和脚本一起提交。换季前后的榜单不能混用。
+
+```powershell
+./.venv/Scripts/python.exe -X utf8 tools/prepare_arena_decks.py --write-pool --variants ../SVWBData-dev/snapshots/2026-12-27_11.11.0/decoded/card_variants.csv
+```
+
+### Windows 每日运行（可选，仅本地审核）
+
+手动验证成功后，如需启用，再执行以下命令。示例按这台电脑的本地时间每天 09:00 运行，使用当前登录用户。电脑错过触发时间后会在可用时补跑。仅运行 Python 脚本不会注册任务。
+
+```powershell
+$root = (Get-Location).Path
+$python = (Resolve-Path -LiteralPath './.venv/Scripts/python.exe').Path
+$action = New-ScheduledTaskAction -Execute $python -Argument '-X utf8 tools/prepare_arena_decks.py' -WorkingDirectory $root
+$trigger = New-ScheduledTaskTrigger -Daily -At '09:00'
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
+Register-ScheduledTask -TaskName 'MaaSVWB-ArenaDeckReview' -Action $action -Trigger $trigger -Settings $settings -RunLevel Limited
+```
+
+可用 `Get-ScheduledTaskInfo -TaskName 'MaaSVWB-ArenaDeckReview'` 查看上次退出码，或用 `Disable-ScheduledTask -TaskName 'MaaSVWB-ArenaDeckReview'` 停用。
+
 ## 校验与发布
 
 ```powershell
@@ -46,7 +105,7 @@ $id = (Get-Content -Raw -Encoding UTF8 artifacts/review-1.json | ConvertFrom-Jso
 
 首次独立发布可以直接使用内置库。发布其他内容时，候选库的版本号必须高于内置库，已收录的修订号须保留原长码。即使没有传入 `-Previous`，校验器也会核对内置库。首次发布前若直接编辑了内置库，发布脚本还会与当前 Git 提交中的版本比较。后续发布会额外核对上一次线上版本。
 
-只有明确决定对外发布时，才使用以下命令。
+手动发布会创建 `decks-版本号` 标签。请使用高于线上库的版本，按[发标签前的本地 CI](./testing.md#发标签前的本地-ci)在干净的源码工作区运行 `./tools/test.ps1 -TagCI`，再用上述命令单独校验待发布快照。全部通过并决定对外发布后，才使用以下命令。
 
 ```powershell
 ./tools/publish_decks.ps1 -Catalog artifacts/review-2.json -Publish
@@ -61,6 +120,7 @@ $id = (Get-Content -Raw -Encoding UTF8 artifacts/review-1.json | ConvertFrom-Jso
 ## 针对性回归
 
 ```powershell
+./.venv/Scripts/python.exe -X utf8 -m unittest discover -s tests -p test_prepare_arena_decks.py -v
 ./.dotnet/dotnet.exe build gui/MaaSVWB.Desktop/MaaSVWB.Desktop.csproj
 ./.dotnet/dotnet.exe run --project gui/MaaSVWB.Desktop.IntegrationTests -- $PWD.Path "$PWD/.venv/Scripts/python.exe" --tracker
 ./.dotnet/dotnet.exe run --project gui/MaaSVWB.Desktop.IntegrationTests -- $PWD.Path "$PWD/.venv/Scripts/python.exe" --dungeon
