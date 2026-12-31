@@ -270,6 +270,33 @@ class PuzzleBatchTests(unittest.TestCase):
         self.assertEqual([c.args for c in self.backend.tap.call_args_list], [(138, center), (confirm_x, confirm_y)])
         self.backend.swipe.assert_called_once()
 
+    def test_expanding_at_the_scroll_limit_realigns_a_clipped_repeated_title(self):
+        ids = ("spec_collaboration_1_02",)
+        self.current = page(word("协作①", 530), expanded=False)
+
+        def expanded(header_y):
+            return page(word("协作①", header_y), word("学习【协作】吧！", header_y + 125),
+                        word("熟练运用【协作】吧！", header_y + 240), top=False, shade=header_y // 3)
+
+        def scroll(x, y, end_x, end_y, duration):
+            if self.current.expanded:
+                self.current = expanded(max(175, self.current.words[0].box.y - (y - end_y)))
+            else:
+                # The collapsed list only has 120 px of scroll range left.
+                self.current = page(word("协作①", 410), top=False, expanded=False, shade=80)
+            return True
+
+        def expand(x, y):
+            self.current = expanded(410)
+            return True
+
+        self.backend.swipe.side_effect = scroll
+        self.backend.tap.side_effect = expand
+        row = PuzzleListScanner(self.backend, ROOT, ids).select_first(ids)
+        self.assertEqual((row.solution_id, row.completed), (ids[0], False))
+        self.backend.tap.assert_called_once_with(138, 421)
+        self.assertEqual([c.args[1] - c.args[3] for c in self.backend.swipe.call_args_list], [290, 170])
+
     def test_headerless_duplicate_cannot_certify_completion_after_an_overshoot(self):
         ids = ("spec_collaboration_1_02",)
         self.current = page(word("协作①", 345), word("熟练运用【协作】吧！", 590))

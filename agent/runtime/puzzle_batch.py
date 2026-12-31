@@ -128,6 +128,8 @@ class PuzzleListScanner:
                             self.expanded = group
                             time.sleep(LIST_CLICK_SETTLE_MS / 1000)
                             frame = self._settled(navigator)
+                            # Expansion adds scroll range if the collapsed list stopped short.
+                            aligned.discard(group)
                             stationary = 0
                             continue
                         self.expanded = group
