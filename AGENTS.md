@@ -72,6 +72,12 @@ covers the change and any checks required by the affected components. For docs-o
 changes, check the diff and affected links. Keep this scope for ordinary commits
 and branch pushes. Run the full local suite for large version updates.
 
+Before the first full Windows test run, including `-TagCI`, check the numbered
+`GIT_CONFIG_VALUE_<n>` entries counted by `GIT_CONFIG_COUNT`. If any are empty or
+missing, [run the tests in a child shell](docs/zh_cn/develop/testing.md#发标签前的本地-ci)
+with `GIT_CONFIG_COUNT=0` there only. This prevents `git init` failures after
+Python tests restore the environment. Leave the parent shell and Git config intact.
+
 Before creating or pushing **any tag**, including a patch or prerelease, run
 `./tools/test.ps1 -TagCI` locally for that tag. Use the full release checks in
 [`check.yml`](.github/workflows/check.yml) regardless of the changed files.

@@ -51,7 +51,8 @@ Bug 修复和小改动只跑能覆盖改动的最小回归用例，以及受影�
 
 ### 大版本更新
 
-以下命令用于开发阶段。准备发标签时直接执行下一节的命令即可，避免重复跑两遍。
+以下命令用于开发阶段。准备发标签时直接执行下一节的[完整本地 CI](#发标签前的本地-ci)，避免重复跑两遍。
+Windows 临时 Git 配置有空值或缺项时，按下一节的方法在子进程中运行 `test.ps1`，省略 `-TagCI`。
 
 ```powershell
 npm ci
@@ -70,11 +71,20 @@ npx @nekosu/maa-tools check
 [完整 CI](../../../.github/workflows/check.yml)。在目标提交的干净工作区中，按[开发指南](./how_to_develop.md#准备仓库)
 准备 Python 3.12 的 `.venv`、Node.js 22 和 .NET 10 SDK。`test.ps1` 优先使用 `.venv\Scripts` 中的
 Node.js 和 npm，未安装时使用当前终端的版本。工作区有未提交改动时，可用独立的 Git 工作树验证。
-在待验证的工作树根目录运行以下命令。
+在待验证的工作树根目录运行 `.\tools\test.ps1 -TagCI`。
+
+在 Windows 上，若 `GIT_CONFIG_COUNT` 大于零，且对应的 `GIT_CONFIG_VALUE_<n>` 有空值或缺项
+（编号从 0 开始），**首次检查就改用以下命令**。它只在测试子进程中忽略这组配置，保留当前终端和全局 Git 设置。
 
 ```powershell
-.\tools\test.ps1 -TagCI
+pwsh -NoProfile -Command '$env:GIT_CONFIG_COUNT = 0; .\tools\test.ps1 -TagCI; exit $LASTEXITCODE'
 ```
+
+Python 测试用 `patch.dict(os.environ)` 恢复环境时，Windows 可能丢失空值，保留计数。
+这会导致 `test_prepare_arena_decks` 和 `test_release_notes` 在创建临时仓库时失败。
+典型报错是 `missing config value GIT_CONFIG_VALUE_0`，`git init` 的退出码为 128。
+
+两条命令执行相同的检查。
 
 - 运行贡献脚本测试，按发布模式启用全部检查，不按变更路径裁剪。
 - 安装锁定的 Node 依赖，运行 Maa 检查，准备 Python 依赖并校验 OCR 模型。
