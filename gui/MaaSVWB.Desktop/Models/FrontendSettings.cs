@@ -36,6 +36,7 @@ public sealed class FrontendSettings
     public bool SaveDraw { get; set; }
 
     public int DungeonBattleCount { get; set; } = 1;
+    // Preserve older clients' selection on save. Both current tabs use the per-client deck instead.
     public string DungeonProfileId { get; set; } = Services.DungeonProfile.DefaultId;
 
     public string TrackerDeckCode { get; set; } = string.Empty;

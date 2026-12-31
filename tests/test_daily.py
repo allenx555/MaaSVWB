@@ -16,6 +16,7 @@ from maa.define import OCRResult
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "agent"), str(ROOT / "tools")]
 
+from battle_engine.objectives import BattleGoals
 from daily.observation import Reader
 from daily.planner import candidates, choose_refresh, forced_random
 from daily.tasks import DailyTasks, HANDLERS, execute_daily
@@ -27,7 +28,8 @@ from routine.runner import RoutineRunner
 from runtime.battle_runner import BattleOutcome
 from runtime.game_display import locate_display
 from runtime.navigation import LiveScreen, Navigator, Replay
-from runtime.solo import enter_dungeon
+from runtime.dungeon_selection import NIGHTMARE_OPTIONS
+from runtime.solo import play_one
 from solution_engine.models import SolutionError
 import run_android
 
@@ -87,10 +89,27 @@ def park_card(expect=None, state="完成", progress="1/1", active=False, extra=(
     return dict(step("home", expect, upper + decoy + list(extra), lit=False), park_card_active=active)
 
 
-def dungeon_route(*, select_deck: bool = False) -> list[dict]:
+def deck_grid(series: str, *tiles, action="select_deck", point=None):
+    frame = step("home", action, [
+        word(639, 70, "选择牌组地城试炼"), word(294, 184, "指定系列"), word(657, 185, "无限制"),
+        word(638, 226, series), *tiles
+    ], lit=False)
+    if point:
+        frame["point"] = point
+    return frame
+
+
+def deck_dialog(name, action="play_dungeon"):
+    return step("home", action, [
+        word(640, 66, "确认牌组"), word(632, 163, "使用以下牌组进行对战。"),
+        word(531, 336, name), word(510, 629, "取消"), word(766, 629, "决定")
+    ], lit=False)
+
+
+def dungeon_route(*, select_deck: bool = False, deck_name: str = "梦魇(2)") -> list[dict]:
     solo = [word(270, 680, "单人模式")]
     stage = solo + [word(149, 50, "地城试炼"), word(526, 210, "第1层")]
-    steps = [
+    steps: list[dict] = [
         step("home", "solo"),
         step("home", "computer", solo + [word(96, 52, "单人模式"), word(250, 493, "电脑对战")]),
         step("home", "dungeon", solo + [word(149, 50, "电脑對战"), word(968, 469, "地城试炼")]),
@@ -99,13 +118,11 @@ def dungeon_route(*, select_deck: bool = False) -> list[dict]:
                                                   word(931, 532, "挑战")], lit=False),
     ]
     if select_deck:
-        steps.append(step("home", "select_deck", [
-            word(639, 70, "选择牌组地城试炼"), word(286, 337, "包含未持有的卡牌"), word(639, 356, "梦魔(2)", 0.90)
-        ], lit=False))
-    steps.append(step("home", "play_dungeon", [
-        word(640, 66, "确认牌组"), word(632, 163, "使用以下牌组进行对战。"),
-        word(531, 336, "梦魇(2)"), word(510, 629, "取消"), word(766, 629, "决定")
-    ], lit=False))
+        steps.append(deck_grid("无限制1", word(286, 337, "包含未持有的卡牌"), word(639, 356, "梦魔(2)", 0.90)))
+    else:
+        steps.append(dict(deck_dialog("上次牌组", "open_deck_list"), point=[502, 288]))
+        steps.append(deck_grid("无限制1", word(274, 358, deck_name)))
+    steps.append(deck_dialog(deck_name))
     return steps
 
 
@@ -213,6 +230,8 @@ class DailyTests(DailyReplayCase):
         self.assertEqual(self.catalog.resolve("queue").refresh_strategy, "random_only")
         self.assertEqual(self.catalog.resolve("queue").run_minutes, 10)
         self.assertEqual(self.catalog.resolve("queue", "dungeon_once").run_minutes, 10)
+        automatic = self.catalog.resolve("queue", "dungeon_once")
+        self.assertEqual((automatic.deck_format, automatic.deck_name), ("unlimited", ""))
         self.assertEqual(self.catalog.resolve("queue", "free_pass").run_minutes, 5)
         self.assertEqual(self.catalog.queue({"tasks": ["dungeon_once"], "run_minutes": 30}).run_minutes, 30)
         self.assertEqual(self.catalog.resolve("queue", "daily_free_pack,login_rewards").tasks,
@@ -223,6 +242,7 @@ class DailyTests(DailyReplayCase):
             with self.assertRaises(ValueError):
                 self.catalog.resolve("queue", invalid)
         for options in ({"refresh_strategy": "random"}, {"max_matches": True}, {"max_matches": 11},
+                        {"deck_format": "basic"}, {"deck_name": None}, {"deck_name": "a\nb"}, {"deck_name": "a"*33},
                         {"run_minutes": 31}, {"open_login_pack": True}, {"allowed_modes": ["practice"]}):
             with self.assertRaises(ValueError):
                 self.catalog.queue({"tasks": ["advance_solo_missions"], **options})
@@ -660,9 +680,11 @@ class DailyTests(DailyReplayCase):
             nav = MagicMock()
             nav.io = LiveScreen(MagicMock(), self.reader)
             home = Replay(self.reader, [step("home")]).read()
+            deck = Replay(self.reader, dungeon_route()[-1:]).read()
+            nav.input.side_effect = lambda *args, before_start: before_start()
             nav.observe.side_effect = [home, Blocked("未确认返回页面")]
             with (self.subTest(returned=returned), closing(Journal(self.folder, plan, "test")) as journal,
-                  patch("runtime.solo.enter_dungeon", side_effect=lambda nav, reserve: reserve()),
+                  patch("runtime.solo.prepare_dungeon", return_value=(deck, "unlimited")), patch("runtime.dungeon_selection.emit_event"),
                   patch("runtime.solo.MaaBackend") as backend, patch("runtime.solo.BattleRunner") as battle):
                 journal.bind(account)
                 battle.return_value.run.return_value = BattleOutcome.VICTORY
@@ -1193,22 +1215,198 @@ class DailyTests(DailyReplayCase):
         self.assertIsNone(observe(labels, [verified], lit=False).button)
 
     def test_dungeon_route_only_uses_computer_then_one_confirmed_stage(self):
-        plan = self.catalog.resolve("solo")
+        blocked = dungeon_route()[:5]
+        blocked[-1]["ocr"].append(word(635, 380, "消耗钥匙"))
+        run, io = self.play("dungeon_once", blocked, code=3)
+        self.assertNotIn("challenge_stage", io.actions)
+        self.assertFalse(run.matches)
+
         steps = dungeon_route(select_deck=True)
-        with closing(Journal(self.folder, plan, "test")) as journal:
+        steps.append(step("home", "return_dungeon", [word(310, 88, "胜利"), word(1150, 630, "返回乐园")]))
+        run, io = self.play("dungeon_once", [*steps, step("home")])
+        self.assertEqual(io.actions, [s["expect"] for s in steps])
+        self.assertEqual([m["outcome"] for m in run.matches], ["victory"])
+
+    def test_steam_dungeon_rereads_the_missing_wizard_name_on_the_same_frame(self):
+        reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=Platform.STEAM)
+        image = np.zeros((720, 1280, 3), dtype=np.uint8)
+        labels = [word(639, 70, "选择牌组 地城试炼"), word(367, 134, "我的牌组"),
+                  word(910, 134, "预组牌组"), word(294, 184, "指定系列"), word(657, 185, "无限制"),
+                  word(1020, 187, "基础系列"), word(638, 226, "指定系列1"), word(639, 319, "新牌组")]
+        backend = MagicMock()
+        backend.capture_frame.return_value = image
+
+        def recognize(node, override=None, *, frame):
+            self.assertIs(frame, image)
+            if override:
+                self.assertEqual(override[node], {"roi": [228, 347, 92, 22], "only_rec": True})
+            rows = [word(274, 358, "巫師(2)", .994)] if override else labels
+            return MagicMock(hit=True, all_results=[OCRResult(*row) for row in rows])
+
+        backend.recognize.side_effect = recognize
+        page = LiveScreen(backend, reader, steam_account=lambda: "steam-test").read()
+        self.assertEqual((page.page, page.status), ("deck_choice", "ranked"))
+        self.assertEqual(page.options, (("巫师(2)", (274, 358)),))
+        self.assertEqual(dict(page.deck_tabs)["unlimited"], (657, 185))
+        backend.capture_frame.assert_called_once()
+        backend.tap.assert_not_called()
+
+    def test_dungeon_confirmation_requires_one_reliable_deck_name_and_decide_button(self):
+        frame = dungeon_route(deck_name="")[-1]
+        labels = [word(531, 336, "巫師(2)", .99)]
+        for hits, extra, expected in (
+            (labels, [], (766, 629)), ([], [], None), (labels * 2, [], None),
+            ([word(531, 336, "巫师", .7)], [], None), ([word(531, 336, "新牌组")], [], None),
+            (labels, [word(752, 628, "决定")], None), (labels, [word(630, 430, "消耗钻石")], None),
+        ):
+            with self.subTest(hits=hits, extra=extra):
+                backend = MagicMock()
+                backend.capture_frame.return_value = np.zeros((720, 1280, 3), dtype=np.uint8)
+                backend.recognize.side_effect = [
+                    MagicMock(all_results=[OCRResult(*r) for r in rows]) for rows in (frame["ocr"] + extra, hits)
+                ]
+                page = LiveScreen(backend, self.reader).read()
+                self.assertEqual(page.button, expected)
+                if expected:
+                    self.assertEqual(page.deck_name, "巫师(2)")
+                    self.assertEqual(backend.recognize.call_args.args[1]["识别_日常页面"],
+                                     {"roi": [486, 327, 92, 22], "only_rec": True})
+
+    def test_dungeon_skips_the_red_warning_even_when_ocr_misses_the_warning_text(self):
+        image = np.zeros((720, 1280, 3), dtype=np.uint8)
+        image[332:344, 207:220] = (107, 88, 212)
+        image[334:342, 213:215] = 220
+        labels = [word(639, 70, "选择牌组地城试炼"), word(638, 226, "无限制1"), word(274, 358, "快梦"),
+                  word(640, 358, "龙族"), word(1004, 319, "新牌组")]
+        backend = MagicMock()
+        backend.capture_frame.return_value = image
+        backend.recognize.return_value.all_results = [OCRResult(*r) for r in labels]
+        reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=Platform.STEAM)
+        live = LiveScreen(backend, reader, steam_account=lambda: "steam-test")
+        self.assertEqual(live.read().options, (("龙族", (640, 358)),))
+        image[334:342, 213:215] = 0
+        self.assertEqual(live.read().options[0], ("快梦", (274, 358)))
+
+    def test_daily_dungeon_binds_the_confirmed_deck_to_the_real_battle_policy(self):
+        goals = BattleGoals(followers=2)
+        for index, (series, chosen, confirmed, expected) in enumerate((
+            ("无限制1", "巫師(2)", "巫师（2）", "default_midrange"),
+            ("无限制1", "梦魔(2)", "梦魇(2)", "default_midrange"),
+            ("无限制1", "快夢", "快梦", "aggro_nightmare"),
+            ("无限制1", "快梦(2)", "快梦(2)", "default_midrange"),
+            ("指定系列1", "快梦", "快梦", "default_midrange"),
+        )):
+            plan = self.catalog.resolve("solo")
+            if series == "指定系列1":
+                plan = replace(plan, deck_format="ranked", deck_name=confirmed)
+            steps = dungeon_route(deck_name=confirmed)
+            steps[-2] = deck_grid(series, word(274, 358, chosen), word(639, 319, "新牌组"), point=[274, 358])
             io = Replay(self.reader, steps)
-            callback = MagicMock(side_effect=lambda: journal.begin_match("dungeon", {}))
-            enter_dungeon(Navigator(io, self.reader, journal, plan, lambda: False), callback)
-            callback.assert_called_once()
-            self.assertEqual(io.actions, [s["expect"] for s in steps])
-            observations = next(s["ocr"] for s in steps if s["expect"] == "challenge_stage")
-            assert isinstance(observations, list)
-            observations.append(word(635, 380, "消耗钥匙"))
-            io = Replay(self.reader, steps)
-            with self.assertRaises(Blocked):
-                enter_dungeon(Navigator(io, self.reader, journal, plan, lambda: False), callback)
-            callback.assert_called_once()
-            self.assertNotIn("challenge_stage", io.actions)
+            backend = MagicMock()
+            backend.is_stopping.return_value = False
+            live = LiveScreen(backend, self.reader)
+            with (self.subTest(confirmed=confirmed), closing(Journal(self.folder / str(index), plan, "test")) as journal,
+                  patch.object(live, "read", io.read), patch.object(live, "tap", io.tap),
+                  patch.object(live, "wait", io.wait), patch("runtime.dungeon_selection.emit_event"),
+                  patch("runtime.battle_runner.DeckTrackingSession.publish"),
+                  patch("runtime.solo.BattleRunner.run", autospec=True, return_value=BattleOutcome.UNKNOWN) as battle):
+                nav = Navigator(live, self.reader, journal, plan, lambda: False)
+                reserve = MagicMock(side_effect=lambda: journal.begin_match("dungeon", {}))
+                started, settled = MagicMock(), MagicMock()
+                play_one(nav, "dungeon", reserve, on_started=started, on_settled=settled, goals=goals)
+                reserve.assert_called_once()
+                started.assert_called_once()
+                settled.assert_not_called()
+                self.assertEqual(io.actions, [s["expect"] for s in steps])
+                runner = battle.call_args.args[0]
+                self.assertEqual(runner.policy.profile.id, expected)
+                self.assertEqual(runner._goals, goals)
+                self.assertFalse(runner.policy.options.trust_profile_deck)
+                if expected == "default_midrange":
+                    self.assertTrue(runner.policy.strategy.live_cost)
+                    self.assertFalse(runner.policy.options.extra_cards)
+                else:
+                    self.assertEqual(runner.policy.options, NIGHTMARE_OPTIONS)
+
+    def test_dungeon_grid_only_lists_available_tiles_in_display_order(self):
+        def read(*tiles, cues=(), lit=False):
+            frame = dict(deck_grid("无限制1", *tiles), nav_lit=lit, cues=cues)
+            return Replay(self.reader, [frame]).read()
+
+        wizard = word(274, 358, "巫师(2)")
+        other = word(640, 358, "主教")
+        nightmare = word(1006, 494, "梦魇")
+        self.assertEqual([s for s, _ in read(other, wizard, nightmare).options], ["巫师(2)", "主教", "梦魇"])
+        self.assertEqual(read(other, wizard, nightmare, word(1006, 474, "包含未持有的卡牌")).options,
+                         read(wizard, other).options)
+        self.assertEqual(read(other, wizard, nightmare, cues=["deck_warning_6"]).options, read(wizard, other).options)
+        self.assertEqual(read(word(274, 630, "土法测试")).options, (("土法测试", (274, 630)),))
+        for tiles in ([word(274, 319, "新牌组")], [wizard, word(274, 338, "卡牌不足")],
+                      [wizard, word(274, 357, "精灵")], [word(274, 358, "巫师", .7)],
+                      [wizard, word(640, 350, "消耗钻石")], [wizard, word(640, 450, "取消")]):
+            with self.subTest(tiles=tiles):
+                self.assertFalse(read(*tiles).options)
+        self.assertFalse(read(wizard, lit=True).options)
+
+    def test_dungeon_deck_priority_through_steam_cli_and_verified_switches(self):
+        wizard = word(274, 358, "巫师(2)")
+        fast = word(640, 358, "快梦")
+        ranked = deck_grid("指定系列1", wizard, fast, action="switch_deck_format", point=[657, 185])
+        unlimited = deck_grid("无限制1", wizard, fast, action="switch_deck_format", point=[294, 184])
+        path = self.folder / "deck.json"
+        for args, grids, selected in (
+            ([], [ranked, deck_grid("无限制1", wizard, fast, point=[640, 358])], "快梦"),
+            (["--deck-format", "unlimited", "--deck-name=快梦"],
+             [ranked, deck_grid("无限制1", wizard, fast, point=[640, 358])], "快梦"),
+            (["--deck-format", "unlimited", "--deck-name=快梦"],
+             [ranked, deck_grid("无限制1", word(274, 319, "新牌组"), action="switch_deck_format", point=[294, 184]),
+              deck_grid("指定系列1", wizard, point=[274, 358])], "巫师(2)"),
+            (["--deck-format", "unlimited", "--deck-name=巫师（2）"],
+             [deck_grid("无限制1", wizard, fast, point=[274, 358])], "巫师(2)"),
+            (["--deck-format", "ranked", "--deck-name=--A 法"],
+             [unlimited, deck_grid("指定系列1", wizard, word(640, 358, "--A法"), point=[640, 358])], "--A法"),
+            (["--deck-format", "ranked", "--deck-name=巫师"],
+             [ranked, deck_grid("无限制1", word(274, 358, "巫师"), fast, point=[640, 358])], "快梦"),
+            (["--deck-format", "ranked", "--deck-name=   "],
+             [ranked, deck_grid("无限制1", wizard, fast, word(640, 338, "包含未持有的卡牌"), point=[274, 358])], "巫师(2)"),
+            ([], [ranked, deck_grid("无限制1", word(274, 319, "新牌组"), action="switch_deck_format", point=[294, 184]),
+                  deck_grid("指定系列1", word(640, 358, "主教"), point=[640, 358])], "主教"),
+        ):
+            steps = [*dungeon_route()[:5], *grids, deck_dialog(selected),
+                     step("home", "return_dungeon", [word(310, 88, "胜利"), word(1150, 630, "返回乐园")]), step("home")]
+            path.write_text(json.dumps({"steps": steps}), encoding="utf8")
+            command = ["runner", "--platform", "steam", "--task", "daily", "--daily-tasks", "dungeon_once",
+                       "--plan-only", str(path), *args]
+            with self.subTest(args=args, selected=selected), patch.object(sys, "argv", command), \
+                    patch("run_android.configure_utf8_stdio"):
+                self.assertEqual(run_android.main(), 0, self.events[-1])
+
+    def test_dungeon_never_guesses_format_or_reuses_a_stale_tile(self):
+        fast = word(274, 358, "快梦")
+        switch = deck_grid("指定系列1", fast, action="switch_deck_format", point=[657, 185])
+        for grids in ([deck_grid("", fast)], [deck_grid("指定系列1", fast, word(640, 226, "无限制1"))],
+                      [deck_grid("指定系列1", fast, word(655, 182, "无限制"))], [switch, switch]):
+            with self.subTest(grids=grids):
+                run, io = self.play("dungeon_once", [*dungeon_route()[:5], *grids], code=3)
+                self.assertFalse(run.matches)
+                self.assertNotIn("select_deck", io.actions)
+                self.assertEqual(io.actions.count("switch_deck_format"), len(grids) - 1)
+
+    def test_dungeon_never_starts_with_missing_or_changed_deck(self):
+        for name in ("巫师(2)", "梦魇(3)", "新牌组", ""):
+            with self.subTest(name=name):
+                steps = dungeon_route(select_deck=True, deck_name=name)
+                run, io = self.play("dungeon_once", steps, code=3)
+                self.assertIn("牌组", run.reason)
+                self.assertEqual(io.actions[-1], "select_deck")
+                self.assertFalse(run.matches)
+        empty = word(274, 319, "新牌组")
+        run, io = self.play("dungeon_once", [*dungeon_route()[:5],
+                            deck_grid("无限制1", empty, action="switch_deck_format", point=[294, 184]),
+                            deck_grid("指定系列1", empty)], code=3)
+        self.assertIn("可用牌组", run.reason)
+        self.assertEqual(io.actions[-1], "switch_deck_format")
+        self.assertFalse(run.matches)
 
     def test_shifted_android_list_requires_three_labels_and_the_lock_on_stage_two(self):
         anchors = [word(149, 50, "地城试炼"), word(269, 678, "单人模式"), word(526, 210, "第1层")]

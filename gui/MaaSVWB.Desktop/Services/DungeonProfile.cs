@@ -6,8 +6,14 @@ namespace MaaSVWB.Desktop.Services;
 public sealed record DungeonProfile(string Id, string Name, string Description, bool HasDeck, string? RecommendedCode)
 {
     public const string DefaultId = "default_midrange";
-    public string Label => Id == DefaultId ? $"{Name}（默认）" : Name;
+    private const string NightmareId = "aggro_nightmare";
     public bool CanCopyDeck => !string.IsNullOrWhiteSpace(RecommendedCode);
+    public static bool SupportsAutomaticSelection(IReadOnlyList<DungeonProfile> profiles) =>
+        profiles.Any(p => p.Id == DefaultId) && profiles.Any(p => p.Id == NightmareId);
+    public static string? RecommendedDeckText(IReadOnlyList<DungeonProfile> profiles) =>
+        profiles.FirstOrDefault(p => p.Id == NightmareId && p.CanCopyDeck)?.RecommendedCode is { } code
+            ? $"#快梦#\n#无限制#\n#梦魇#\n{code}\n#在游戏中点击【卡牌】-【新牌组】-【使用牌组码】进行粘贴 #"
+            : null;
     private Dictionary<string, int>? InitialCards { get; init; }
 
     internal bool MatchesDeck(DeckPreview deck, TrackerLibrary library)
@@ -30,12 +36,6 @@ public sealed record DungeonProfile(string Id, string Name, string Description, 
                 return null;
         return cards;
     }
-
-    public string TrackerHint => HasDeck ? "对战时自动记牌，可在“记牌器”查看。" : "无需牌组码，只记录牌库剩余张数。";
-
-    public static DungeonProfile? Select(IReadOnlyList<DungeonProfile> profiles, string savedId) =>
-        profiles.FirstOrDefault(p => p.Id == savedId) ?? profiles.FirstOrDefault(p => p.Id == DefaultId)
-        ?? profiles.FirstOrDefault();
 
     public static IReadOnlyList<DungeonProfile> Load(string projectRoot)
     {

@@ -92,14 +92,15 @@ powershell -ExecutionPolicy Bypass -File .\tools\run_gui.ps1
 
 默认按传入的 ID 顺序运行。盘面解密批量任务加上 `--puzzle-list-order` 后，会在指定的关卡中按游戏列表从上到下选关，每次返回列表后重新读取顺序。桌面端“自动完成所有未完成的解密”使用此选项。整组显示“全部完成”时可以先检查其他页签，最终仍会逐行核对完成和领取状态。
 
-先选好无限制牌组并停在游戏主页或地城关卡列表。下面两条命令分别使用通用中速和快梦，目标均为 3 胜。选择与游戏内牌组对应的一条。中断后需手动返回主页或关卡列表。
+停在游戏主页或地城关卡列表。第一条命令按桌面端的默认设置自动选牌，优先找无限制「快梦」，找不到时按[选牌规则](../daily.md#地城出牌)改选并使用通用中速。后两条命令沿用游戏内已选牌组，分别使用通用中速和快攻梦魇。三条命令的目标均为 3 胜。中断后请返回主页或关卡列表。
 
 ```powershell
+.\.venv\Scripts\python.exe tools\run_android.py --task dungeon --deck-format unlimited --deck-name=快梦 --battle-count 3 --execute
 .\.venv\Scripts\python.exe tools\run_android.py --task dungeon --battle-count 3 --execute
 .\.venv\Scripts\python.exe tools\run_android.py --task dungeon --profile aggro_nightmare --battle-count 3 --execute
 ```
 
-独立记牌只读取画面。把示例中的占位文本换成含 40 张牌的完整长码，按 Ctrl+C 停止监听。独立地城也可传入 `--deck-code` 覆盖记牌所用的牌表，出牌策略仍由 `--profile` 指定。
+独立记牌只读取画面。把示例中的占位文本换成含 40 张牌的完整长码，按 Ctrl+C 停止监听。使用固定策略的独立地城也可传入 `--deck-code` 覆盖记牌所用的牌表，出牌策略仍由 `--profile` 指定。
 
 ```powershell
 .\.venv\Scripts\python.exe tools\run_android.py --task tracker --deck-code "完整牌组长码" --execute

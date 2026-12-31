@@ -187,11 +187,10 @@ class BattleRunner:
         self._tracker_observer = HandObserver(self.backend, self._tracker_session.candidate_catalog())
         self._tracker_session.publish("waiting", "新对局：等待确认起手")
 
-    def is_start_state(self, frame) -> bool:
-        """判断画面是否已经进入基础战斗流程。"""
-        return self.backend.verify(
-            BATTLE_MULLIGAN, frame
-        ) or self.backend.verify(BATTLE_PLAYER_TURN, frame)
+    @staticmethod
+    def is_start_state(backend: MaaBackend, frame) -> bool:
+        """Check for an existing battle even before a deck has been selected."""
+        return backend.verify(BATTLE_MULLIGAN, frame) or backend.verify(BATTLE_PLAYER_TURN, frame)
 
     def run(self) -> BattleOutcome:
         """从换牌或己方回合开始，运行到能够确认胜负为止。"""

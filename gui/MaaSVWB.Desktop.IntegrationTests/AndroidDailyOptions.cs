@@ -65,8 +65,9 @@ internal static partial class Program
         var original = JsonSerializer.Deserialize<DailyQueue>(
             """{"tasks":["park_key"],"refresh_strategy":"never","max_matches":1,"run_minutes":10,"auto_start":true}""",
             DailyEvent.Json);
-        Check(original is { Emulator: null, RecoveryAttempts: 2, Finish: "home" } && original.Valid(),
-            "An old queue gained permissions or lost its default recovery settings");
+        Check(original is { Emulator: null, RecoveryAttempts: 2, Finish: "home", DeckFormat: "unlimited", DeckName: "快梦" }
+            && original.Valid(),
+            "An old queue gained permissions or lost its default recovery or deck settings");
         var missingIndex = JsonSerializer.Serialize(new { cli });
         Check(JsonSerializer.Deserialize<AndroidEmulator>(missingIndex, DailyEvent.Json) is { Index: -1 },
             "A missing emulator index silently selected instance 0");
@@ -115,8 +116,29 @@ internal static partial class Program
         view.CloseEmulator = true;
         view.RecoveryAttempts = 0;
         view.ReturnHome = false;
+        view.Items.Single(i => i.IsDungeon).Enabled = true;
+        view.DeckFormatIndex = 1;
+        view.DeckName = "  --巫师 (2)  ";
         view = Open();
         var queue = view.Snapshot();
+        Check(queue is { DeckFormat: "ranked", DeckName: "--巫师 (2)" } && view.DeckFormatIndex == 1
+            && view.Items.Count(i => i.UsesDungeon) == 2 && view.Items.Single(i => i.IsDungeon).Summary.Contains("阶位")
+            && !(queue with { DeckFormat = "basic" }).Valid() && !(queue with { DeckName = "a\nb" }).Valid()
+            && Open(true).Snapshot() is { DeckFormat: "unlimited", DeckName: "快梦" },
+            "Daily deck settings were lost, invalid or shared between clients");
+        view.PresetName = "地城牌组";
+        view.SavePreset(false);
+        var preset = Open();
+        preset.DeckFormatIndex = 0;
+        preset.DeckName = "";
+        var cleared = Open().Snapshot();
+        Check(cleared is { DeckFormat: "unlimited", DeckName: "" } &&
+            !new AutomationRequest.Execute("daily", DailyQueue: cleared).BuildArguments(new(Serial: target.Serial), "stop")
+                .Any(arg => arg.StartsWith("--deck-", StringComparison.Ordinal)),
+            "Clearing the preferred deck did not preserve automatic selection");
+        preset.SelectedPreset = preset.Presets.Single();
+        preset.LoadPreset();
+        Check(preset.DeckFormatIndex == 1 && preset.DeckName == queue.DeckName, "Daily preset lost the preferred deck");
         Check(queue is { Emulator: { Close: true, TimeoutSeconds: 90, Index: 3 }, RecoveryAttempts: 0, Finish: "stay" }
             && queue.Valid() && !(queue with { CloseGame = false }).Valid() && !(queue with { AutoStart = false }).Valid()
             && !(queue with { RecoveryAttempts = 6 }).Valid() && !(queue with { Finish = "stop" }).Valid()
@@ -138,6 +160,7 @@ internal static partial class Program
         var vm = saved.GetProperty("emulator");
         var xml = DailyScheduler.TaskXml(plan, target);
         Check(vm.GetProperty("cli").GetString() == cli && vm.GetProperty("index").GetInt32() == 3
+            && saved.GetProperty("deck_format").GetString() == "ranked" && saved.GetProperty("deck_name").GetString() == queue.DeckName
             && vm.GetProperty("timeout_seconds").GetInt32() == 90 && vm.GetProperty("close").GetBoolean()
             && saved.GetProperty("recovery_attempts").GetInt32() == 0 && saved.GetProperty("finish").GetString() == "stay"
             && !xml.Contains("mumu-cli") && xml.Contains($"--task daily --schedule {plan.Id} --execute"),
@@ -165,9 +188,15 @@ internal static partial class Program
         using var arguments = fixture.Arguments();
         var data = arguments.RootElement;
         Check(result == 0 && data.GetProperty("android_mumu_cli").GetString() == cli
+            && data.GetProperty("deck_format").GetString() == "ranked" && data.GetProperty("deck_name").GetString() == queue.DeckName
             && data.GetProperty("android_mumu_index").GetInt32() == 3 && data.GetProperty("emulator_timeout").GetInt32() == 90
             && data.GetProperty("close_emulator").GetBoolean() && data.GetProperty("recovery_attempts").GetInt32() == 0
             && data.GetProperty("finish").GetString() == "stay" && !data.TryGetProperty("mumu_index", out _),
             "Desktop to Python routing confused Android and HD MuMu");
+        var profiles = DungeonProfile.Load(_source);
+        var recommended = profiles.Single(p => p.Id == "aggro_nightmare").RecommendedCode!;
+        Check(recommended.Split('.').Length == 42 && DungeonProfile.RecommendedDeckText(profiles) ==
+            $"#快梦#\n#无限制#\n#梦魇#\n{recommended}\n#在游戏中点击【卡牌】-【新牌组】-【使用牌组码】进行粘贴 #"
+            && DungeonProfile.RecommendedDeckText([]) is null, "Unexpected dungeon deck clipboard text");
     }
 }

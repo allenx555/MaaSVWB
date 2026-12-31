@@ -6,44 +6,25 @@ import json
 from pathlib import Path
 import re
 
-from battle_engine.policy import BattlePolicy
-from battle_engine.strategies import BattleOptions
 from battle_engine.objectives import BattleGoals
 from battle_engine.repository import BattleProfileRepository, CardCatalogRepository
-from daily.screen import Point, Word
+from daily.screen import Point, Screen, Word
 from pipeline_nodes import DUNGEON_RETURN
+from routine.config import DungeonDeck
 from routine.device import Blocked, ItemBlocked
 from runtime.backend import MaaBackend
 from runtime.battle_runner import (
     BattleOutcome, BattleRunner, DUNGEON_SETTLEMENT, recognize_outcome,
 )
 from runtime.dungeon_runner import DungeonRunner
+from runtime.dungeon_selection import matched_policy, select_deck
 from runtime.dungeon_session import DungeonSession
 from runtime.navigation import LiveScreen, Navigator, Replay
 from runtime.paths import find_resource_root, load_layout, resolve_project_root
 
 
-# The in-game deck selector only confirms the class. Some accounts use the
-# starter Nightmare cards instead of the configured aggro list. Allow only
-# individually checked, untargeted plays here, never the zero-cost OCR catalog.
-DUNGEON_SUPPLEMENTS = frozenset({
-    "10001110", "10001130", "10002110",  # 不屈的剑斗士、激震的歌利亚、煌响使者
-    "10051120", "10052110", "10052120",  # 黑夜鬼人、魅惑的魅魔、多情的唤灵师
-    "11152310",  # 怪物的复活
-})
-
-
-DAILY_DUNGEON_OPTIONS = BattleOptions(
-    extra_cards=DUNGEON_SUPPLEMENTS,
-    trust_profile_deck=False,
-    strict_mulligan=True,
-    keep_extra_one_drops=True,
-    require_self_damage_hp=True,
-    skip_targeted_evolution=True,
-)
-
-
-def enter_dungeon(nav: Navigator, before_start: Callable[[], str]) -> None:
+def prepare_dungeon(nav: Navigator) -> tuple[Screen, str]:
+    """Stop at the verified confirmation dialog so the policy is ready before starting."""
     menu = nav.goto("solo")
     if menu.status != "computer":
         raise ItemBlocked("没有确认电脑对战入口")
@@ -56,13 +37,8 @@ def enter_dungeon(nav: Navigator, before_start: Callable[[], str]) -> None:
     nav.input(dungeon, "dungeon_first", dungeon.button)
     stage = nav.observe({"stage"})
     nav.input(stage, "challenge_stage", stage.button)
-    deck = nav.observe({"deck_choice", "deck_confirm"})
-    if deck.page == "deck_choice":
-        nav.input(deck, "select_deck", deck.button)
-        deck = nav.observe({"deck_confirm"})
-    if not deck.button:
-        raise ItemBlocked("没有确认地城开局按钮")
-    nav.input(deck, "play_dungeon", deck.button, before_start=before_start)
+    plan = nav.journal.plan
+    return select_deck(nav, DungeonDeck(plan.deck_format, plan.deck_name))
 
 
 def available_modes(nav: Navigator) -> set[str]:
@@ -110,21 +86,23 @@ def play_one(nav: Navigator, mode: str, before_start: Callable[[], str], *,
     nav.check()
     if mode not in available_modes(nav):
         raise ItemBlocked("单人玩法尚未校准")
+    if not isinstance(nav.io, (LiveScreen, Replay)):
+        raise Blocked("不支持的单人控制器")
     root = resolve_project_root()
+    deck, deck_format = prepare_dungeon(nav)
 
     def enter() -> None:
-        enter_dungeon(nav, before_start)
+        nav.input(deck, "play_dungeon", deck.button, before_start=before_start)
         on_started()
 
     if isinstance(nav.io, LiveScreen):
         layout = load_layout(root)
         backend = MaaBackend(nav.io.backend.context, layout, checkpoint=nav.check)
         cards = CardCatalogRepository.for_project(root).load()
-        profile = BattleProfileRepository.for_project(root, cards).load("aggro_nightmare")
-        policy = BattlePolicy(profile, cards, options=DAILY_DUNGEON_OPTIONS)
+        policy = matched_policy(BattleProfileRepository.for_project(root, cards), deck, deck_format)
         battle = BattleRunner(backend, layout, cards, policy, goals=goals)
         outcome = DungeonRunner(backend, layout, battle, DungeonSession(1)).play_one(enter=enter)
-    elif isinstance(nav.io, Replay):
+    else:
         enter()
         result = nav.io.read()
         if result.account and result.account != nav.journal.account:
@@ -133,8 +111,6 @@ def play_one(nav: Navigator, mode: str, before_start: Callable[[], str], *,
             return BattleOutcome.UNKNOWN
         backend = _ReplaySettlement(nav.io, root)
         outcome = recognize_outcome(backend, DUNGEON_SETTLEMENT, result) or BattleOutcome.UNKNOWN
-    else:
-        raise Blocked("不支持的单人控制器")
     if outcome == BattleOutcome.UNKNOWN:
         return outcome
     on_settled(outcome)

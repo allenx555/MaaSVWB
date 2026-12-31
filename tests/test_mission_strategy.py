@@ -21,7 +21,7 @@ from daily.planner import MatchChoice, choose_match
 from runtime.backend import MaaBackend, ObservedBoardState
 from battle_engine.turn_board import Attack, Follower, TurnBoard
 from runtime.battle_runner import BattleRunner, _TurnSession
-from runtime.solo import DAILY_DUNGEON_OPTIONS, DUNGEON_SUPPLEMENTS
+from runtime.dungeon_selection import DUNGEON_SUPPLEMENTS, NIGHTMARE_OPTIONS
 from battle_engine.strategies import BattleOptions
 from solution_engine.layout import BoardLayout
 
@@ -40,7 +40,7 @@ class MissionStrategyTests(unittest.TestCase):
         cls.cards = CardCatalogRepository.for_project(ROOT).load()
         cls.profile = BattleProfileRepository.for_project(ROOT, cls.cards).load("aggro_nightmare")
         cls.plain = BattlePolicy(cls.profile, cls.cards)
-        cls.daily = BattlePolicy(cls.profile, cls.cards, options=DAILY_DUNGEON_OPTIONS)
+        cls.daily = BattlePolicy(cls.profile, cls.cards, options=NIGHTMARE_OPTIONS)
         cls.layout = BoardLayout.load(ROOT / "assets/resource/layouts/default.json")
 
     def choose(self, goals, energy, *ids, policy=None, **changes):

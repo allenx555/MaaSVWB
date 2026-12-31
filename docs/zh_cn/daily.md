@@ -109,9 +109,17 @@ Maa 统一按 1280×720 识别。若截图与本轮确认保留或调整后的�
 
 ## 地城出牌
 
-程序根据本局开始前还差的随从、法术、抽牌或进化次数调整换牌和出牌顺序。能同时推进多项目标时优先兼顾，已知直伤可以安全获胜时优先取胜。只剩胜场目标时沿用快攻优先级。
+日常的「完成每日任务」「地城试炼」与独立的[地城试炼页签](../release/README.md#地城试炼)共用「优先牌组」，默认选中「无限制」并填入「快梦」。在任一处选择「无限制」或「阶位」，再填写完整牌组名，另外两处会同步。阶位对应游戏内的「指定系列」，对局仍在地城进行。不同客户端各自保存设置，任务预设和新保存的定时计划也会记录这一选择。
 
-日常地城只能核对梦魇职业，不能确认具体牌表。它固定使用快攻梦魇策略，并额外支持部分初始梦魇卡牌。不会修改牌组，也不采用独立地城页的策略或胜场设置。自动记牌只核对总数。未登记的牌、需选择随从目标的法术及无法确认安全血量的自伤牌会跳过，可能因此空过。具体范围见[地城任务策略](battle-profile.md#日常地城的任务策略)。
+即使游戏直接显示上次的牌组，助手也会点封面回到选牌页。每个赛制只看当前页，按从左到右、从上到下的顺序查找，跳过「新牌组」、缺卡和无法确认的格子。
+
+1. 优先选择指定赛制中与所填名称相符的牌组。留空或找不到时继续自动选择。
+2. 优先使用无限制「快梦」，其次选第一副可用的无限制牌组。
+3. 无限制没有可用牌组时，选第一副可用的阶位牌组。两边都没有、无法核对赛制或确认页牌名不一致时停止。
+
+只有无限制「快梦」使用快攻梦魇策略。其他牌组（包括「梦魇」「快梦(2)」和阶位「快梦」）使用通用中速。点击规则下的「复制牌组码」，在游戏内打开「卡牌 → 新牌组 → 使用牌组码」粘贴，保存时保留名称「快梦」。
+
+保留默认设置但没有无限制「快梦」时，助手会改选其他可用牌组并使用通用中速。自动改选只影响本次挑战，已保存的优先牌组保持不变。助手无法核对实际牌表，因此只记录牌库总数。日常会额外考虑剩余任务目标，独立页签的目标胜场单独计算。具体范围见[地城任务策略](battle-profile.md#日常地城的任务策略)。
 
 ## 乐园广场每日钥匙
 
@@ -247,9 +255,12 @@ MuMu 有多个显示屏时，安卓日常、独立地城和独立记牌会定位
 .\.venv\Scripts\python.exe tools/run_android.py --task daily --execute
 .\.venv\Scripts\python.exe tools/run_android.py --task daily --daily-tasks login_rewards --auto-start --execute
 .\.venv\Scripts\python.exe tools/run_android.py --task daily --daily-tasks advance_solo_missions,dungeon_once --refresh-strategy random_only --max-matches 3 --run-minutes 10 --execute
+.\.venv\Scripts\python.exe tools/run_android.py --task daily --daily-tasks dungeon_once --deck-format ranked --deck-name "巫师(2)" --execute
 .\.venv\Scripts\python.exe tools/run_android.py --task daily --daily-tasks park_key --execute
 .\.venv\Scripts\python.exe tools/run_android.py --task daily --daily-tasks free_pass,park_spectate --execute
 ```
+
+手动日常可用 `--deck-name` 指定地城牌组名。`--deck-format` 的 `unlimited` 表示无限制（默认），`ranked` 表示阶位。未填名称时按[自动选牌规则](#地城出牌)执行。
 
 手动日常可加 `--recovery-attempts 0` 关闭单轮恢复，或用 `--finish stay` 省略最后的返回主页步骤。默认分别为 `2` 和 `home`。
 

@@ -1,0 +1,31 @@
+<UserControl
+    x:Class="MaaSVWB.Desktop.Views.DungeonDeckView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    IsEnabled="{Binding Idle}">
+  <StackPanel Spacing="7">
+    <TextBlock FontSize="13" FontWeight="Medium" Text="优先牌组" />
+    <Grid ColumnDefinitions="112,*" ColumnSpacing="8">
+      <ComboBox SelectedIndex="{Binding DeckFormatIndex, Mode=TwoWay}" HorizontalAlignment="Stretch"
+                AutomationProperties.Name="优先牌组赛制">
+        <ComboBoxItem Content="无限制" />
+        <ComboBoxItem Content="阶位" />
+      </ComboBox>
+      <TextBox Grid.Column="1" Text="{Binding DeckName, Mode=TwoWay}" MaxLength="32"
+               Watermark="输入完整牌组名，留空自动选择" AutomationProperties.Name="优先牌组名" />
+    </Grid>
+    <StackPanel Spacing="4">
+      <TextBlock Classes="caption" TextWrapping="Wrap"
+                 Text="日常和「地城试炼」页签共用此设置。「阶位」对应游戏内的「指定系列」，只在地城对战。" />
+      <TextBlock Classes="hint" TextWrapping="Wrap"
+                 Text="先按赛制和完整名称查找。留空或找不到时，优先选无限制「快梦」。没有可用的「快梦」时，先选第一副可用的无限制牌组，再找阶位牌组。" />
+      <TextBlock Classes="hint" TextWrapping="Wrap"
+                 Text="只看各赛制当前页，跳过缺卡牌组。只有实际选中无限制「快梦」时才用快攻梦魇策略，其他牌组用通用中速策略。" />
+    </StackPanel>
+    <WrapPanel>
+      <TextBlock FontSize="13" VerticalAlignment="Center" Margin="0,0,6,0" Text="推荐的无限制快梦卡组：" />
+      <Button Classes="secondary compact" Click="CopyDeck" Content="复制牌组码"
+              ToolTip.Tip="复制后在游戏内打开「卡牌」→「新牌组」→「使用牌组码」粘贴" />
+    </WrapPanel>
+  </StackPanel>
+</UserControl>

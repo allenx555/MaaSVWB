@@ -48,7 +48,7 @@ class _DailyActions:
         "defer_legacy_progress", "close_beginner_mission", "defer_account_link",
         "close_special_login", "close_beginner_preview", "close_pass_intro", "close_pass_notice",
         "home", "missions", "shop", "packs", "solo", "computer", "dungeon",
-        "dungeon_first", "challenge_stage", "select_deck", "play_dungeon",
+        "dungeon_first", "challenge_stage", "open_deck_list", "switch_deck_format", "select_deck", "play_dungeon",
         "change_random", "confirm_free_change",
         "park_menu", "exit_park", "confirm_home",
         "park_lobby", "enter_plaza", "park_tasks", "leave_park_tasks", "park_key", "close_key_receipt",
@@ -127,13 +127,17 @@ class LiveScreen(_DailyActions):
         return None
 
     def read(self) -> Screen:
-        self.frame += 1
         captured = time.monotonic()
         image = self.backend.capture_frame()
         if image is None:
             raise Transient("日常截图中断")
+        return self.read_frame(image, captured)
+
+    def read_frame(self, image: np.ndarray, captured: float) -> Screen:
+        """Read the same frame already checked by the standalone dungeon guards."""
+        self.frame += 1
         if image.shape[:2] != (720, 1280):
-            raise Blocked("日常需要有效的 1280×720 横屏截图")
+            raise Blocked("需要有效的 1280×720 横屏截图")
         words = self._page_words(image)
         x, y, w, h = self.reader.regions["park_daily_entry"]
         active = bool(np.median(image[y:y+h, x:x+w, :3].min(axis=2)) >= 220)
@@ -361,7 +365,7 @@ class Navigator:
             raise Blocked("登录或重连输入结果未确认")
         self.pause(3)
 
-    def observe(self, pages: set[str] | None = None, *, extra_reads: int = 0) -> Screen:
+    def observe(self, pages: set[str] | None = None, *, extra_reads: int = 0, status: str | None = None) -> Screen:
         previous = None
         remaining = 2 + self.retries * 2 + extra_reads
         wait_until = time.monotonic() + 120 if self.starting else 0
@@ -423,7 +427,7 @@ class Navigator:
                     wait_until = max(wait_until, time.monotonic() + 15)
                     continue
             elif (stable and current.account and current.page != "unknown" and current.status != "loading"
-                  and (pages is None or current.page in pages)):
+                  and (pages is None or current.page in pages) and (status is None or current.status == status)):
                 self.journal.bind_active(current.account)
                 self.last_frame = current.frame
                 self.starting = False

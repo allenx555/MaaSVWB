@@ -1,10 +1,13 @@
 """Immutable observations shared by daily page readers and navigation."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from math import dist
 import re
 from typing import TYPE_CHECKING
+
+from solution_engine.layout import Rect
 
 if TYPE_CHECKING:
     from daily.park_board import ParkBoard
@@ -23,6 +26,9 @@ class Word:
     def from_ocr(cls, box, score, text) -> Word:
         x, y, w, h = box
         return cls(re.sub(r"\s+", "", text), float(score), (int(x + w // 2), int(y + h // 2)))
+
+
+LineReader = Callable[[Rect], list[Word]]
 
 
 @dataclass(frozen=True)
@@ -51,12 +57,15 @@ class Screen:
     options: tuple[tuple[str, Point], ...] = ()
     park: ParkBoard | None = None
     notice: str = ""
+    deck_name: str = ""
+    deck_tabs: tuple[tuple[str, Point], ...] = ()
 
     def signature(self):
         # Scores and coordinates jitter. Compare intent, not exact OCR rectangles.
-        return (self.page, self.account, self.status, self.button is not None, self.park, self.notice,
+        return (self.page, self.account, self.status, self.button is not None, self.park, self.notice, self.deck_name,
                 self.park.weekly_days_left if self.park else None,
                 tuple(key for key, _ in self.options),
+                tuple(key for key, _ in self.deck_tabs),
                 tuple((m.label, m.state, m.current, m.total, m.coins, m.confidence >= 0.95) for m in self.missions))
 
     def agrees_with(self, other: Screen) -> bool:
@@ -66,6 +75,8 @@ class Screen:
         second = [other.button, *(m.button for m in other.missions), *(m.change for m in other.missions)]
         first.extend(point for _, point in self.options)
         second.extend(point for _, point in other.options)
+        first.extend(point for _, point in self.deck_tabs)
+        second.extend(point for _, point in other.deck_tabs)
         return all(a == b or (a is not None and b is not None and dist(a, b) <= 8)
                    for a, b in zip(first, second))
 

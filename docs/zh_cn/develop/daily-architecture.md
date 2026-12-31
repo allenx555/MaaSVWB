@@ -156,7 +156,7 @@ flowchart TD
 
 1. 按请求顺序执行任务。首次分派前，如有待核对的回执，先尝试匹配当前队列和账号记录。仅在执行扫描或「完成每日任务」时读取常规任务卡，单独领奖无需先做全量扫描。
 2. 「完成每日任务」按 `refresh_strategy` 决定是否变更。默认 `random_only` 只处理明确要求阶位／随机对战的目标。`low_coins` 只选 70 金币且能由地城推进或明确要求阶位／随机对战的未完成目标。`never` 保留次数。存在未知任务卡时不变更。变更前保存三个目标及选中项，按账号每游戏日最多尝试一次。
-3. **一次只安排一局**。`MatchChoice.battle_goals()` 生成 `BattleGoals`，把目标剩余数量交给战斗引擎。日常固定使用 `aggro_nightmare` 与额外梦魇卡牌，入口只核对职业，记牌只跟踪总数。结算后先记账，再退出并按目标标识复查进度。再次读取仍无增长时停止该路线。结果中的 `matches` 保留 `focus`、`outcome`、`duration_seconds` 及可核对的 `progress`。
+3. **一次只安排一局**。`MatchChoice.battle_goals()` 生成 `BattleGoals`，把目标剩余数量交给战斗引擎。[选牌识别](../../../agent/daily/dungeon_deck.py)按居中标题核对当前赛制。[地城入口](../../../agent/runtime/solo.py)优先匹配 `deck_format` 与 `deck_name`，然后按[自动选牌规则](../daily.md#地城出牌)选择。只有无限制「快梦」使用 `aggro_nightmare`，其余使用 `default_midrange`。牌名及编号参与连续帧与开局前的复核，记牌只跟踪总数。结算后先记账，再退出并按目标标识复查进度。再次读取仍无增长时停止该路线。结果中的 `matches` 保留 `focus`、`outcome`、`duration_seconds` 及可核对的 `progress`。
 4. 「地城试炼」只认胜场。明确落败后可在局数与时限内继续。只确认结算、无法判断胜负时不为该项补打。中断后若只能用目标增长核销上一局，「完成每日任务」可按剩余目标继续规划，这条记录不能抵扣胜场。
 5. [乐园钥匙](../../../agent/daily/park.py)从大厅或广场的「乐园任务」进入，仅匹配右侧第一格「进入乐园」及「宝箱钥匙1把」。0/1 先进入广场，1/1 检查完成标记、唯一领取按钮或清晰的亮色卡片。看到完成时跳过。点击后仍未确认则保留待核实记录，禁止重复点击。
 6. 正常收尾按 `finish` 选择回主页（`home`，默认）或停留原页（`stay`）。用户停止时取消后续输入，跳过返回。
@@ -164,7 +164,7 @@ flowchart TD
 每日 Quest、任务面板条件、地城目标胜场分别建模。首版只展示未验证的 Quest 类型。
 正式执行和用户回放只允许地城。历史配置仍可读取练习和 Quest，未开放的目标提示手动完成。
 [DungeonRunner](../../../agent/runtime/dungeon_runner.py) 的 `play_one(enter=...)` 负责进入、战斗并返回结算结果。
-独立地城由 DungeonSession 决定再战，[日常入口](../../../agent/runtime/solo.py) 则先记账再退出，每局回到计划器。
+日常和独立地城共用[优先牌组控件](../../../gui/MaaSVWB.Desktop/Views/DungeonDeckView.axaml)及[选牌与策略匹配](../../../agent/runtime/dungeon_selection.py)。两处都要先确认关卡和挑战入口，再核对选牌页赛制及确认页牌名。独立地城由 DungeonSession 决定再战，沿用首局确认的牌组和策略。[日常入口](../../../agent/runtime/solo.py)则先记账再退出，每局回到计划器。
 「打满一局」和「取得一胜」分别计数。
 
 ### 单项执行与恢复

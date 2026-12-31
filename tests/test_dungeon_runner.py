@@ -8,19 +8,29 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, call, patch
 
+import numpy as np
+from maa.define import OCRResult
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "agent"))
 
+from actions.execute_dungeon import ExecuteDungeon
+from daily.observation import Reader
 from pipeline_nodes import (  # noqa: E402
-    BATTLE_INTERRUPTION, DUNGEON_BLOCKED, DUNGEON_CHALLENGE, DUNGEON_DECK_CONFIRM, DUNGEON_FIRST,
+    BATTLE_INTERRUPTION, BATTLE_MULLIGAN, BATTLE_PLAYER_TURN,
+    DUNGEON_BLOCKED, DUNGEON_CHALLENGE, DUNGEON_DECK_CONFIRM, DUNGEON_FIRST,
     DUNGEON_LIST, DUNGEON_REPLAY, DUNGEON_RETURN, DUNGEON_SHIFTED,
 )
+from routine import Platform
+from routine.device import DeviceLease
 from runtime.battle_runner import BattleOutcome  # noqa: E402
 from runtime.dungeon_runner import DungeonRunner  # noqa: E402
 from runtime.dungeon_session import DungeonSession  # noqa: E402
+from runtime.runner_cli import parse_args, task_entry
 from solution_engine.layout import BoardLayout  # noqa: E402
 from solution_engine.models import SolutionError  # noqa: E402
+from test_daily import deck_dialog, deck_grid, word
 
 
 class DungeonRunnerTests(unittest.TestCase):
@@ -41,6 +51,8 @@ class DungeonRunnerTests(unittest.TestCase):
             "deck_over_list": {DUNGEON_LIST, DUNGEON_CHALLENGE, DUNGEON_DECK_CONFIRM},
             "settlement": {DUNGEON_REPLAY, DUNGEON_RETURN},
             "replay": {DUNGEON_REPLAY},
+            "mulligan": {BATTLE_MULLIGAN},
+            "battle": {BATTLE_PLAYER_TURN},
         }
         self.backend.verify.side_effect = lambda node, frame: node in signals.get(frame, set())
         self.backend.probe.side_effect = self.backend.verify.side_effect
@@ -53,7 +65,6 @@ class DungeonRunnerTests(unittest.TestCase):
         self.backend.recognize.side_effect = recognize
         self.backend.tap.return_value = True
         self.battle = MagicMock()
-        self.battle.is_start_state.side_effect = lambda frame: frame in {"mulligan", "battle"}
         self.layout = BoardLayout.load(PROJECT_ROOT / "assets/resource/layouts/default.json")
         self.runner = DungeonRunner(self.backend, self.layout, self.battle, DungeonSession(2))
         sleep_patch = patch("runtime.dungeon_runner.time.sleep")
@@ -139,6 +150,100 @@ class DungeonRunnerTests(unittest.TestCase):
         self.runner.play_one()
         self.assertEqual(self.backend.tap.call_args_list, [call(640, 400), call(930, 530), call(766, 629)])
         self.battle.run.assert_called_once()
+
+    def _auto(self, pages, *, series="unlimited", name="快梦", wins=1, error="", fallback=""):
+        # Feed each selector frame twice through the real OCR reader, CLI and Maa callback.
+        with patch.object(sys, "argv", ["runner", "--platform", "steam", "--task", "dungeon", "--execute",
+                                      "--deck-format", series, f"--deck-name={name}", "--battle-count", str(wins)]):
+            entry, _, overrides = task_entry(parse_args(), None, None)
+        request = overrides[entry]["custom_action_param"]
+        self.assertEqual(request, {"deck_format": series, "deck_name": name, "battle_count": wins})
+        action = ExecuteDungeon()
+        action.lease = DeviceLease("offline")
+        action.lease.platform = Platform.STEAM
+        action.lease.steam_account = lambda: "test-account"
+        argv = MagicMock(node_name=entry, custom_action_param=json.dumps(request))
+        backend = self.backend
+        backend.reset_mock()
+        backend.menu_reader = Reader(PROJECT_ROOT / "assets/resource/layouts/daily.json", platform=Platform.STEAM)
+        frames = [np.zeros((720, 1280, 3), dtype=np.uint8) for _ in pages]
+        rows = {id(frame): page["ocr"] for frame, page in zip(frames, pages)}
+        backend.capture_frame.side_effect = ["selected", *(f for frame in frames for f in (frame, frame)),
+                                             "battle", *(["settlement", "battle"] * (wins - 1))]
+
+        def verify(node, frame):
+            if isinstance(frame, np.ndarray):
+                return node == DUNGEON_DECK_CONFIRM and any(r[2] == "确认牌组" for r in rows[id(frame)])
+            return node in {"selected": {DUNGEON_LIST, DUNGEON_CHALLENGE}, "battle": {BATTLE_PLAYER_TURN},
+                            "settlement": {DUNGEON_RETURN, DUNGEON_REPLAY}}[frame]
+
+        def recognize(node, override=None, *, frame):
+            if node == DUNGEON_CHALLENGE:
+                return SimpleNamespace(hit=True, box=SimpleNamespace(x=920, y=520, w=20, h=20))
+            self.assertEqual(node, "识别_日常页面")
+            hits = [] if override else [OCRResult(*row) for row in rows[id(frame)]]
+            return SimpleNamespace(hit=bool(hits), all_results=hits)
+
+        backend.probe.side_effect = backend.verify.side_effect = verify
+        backend.recognize.side_effect = recognize
+        with (patch("runtime.dungeon_runner.MaaBackend", return_value=backend),
+              patch("runtime.dungeon_runner.emit_event") as events, patch("runtime.dungeon_selection.emit_event") as selection,
+              patch("runtime.battle_runner.DeckTrackingSession.publish"), patch("builtins.print"),
+              patch("runtime.battle_runner.BattleRunner.run", autospec=True, return_value=BattleOutcome.VICTORY) as play):
+            if error:
+                with self.assertLogs("maasvwb.dungeon", level="ERROR"):
+                    self.assertFalse(action.run(MagicMock(), argv))
+                self.assertIn(error, events.call_args.args[1])
+                self.assertNotIn((766, 629), [c.args for c in backend.tap.call_args_list])
+                play.assert_not_called()
+                return
+            self.assertTrue(action.run(MagicMock(), argv))
+            self.assertEqual(play.call_count, wins)
+            backend.tap_recognition.assert_called_once_with(DUNGEON_RETURN, 15_000)
+            battle = play.call_args.args[0]
+            self.assertTrue(all(c.args[0] is battle for c in play.call_args_list))
+            self.assertFalse(battle.policy.options.trust_profile_deck)
+            self.assertIn(battle.policy.profile.name, selection.call_args.args[1])
+            if fallback:
+                self.assertIn(f"没有可用的无限制「快梦」，已自动改选{fallback}", selection.call_args_list[0].args[1])
+            return battle.policy.profile.id
+
+    def test_shared_deck_falls_back_from_missing_or_incomplete_default_and_reuses_real_policy(self):
+        wizard = word(274, 358, "巫师(2)")
+        fast = word(640, 358, "快梦")
+        empty = word(274, 319, "新牌组")
+        ranked = deck_grid("指定系列1", wizard)
+        for grids, chosen, points in (
+            ([deck_grid("无限制1", wizard)], "巫师(2)", [(274, 358)]),
+            ([deck_grid("无限制1", wizard, fast, word(640, 338, "包含未持有的卡牌"))], "巫师(2)", [(274, 358)]),
+            ([deck_grid("无限制1", wizard, fast, word(640, 338, "缺卡"))], "巫师(2)", [(274, 358)]),
+            ([ranked, deck_grid("无限制1", empty), ranked], "巫师(2)", [(657, 185), (294, 184), (274, 358)]),
+            ([deck_grid("无限制1", empty), deck_grid("指定系列1", fast)], "快梦", [(294, 184), (640, 358)]),
+        ):
+            with self.subTest(chosen=chosen, points=points):
+                destination = "无限制" if len(grids) == 1 else "阶位"
+                profile = self._auto([deck_dialog("上次牌组"), *grids, deck_dialog(chosen)], wins=2,
+                                     fallback=f"{destination}「{chosen}」")
+                self.assertEqual(profile, "default_midrange")
+                self.assertEqual([c.args for c in self.backend.tap.call_args_list],
+                                 [(930, 530), (502, 288), *points, (766, 629), (1110, 465)])
+
+    def test_shared_deck_prefers_custom_then_exact_unlimited_nightmare(self):
+        fast = word(640, 358, "快梦")
+        other = word(274, 358, "快梦(2)")
+        grid = deck_grid("无限制1", other, fast)
+        for name in ("快梦", "", "没有这个牌组"):
+            with self.subTest(name=name):
+                self.assertEqual(self._auto([grid, deck_dialog("快梦")], name=name), "aggro_nightmare")
+        self.assertEqual(self._auto([grid, deck_dialog("快梦(2)")], name="快梦(2)"), "default_midrange")
+        self.assertEqual(self._auto([grid, deck_grid("指定系列1", fast), deck_dialog("快梦")],
+                                    series="ranked"), "default_midrange")
+
+    def test_shared_deck_stops_before_decide_if_no_usable_deck_or_wrong_confirmation(self):
+        empty = word(274, 319, "新牌组")
+        self._auto([deck_grid("无限制1", empty), deck_grid("指定系列1", empty)], error="均未识别到可用牌组")
+        self.assertEqual([c.args for c in self.backend.tap.call_args_list], [(930, 530), (294, 184)])
+        self._auto([deck_grid("无限制1", word(274, 358, "巫师(2)")), deck_dialog("快梦")], error="不一致")
 
     def test_home_navigation_is_only_for_cold_start_and_does_not_authorize_a_challenge(self):
         with patch("runtime.dungeon_runner.open_solo_list", return_value=True) as navigate:

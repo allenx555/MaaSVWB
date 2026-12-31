@@ -37,7 +37,7 @@
   <tbody>
     <tr>
       <td nowrap>🎁 <a href="./docs/release/README.md#日常任务">日常任务</a></td>
-      <td>自由编排领取奖励、刷新任务、单人对战和乐园活动。安卓支持定时运行和失败补跑。</td>
+      <td>自由编排领取奖励、刷新任务、单人对战和乐园活动。日常地城可指定赛制和牌组名，自动选牌时优先使用无限制「快梦」。安卓支持定时运行和失败补跑。</td>
     </tr>
     <tr>
       <td nowrap>🧩 <a href="./docs/release/README.md#解密与教程">解密与教程</a></td>
@@ -48,7 +48,7 @@
     </tr>
     <tr>
       <td nowrap>⚔️ <a href="./docs/release/README.md#地城试炼">地城试炼</a></td>
-      <td>设定目标胜场，使用通用中速、无限制快攻梦魇或自定义策略连续挑战。</td>
+      <td>与日常共用优先牌组，可设定目标胜场连续挑战。实际选中无限制「快梦」时使用快攻梦魇，其他牌组使用通用中速。</td>
     </tr>
     <tr>
       <td nowrap>🃏 <a href="./docs/release/README.md#记牌器">记牌器</a></td>

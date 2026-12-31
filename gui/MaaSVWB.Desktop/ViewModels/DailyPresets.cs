@@ -74,7 +74,8 @@ public sealed partial class DailyViewModel
             if (!HasSelection) { PresetStatus = "请先勾选日常任务和子项。"; return; }
             var queue = Snapshot();
             var tasks = new DailyQueue(queue.Tasks, queue.RefreshStrategy, queue.MaxMatches, queue.RunMinutes,
-                RecoveryAttempts: queue.RecoveryAttempts, Finish: queue.Finish);
+                RecoveryAttempts: queue.RecoveryAttempts, Finish: queue.Finish,
+                DeckFormat: queue.DeckFormat, DeckName: queue.DeckName);
             var inactive = Items.Where(i => i.IsGroup && !i.Enabled).SelectMany(SelectedIds).ToArray();
             saved = new(name, tasks, _order.ToArray(), inactive);
         }

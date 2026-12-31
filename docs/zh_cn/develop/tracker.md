@@ -44,7 +44,7 @@ $snap = '..\SVWBData-dev\snapshots\2026-12-27_11.11.0'
 - `deck_update` 事件中的 `total` 是唯一总数，`ranges` 按基础 ID 保存上下界，`pending_loss` 与 `pending_gain` 分别描述未归因的变化。保留旧的 `entries` 字段供兼容。每次更新携带当前对局 ID、递增序号、起手、时间线和可撤销状态。
 - 只有桌面独立监听子进程启用标准输入通道。每条 JSON 指令带对局 ID，读入队列后由监听线程依次处理。旧局指令丢弃。界面只展示子进程回传的快照，两个窗口共享同一个 `TrackerViewModel`。穿透仅修改悬浮窗自身的 Windows 扩展样式。
 - “本局切换”只在独立监听的当前对局、第 1 回合、允许切换且候选码与当前码不同的情况下可用。确认单张新牌、首次完整观测后手牌构成或牌库数变化、手动登记、进入后续回合都会锁定本局牌组。见 [TrackerRunner](../../../agent/runtime/tracker_runner.py) 和[候选牌组视图](../../../gui/MaaSVWB.Desktop/ViewModels/TrackerViewModel.Decks.cs)。
-- [BattleRunner](../../../agent/runtime/battle_runner.py) 优先用命令行显式传入的 `--deck-code` 记牌。未传码时，独立地城按策略的 `deck` 记牌，空牌表的通用中速只跟踪总数。日常地城只核对职业，禁用按策略牌表推算单卡余量。这两种地城都不读取独立记牌页的输入。
+- [BattleRunner](../../../agent/runtime/battle_runner.py) 在日常和地城试炼页签自动选牌时只跟踪总数。两处只能确认赛制和牌组名，均不读取独立记牌页的输入。命令行使用固定策略时，优先用显式传入的 `--deck-code` 记牌，未传码时按策略的 `deck` 记牌，空牌表只跟踪总数。
 
 ## 配置与对局记录
 

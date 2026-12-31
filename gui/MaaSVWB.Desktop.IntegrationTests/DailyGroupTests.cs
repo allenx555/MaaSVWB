@@ -96,6 +96,7 @@ internal static partial class Program
             Check(client.Label.EndsWith(foreground ? "-前台" : "-后台", StringComparison.Ordinal),
                 $"Client button disagrees with daily mouse usage: {client.Title}");
         }
+        again.ConfigureStartup.Execute(null);
         again.LaunchMode = again.LaunchModes[1];
         var hd = Open(true);
         Check(ReferenceEquals(hd.LaunchModes, again.LaunchModes) && hd.LaunchMode == hd.LaunchModes[1],
@@ -108,6 +109,7 @@ internal static partial class Program
             "Disabling the HD MuMu step did not restore launcher-only mode");
         hd.AutoStart = false;
         Check(startup.ForDaily() is null && !hd.AutoStart, "Disabling HD startup still launched the game");
+        hd.ConfigureStartup.Execute(null);
         hd.LaunchMode = hd.LaunchModes[2];
         var steam = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }),
             fixture.Root, platform: RunnerPlatform.Steam,
@@ -117,6 +119,13 @@ internal static partial class Program
         steam.AutoStart = true;
         Check(steam.Startup.ForDaily()?.Route == "steam" && !steam.Snapshot().AutoStart && startup.ForDaily() is null,
             "Switching startup changed HD or Android");
+        Check(steam.DeckFormatIndex == 0 && steam.DeckName == "快梦" && steam.DeckSummary == "无限制 · 快梦",
+            "Steam did not display the default unlimited deck");
+        steam.DeckName = "自定义牌组";
+        steam.LaunchMode = steam.LaunchModes[0];
+        Check(switches.SequenceEqual([1, 2]) && steam.Snapshot().DeckName == "自定义牌组",
+            "Binding the hidden startup picker switched the daily deck to Android");
+        steam.ConfigureStartup.Execute(null);
         steam.LaunchMode = steam.LaunchModes[0];
         Check(switches.SequenceEqual([1, 2, 0]), "Wrong client switch order");
         var dedicated = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }),

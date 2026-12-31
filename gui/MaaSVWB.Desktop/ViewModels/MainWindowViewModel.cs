@@ -24,7 +24,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private string _deviceSerial;
     private bool _saveDraw;
     private int _dungeonBattleCount;
-    private DungeonProfile? _selectedDungeonProfile;
     private string _logText = string.Empty;
     private readonly Queue<string> _logLines = new();
     private bool _logRefreshPending;
@@ -47,7 +46,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _saveDraw = settings.SaveDraw;
         _dungeonBattleCount = Math.Clamp(settings.DungeonBattleCount, 1, 99);
         DungeonProfiles = DungeonProfile.Load(_catalogRoot);
-        _selectedDungeonProfile = DungeonProfile.Select(DungeonProfiles, settings.DungeonProfileId);
         RefreshDevicesCommand = new AsyncCommand(RefreshDevicesAsync, () => !IsBusy);
         TestConnectionCommand = new AsyncCommand(TestConnectionAsync, () => !IsBusy);
         RestartWindowsAdminCommand = new AsyncCommand(() => RestartWindowsAdminAsync(WindowsHdAdmin.RequestRestartAsync));
@@ -334,15 +332,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         $"目标 {DungeonBattleCount} 胜 · 失败不计入胜场";
 
     public IReadOnlyList<DungeonProfile> DungeonProfiles { get; }
-    public bool HasDungeonProfiles => DungeonProfiles.Count > 0;
-    public DungeonProfile? SelectedDungeonProfile
-    {
-        get => _selectedDungeonProfile;
-        set
-        {
-            if (value is not null && DungeonProfiles.Contains(value)) SetProperty(ref _selectedDungeonProfile, value);
-        }
-    }
+    public bool HasDungeonProfiles => DungeonProfile.SupportsAutomaticSelection(DungeonProfiles);
+    internal AutomationRequest.Execute DungeonRequest =>
+        new("dungeon", BattleCount: DungeonBattleCount, PreferredDeck: Daily.PreferredDeck);
 
     public string LogText
     {
@@ -806,10 +798,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     private async Task RunDungeonAsync()
     {
-        if (SelectedDungeonProfile is not { } profile) return;
+        if (!HasDungeonProfiles) return;
         SaveSettings();
-        await RunAutomationAsync(new AutomationRequest.Execute("dungeon", ProfileId: profile.Id,
-            BattleCount: DungeonBattleCount), $"地城试炼（目标 {DungeonBattleCount} 场胜利）");
+        await RunAutomationAsync(DungeonRequest, $"地城试炼（目标 {DungeonBattleCount} 场胜利）");
     }
 
     private async Task RunTrackerAsync(string code)
@@ -849,7 +840,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         settings.DeviceSerial = DeviceSerial;
         settings.SaveDraw = SaveDraw;
         settings.DungeonBattleCount = DungeonBattleCount;
-        if (SelectedDungeonProfile is { } profile) settings.DungeonProfileId = profile.Id;
         if (_cnTracker.IsValueCreated) settings.TrackerDeckCode = _cnTracker.Value.DeckCode;
         if (_steamTracker.IsValueCreated) settings.SteamTrackerDeckCode = _steamTracker.Value.DeckCode;
         SaveClients(settings);

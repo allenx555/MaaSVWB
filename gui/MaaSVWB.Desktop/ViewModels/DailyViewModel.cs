@@ -25,6 +25,8 @@ public sealed partial class DailyViewModel : ViewModelBase
     private string _summary = "尚未扫描";
     private DailyRefresh? _strategy;
     private int _maxMatches = 3;
+    private int _deckFormatIndex;
+    private string _deckName = DungeonDeck.DefaultName;
     private int _runMinutes = 10;
     private string[] _order = [];
     private readonly Dictionary<string, DailyOption> _options = [];
@@ -70,6 +72,19 @@ public sealed partial class DailyViewModel : ViewModelBase
         get => _maxMatches;
         set { if (MatchLimits.Contains(value) && SetProperty(ref _maxMatches, value)) SelectionChanged(); }
     }
+    public int DeckFormatIndex
+    {
+        get => _deckFormatIndex;
+        set { if (value is 0 or 1 && SetProperty(ref _deckFormatIndex, value)) SelectionChanged(); }
+    }
+    public string DeckName
+    {
+        get => _deckName;
+        set { if (SetProperty(ref _deckName, value ?? "")) SelectionChanged(); }
+    }
+    public DungeonDeck PreferredDeck => new(DeckFormatIndex == 1 ? "ranked" : "unlimited", DeckName.Trim());
+    public string DeckSummary => string.IsNullOrWhiteSpace(DeckName) ? "自动选牌" :
+        $"{(DeckFormatIndex == 1 ? "阶位" : "无限制")} · {DeckName.Trim()}";
     public int RunMinutes
     {
         get => _runMinutes;
@@ -172,9 +187,11 @@ public sealed partial class DailyViewModel : ViewModelBase
         var selected = Items.Where(i => i.Enabled).Select(i => i.Id).ToHashSet();
         var tasks = _order.Where(id => selected.Contains(DailyItem.GroupId(id)) && _options[id].Selected).ToArray();
         var close = CloseGame && (!OnlyNew || Startup.CanLaunchGame);
+        var deck = PreferredDeck;
         return new(tasks, _strategy?.Id ?? "", MaxMatches, RunMinutes, Android && AutoStart,
             UseResolution ? Resolution : null, close, UseResolution && RestoreResolution,
-            StartEmulator ? EmulatorOptions : null, RecoveryAttempts, ReturnHome ? "home" : "stay");
+            StartEmulator ? EmulatorOptions : null, RecoveryAttempts, ReturnHome ? "home" : "stay",
+            deck.Format, deck.Name);
     }
 
     internal bool LoadQueue(DailyQueue queue, string[]? order = null, string[]? inactive = null, bool tasksOnly = false)
@@ -218,6 +235,8 @@ public sealed partial class DailyViewModel : ViewModelBase
         }
         SetProperty(ref _strategy, strategy, nameof(SelectedStrategy));
         MaxMatches = queue.MaxMatches;
+        DeckFormatIndex = queue.DeckFormat == "ranked" ? 1 : 0;
+        DeckName = queue.DeckName;
         RunMinutes = queue.RunMinutes;
         RecoveryAttempts = queue.RecoveryAttempts;
         ReturnHome = queue.Finish == "home";
@@ -243,6 +262,7 @@ public sealed partial class DailyViewModel : ViewModelBase
         OnPropertyChanged(nameof(CountText));
         OnPropertyChanged(nameof(StrategyLabel));
         OnPropertyChanged(nameof(MissionOptions));
+        OnPropertyChanged(nameof(DeckSummary));
         OnPropertyChanged(nameof(HasEmptyGroup));
         OnPropertyChanged(nameof(MixedOrder));
         OnPropertyChanged(nameof(InvalidEmulator));

@@ -24,7 +24,7 @@ from routine import Platform  # noqa: E402
 from routine.device import DeviceLease  # noqa: E402
 from runtime.backend import LeaderHealth, MaaBackend, ObservedBoardState  # noqa: E402
 from runtime.battle_runner import BattleRunner, _TurnSession  # noqa: E402
-from runtime.solo import DAILY_DUNGEON_OPTIONS  # noqa: E402
+from runtime.dungeon_selection import NIGHTMARE_OPTIONS  # noqa: E402
 from solution_engine.layout import BoardLayout  # noqa: E402
 from solution_engine.models import SolutionError  # noqa: E402
 from test_battle_engine import catalog_data, profile_data  # noqa: E402
@@ -126,7 +126,7 @@ class BattleIntegrationTests(unittest.TestCase):
     def nightmare(self, *, daily=False, with_code=False):
         catalog = CardCatalogRepository.for_project(PROJECT_ROOT).load()
         profile = BattleProfileRepository.for_project(PROJECT_ROOT, catalog).load("aggro_nightmare")
-        policy = BattlePolicy(profile, catalog, options=DAILY_DUNGEON_OPTIONS) if daily else BattlePolicy(profile, catalog)
+        policy = BattlePolicy(profile, catalog, options=NIGHTMARE_OPTIONS) if daily else BattlePolicy(profile, catalog)
         code = "2.5." + ".".join(
             catalog.cards[item.card_id].deck_code_id or "" for item in profile.deck for _ in range(item.copies)
         ) if with_code else None

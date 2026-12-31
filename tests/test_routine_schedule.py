@@ -112,13 +112,15 @@ class ScheduleTests(unittest.TestCase):
         folder.mkdir()
         path = folder / f"{self.schedule.id}.json"
         queue = dict(tasks=["park_key", "advance_solo_missions"], refresh_strategy="never",
-                     max_matches=2, run_minutes=16)
+                     max_matches=2, run_minutes=16, deck_format="ranked", deck_name="巫师(2)")
         plan = replace(self.schedule, preset="queue", queue=queue)
         path.write_text(json.dumps(dict(asdict(plan), schema_version=1)), encoding="utf-8")
         args = ["runner", "--task", "daily", "--execute", "--schedule", plan.id]
         with patch.object(sys, "argv", args), patch("run_android.run_scheduled", return_value=0) as launch:
             self.assertEqual(run_android.main(), 0)
             self.assertEqual(launch.call_args.args[1:], (plan, self.catalog.queue(queue)))
+            self.assertEqual((launch.call_args.args[2].deck_format, launch.call_args.args[2].deck_name),
+                             ("ranked", "巫师(2)"))
             queue["tasks"] = []
             path.write_text(json.dumps(dict(asdict(plan), schema_version=1)), encoding="utf-8")
             with self.assertRaises(ValueError):

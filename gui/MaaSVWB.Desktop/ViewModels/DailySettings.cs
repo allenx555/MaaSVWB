@@ -182,7 +182,9 @@ public sealed partial class DailyViewModel
         get => WindowsStartupViewModel.Clients[(int)Platform];
         set
         {
-            if (!Idle || value is null || value == LaunchMode || !LaunchModes.Contains(value)) return;
+            // A hidden TabStrip briefly selects Android while binding its items.
+            // Only the expanded picker may replace the client's saved daily queue.
+            if (!StartupExpanded || !Idle || value is null || value == LaunchMode || !LaunchModes.Contains(value)) return;
             _switchPlatform?.Invoke(value.Id);
             SaveLaunchSettings();
         }

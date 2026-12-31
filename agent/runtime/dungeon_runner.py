@@ -9,6 +9,7 @@ from maa.context import Context
 
 from battle_engine.policy import BattlePolicy
 from battle_engine.repository import BattleProfileRepository, CardCatalogRepository
+from daily.screen import Point, Screen
 from pipeline_nodes import (
     BATTLE_INTERRUPTION,
     DUNGEON_BLOCKED,
@@ -20,12 +21,14 @@ from pipeline_nodes import (
     DUNGEON_RETURN,
     DUNGEON_SHIFTED,
 )
-from routine.device import current_platform
+from routine.config import DungeonDeck
+from routine.device import Blocked, current_platform
 from solution_engine.layout import BoardLayout
 from solution_engine.models import SolutionError
 
 from .backend import MaaBackend
 from .battle_runner import BattleOutcome, BattleRunner
+from .dungeon_selection import matched_policy, select_deck
 from .dungeon_session import DungeonSession, DungeonSettlementAction
 from .events import emit_event
 from .navigation import LiveScreen
@@ -36,6 +39,66 @@ from .solo_menu import open_solo_list
 LOGGER = logging.getLogger("maasvwb.dungeon")
 
 
+def _check_conflicts(backend: MaaBackend, frame) -> None:
+    blocked = backend.probe(DUNGEON_BLOCKED, frame)
+    if blocked is None:
+        raise SolutionError("未能排除地城冲突提示，已停止地城试炼")
+    if blocked or backend.probe(BATTLE_INTERRUPTION, frame) is not False:
+        raise SolutionError("检测到其他对战模式、消费或不可用提示，已停止地城试炼")
+
+
+class _DeckNavigation:
+    """Only handle the selector opened by this challenge, without daily login or reward actions."""
+
+    def __init__(self, backend: MaaBackend, deadline: float, client_account: Callable[[], str] | None):
+        self.backend = backend
+        self.reader = backend.menu_reader
+        self.io = LiveScreen(backend, self.reader, steam_account=client_account)
+        self.deadline = deadline
+        self.account = ""
+        self.last_frame = 0
+
+    def _check(self) -> None:
+        if self.backend.is_stopping() or time.monotonic() >= self.deadline:
+            raise SolutionError("地城试炼已停止或选牌超时")
+
+    def observe(self, pages: set[str], *, extra_reads: int = 0, status: str | None = None) -> Screen:
+        previous = None
+        self.last_frame = 0
+        for _ in range(12 + extra_reads):
+            self._check()
+            captured = time.monotonic()
+            image = self.backend.capture_frame()
+            if image is not None:
+                _check_conflicts(self.backend, image)
+                page = self.io.read_frame(image, captured)
+                if page.page == "blocked" or (self.account and page.account and page.account != self.account):
+                    raise Blocked("选牌时检测到异常提示或账号变化，未开局")
+                if page.account:
+                    self.account = page.account
+                if (page.page in pages and page.account and page.status != "loading"
+                        and (status is None or status == page.status)
+                        and previous and previous.agrees_with(page)
+                        and (page.page != "deck_confirm" or self.backend.verify(DUNGEON_DECK_CONFIRM, image))):
+                    self.last_frame = page.frame
+                    return page
+                previous = page
+            else:
+                previous = None
+            time.sleep(0.3)
+        raise Blocked("未能连续确认地城选牌页面或赛制，未开局")
+
+    def input(self, screen: Screen, action: str, point: Point | None) -> None:
+        self._check()
+        if (not point or not self.last_frame or screen.frame != self.last_frame
+                or screen.account != self.account or time.monotonic() - screen.captured > 4):
+            raise Blocked("缺少有效的地城选牌画面或按钮，未点击")
+        self.last_frame = 0
+        if not self.io.tap(action, point):
+            raise Blocked("地城选牌操作未确认，已停止")
+        time.sleep(0.65)
+
+
 class DungeonRunner:
     """负责地城入口、牌组确认和战后连战，不包含基础对战逻辑。"""
 
@@ -43,21 +106,27 @@ class DungeonRunner:
         self,
         backend: MaaBackend,
         layout: BoardLayout,
-        battle_runner: BattleRunner,
+        battle_runner: BattleRunner | None,
         session: DungeonSession,
+        *,
+        choose_deck: Callable[[float], BattleRunner] | None = None,
     ) -> None:
         self.backend = backend
         self.layout = layout
         self.battle_runner = battle_runner
         self.session = session
+        self.choose_deck = choose_deck
 
     def play_one(self, *, enter: Callable[[], None] | None = None) -> BattleOutcome:
         """Stop at settlement. The caller owns persistence and return navigation."""
-        self.battle_runner.reset_tracker()
+        if self.battle_runner is not None:
+            self.battle_runner.reset_tracker()
         if enter is None:
             self._enter_or_resume_battle()
         else:
             enter()
+        if self.battle_runner is None:
+            raise SolutionError("未确认地城牌组和策略，已停止")
         return self.battle_runner.run()
 
     def run(self) -> None:
@@ -115,12 +184,8 @@ class DungeonRunner:
                 check_menu = False
                 if not listed and open_solo_list(self.backend, frame, DUNGEON_LIST):
                     continue
-            blocked = self.backend.probe(DUNGEON_BLOCKED, frame)
-            if blocked is None:
-                raise SolutionError("未能排除地城冲突提示，已停止地城试炼")
-            if blocked or self.backend.probe(BATTLE_INTERRUPTION, frame) is not False:
-                raise SolutionError("检测到其他对战模式、消费或不可用提示，已停止地城试炼")
-            if self.battle_runner.is_start_state(frame):
+            _check_conflicts(self.backend, frame)
+            if BattleRunner.is_start_state(self.backend, frame):
                 if deck_confirmed or replay_attempts:
                     return
                 raise SolutionError("无法确认当前对局属于本次地城试炼，请返回地城关卡列表重新开始")
@@ -161,6 +226,9 @@ class DungeonRunner:
                     self._tap_button(challenge.box, "点击地城挑战按钮")
                     challenged = True
                     time.sleep(1.0)
+                    if self.choose_deck is not None:
+                        self.battle_runner = self.choose_deck(deadline)
+                        deck_confirmed = True
                     continue
                 if not stage_clicked and self._select_first_stage(frame):
                     stage_clicked = True
@@ -200,29 +268,46 @@ class DungeonRunner:
 
 def run_dungeon(
     context: Context,
-    profile_id: str,
+    profile_id: str | None,
     battle_count: int,
     deck_code: str | None = None,
-    *, checkpoint: Callable[[], None] | None = None,
+    *, deck: DungeonDeck | None = None,
+    client_account: Callable[[], str] | None = None,
+    checkpoint: Callable[[], None] | None = None,
     before_first_input: Callable[[], None] | None = None,
 ) -> None:
     project_root = resolve_project_root()
     catalog = CardCatalogRepository.for_project(project_root).load()
-    profile = BattleProfileRepository.for_project(project_root, catalog).load(profile_id)
+    profiles = BattleProfileRepository.for_project(project_root, catalog)
     layout = load_layout(project_root)
     backend = MaaBackend(context, layout, checkpoint=checkpoint, before_first_input=before_first_input)
-    battle_runner = BattleRunner(
-        backend,
-        layout,
-        catalog,
-        BattlePolicy(profile, catalog),
-        deck_code=deck_code,
-    )
     session = DungeonSession(battle_count=battle_count)
+    if deck is not None:
+        def choose_deck(deadline: float) -> BattleRunner:
+            nav = _DeckNavigation(backend, deadline, client_account)
+            confirmed, series = select_deck(nav, deck)
+            policy = matched_policy(profiles, confirmed, series)
+            battle = BattleRunner(backend, layout, catalog, policy)
+            battle.reset_tracker()
+            nav.input(confirmed, "play_dungeon", confirmed.button)
+            return battle
+
+        runner = DungeonRunner(backend, layout, None, session, choose_deck=choose_deck)
+    else:
+        # Explicit CLI profiles and tracker codes refer to the in-game selection.
+        if not profile_id:
+            raise ValueError("缺少地城策略")
+        policy = BattlePolicy(profiles.load(profile_id), catalog)
+        battle = BattleRunner(backend, layout, catalog, policy, deck_code=deck_code)
+        runner = DungeonRunner(backend, layout, battle, session)
     emit_event(
         "dungeon",
         f"开始地城试炼：目标 {battle_count} 场胜利",
         state="starting",
     )
-    DungeonRunner(backend, layout, battle_runner, session).run()
+    try:
+        runner.run()
+    except Blocked as error:
+        emit_event("dungeon", str(error), state="failed")
+        raise
     emit_event("dungeon", "地城试炼目标完成", state="succeeded")

@@ -9,18 +9,15 @@
         <StackPanel Orientation="Horizontal" Spacing="10">
           <TextBlock Classes="sectionTitle" VerticalAlignment="Center" Text="地城试炼" />
           <Border Background="{DynamicResource SvAccentLightBrush}" CornerRadius="6" Padding="8,3" VerticalAlignment="Center">
-            <TextBlock FontSize="12" Foreground="{DynamicResource SvAccentStrongBrush}" Text="单人对战 · 无限制" />
+            <TextBlock FontSize="12" Foreground="{DynamicResource SvAccentStrongBrush}" Text="单人对战 · 自动选牌" />
           </Border>
         </StackPanel>
 
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Spacing="8">
-            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16">
-              <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="对战策略" />
-              <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" IsEnabled="{Binding !IsBusy}"
-                        ItemsSource="{Binding DungeonProfiles}" SelectedItem="{Binding SelectedDungeonProfile, Mode=TwoWay}"
-                        DisplayMemberBinding="{Binding Label}" AutomationProperties.Name="对战策略" />
-            </Grid>
+            <Border Classes="panel" Padding="14,12">
+              <views:DungeonDeckView DataContext="{Binding Daily}" />
+            </Border>
             <Expander Classes="inline" IsExpanded="True">
               <Expander.Header>
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
@@ -36,29 +33,10 @@
                                HorizontalAlignment="Stretch" AutomationProperties.Name="地城试炼目标胜场" />
               </Grid>
             </Expander>
-
-            <Expander Classes="inline" IsExpanded="True" IsVisible="{Binding SelectedDungeonProfile.CanCopyDeck, FallbackValue=False}">
-              <Expander.Header>
-                <StackPanel Orientation="Horizontal" Spacing="12">
-                  <TextBlock FontWeight="SemiBold" Text="推荐牌组" />
-                  <TextBlock Classes="hint" VerticalAlignment="Center" Text="{Binding SelectedDungeonProfile.Name}" />
-                </StackPanel>
-              </Expander.Header>
-              <StackPanel Spacing="8">
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                  <TextBlock x:Name="DeckCodeHint" Classes="hint" VerticalAlignment="Center" Text="复制牌组码后，请在游戏内导入并选用这副牌组。" />
-                  <Button Grid.Column="1" Classes="secondary compact" Click="OnCopyDeckCode" Content="复制牌组码" />
-                </Grid>
-                <TextBox IsReadOnly="True" TextWrapping="Wrap" FontFamily="Cascadia Mono, Consolas" FontSize="12"
-                         Text="{Binding SelectedDungeonProfile.RecommendedCode, Mode=OneWay}" AutomationProperties.Name="推荐牌组码" />
-              </StackPanel>
-            </Expander>
-
             <Border Background="{DynamicResource SvAccentLightBrush}" CornerRadius="8" Padding="12,10" Margin="0,4,0,0">
               <StackPanel Spacing="5">
                 <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource SvAccentStrongBrush}" Text="可从游戏主页或地城试炼关卡列表开始" />
                 <TextBlock Classes="hint" Text="若停在解密或教程列表，助手会先返回主页再进入地城。" />
-                <TextBlock Classes="hint" Text="助手会使用游戏中已选定的无限制牌组，不会核对名称或切换牌组。" />
                 <TextBlock Classes="hint" IsVisible="{Binding !WindowsHd}" Text="请保持游戏画面为 16:9 横屏、无黑边。" />
                 <TextBlock Classes="hint" IsVisible="{Binding WindowsHd}" Text="请保持游戏画面为 16:9 横屏、无黑边，运行期间不要最小化窗口。" />
               </StackPanel>
@@ -75,9 +53,9 @@
         <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource SvBorderBrush}" Padding="0,12,0,0">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
             <TextBlock Classes="hint" VerticalAlignment="Center" IsVisible="{Binding HasDungeonProfiles}"
-                       Text="{Binding SelectedDungeonProfile.TrackerHint}" />
+                       Text="自动记牌只跟踪牌库剩余张数。" />
             <TextBlock Classes="hint" VerticalAlignment="Center" IsVisible="{Binding !HasDungeonProfiles}"
-                       Text="未找到可用的地城策略，请检查策略文件后重新启动。" />
+                       Text="请检查快攻梦魇和通用中速的策略文件。" />
             <Button Grid.Column="1" Classes="primary" IsVisible="{Binding !IsBusy}"
                     Command="{Binding DungeonRunCommand}" Content="开始地城试炼" />
             <Button Grid.Column="1" Classes="secondary" IsVisible="{Binding IsBusy}"
@@ -90,10 +68,12 @@
     <Grid Grid.Column="1" RowDefinitions="Auto,*" RowSpacing="12" Margin="14">
       <Border Classes="panel">
         <StackPanel Spacing="9">
-          <TextBlock Classes="panelTitle" Text="{Binding SelectedDungeonProfile.Name, FallbackValue=对战策略}" />
-          <ScrollViewer MaxHeight="128" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <TextBlock Classes="hint" TextWrapping="Wrap" Text="{Binding SelectedDungeonProfile.Description}" />
-          </ScrollViewer>
+          <TextBlock Classes="panelTitle" Text="对战策略" />
+          <TextBlock Classes="hint" Text="按开局前确认的牌组自动匹配。再战沿用同一副牌组和策略。" />
+          <TextBlock FontWeight="SemiBold" Text="无限制「快梦」 · 快攻梦魇" />
+          <TextBlock Classes="hint" Text="认出留牌名单中的一费牌就全留，否则换掉已确认可用的起手牌。优先斩杀，尽量用满费用。" />
+          <TextBlock FontWeight="SemiBold" Text="其他牌组 · 通用中速" />
+          <TextBlock Classes="hint" Text="保留起手。优先寻找斩杀机会，否则按当前费用优先打出随从。" />
         </StackPanel>
       </Border>
       <views:TaskLogView Grid.Row="1" />

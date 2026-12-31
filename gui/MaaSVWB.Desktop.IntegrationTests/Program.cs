@@ -53,7 +53,8 @@ internal static partial class Program
         };
         var dungeon = new (string Name, Func<Task> Run)[]
         {
-            ("profile discovery and saved selection", DungeonProfiles),
+            ("dungeon profile discovery and shared deck selection", DungeonProfiles),
+            ("dungeon deck from desktop settings to Python", DungeonDeckArguments),
             ("shared solution tab keeps puzzle and tutorial selections", SolutionTabSelection),
             ("task logs separate failure reasons from traceback lines", LogFailureReasons),
             ("solution, dungeon and tracker CLI routing", CategoryRouting),
@@ -720,12 +721,46 @@ internal static partial class Program
         File.WriteAllText(custom, File.ReadAllText(Path.Combine(dir, "default_midrange.json"))
             .Replace("default_midrange", "aaa").Replace("通用中速", "第三套"));
         var list = DungeonProfile.Load(fixture.Root);
-        Check(list.Count == 3 && DungeonProfile.Select(list, "aaa") is { Name: "第三套", HasDeck: false },
-              "Custom profile was not restored by id");
-        File.Delete(custom);
-        Check(DungeonProfile.Select(DungeonProfile.Load(fixture.Root), "aaa")?.Id == DungeonProfile.DefaultId,
-              "Missing profile did not fall back to the default");
+        Check(list.Count == 3 && list.Single(p => p.Id == "aaa") is { Name: "第三套", HasDeck: false }
+            && DungeonProfile.SupportsAutomaticSelection(list), "Missing built-in or custom profiles");
+        foreach (var id in new[] { "default_midrange", "aggro_nightmare" })
+            Check(!DungeonProfile.SupportsAutomaticSelection(list.Where(p => p.Id != id).ToArray()),
+                $"A custom profile silently replaced {id}");
         return Task.CompletedTask;
+    }
+
+    private static async Task DungeonDeckArguments()
+    {
+        using var fixture = new Fixture("normal");
+        var previous = SettingsStore.SettingsPath;
+        try
+        {
+            SettingsStore.SettingsPath = Path.Combine(fixture.Root, "settings.json");
+            SettingsStore.Save(new FrontendSettings
+            {
+                ProjectRoot = _source, PythonPath = _python, DungeonProfileId = "old_profile", DungeonBattleCount = 4
+            });
+            using var model = new MainWindowViewModel(launchOnOpen: true);
+            Check(model.DungeonRequest is { ProfileId: null, BattleCount: 4, PreferredDeck: { Format: "unlimited", Name: "快梦" } },
+                "An old fixed profile overrode the shared default");
+            model.Daily.DeckFormatIndex = 1;
+            model.Daily.DeckName = "  --巫师 (2)  ";
+            using var restored = new MainWindowViewModel(launchOnOpen: true);
+            var request = restored.DungeonRequest;
+            Check(request.PreferredDeck == model.Daily.Snapshot().PreferredDeck && request.DailyQueue is null &&
+                request.DeckCode is null && request.ProfileId is null, "Dungeon did not read the shared daily deck");
+            restored.Daily.DeckName = "";
+            Check(restored.DungeonRequest.BuildArguments(new(Serial: "test"), "stop").Contains("--deck-name="),
+                "An empty name disabled automatic selection on the standalone tab");
+            var code = await fixture.Service.RunAsync((fixture.Root, _python), new(Serial: "test"), request, fixture.Output.Enqueue);
+            using var data = fixture.Arguments();
+            var parsed = data.RootElement;
+            Check(code == 0 && parsed.GetProperty("task").GetString() == "dungeon"
+                && parsed.GetProperty("deck_format").GetString() == "ranked" && parsed.GetProperty("deck_name").GetString() == "--巫师 (2)"
+                && parsed.GetProperty("battle_count").GetInt32() == 4 && parsed.GetProperty("profile").ValueKind == JsonValueKind.Null
+                && parsed.GetProperty("daily_tasks").ValueKind == JsonValueKind.Null, "Wrong automatic dungeon arguments");
+        }
+        finally { SettingsStore.SettingsPath = previous; }
     }
 
     private static Task LogFailureReasons()

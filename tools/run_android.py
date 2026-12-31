@@ -48,6 +48,7 @@ from runtime.paths import find_resource_root  # noqa: E402
 from runtime.stop import stop_requested  # noqa: E402
 from battle_engine.deck_tracker import DeckTracker  # noqa: E402
 from card_data import load_tracker_catalog  # noqa: E402
+from battle_engine.models import DEFAULT_DUNGEON_PROFILE, NIGHTMARE_PROFILE  # noqa: E402
 from battle_engine.repository import BattleProfileRepository, CardCatalogRepository  # noqa: E402
 from runtime.events import JsonContextEventSink, JsonTaskEventSink, emit_event  # noqa: E402
 from runtime.session import (  # noqa: E402
@@ -314,7 +315,12 @@ def _run(args: argparse.Namespace) -> int:
         cards = (load_tracker_catalog(PROJECT_ROOT) if args.task == "tracker"
                  else CardCatalogRepository.for_project(PROJECT_ROOT).load())
         if args.task == "dungeon":
-            BattleProfileRepository.for_project(PROJECT_ROOT, cards).load(args.profile)
+            profiles = BattleProfileRepository.for_project(PROJECT_ROOT, cards)
+            if args.deck_format is not None:
+                profiles.load(DEFAULT_DUNGEON_PROFILE)
+                profiles.load(NIGHTMARE_PROFILE)
+            else:
+                profiles.load(args.profile)
         if args.task == "tracker" or args.deck_code is not None:
             DeckTracker.from_validated_code(args.deck_code, cards)
 
@@ -345,7 +351,7 @@ def _run(args: argparse.Namespace) -> int:
             tasks = args.daily_tasks.split(",") if args.daily_tasks is not None else catalog.manual_defaults(args.platform)
             options = {k: v for k, v in vars(args).items() if v is not None and k in {
                 "refresh_strategy", "max_matches", "run_minutes", "auto_start", "resolution", "restore_resolution",
-                "recovery_attempts", "finish"}}
+                "recovery_attempts", "finish", "deck_format", "deck_name"}}
             options["close_game"] = args.close_game or args.windows_close
             plan = catalog.queue({"tasks": tasks, **options}, platform=args.platform)
         if args.plan_only:

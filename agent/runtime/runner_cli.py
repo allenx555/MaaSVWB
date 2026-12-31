@@ -7,7 +7,7 @@ import sys
 
 from battle_engine.models import DEFAULT_DUNGEON_PROFILE
 from routine import Platform
-from routine.config import REFRESH_STRATEGIES, RESOLUTIONS, WINDOWS_RESOLUTIONS, Plan
+from routine.config import DECK_FORMATS, REFRESH_STRATEGIES, RESOLUTIONS, WINDOWS_RESOLUTIONS, DungeonDeck, Plan
 from runtime import windows_launcher
 from runtime.mumu import AndroidEmulator
 
@@ -58,6 +58,8 @@ def parse_args() -> argparse.Namespace:
     selection.add_argument("--daily-tasks", help="按顺序选择日常任务 ID，逗号分隔")
     parser.add_argument("--refresh-strategy", choices=REFRESH_STRATEGIES, help="每日任务的变更策略")
     parser.add_argument("--max-matches", type=int, choices=range(1, 11), help="本轮地城对局上限")
+    parser.add_argument("--deck-format", choices=DECK_FORMATS, help="日常和地城的优先赛制，默认无限制，ranked 对应指定系列")
+    parser.add_argument("--deck-name", help="地城优先使用的完整牌组名，留空自动选牌并匹配策略")
     parser.add_argument("--run-minutes", type=int, choices=range(1, 31), help="日常时限（分钟）")
     parser.add_argument("--recovery-attempts", type=int, choices=range(6), help="日常单轮重连或读图恢复次数")
     parser.add_argument("--finish", choices=("home", "stay"), help="日常结束后返回主页或停留当前页面")
@@ -156,10 +158,19 @@ def parse_args() -> argparse.Namespace:
                 allowed.add("puzzle_list_order")
         else:
             allowed.update(("solution", "start_step", "skip_completed", "reset_before_execute"))
-    if args.execute and args.task in ("tracker", "dungeon"):
+    if args.execute and args.task == "tracker":
         allowed.add("deck_code")
-        if args.task == "dungeon":
-            allowed.update(("profile", "battle_count"))
+    if args.execute and args.task == "dungeon":
+        allowed.add("battle_count")
+        if args.deck_format is not None or args.deck_name is not None:
+            allowed.update(("deck_format", "deck_name"))
+            try:
+                deck = DungeonDeck(args.deck_format or "unlimited", args.deck_name or "")
+            except ValueError as error:
+                parser.error(str(error))
+            args.deck_format, args.deck_name = deck.format, deck.name.strip()
+        else:
+            allowed.update(("profile", "deck_code"))
     if args.task == "daily" and (args.execute or args.plan_only):
         allowed.add("daily_tasks")
         if not steam:
@@ -167,7 +178,8 @@ def parse_args() -> argparse.Namespace:
         if args.execute and not windows:
             allowed.add("schedule")
         if args.schedule is None and args.preset is None:
-            allowed.update(("refresh_strategy", "max_matches", "run_minutes", "recovery_attempts", "finish"))
+            allowed.update(("refresh_strategy", "max_matches", "run_minutes", "recovery_attempts", "finish",
+                            "deck_format", "deck_name"))
             if args.execute:
                 allowed.add("close_game")
                 if (windows and args.windows_start) or (not windows and args.auto_start):
@@ -222,7 +234,7 @@ def parse_args() -> argparse.Namespace:
         parser.error("--window-pid 需要正整数和对应的 --hwnd")
     if args.start_step is None:
         args.start_step = 1
-    if args.profile is None:
+    if args.profile is None and not (args.task == "dungeon" and args.deck_format is not None):
         args.profile = DEFAULT_DUNGEON_PROFILE
     if args.battle_count is None:
         args.battle_count = 1
@@ -244,8 +256,11 @@ def task_entry(args: argparse.Namespace, solution_id: str | None, plan: Plan | N
         params = {"deck_code": args.deck_code}
     elif args.task == "dungeon":
         entry = "执行地城试炼"
-        display_target = f"{args.profile} / {args.battle_count} 场胜利"
-        params = {"profile": args.profile, "battle_count": args.battle_count, "deck_code": args.deck_code}
+        display_target = f"{args.profile or '自动选牌'} / {args.battle_count} 场胜利"
+        if args.deck_format is not None:
+            params = {"deck_format": args.deck_format, "deck_name": args.deck_name, "battle_count": args.battle_count}
+        else:
+            params = {"profile": args.profile, "battle_count": args.battle_count, "deck_code": args.deck_code}
     else:
         entry = "执行解法"
         display_target = str(solution_id)

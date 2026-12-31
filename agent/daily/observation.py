@@ -3,17 +3,16 @@ from __future__ import annotations
 
 from pathlib import Path
 import re
-from typing import Callable, Iterable
+from typing import Iterable
 
+from daily.dungeon_deck import active_format, deck_label, visible_decks
 from daily.park_board import read_board
 from daily.park_pages import read_activity
 from daily.reward_pages import read_rewards
-from daily.screen import Mission, Point, Screen, Word, unique_button
+from daily.screen import LineReader, Mission, Point, Screen, Word, unique_button
 from daily.session import ACCOUNT_LINK, DOWNLOAD, OPTIMIZE, RECONNECT, TITLE, boot_scene
 from routine import Platform, digest
-from solution_engine.layout import BoardLayout, Rect
-
-LineReader = Callable[[Rect], list[Word]]
+from solution_engine.layout import BoardLayout
 
 COMPUTER_LABELS = {"电脑对战", "电脑對战"}
 LEGACY_DEFER_LABELS = {
@@ -198,8 +197,8 @@ class Reader:
         account = digest(ids[0]) if len(ids) == 1 else ""
 
         def screen(page: str, status: str = "", button: Point | None = None,
-                   missions: tuple[Mission, ...] = ()) -> Screen:
-            return Screen(page, frame, captured, account, missions, status, button)
+                   missions: tuple[Mission, ...] = (), *, deck_name: str = "") -> Screen:
+            return Screen(page, frame, captured, account, missions, status, button, deck_name=deck_name)
 
         session = boot_scene(all_words, steam=self.steam)
         if session:
@@ -382,15 +381,23 @@ class Reader:
         close = unique_button(actions, {"关闭", "返回主页"})
         if not nav_lit and not danger:
             if has("deck_title", "选择牌组[·・]?地城试炼"):
-                row = region("deck_row", 0.5)
-                decks = [w for w in row if w.score >= 0.85 and re.fullmatch(r"梦[魇魔](?:\(\d+\))?", w.text)
-                         and not any(abs(w.center[0] - other.center[0]) < 170 and
-                                     re.search("未持有|不足|不可|无法", other.text) for other in row)]
-                if len(decks) == 1:
-                    return screen("deck_choice", "usable", decks[0].center)
+                if re.search("确认|取消|关闭|决定|充值|兑换", middle):
+                    return screen("blocked")
+                current = active_format(region("deck_series", .90))
+                if not current:
+                    return screen("deck_choice", "loading")
+                tabs = (("unlimited", unique_button(region("deck_unlimited"), {"无限制", "無限制"})),
+                        ("ranked", unique_button(region("deck_ranked"), {"指定系列"})))
+                return Screen("deck_choice", frame, captured, account, status=current,
+                              deck_tabs=tuple((key, point) for key, point in tabs if point),
+                              options=visible_decks(all_words, self.regions, cues, read_line))
             if (has("deck_title", "确认牌组") and has("dialog_text", "使用以下牌组进行对战。?")
-                    and has("deck_row", r"梦[魇魔](?:\(\d+\))?") and has("deck_buttons", "取消")):
-                return screen("deck_confirm", "ready", unique_button(region("deck_buttons"), {"决定"}))
+                    and unique_button(region("deck_buttons"), {"取消"})):
+                label = deck_label(all_words, self.regions["deck_confirm_name"], read_line)
+                if not label:
+                    return screen("deck_confirm", "unavailable")
+                return screen("deck_confirm", "ready", unique_button(region("deck_buttons"), {"决定"}),
+                              deck_name=label[0])
         if has("title", "地城试炼") and has("nav_solo", "单人模式"):
             if danger or re.search("确认|取消|关闭|注意事项|公告|维护中|重新连接", middle):
                 return screen("blocked")

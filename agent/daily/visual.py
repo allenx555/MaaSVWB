@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from daily.screen import Word
+from solution_engine.layout import Rect
 
 if TYPE_CHECKING:
     from daily.observation import Reader
@@ -71,6 +72,18 @@ def _dim_park_entry(image: np.ndarray, reader: Reader, words: list[Word]) -> boo
     return False
 
 
+def _deck_warning(image: np.ndarray, name: Rect) -> bool:
+    # The white exclamation mark has a red disc on both sides. Its horizontal
+    # position depends on the length of the warning, just above the name.
+    x, y, w, h = name
+    cx, cy = x + w // 2, y + h // 2
+    band = image[cy-24:cy-16, cx-128:cx+8, :3]
+    b, g, r = band.astype(int).transpose(2, 0, 1)
+    red = ((r > 140) & (r-g > 75) & (r-b > 60)).sum(axis=0) >= 6
+    white = (band.min(axis=2) > 165).sum(axis=0) >= 5
+    return bool(np.any(red[:-10] & red[2:-8] & white[5:-5] & red[8:-2] & red[10:]))
+
+
 def visual_cues(image: np.ndarray, reader: Reader, words: list[Word]) -> frozenset[str]:
     def patch(key: str) -> np.ndarray:
         x, y, w, h = reader.regions[key]
@@ -82,6 +95,10 @@ def visual_cues(image: np.ndarray, reader: Reader, words: list[Word]) -> frozens
 
     cues = set()
     labels = {word.text for word in words}
+    if any(label.startswith("选择牌组") and label.endswith("地城试炼") for label in labels):
+        for slot in range(1, 10):
+            if _deck_warning(image, reader.regions[f"deck_name_{slot}"]):
+                cues.add(f"deck_warning_{slot}")
     if reader.platform.pc and "乐园任务" in labels:
         if _dim_park_entry(image, reader, words):
             cues.add("park_entry_dimmed")

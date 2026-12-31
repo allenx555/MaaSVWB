@@ -199,6 +199,26 @@ class ReplayTests(DailyReplayCase):
                 self.assertEqual(journal.dungeon_completed(), outcome == "victory")
                 self.assertIsNone(journal.pending_match())
 
+    def test_changing_deck_at_the_last_match_guard_cancels_the_reservation(self):
+        plan = self.catalog.queue({"tasks": ["dungeon_once"]})
+        io = Replay(self.reader, dungeon_route(deck_name="巫师(2)"))
+        with closing(Journal(self.folder, plan, "test")) as journal:
+            reserve = journal.begin_match
+
+            def change_deck(*args):
+                attempt = reserve(*args)
+                io.steps[0] = dungeon_route(deck_name="巫师(3)")[-1]
+                return attempt
+
+            run = RoutineRunner(plan, journal, lambda: False, replay=True)
+            nav = Navigator(io, self.reader, journal, plan, run.stopped)
+            with patch.object(journal, "begin_match", side_effect=change_deck) as start:
+                self.assertEqual(run.finish(execute_daily(run, nav)), 3)
+            start.assert_called_once()
+            self.assertNotIn("play_dungeon", io.actions)
+            self.assertFalse(journal.pending_match())
+            self.assertFalse(run.matches)
+
     def test_stopping_during_last_match_guard_does_not_leave_a_phantom_match(self):
         plan = self.catalog.queue({"tasks": ["dungeon_once"]})
         io = Replay(self.reader, dungeon_route())

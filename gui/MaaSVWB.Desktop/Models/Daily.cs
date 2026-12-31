@@ -25,14 +25,22 @@ public sealed record AndroidEmulator(string Cli, int Index = -1, int TimeoutSeco
         ushort.TryParse(serial.AsSpan(10), out var port) && port != 0 && serial == $"127.0.0.1:{port}";
 }
 
+public sealed record DungeonDeck(string Format, string Name)
+{
+    public const string DefaultName = "快梦";
+    public bool Valid() => Format is "unlimited" or "ranked" && Name is { Length: <= 32 } && !Name.Any(char.IsControl);
+}
+
 public sealed record DailyQueue(string[] Tasks, string RefreshStrategy, int MaxMatches, int RunMinutes,
     bool AutoStart = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] string? Resolution = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CloseGame = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool RestoreResolution = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AndroidEmulator? Emulator = null,
-    int RecoveryAttempts = 2, string Finish = "home")
+    int RecoveryAttempts = 2, string Finish = "home", string DeckFormat = "unlimited",
+    string DeckName = DungeonDeck.DefaultName)
 {
+    [JsonIgnore] public DungeonDeck PreferredDeck => new(DeckFormat, DeckName);
     public const string HdDefault = "1920x1080";
     private static readonly string[] AndroidSizes = ["1280x720", "1600x900", "1920x1080"];
     private static readonly string[] HdSizes = ["1280x720", HdDefault, "2560x1440"];
@@ -42,6 +50,7 @@ public sealed record DailyQueue(string[] Tasks, string RefreshStrategy, int MaxM
         Tasks.Distinct().Count() == Tasks.Length && !string.IsNullOrWhiteSpace(RefreshStrategy) &&
         (Resolution is null || SizesFor(windowsHd).Contains(Resolution)) && (!RestoreResolution || Resolution is not null) &&
         RecoveryAttempts is >= 0 and <= 5 && Finish is "home" or "stay" &&
+        PreferredDeck.Valid() &&
         (Emulator is null || AutoStart && Emulator.Valid() && (!Emulator.Close || CloseGame)) &&
         MaxMatches is >= 1 and <= 10 && RunMinutes is >= 1 and <= 30;
 }

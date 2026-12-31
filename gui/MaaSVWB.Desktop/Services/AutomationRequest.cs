@@ -40,7 +40,7 @@ public abstract record AutomationRequest
     public sealed record Launch : AutomationRequest;
     public sealed record Execute(string Category, string? SolutionId = null, string? ProfileId = null,
         int BattleCount = 1, string? DeckCode = null, DailyQueue? DailyQueue = null, string[]? Batch = null,
-        bool PuzzleListOrder = false)
+        bool PuzzleListOrder = false, DungeonDeck? PreferredDeck = null)
         : AutomationRequest;
 
     public bool IsExecution => this is Execute or Launch;
@@ -109,6 +109,9 @@ public abstract record AutomationRequest
 
     private static void AddTask(List<string> args, Execute task, RunnerTarget target)
     {
+        if (task.PreferredDeck is { } deck && (task.Category != "dungeon" || !deck.Valid() ||
+            task.ProfileId is not null || task.DeckCode is not null))
+            throw new ArgumentException("自动选牌仅用于地城试炼，不能同时指定策略或牌组码。");
         if (task.Category != "dungeon" && task.ProfileId is not null)
             throw new ArgumentException("只有地城试炼可以指定策略。");
         if (task.Category != "dungeon" && task.BattleCount != 1)
@@ -130,6 +133,9 @@ public abstract record AutomationRequest
                     "--refresh-strategy", queue.RefreshStrategy,
                     "--max-matches", queue.MaxMatches.ToString(CultureInfo.InvariantCulture),
                     "--run-minutes", queue.RunMinutes.ToString(CultureInfo.InvariantCulture)]);
+                if (!string.IsNullOrWhiteSpace(queue.DeckName) &&
+                    queue.Tasks.Any(id => id is "advance_solo_missions" or "dungeon_once"))
+                    AddDeck(args, queue.PreferredDeck);
                 if (queue.RecoveryAttempts != 2)
                     args.AddRange(["--recovery-attempts", queue.RecoveryAttempts.ToString(CultureInfo.InvariantCulture)]);
                 if (queue.Finish != "home") args.AddRange(["--finish", queue.Finish]);
@@ -166,8 +172,10 @@ public abstract record AutomationRequest
                 if (task.PuzzleListOrder) args.Add("--puzzle-list-order");
                 return;
             case "dungeon":
-                if (string.IsNullOrWhiteSpace(task.ProfileId)) throw new ArgumentException("请选择地城策略。");
-                args.AddRange(["--profile", task.ProfileId, "--battle-count", task.BattleCount.ToString(CultureInfo.InvariantCulture)]);
+                if (task.PreferredDeck is { } preferred) AddDeck(args, preferred);
+                else if (!string.IsNullOrWhiteSpace(task.ProfileId)) args.AddRange(["--profile", task.ProfileId]);
+                else throw new ArgumentException("请选择地城策略。");
+                args.AddRange(["--battle-count", task.BattleCount.ToString(CultureInfo.InvariantCulture)]);
                 break;
             case "tracker": break;
             default: throw new ArgumentException("未知任务类型。");
@@ -176,4 +184,7 @@ public abstract record AutomationRequest
         if (string.IsNullOrWhiteSpace(task.DeckCode)) throw new ArgumentException("牌组码不能为空。");
         args.AddRange(["--deck-code", task.DeckCode]);
     }
+
+    private static void AddDeck(List<string> args, DungeonDeck deck) =>
+        args.AddRange(["--deck-format", deck.Format, $"--deck-name={deck.Name.Trim()}"]);
 }

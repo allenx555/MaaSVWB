@@ -28,11 +28,12 @@ public sealed class DailyItem : ViewModelBase
     public bool IsMissions => Id == "advance_solo_missions";
     public bool Expanded => Owner.Editing == this;
     public bool IsDungeon => Id == "dungeon_once";
+    public bool UsesDungeon => IsDungeon || IsMissions;
     public bool Weekly => Id == "park_weekly";
     public bool Available => Options.Any(o => o.Task.Available);
     public bool HasOptions => Options.Any(o => o.Selected);
     public string Summary => IsMissions ? Owner.MissionOptions
-        : IsDungeon ? "每天 1 胜"
+        : IsDungeon ? $"每天 1 胜 · {Owner.DeckSummary}"
         : !IsGroup ? Options[0].Task.Description
         : !HasOptions ? "请展开选择子项"
         : Weekly ? string.Join(" · ", Options.Where(o => o.Selected).Select(o => o.Task.Label))

@@ -10,6 +10,7 @@ from routine import Platform
 
 SOLO_MODES = ("practice", "quest", "dungeon")
 DEFAULT_MODES = ("dungeon",)
+DECK_FORMATS = ("unlimited", "ranked")
 REFRESH_OPTIONS = ("random_only", "low_coins", "never")
 # Saved queues and schedules keep their original behavior until explicitly edited.
 REFRESH_STRATEGIES = (*REFRESH_OPTIONS, "random_then_win", "random_then_low")
@@ -27,6 +28,17 @@ def read_json(path: Path) -> dict:
     if not isinstance(value, dict) or value.get("schema_version") != 1:
         raise ValueError(f"不支持的日常配置版本 {path.name}")
     return value
+
+
+@dataclass(frozen=True)
+class DungeonDeck:
+    format: str = "unlimited"
+    name: str = ""
+
+    def __post_init__(self) -> None:
+        if (self.format not in DECK_FORMATS or not isinstance(self.name, str) or len(self.name) > 32
+                or re.search(r"[\x00-\x1f\x7f-\x9f]", self.name)):
+            raise ValueError("地城牌组的赛制或名称无效")
 
 
 @dataclass(frozen=True)
@@ -48,6 +60,8 @@ class Plan:
     # The desktop's all-incomplete puzzle mode follows the live list order.
     # Explicit --batch ID lists retain their caller-supplied order.
     scan_puzzle_list: bool = False
+    deck_format: str = "unlimited"
+    deck_name: str = ""
 
 
 class Catalog:
@@ -68,7 +82,8 @@ class Catalog:
 
     def parse(self, raw: dict) -> Plan:
         if set(raw) - {"schema_version", "id", "label", "tasks", "run_minutes", "recovery_attempts", "finish",
-                       "allowed_modes", "max_matches", "open_login_pack", "refresh_strategy", "auto_start"}:
+                       "allowed_modes", "max_matches", "open_login_pack", "refresh_strategy", "auto_start",
+                       "deck_format", "deck_name"}:
             raise ValueError("日常队列包含未知选项")
         tasks = raw.get("tasks")
         if isinstance(tasks, list):
@@ -86,12 +101,13 @@ class Catalog:
         if (not isinstance(modes, list) or not modes or any(m not in SOLO_MODES for m in modes)
                 or len(set(modes)) != len(modes)):
             raise ValueError("请选择不重复的单人玩法")
+        deck = DungeonDeck(raw.get("deck_format", "unlimited"), raw.get("deck_name", ""))
         plan = Plan(raw["id"], tuple(tasks), raw.get("run_minutes", 10 if solo else 5),
                     raw.get("recovery_attempts", 2), raw.get("finish", "home"),
                     tuple(modes), raw.get("max_matches", 3),
                     open_login_pack=raw.get("open_login_pack", "daily_free_pack" in tasks),
                     refresh_strategy=raw.get("refresh_strategy", "random_only"),
-                    auto_start=raw.get("auto_start", False))
+                    auto_start=raw.get("auto_start", False), deck_format=deck.format, deck_name=deck.name.strip())
         if (type(plan.run_minutes) is not int or not 1 <= plan.run_minutes <= 30
                 or type(plan.recovery_attempts) is not int or not 0 <= plan.recovery_attempts <= 5
                 or type(plan.auto_start) is not bool or plan.finish not in ("home", "stay")
@@ -110,7 +126,7 @@ class Catalog:
 
     def queue(self, raw: dict, *, platform: str = "android") -> Plan:
         if not isinstance(raw, dict) or set(raw) - {"tasks", "refresh_strategy", "max_matches", "run_minutes",
-                                                   "recovery_attempts", "finish",
+                                                   "recovery_attempts", "finish", "deck_format", "deck_name",
                                                    "auto_start", "resolution", "close_game", "restore_resolution"}:
             raise ValueError("日常任务参数无效")
         options = dict(raw)
