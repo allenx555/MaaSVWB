@@ -103,6 +103,7 @@ class ReleaseNotesTests(unittest.TestCase):
         self.git("tag", "-a", "v1.2.0", "--cleanup=whitespace", "-m", "新增解谜关卡", "-m", notes)
         self.git("tag", "-a", "v1.2.0-rc.1", "-m", "测试地城选牌")
         stable = self.render_changelog("v1.2.0")
+        release_notes.verify_changelog("v1.2.0", stable)
         self.assertIn("## v1.2.0 · 新增解谜关卡", stable)
         self.assertIn(f"### 本次更新\n\n{notes}\n\n## 详细变更", stable)
         self.assertLess(stable.index("## 详细变更"), stable.index("### ✨ 新功能"))
@@ -113,11 +114,39 @@ class ReleaseNotesTests(unittest.TestCase):
         self.assertNotIn("本次更新", preview)
         self.assertNotIn("新增解谜关卡", preview)
 
+    def test_tag_build_checks_the_actual_summary_before_the_commit_list(self):
+        self.isolate_history()
+        tag = "v1.2.0-rc.1"
+        notes = "- 新增解谜关卡。\n- 改进地城选牌。"
+        self.git("tag", "-a", tag, "-m", "更新关卡", "-m", notes)
+        details = "### ✨ 新功能\n\n- Add puzzles"
+        body = f"## {tag} · 更新关卡 (2026-12-31)\n\n### 本次更新\n\n{notes}\n\n## 详细变更\n\n{details}"
+        with (patch("os.environ", {"GITHUB_REF_NAME": tag, "RELEASE_BODY": body}),
+              patch.object(sys, "argv", ["notes", "--verify-changelog"]),
+              patch("release_notes.fetch_releases", side_effect=AssertionError("unexpected API call"))):
+            release_notes.main()
+        for invalid in ("", f"## 1.2.0-rc.1 (2026-12-31)\n\n{details}", body.replace(tag, "v1.2.0"),
+                        body.replace(notes, "- 其他更新。"), body.replace(notes, "") + "\n" + notes):
+            with self.subTest(body=invalid), self.assertRaisesRegex(ValueError, "Generated release notes"):
+                release_notes.verify_changelog(tag, invalid)
+
+        # Reproduce checkout replacing the tag object with the same commit SHA.
+        self.git("update-ref", f"refs/tags/{tag}", "HEAD")
+        with self.assertRaisesRegex(ValueError, "annotated release tag"):
+            release_notes.verify_changelog(tag, body)
+
+    def test_chinese_title_or_heading_alone_is_not_a_release_summary(self):
+        self.isolate_history()
+        self.git("tag", "-a", "v1.2.0", "-m", "更新关卡", "-m", "### 本次更新\n\n- Add puzzles")
+        with self.assertRaisesRegex(ValueError, "Missing Chinese summary"):
+            release_notes.verify_changelog("v1.2.0", "")
+
     def test_version_subject_and_existing_heading_are_not_repeated(self):
         self.isolate_history()
         self.git("tag", "-a", "v1.2.0", "--cleanup=whitespace", "-m", "MaaSVWB v1.2.0",
                  "-m", "### 本次更新\n\n- 新增解谜关卡。")
         body = self.render_changelog("v1.2.0")
+        release_notes.verify_changelog("v1.2.0", body)
         self.assertEqual(body.count("v1.2.0"), 1)
         self.assertEqual(body.count("### 本次更新"), 1)
         self.assertIn("- 新增解谜关卡。", body)
@@ -134,6 +163,19 @@ class ReleaseNotesTests(unittest.TestCase):
                 self.assertIn("### ✨ 新功能", body)
                 self.assertNotIn("本次更新", body)
                 self.assertNotIn("详细变更", body)
+
+    def test_workflow_preserves_annotated_tags_and_validates_the_published_output(self):
+        workflow = Path(release_notes.__file__).resolve().parents[1] / ".github/workflows/install.yml"
+        source = workflow.read_text(encoding="utf-8")
+        changelog, release = source.split("\n  changelog:\n")[1].split("\n  release:\n")
+        checkout = changelog.split("uses: actions/setup-python")[0]
+        self.assertIn("ref: ${{ github.sha }}", checkout)
+        self.assertIn("fetch-depth: 0", checkout)
+        self.assertIn("if: needs.meta.outputs.is_release == 'true'", changelog)
+        self.assertIn("RELEASE_BODY: ${{ steps.git-cliff.outputs.content }}", changelog)
+        self.assertIn("python tools/release_notes.py --verify-changelog", changelog)
+        self.assertLess(release.index("if: needs.changelog.outputs.release_body == ''"), release.index("id: publish"))
+        self.assertIn("body: ${{ needs.changelog.outputs.release_body }}", release)
 
     def test_workflow_metadata_uses_environment_without_a_second_tag_lookup(self):
         workflow = Path(release_notes.__file__).resolve().parents[1] / ".github/workflows/install.yml"

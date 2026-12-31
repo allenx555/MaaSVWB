@@ -1,4 +1,4 @@
-"""Select published-release boundaries for git-cliff, ignoring failed build tags."""
+"""Select published-release boundaries and verify the rendered GitHub release notes."""
 from __future__ import annotations
 
 import argparse
@@ -23,12 +23,18 @@ def is_prerelease(tag: str) -> bool:
     return STABLE_TAG.fullmatch(tag) is None
 
 
+def checked_tag_ref(tag: str) -> str:
+    is_prerelease(tag)
+    ref = f"refs/tags/{tag}"
+    if git("rev-parse", "--verify", f"{ref}^{{commit}}") != git("rev-parse", "HEAD"):
+        raise ValueError("Release tag does not point to the checked-out commit")
+    return ref
+
+
 def build_metadata(ref_type: str, ref_name: str) -> dict[str, str]:
     if ref_type == "tag":
         tag = ref_name
-        is_prerelease(tag)
-        if git("rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}") != git("rev-parse", "HEAD"):
-            raise ValueError("Release tag does not point to the checked-out commit")
+        checked_tag_ref(tag)
     elif ref_type == "branch":
         # A branch at a tagged commit is still a development build. Never
         # interpolate the branch name into a shell, filename or job output.
@@ -69,6 +75,24 @@ def fetch_releases(repository: str) -> list[dict[str, Any]]:
 
 def git(*arguments: str) -> str:
     return subprocess.check_output(["git", *arguments], text=True, encoding="utf-8").strip()
+
+
+def verify_changelog(tag: str, body: str) -> None:
+    """Reject git-cliff's commit-only fallback before publishing a tag build."""
+    ref = checked_tag_ref(tag)
+    if git("cat-file", "-t", ref) != "tag":
+        raise ValueError(f"Expected an annotated release tag for {tag}")
+
+    # Section headings and commit categories can contain Chinese even without any notes.
+    notes = git("for-each-ref", "--format=%(contents:body)", ref)
+    lines = (line for line in notes.splitlines() if not line.lstrip().startswith("#"))
+    if not any(re.search(r"[\u3400-\u9fff]", line) for line in lines):
+        raise ValueError(f"Missing Chinese summary in the annotation for {tag}")
+
+    heading, _, content = body.partition("\n")
+    summary, divider, _ = content.partition("\n## 详细变更")
+    if not heading.startswith(f"## {tag} ") or not divider or notes not in summary:
+        raise ValueError(f"Generated release notes do not contain the Chinese summary for {tag}")
 
 
 def select_base(releases: list[dict[str, Any]], tag: str, prerelease: bool,
@@ -120,8 +144,12 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--tag")
     mode.add_argument("--metadata", action="store_true")
+    mode.add_argument("--verify-changelog", action="store_true")
     parser.add_argument("--prerelease", choices=("true", "false"))
     args = parser.parse_args()
+    if args.verify_changelog:
+        verify_changelog(os.environ["GITHUB_REF_NAME"], os.environ["RELEASE_BODY"])
+        return
     if args.metadata:
         result = build_metadata(os.environ["GITHUB_REF_TYPE"], os.environ["GITHUB_REF_NAME"])
     else:
