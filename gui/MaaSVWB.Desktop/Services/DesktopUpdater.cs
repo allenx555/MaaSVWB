@@ -33,7 +33,7 @@ internal static class DesktopUpdater
                 RedirectStandardInput = true, RedirectStandardOutput = true, ArgumentList = { "--apply-update" }
             }) ?? throw new IOException("无法启动更新进程。");
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-            timeout.CancelAfter(TimeSpan.FromMinutes(2));
+            timeout.CancelAfter(TimeSpan.FromMinutes(2) + UpdateRuntimeCheck.TotalTimeout);
             var request = new Request(Environment.ProcessId, download.Id, download.Package, current, notes, windowsProfile);
             await helper.StandardInput.WriteLineAsync(JsonSerializer.Serialize(request).AsMemory(), timeout.Token);
             var reply = await helper.StandardOutput.ReadLineAsync(timeout.Token);
@@ -87,11 +87,7 @@ internal static class DesktopUpdater
                 Path.Exists(install.Stage)) return 2;
             cleanup = true;
             install.Extract();
-            using (var check = Start(install.Stage, "--check-runtime"))
-            {
-                if (!check.WaitForExit(30000) || check.ExitCode != 0)
-                    throw new InvalidDataException("新版无法加载自带的运行环境，已保留当前版本。");
-            }
+            UpdateRuntimeCheck.VerifyAsync(install.Stage).GetAwaiter().GetResult();
             install.CheckRuntimeIdle();
             Console.WriteLine(Ready);
             if (Console.ReadLine() != Apply) return 2;

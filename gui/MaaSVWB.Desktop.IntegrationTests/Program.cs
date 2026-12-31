@@ -67,6 +67,7 @@ internal static partial class Program
             ("single desktop across processes and admin hand-off", SingleDesktop),
             ("settings maintenance and updates", MaintenanceTests.RunAsync),
             ("GitHub update selection, download and confirmation", DesktopUpdateTests.DownloadAsync),
+            ("staged desktop, Runner and Agent checks before update", DesktopUpdateTests.RuntimeAsync),
             ("portable update, backup and rollback", DesktopUpdateTests.InstallAsync),
             ("update announcement appears once for the installed release", DesktopUpdateTests.NoticeAsync),
             ("arguments and Python events", ArgumentsAndEvents),

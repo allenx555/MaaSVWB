@@ -177,6 +177,81 @@ internal static partial class Program
             return output.ToArray();
         }
 
+        internal static async Task RuntimeAsync()
+        {
+            using var fixture = new Fixture("normal");
+            var stage = Path.Combine(fixture.Root, "新版 目录", ".new");
+            ZipFile.ExtractToDirectory(new MemoryStream(Archive(Next)), stage);
+            var called = new List<string>();
+            string Report(string role, string native, string root, string state = "succeeded") =>
+                "@maasvwb-event " + JsonSerializer.Serialize(new
+                {
+                    @event = "self_check", state, role, native_check = native, project_root = root
+                }) + "\n";
+            var runner = Report("runner", "resource_registration", stage);
+            var agent = Report("agent", "agent_library_load", stage);
+            async Task<string> Probe(ProcessStartInfo start, TimeSpan timeout)
+            {
+                var file = Path.GetRelativePath(stage, start.FileName).Replace('\\', '/');
+                called.Add(file);
+                Check(start.WorkingDirectory == stage && !start.UseShellExecute && start.CreateNoWindow &&
+                    start.RedirectStandardInput && start.RedirectStandardOutput && start.RedirectStandardError &&
+                    start.ArgumentList.Single() == (file == "MaaSVWB.exe" ? "--check-runtime" : "--self-check") &&
+                    !new[] { "MAASVWB_ROOT", "MAAFW_BINARY_PATH", "PYTHONPATH", "PYTHONHOME" }.Any(start.Environment.ContainsKey),
+                    "Staged probe inherited the parent's runtime or update pipes");
+                // Exercise both redirected streams, UTF-8 paths and stdin EOF with a real child.
+                start.FileName = _python;
+                start.ArgumentList.Clear();
+                start.ArgumentList.Add("-c");
+                start.ArgumentList.Add("import sys; assert not sys.stdin.read(); print('ready'); " +
+                    "sys.stderr.write('!'*131072); print(sys.argv[1])");
+                start.ArgumentList.Add(file switch
+                {
+                    "runtime/MaaSVWB.Runner.exe" => runner,
+                    "runtime/MaaSVWB.Agent.exe" => agent,
+                    _ => ""
+                });
+                return await UpdateRuntimeCheck.RunAsync(start, timeout);
+            }
+            await UpdateRuntimeCheck.VerifyAsync(stage, Probe);
+            Check(called.SequenceEqual(["MaaSVWB.exe", "runtime/MaaSVWB.Runner.exe", "runtime/MaaSVWB.Agent.exe"]),
+                "Did not check all three staged executables");
+
+            foreach (var bad in new[] { "", "@maasvwb-event {", runner + runner, agent,
+                         Report("runner", "agent_library_load", stage), Report("runner", "resource_registration", fixture.Root),
+                         Report("runner", "resource_registration", stage, "failed") })
+            {
+                try
+                {
+                    await UpdateRuntimeCheck.VerifyAsync(stage, (start, _) =>
+                        Task.FromResult(Path.GetFileName(start.FileName) == "MaaSVWB.Runner.exe" ? bad : ""));
+                    throw new Exception("Accepted an invalid self-check");
+                }
+                catch (InvalidDataException e) when (e.Message.Contains("Runner")) { }
+            }
+            foreach (var mode in new[] { "broken", "nonzero", "timeout" })
+            {
+                try
+                {
+                    await UpdateRuntimeCheck.VerifyAsync(stage, (start, timeout) =>
+                    {
+                        if (Path.GetFileName(start.FileName) != "MaaSVWB.Agent.exe") return Task.FromResult(runner);
+                        if (mode == "broken") return UpdateRuntimeCheck.RunAsync(start, timeout);
+                        start.FileName = _python;
+                        start.ArgumentList.Clear();
+                        start.ArgumentList.Add("-c");
+                        start.ArgumentList.Add(mode == "timeout" ? "import time; time.sleep(10)" :
+                            "import sys; print(sys.argv[1]); sys.exit(1)");
+                        start.ArgumentList.Add(agent);
+                        return UpdateRuntimeCheck.RunAsync(start, mode == "timeout" ? TimeSpan.FromMilliseconds(300) : timeout);
+                    });
+                    throw new Exception("Accepted a broken Agent");
+                }
+                catch (InvalidDataException e) when (mode != "timeout" && e.Message.Contains("Agent")) { }
+                catch (TimeoutException e) when (mode == "timeout" && e.Message.Contains("Agent")) { }
+            }
+        }
+
         internal static Task InstallAsync()
         {
             using var fixture = new Fixture("normal");

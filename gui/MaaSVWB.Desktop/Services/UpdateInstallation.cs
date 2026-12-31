@@ -8,10 +8,12 @@ namespace MaaSVWB.Desktop.Services;
 internal sealed class UpdateInstallation(UpdateDownload download, string previous)
 {
     internal const string Desktop = "MaaSVWB.exe";
+    internal const string Runner = "runtime/MaaSVWB.Runner.exe";
+    internal const string Agent = "runtime/MaaSVWB.Agent.exe";
     private static readonly string[] Files = [Desktop, "interface.json", "icon.png", "control.ps1", "README.md", "LICENSE"];
     private static readonly string[] Folders = ["runtime", "resource", "catalog", "battle", "cards", "licenses"];
-    private static readonly string[] Required = [Desktop, "interface.json", "runtime/MaaSVWB.Runner.exe",
-        "runtime/MaaSVWB.Agent.exe", "catalog/puzzle_catalog.json", "catalog/tutorial_catalog.json",
+    private static readonly string[] Required = [Desktop, "interface.json", Runner, Agent,
+        "catalog/puzzle_catalog.json", "catalog/tutorial_catalog.json",
         "catalog/automation_tasks.json", "battle/card_catalog.json", "cards/index.json", "resource/default_pipeline.json",
         "runtime/_runner/base_library.zip", "resource/model/ocr/det.onnx", "resource/model/ocr/rec.onnx",
         "resource/model/ocr/keys.txt"];
@@ -107,15 +109,15 @@ internal sealed class UpdateInstallation(UpdateDownload download, string previou
     {
         // Windows also prevents a directory rename while our own probes are open.
         // Close them before moving runtime, which itself fails if a job intervenes.
-        foreach (var name in new[] { "MaaSVWB.Runner.exe", "MaaSVWB.Agent.exe" })
+        foreach (var name in new[] { Runner, Agent })
         {
             try
             {
-                using var probe = File.Open(Path.Combine(Root, "runtime", name), FileMode.Open, FileAccess.Write, FileShare.None);
+                using var probe = File.Open(Path.Combine(Root, name), FileMode.Open, FileAccess.Write, FileShare.None);
             }
             catch (IOException error)
             {
-                throw new IOException($"{name} 正被占用，请等待定时任务或独立进程结束后再试。", error);
+                throw new IOException($"{Path.GetFileName(name)} 正被占用，请等待定时任务或独立进程结束后再试。", error);
             }
         }
     }
