@@ -144,7 +144,7 @@ public sealed partial class MainWindowViewModel
         var name = category switch
         {
             "daily" => "日常", "puzzle" => "盘面解密", "tutorial" => "对战教程",
-            "dungeon" => "地城试炼", "tracker" => "记牌器", _ => "任务"
+            "dungeon" => "地城试炼", "tracker" => "记牌器", "liquefy" => "普卡分解", _ => "任务"
         };
         SendNotification(name + (success ? "已完成" : "未全部完成，请查看运行结果。"));
     }

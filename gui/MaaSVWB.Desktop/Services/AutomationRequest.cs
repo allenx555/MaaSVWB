@@ -44,7 +44,7 @@ public abstract record AutomationRequest
     public sealed record Launch : AutomationRequest;
     public sealed record Execute(string Category, string? SolutionId = null, string? ProfileId = null,
         int BattleCount = 1, string? DeckCode = null, DailyQueue? DailyQueue = null, string[]? Batch = null,
-        bool PuzzleListOrder = false, DungeonDeck? PreferredDeck = null)
+        bool PuzzleListOrder = false, DungeonDeck? PreferredDeck = null, LiquefyOptions? Liquefy = null)
         : AutomationRequest;
 
     public bool IsExecution => this is Execute or Launch;
@@ -114,6 +114,8 @@ public abstract record AutomationRequest
 
     private static void AddTask(List<string> args, Execute task, RunnerTarget target)
     {
+        if ((task.Category == "liquefy") != (task.Liquefy is not null))
+            throw new ArgumentException("请明确指定普卡分解策略。");
         if (task.PreferredDeck is { } deck && (task.Category != "dungeon" || !deck.Valid() ||
             task.ProfileId is not null || task.DeckCode is not null))
             throw new ArgumentException("自动选牌仅用于地城试炼，不能同时指定策略或牌组码。");
@@ -130,6 +132,16 @@ public abstract record AutomationRequest
         args.Add(task.Category);
         switch (task.Category)
         {
+            case "liquefy":
+                if (target.International || task.DeckCode is not null || task.Liquefy is not { Valid: true } options)
+                    throw new ArgumentException("请选择国服客户端，并检查普卡分解上限。");
+                args.Add(options.KeepThreeNormal ? "--keep-three-normal" : "--keep-three-total");
+                args.AddRange(["--max-kinds", options.MaxKinds.ToString(CultureInfo.InvariantCulture),
+                    "--max-copies", options.MaxCopies.ToString(CultureInfo.InvariantCulture)]);
+                if (options.Automatic)
+                    args.AddRange(["--auto-liquefy", "--max-batches", options.MaxBatches.ToString(CultureInfo.InvariantCulture)]);
+                else args.Add("--select-for-preview");
+                return;
             case "daily":
                 var queue = task.DailyQueue;
                 if (queue is null || !queue.Valid(target.IsPc) || queue.Tasks.Length == 0)

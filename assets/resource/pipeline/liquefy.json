@@ -1,0 +1,9 @@
+{
+    "分解多余普卡": {
+        "recognition": "DirectHit",
+        "action": "Custom",
+        "custom_action": "ExecuteLiquefy",
+        "focus": true,
+        "custom_action_param": {"select_for_preview": false, "keep_three_normal": false}
+    }
+}

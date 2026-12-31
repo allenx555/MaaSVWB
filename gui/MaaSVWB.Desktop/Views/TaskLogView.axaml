@@ -35,7 +35,7 @@
         <TextBlock Classes="hint" Text="{Binding TaskLogNotice}" LineHeight="19" MaxLines="3"
                    TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding TaskLogNotice}"
                    IsVisible="{Binding TaskLogNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-        <TextBlock Classes="hint" Text="解密、教程和地城共用运行日志。清空不会删除本地日志文件。" />
+        <TextBlock Classes="hint" Text="多项任务共用运行日志。清空不会删除本地日志文件。" />
       </StackPanel>
     </Grid>
   </Border>

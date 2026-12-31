@@ -13,6 +13,7 @@ from maa.define import OCRResult
 
 from daily.menu import home_link
 from daily.observation import COMPUTER_LABELS, Point, Reader, Screen, Word
+from daily.screen import LineReader
 from daily.visual import visual_cues
 from routine import digest
 from routine.config import Plan
@@ -94,6 +95,17 @@ class LiveScreen(_DailyActions):
         x, y, w, h = self.reader.regions[key]
         pixels = image[y:y+h, x:x+w, :3]
         return bool(np.percentile(pixels.min(axis=2), 99) >= 222)
+
+    def read_cn_text(self, image: np.ndarray) -> tuple[str, list[Word], LineReader]:
+        """Provide standalone readers with the account, OCR and line crops of one CN frame."""
+        if self.reader.international:
+            raise Blocked("国服页面识别不适用于国际服")
+        self.frame += 1
+        words = self._page_words(image)
+        account = self.reader.read(words, self.frame, time.monotonic(), True).account
+        if self.reader.windows_hd:
+            account = self._windows_account(image, words, account)
+        return account, words, lambda roi: self._page_words(image, roi)
 
     def read_solo_menu(self, image: np.ndarray | None, target: str, *, allow_home: bool = False) -> Screen | None:
         """Inspect a standalone task's frame without running daily login or reward handling."""

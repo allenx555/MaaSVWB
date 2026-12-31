@@ -10,7 +10,7 @@ from typing import Any
 
 from . import ROOT
 
-TASKS = ("daily", "puzzle", "tutorial", "dungeon", "tracker")
+TASKS = ("daily", "puzzle", "tutorial", "dungeon", "tracker", "liquefy")
 
 
 async def request(command: str, pid: int | None = None, *, task: str | None = None,
@@ -93,4 +93,6 @@ async def control(pid: int, operation: str, expected_snapshot: str, task: str | 
         raise ValueError("窗口、运行状态或任务选择已变化，请重新检查状态")
     if current["busy"] != (operation == "stop"):
         raise ValueError("请核对当前任务忙闲状态")
+    if task == "liquefy" and current.get("selection", {}).get("liquefy", {}).get("previewAvailable") is not True:
+        raise ValueError("请先在国服小工具中选择仅预览，自动分解无法远程启动")
     return await request(operation, pid, task=task)

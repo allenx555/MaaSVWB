@@ -47,9 +47,18 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--serial", help="设备地址/序列号；仅发现一台设备时可以省略")
     parser.add_argument(
         "--task",
-        choices=("tutorial", "puzzle", "dungeon", "tracker", "daily", "launch"),
+        choices=("tutorial", "puzzle", "dungeon", "tracker", "daily", "launch", "liquefy"),
         help="执行的任务类型",
     )
+    liquefy = parser.add_mutually_exclusive_group()
+    liquefy.add_argument("--select-for-preview", action="store_true", help="选一批多余普卡后停在确认框，默认只扫描")
+    liquefy.add_argument("--auto-liquefy", action="store_true", help="确认并分解多余普卡，无法撤销，需明确保留策略")
+    parser.add_argument("--max-kinds", type=int, metavar="1-40", help="每批种类上限，默认 40")
+    parser.add_argument("--max-copies", type=int, metavar="1-999", help="每批张数上限")
+    parser.add_argument("--max-batches", type=int, metavar="1-99", help="自动分解批次上限，默认 1")
+    retention = parser.add_mutually_exclusive_group()
+    retention.add_argument("--keep-three-normal", action="store_true", help="每种至少保留 3 张普卡，闪卡不计入")
+    retention.add_argument("--keep-three-total", action="store_true", help="按游戏上限选普卡，普卡和闪卡合计保留 3 张")
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--preset", help=argparse.SUPPRESS)
     selection.add_argument("--schedule", help="按已保存的定时计划触发一次日常")
@@ -158,6 +167,27 @@ def parse_args() -> argparse.Namespace:
                 allowed.add("puzzle_list_order")
         else:
             allowed.update(("solution", "start_step", "skip_completed", "reset_before_execute"))
+    if args.task == "liquefy":
+        if international:
+            parser.error("普卡分解暂限国服")
+        if args.execute:
+            if windows and (args.hwnd is None or args.window_pid is None):
+                parser.error("普卡分解需要指定 --hwnd 和 --window-pid")
+            if not windows and not args.serial:
+                parser.error("普卡分解需要指定 --serial")
+            allowed.update(("select_for_preview", "auto_liquefy", "keep_three_normal", "keep_three_total"))
+            if args.auto_liquefy:
+                if not (args.keep_three_normal or args.keep_three_total):
+                    parser.error("自动分解必须指定 --keep-three-normal 或 --keep-three-total")
+                allowed.add("max_batches")
+                if args.max_batches is not None and not 1 <= args.max_batches <= 99:
+                    parser.error("--max-batches 需要 1 到 99 之间的整数")
+            if args.select_for_preview or args.auto_liquefy:
+                allowed.update(("max_kinds", "max_copies"))
+                if args.max_kinds is not None and not 1 <= args.max_kinds <= 40:
+                    parser.error("--max-kinds 需要 1 到 40 之间的整数")
+                if args.max_copies is not None and not 1 <= args.max_copies <= 999:
+                    parser.error("--max-copies 需要 1 到 999 之间的整数")
     if args.execute and args.task == "tracker":
         allowed.add("deck_code")
     if args.execute and args.task == "dungeon":
@@ -250,6 +280,18 @@ def task_entry(args: argparse.Namespace, solution_id: str | None, plan: Plan | N
         entry = "执行计划"
         display_target = plan.id
         params = {"tasks": list(plan.tasks)}
+    elif args.task == "liquefy":
+        entry = "分解多余普卡"
+        display_target = "选卡到确认框" if args.select_for_preview else "仅扫描多余普卡"
+        params = {"select_for_preview": args.select_for_preview, "keep_three_normal": args.keep_three_normal}
+        if args.auto_liquefy:
+            display_target = f"自动分解最多 {args.max_batches or 1} 批"
+            params.update(automatic=True, max_batches=args.max_batches or 1)
+        display_target += "（保留 3 张普卡）" if args.keep_three_normal else "（合计保留 3 张）"
+        if args.max_kinds is not None:
+            params["max_kinds"] = args.max_kinds
+        if args.max_copies is not None:
+            params["max_copies"] = args.max_copies
     elif args.task == "tracker":
         entry = "运行记牌器"
         display_target = "独立只读记牌"

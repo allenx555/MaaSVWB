@@ -4,6 +4,7 @@ from actions.device_action import DeviceAction
 from routine.device import DeviceLease
 
 from actions.execute_dungeon import ExecuteDungeon
+from actions.execute_liquefy import ExecuteLiquefy
 from actions.execute_routine import ExecuteRoutine
 from actions.execute_solution import ExecuteSolution
 from actions.execute_tracker import ExecuteDeckTracker
@@ -12,6 +13,7 @@ from routine.runner import RoutineRunner
 ACTIONS: dict[str, type[CustomAction]] = {
     "ExecuteSolution": ExecuteSolution,
     "ExecuteDungeon": ExecuteDungeon,
+    "ExecuteLiquefy": ExecuteLiquefy,
     "ExecuteDeckTracker": ExecuteDeckTracker,
     "ExecuteRoutine": ExecuteRoutine,
 }

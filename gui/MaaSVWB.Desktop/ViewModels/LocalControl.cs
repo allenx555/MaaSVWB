@@ -66,7 +66,9 @@ public sealed partial class MainWindowViewModel
                         windowsStart = WindowsHd ? Startup.ForDaily()?.Route : null,
                         puzzle = Puzzle.IsBatchModeSelected ? "all_incomplete" : Puzzle.SelectedSolution?.Id,
                         tutorial = Tutorial.IsBatchModeSelected ? "all_incomplete" : Tutorial.SelectedSolution?.Id,
-                        dungeonBattleCount = DungeonBattleCount, trackerReady = Tracker.StartCommand.CanExecute(null)
+                        dungeonBattleCount = DungeonBattleCount, trackerReady = Tracker.StartCommand.CanExecute(null),
+                        liquefy = new { Liquefy.KeepThreeNormal, Liquefy.MaxKinds, Liquefy.MaxCopies,
+                            previewAvailable = Liquefy.Preview && Liquefy.Start.CanExecute(null) }
                     }
                 };
             case "devices":
@@ -95,6 +97,8 @@ public sealed partial class MainWindowViewModel
         }
         if (IsBusy) return new { ok = false, error = "已有任务在运行。", task = _operation };
         var action = request.Command == "start" ? request.Task : request.Command;
+        if (action == "liquefy" && Liquefy.Automatic)
+            return new { ok = false, error = "本机控制只允许普卡预览，请先在小工具中选中预览模式。" };
         var command = action switch
         {
             "daily" => Daily.Start,
@@ -102,6 +106,7 @@ public sealed partial class MainWindowViewModel
             "tutorial" => Tutorial.RunCommand,
             "dungeon" => DungeonRunCommand,
             "tracker" => Tracker.StartCommand,
+            "liquefy" => Liquefy.Start,
             "probe" => TestConnectionCommand,
             "refresh" => RefreshDevicesCommand,
             _ => null

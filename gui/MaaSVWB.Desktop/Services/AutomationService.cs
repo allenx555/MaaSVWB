@@ -130,7 +130,7 @@ public sealed class AutomationService : IDisposable
         Action<DailyEvent>? onDaily = null,
         Action<GameWindow>? onWindow = null,
         Action<string>? onProbe = null,
-        CardResourcePack? trackerPack = null, Action<HdrCheck>? onHdr = null)
+        CardResourcePack? trackerPack = null, Action<HdrCheck>? onHdr = null, Action<LiquefyEvent>? onLiquefy = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var (projectRoot, pythonPath) = runtime;
@@ -194,7 +194,8 @@ public sealed class AutomationService : IDisposable
             if (args.Data is not null)
             {
                 var formatted = FormatOutputLine(args.Data, out var snapshot, daily ? onDaily : null, onWindow, onProbe,
-                    (request as AutomationRequest.SelfCheck)?.Passed, onHdr);
+                    (request as AutomationRequest.SelfCheck)?.Passed, onHdr,
+                    request is AutomationRequest.Execute { Category: "liquefy" } ? onLiquefy : null);
                 if (snapshot is not null)
                 {
                     TrackerUpdated?.Invoke(this, snapshot);
@@ -339,7 +340,7 @@ public sealed class AutomationService : IDisposable
 
     private string? FormatOutputLine(string line, out TrackerSnapshot? snapshot,
         Action<DailyEvent>? onDaily, Action<GameWindow>? onWindow, Action<string>? onProbe, Action<string>? onChecked,
-        Action<HdrCheck>? onHdr)
+        Action<HdrCheck>? onHdr, Action<LiquefyEvent>? onLiquefy)
     {
         snapshot = null;
         const string prefix = "@maasvwb-event ";
@@ -391,6 +392,9 @@ public sealed class AutomationService : IDisposable
                     if (root.Deserialize<DailyEvent>(DailyEvent.Json) is { } update)
                         onDaily(update);
                 }
+                if (eventType == "liquefy" && onLiquefy is not null &&
+                    root.Deserialize<LiquefyEvent>(LiquefyEvent.Json) is { State: not null, Message: not null } progress)
+                    onLiquefy(progress);
                 if (eventType == "deck_update")
                 {
                     try { snapshot = TrackerSnapshot.Parse(root); }

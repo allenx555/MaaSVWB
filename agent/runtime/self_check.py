@@ -35,6 +35,7 @@ def check_runtime(project_root: Path, role: str) -> dict:
         if not path.is_file() or path.stat().st_size == 0:
             raise RuntimeError(f"OCR model is missing or empty: {path}")
     BoardLayout.load(resource_root / "layouts" / "default.json")
+    BoardLayout.load(resource_root / "layouts" / "liquefy.json")
     catalog = CardCatalogRepository.for_project(root).load()
     profiles = BattleProfileRepository.for_project(root, catalog)
     profile_files = sorted(profiles.root.glob("*.json"))

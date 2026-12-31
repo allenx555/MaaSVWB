@@ -18,7 +18,7 @@ param(
     [ValidateSet('instances', 'status', 'devices', 'history', 'logs', 'refresh', 'probe', 'start', 'stop')]
     [string]$Command,
     [Parameter(Position = 1)]
-    [ValidateSet('daily', 'puzzle', 'tutorial', 'dungeon', 'tracker')]
+    [ValidateSet('daily', 'puzzle', 'tutorial', 'dungeon', 'tracker', 'liquefy')]
     [string]$Task,
     [ValidateRange(1, 2147483647)] [int]$InstanceId,
     [ValidateRange(0, 10000)] [int]$Tail = 100,
@@ -81,7 +81,7 @@ try {
     }
     if (!$Command) { throw 'Specify a command. See Get-Help .\control.ps1.' }
     if (($Command -eq 'start') -ne $PSBoundParameters.ContainsKey('Task')) {
-        throw 'Only start takes a task. Choose daily, puzzle, tutorial, dungeon or tracker.'
+        throw 'Only start takes a task. Choose daily, puzzle, tutorial, dungeon, tracker or liquefy (preview only).'
     }
     if ($Command -ne 'logs' -and ($PSBoundParameters.ContainsKey('Tail') -or $PSBoundParameters.ContainsKey('Follow'))) {
         throw '-Tail and -Follow require logs.'

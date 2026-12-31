@@ -56,6 +56,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         RestartWindowsAdminCommand = new AsyncCommand(() => RestartWindowsAdminAsync(WindowsHdAdmin.RequestRestartAsync));
         LaunchWindowsCommand = new AsyncCommand(() => LaunchWindowsAsync(Startup.ForTitle()));
         DungeonRunCommand = new AsyncCommand(RunDungeonAsync, () => !IsBusy && HasDungeonProfiles);
+        Liquefy = new(RunLiquefyAsync, () => !International && !IsBusy);
+        PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName is nameof(SelectedWindow) or nameof(DeviceSerial) or nameof(PlatformIndex)
+                or nameof(AdbPath) or nameof(ProjectRoot) or nameof(PythonPath))
+                Liquefy.Reset();
+        };
         StopCommand = new RelayCommand(Stop, () => IsBusy);
         Daily = CreateDailyView();
         Activity = new ActivityViewModel(Daily, _catalogRoot);
@@ -214,7 +221,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public bool WindowsHd => _platform != RunnerPlatform.Android;
     public bool NetEaseHd => _platform == RunnerPlatform.Windows;
     public bool International => _platform.IsInternational();
-    private string ClientName => Platforms[PlatformIndex].Title;
+    public string ClientName => Platforms[PlatformIndex].Title;
     public WindowsStartupViewModel Startup => _platform switch
     {
         RunnerPlatform.Steam => _steamStartup,
@@ -255,6 +262,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             OnPropertyChanged(nameof(WindowsHd));
             OnPropertyChanged(nameof(International));
             OnPropertyChanged(nameof(NetEaseHd));
+            OnPropertyChanged(nameof(ClientName));
             OnPropertyChanged(nameof(Startup));
             OnPropertyChanged(nameof(WindowTitle));
             OnPropertyChanged(nameof(RefreshLabel));
@@ -423,6 +431,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 RefreshDevicesCommand.RaiseCanExecuteChanged();
                 TestConnectionCommand.RaiseCanExecuteChanged();
                 DungeonRunCommand.RaiseCanExecuteChanged();
+                Liquefy.Disarm();
                 Tracker.IsBusy = value;
                 StopCommand.RaiseCanExecuteChanged();
             }
@@ -436,6 +445,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public AsyncCommand LaunchWindowsCommand { get; }
 
     public AsyncCommand DungeonRunCommand { get; }
+    public LiquefyViewModel Liquefy { get; }
 
     public RelayCommand StopCommand { get; }
 
@@ -759,6 +769,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             var exitCode = await _automation.RunAsync(Runtime, target, request, AppendLog, SaveDraw,
                 onDaily: update => Dispatcher.UIThread.Invoke(() => ApplyDailyEvent(update)),
                 onProbe: summary => probe = summary, trackerPack: Tracker.ActivePack,
+                onLiquefy: update => Dispatcher.UIThread.Invoke(() => Liquefy.Update(update)),
                 onHdr: state => Activity.LastHdr = state);
             if (category == "daily")
             {
@@ -857,6 +868,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         SaveSettings();
         await RunAutomationAsync(new AutomationRequest.Execute("daily", DailyQueue: queue), "日常任务");
+    }
+
+    private async Task RunLiquefyAsync(LiquefyOptions options)
+    {
+        await RunAutomationAsync(new AutomationRequest.Execute("liquefy", Liquefy: options),
+            options.Automatic ? "自动分解多余普卡" : "普卡分解预览");
+        Liquefy.End(StatusText);
     }
 
     private async Task RunDungeonAsync()

@@ -108,6 +108,27 @@ powershell -ExecutionPolicy Bypass -File .\tools\run_gui.ps1
 
 调试日常任务可先[离线回放日常扫描](./daily-architecture.md#离线回放与回归测试)，再按需查看[日常命令行](../daily.md#命令行)和 [Windows 客户端启动参数](../windows-hd.md#命令行运行日常)。
 
+### 普卡分解
+
+国服安卓和高清版可用 Runner 从已登录的主页进入“卡牌 → 卡牌一览 → 一键分解卡牌 → 分解所选卡牌”。也可从沿途页面或空选区开始。首次引导出现时才会关闭。任务会打开下方筛选，确认只勾选“普通”，从第一页开始扫描。其他筛选条件会保留。
+
+将示例中的设备地址换成目标模拟器的地址。第一条命令仅导航、筛选和翻页，按页输出可选位置和未识别格数。第二条命令额外选卡，最多选 8 种，停在游戏确认框。
+
+```powershell
+.\.venv\Scripts\python.exe tools\run_android.py --task liquefy --serial 127.0.0.1:16384 --execute
+.\.venv\Scripts\python.exe tools\run_android.py --task liquefy --serial 127.0.0.1:16384 --execute --select-for-preview --max-kinds 8 --keep-three-normal
+```
+
+命令行扫描和预览默认按游戏上限合计保留 3 张（`--keep-three-total`）。加上 `--keep-three-normal` 后，每种普卡只选超过 3 张的部分，闪卡不计入保留量。两种规则均只选普卡。例如 4 普 2 闪时，合计保留选 3 张普卡，保留 3 普选 1 张。桌面“小工具”默认保留 3 普并预览。
+
+**自动分解无法撤销。** `--auto-liquefy` 和 `--select-for-preview` 互斥。自动模式必须显式指定一种保留策略。`--max-batches` 仅用于自动模式，范围为 1–99，默认 1 批。预览和自动模式均可限制每批的 `--max-kinds`（1–40 种，默认 40）和 `--max-copies`（1–999 张，命令行省略时不另设张数限制）。小批实测应同时限制种类、张数和批次。
+
+高清版先运行 `.\.venv\Scripts\python.exe tools\run_android.py --platform windows --list-windows`，再把命令中的 `--serial 127.0.0.1:16384` 替换为 `--platform windows --hwnd 窗口句柄 --window-pid 进程号`。请使用与游戏权限相同的终端，并按[高清版准备说明](../windows-hd.md)检查显示设置。
+
+启动时遇到已有选卡、确认框或完成提示会停止。每次上滑核对选中数量和乙太，保留 3 普时还会核对剩余张数。自动模式只提交本次选出的卡牌，核对确认框中所有页的卡图、数量和乙太明细，每批只发一次提交。收到完成提示并确认余额后才累计到账，再检查返回后的选区和余额。若收到 `liquefy` 事件 `state=uncertain`，请人工核实，勿重新提交。
+
+已用管理员权限打开支持该功能的桌面助手时，可直接从“小工具”启动同权限的 Runner。通过下面的本机控制接口执行 `start liquefy` 只支持预览，调用进程仍需与助手同用户、同登录会话、同权限。
+
 ## 本机控制接口
 
 在 Windows 上启动开发版 GUI 后，可从项目根目录用 [control.ps1](../../../tools/control.ps1) 连接同一用户、登录会话和权限级别的窗口。接口默认开启，在“设置 → 通用”中可查看进程号或关闭接口。找不到实例时，先检查这项设置和 PowerShell 的管理员权限是否与 GUI 一致。

@@ -19,7 +19,7 @@ internal static class DiagnosticReport
         var stage = category switch
         {
             "probe" => "连接测试", "launch" => "启动检查", "daily" => "日常执行",
-            "scheduled" => "定时日常", "tracker" => "记牌", "dungeon" => "地城",
+            "scheduled" => "定时日常", "tracker" => "记牌", "dungeon" => "地城", "liquefy" => "普卡分解",
             "tutorial" => "教程", "puzzle" => "解谜", _ => "未知"
         };
         var (error, summary) = state switch
