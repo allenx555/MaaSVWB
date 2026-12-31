@@ -11,7 +11,6 @@ public sealed class DesktopPreferences : INotifyPropertyChanged
     public bool RunDailyOnLaunch { get; set; }
     public bool MinimizeToTray { get; set; }
     public bool ConfirmExit { get; set; } = true;
-    public bool SingleInstance { get; set; } = true;
     public bool LocalControl { get; set; } = true;
     public bool RememberWindow { get; set; } = true;
     public bool GlobalHotkeys { get; set; }

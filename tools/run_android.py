@@ -461,7 +461,7 @@ def run_windows_daily(args: argparse.Namespace, plan: Plan, folder: Path, stop_e
                         if not input_allowed(window):
                             if window.steam:
                                 raise Blocked("无法确认 Steam 游戏的输入权限，请检查助手与游戏进程的权限级别。")
-                            raise Blocked("高清版输入权限不足或未知，未操作游戏。请在设置中以管理员身份打开高清版助手。")
+                            raise Blocked("高清版输入权限不足或未知，未操作游戏。请在设置中选择“以管理员身份重启高清版助手”。")
                         restore_game(window, stopped)
                         # The owned dialog can disable Unity and prevent a resize.
                         if login:

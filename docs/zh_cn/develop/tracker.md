@@ -53,11 +53,11 @@ $snap = '..\SVWBData-dev\snapshots\2026-12-27_11.11.0'
 | 客户端 | 配置文件 | 记牌器子目录 | 连接截图（相对项目或解压目录） |
 | --- | --- | --- | --- |
 | 国服安卓 | `settings.json` | `tracker` | `debug/smoke.png` |
-| 普通窗口切换至国服高清版 | `settings.json` | `tracker` | `debug/windows/smoke.png` |
+| 主窗口的国服高清版（普通或管理员权限） | `settings.json` | `tracker` | `debug/windows/smoke.png` |
 | 独立高清版助手（`--windows`、`--windows-admin`） | `settings.windows.json` | `tracker.windows` | `debug/windows/smoke.png` |
 | 国际服 Steam | `settings.json` | `tracker.steam` | `debug/steam/smoke.png` |
 
-牌组广场和记牌器共用上表中的配置目录。`decks.json` 保存本地牌组的名称和完整长码，`deck-favorites.json` 记录收藏的公开牌组编号和已读修订号。各配置共享[公开牌组库缓存](./deck-hub.md#校验与发布)。更新公开库不会覆盖本地副本。
+牌组广场和记牌器共用上表中的配置目录。`decks.json` 保存本地牌组的名称和完整长码，`deck-favorites.json` 记录收藏的公开牌组编号和已读修订号。[桌面启动](../../../gui/MaaSVWB.Desktop/Services/DesktopInstance.cs)按 Windows 用户限制单实例，避免多个窗口各自保存过期的牌组列表。国服和 Steam 在同一助手内仍可异步更新[公开牌组库缓存](./deck-hub.md#校验与发布)，写入时需保留互斥和版本检查。更新公开库不会覆盖本地副本。
 
 对局历史只记录事件。即使未开启 `--save-draw`，[Runner](../../../tools/run_android.py) 在测试连接或启动独立监听时仍会把连接画面保存到上表路径。同平台再次保存会覆盖原文件。[调试文件清理](../../../gui/MaaSVWB.Desktop/Services/DiagnosticRetention.cs)保留 `smoke.png`，[导出日志 ZIP](../../../gui/MaaSVWB.Desktop/Services/DiagnosticExport.cs) 时若日志和时间范围匹配，可能包含该截图。反馈问题优先导出可分享诊断 TXT，分享原始日志和图片前请脱敏。
 

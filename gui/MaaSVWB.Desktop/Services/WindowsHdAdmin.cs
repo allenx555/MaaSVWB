@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Security.Principal;
 
 namespace MaaSVWB.Desktop.Services;
@@ -15,40 +14,6 @@ public static class WindowsHdAdmin
         if (windowsProfile && elevated) return WindowTitle;
         var name = elevated ? MainAdminTitle : "MaaSVWB";
         return client is null ? name : $"{name} · {client}";
-    }
-
-    internal static bool MatchesTitle(string title, bool windowsProfile) => windowsProfile
-        ? title == WindowTitle
-        : title == MainAdminTitle || title.StartsWith(MainAdminTitle + " · ", StringComparison.Ordinal);
-
-    [DllImport("user32.dll")]
-    private static extern bool IsIconic(nint window);
-    [DllImport("user32.dll")]
-    private static extern bool ShowWindowAsync(nint window, int command);
-    [DllImport("user32.dll")]
-    private static extern bool SetForegroundWindow(nint window);
-
-    // Only show an existing window. Never send commands across the elevation boundary.
-    public static bool ShowExisting(bool windowsProfile = true)
-    {
-        using var self = Process.GetCurrentProcess();
-        foreach (var other in Process.GetProcessesByName(self.ProcessName))
-        {
-            using (other)
-            {
-                try
-                {
-                    if (other.Id == self.Id || other.SessionId != self.SessionId ||
-                        !MatchesTitle(other.MainWindowTitle, windowsProfile) || other.MainWindowHandle == 0) continue;
-                    var handle = other.MainWindowHandle;
-                    if (IsIconic(handle)) ShowWindowAsync(handle, 9); // SW_RESTORE
-                    SetForegroundWindow(handle);
-                    return true;
-                }
-                catch (Exception e) when (e is InvalidOperationException or Win32Exception) { }
-            }
-        }
-        return false;
     }
 
     public static bool IsElevated()

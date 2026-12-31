@@ -49,7 +49,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _selectedDungeonProfile = DungeonProfile.Select(DungeonProfiles, settings.DungeonProfileId);
         RefreshDevicesCommand = new AsyncCommand(RefreshDevicesAsync, () => !IsBusy);
         TestConnectionCommand = new AsyncCommand(TestConnectionAsync, () => !IsBusy);
-        OpenWindowsAdminCommand = new RelayCommand(OpenWindowsAdmin);
+        RestartWindowsAdminCommand = new RelayCommand(() => RestartWindowsAdmin(() => WindowsHdAdmin.Request()));
         LaunchWindowsCommand = new AsyncCommand(() => LaunchWindowsAsync(Startup.ForTitle()));
         DungeonRunCommand = new AsyncCommand(RunDungeonAsync, () => !IsBusy && HasDungeonProfiles);
         StopCommand = new RelayCommand(Stop, () => IsBusy);
@@ -376,7 +376,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public AsyncCommand RefreshDevicesCommand { get; }
 
     public AsyncCommand TestConnectionCommand { get; }
-    public RelayCommand OpenWindowsAdminCommand { get; }
+    public RelayCommand RestartWindowsAdminCommand { get; }
     public AsyncCommand LaunchWindowsCommand { get; }
 
     public AsyncCommand DungeonRunCommand { get; }
@@ -544,14 +544,23 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private void OpenWindowsAdmin()
+    internal void RestartWindowsAdmin(Func<int> request)
     {
         if (!NetEaseHd || IsBusy || IsElevated) return;
+        if (Activity.Exporting)
+        {
+            StatusText = "正在导出日志，请在导出完成后重启助手。";
+            return;
+        }
         try
         {
-            StatusText = WindowsHdAdmin.ShowExisting() ? "高清版管理员窗口已打开，请在该窗口中操作"
-                : WindowsHdAdmin.Request() == 1223 ? "已取消管理员启动，当前窗口保持不变"
-                : "已请求打开独立的高清版管理员窗口";
+            var result = request();
+            if (result == 0)
+            {
+                ExitRequested?.Invoke();
+                return;
+            }
+            StatusText = result == 1223 ? "已取消管理员启动，当前窗口保持不变" : $"管理员启动失败，错误码 {result}";
         }
         catch (Exception e)
         {

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using MaaSVWB.Desktop.Models;
 using MaaSVWB.Desktop.Services;
@@ -16,7 +17,7 @@ internal static partial class Program
         Check(SettingsStore.WithLayout("""{"Preferences":{"RememberWindow":false}}""", bounds)
             == """{"Preferences":{"RememberWindow":false}}""", "Disabled position tracking stored layout");
         var prefs = legacy.Preferences;
-        Check(legacy.SaveDraw && prefs.SingleInstance && prefs.ConfirmExit && prefs.ElevateOnHdStartup &&
+        Check(legacy.SaveDraw && prefs.ConfirmExit && prefs.ElevateOnHdStartup &&
             !prefs.RunDailyOnLaunch && !prefs.GlobalHotkeys && !prefs.MinimizeToTray, "Unsafe desktop defaults");
         Check(DesktopShortcuts.Parse(prefs).Count == 4, "Missing desktop shortcuts");
         CheckForegroundStop();
@@ -136,6 +137,40 @@ internal static partial class Program
         Check(registrations.Count == 4, "Released permanent global shortcut after a task");
     }
 
+    private static int DesktopInstanceChild(Guid id)
+    {
+        // A second launch must restore the owner. A runas child must instead wait for it to close.
+        var name = $"MaaSVWB.Test.{id:N}";
+        using (var duplicate = new DesktopInstance(false, name))
+            if (duplicate.IsFirst) return 1;
+        using var successor = new DesktopInstance(true, name);
+        return successor.IsFirst ? 0 : 2;
+    }
+
+    private static Task SingleDesktop()
+    {
+        var id = Guid.NewGuid();
+        var name = $"MaaSVWB.Test.{id:N}";
+        var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false, CreateNoWindow = true };
+        if (Path.GetFileNameWithoutExtension(start.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+            start.ArgumentList.Add(typeof(Program).Assembly.Location);
+        start.ArgumentList.Add("--test-desktop-instance");
+        start.ArgumentList.Add(id.ToString());
+        using var child = new Process { StartInfo = start };
+        using (var owner = new DesktopInstance(false, name))
+        {
+            Check(owner.IsFirst, "First desktop was blocked");
+            var restored = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            owner.Listen(() => restored.TrySetResult());
+            Check(child.Start() && restored.Task.Wait(TimeSpan.FromSeconds(5)), "Second process did not restore the owner");
+            Check(!child.WaitForExit(150), "Child did not wait for the existing desktop to close");
+        }
+        Check(child.WaitForExit(12000) && child.ExitCode == 0, "Child failed to take over after shutdown");
+        using var reopened = new DesktopInstance(false, name);
+        Check(reopened.IsFirst, "Desktop remained locked after exit");
+        return Task.CompletedTask;
+    }
+
     private static void CheckMainWindowElevation(string root)
     {
         var previous = SettingsStore.SettingsPath;
@@ -143,8 +178,26 @@ internal static partial class Program
         {
             SettingsStore.SettingsPath = Path.Combine(root, "profile", "settings.json");
             var settings = SettingsStore.ReadStored();
-            int? Start(string[] args, bool elevated = false, bool existing = false, int result = 0) =>
-                DesktopStartup.PrepareMainWindow(args, settings, elevated, () => existing, () => result);
+            Directory.CreateDirectory(Path.GetDirectoryName(SettingsStore.SettingsPath)!);
+            File.WriteAllText(SettingsStore.SettingsPath,
+                """{"WindowsHd":true,"Preferences":{"SingleInstance":false,"RunDailyOnLaunch":true}}""");
+            Check(DesktopStartup.Prepare([], false, _ => false, (_, _, _) => throw new Exception("Unexpected UAC")) == 0,
+                "Old multi-window preference bypassed the desktop guard");
+            int? Start(string[] args, bool elevated = false, bool existing = false, int result = 0)
+            {
+                SettingsStore.Save(settings);
+                return DesktopStartup.Prepare(args, elevated, wait =>
+                {
+                    Check(wait == args.Contains("--require-admin"), "Only a runas child may wait for the owner");
+                    return !existing;
+                }, (launch, foreground, windows) =>
+                {
+                    Check(!existing && !elevated && windows == args.Contains("--windows-admin") &&
+                        launch == args.Contains("--start-game") && foreground == args.Contains("--launcher-foreground"),
+                        "Unexpected UAC request or forwarded flags");
+                    return result;
+                });
+            }
             Check(settings.Preferences.ElevateOnHdStartup && Start([]) is null && Start(["--login"]) is null,
                 "HD elevation must default on without requesting permission for Android");
             settings.Steam = true;
@@ -166,12 +219,24 @@ internal static partial class Program
                 "HD opt-out did not persist in the main profile");
             Check(Start(["--require-admin"], elevated: true) == 1223, "Elevation continued after opt-out");
             settings.Preferences.ElevateOnHdStartup = true;
-            settings.Preferences.SingleInstance = false;
-            Check(Start([], existing: true, result: 1223) == 1223, "Multiple windows setting ignored");
             Check(Start([], elevated: true) is null && Start(["--require-admin"], elevated: true) is null &&
                 Start(["--require-admin"]) == 740, "Elevated child looped or continued without permission");
             Check(Start(["--no-admin"]) is null && Start(["--no-admin", "--login"]) == 2 &&
                 Start(["--login", "--start-game"]) == 2, "Elevation accepted an unintended startup route");
+            Check(Start(["--windows"]) is null && Start(["--windows-admin"], result: 1223) == 1223 &&
+                Start(["--windows-admin", "--start-game", "--launcher-foreground"], result: 1223) == 1223 &&
+                Start(["--windows-admin"], elevated: true) is null &&
+                Start(["--windows", "--require-admin"], elevated: true) is null &&
+                Start(["--windows", "--require-admin"]) == 740 && Start(["--windows-admin", "--require-admin"]) == 2 &&
+                Start(["--windows", "--launcher-foreground"]) == 2, "HD profile validation or hand-off failed");
+            foreach (var elevated in new[] { false, true })
+            {
+                foreach (var route in new string[][] { [], ["--login"], ["--no-admin"], ["--windows"], ["--windows-admin"] })
+                    Check(Start(route, elevated, existing: true) == 0, "Duplicate startup changed profile or ran a task");
+                Check(Start(["--windows", "--start-game"], elevated, existing: true) == 183 &&
+                    Start(["--windows-admin", "--start-game"], elevated, existing: true) == 183,
+                    "Duplicate launch request was accepted");
+            }
             settings.Preferences.RunDailyOnLaunch = true;
             Check(!DesktopStartup.ShouldRunDaily(["--no-admin"], settings.Preferences, true) &&
                 DesktopStartup.ShouldRunDaily(["--require-admin"], settings.Preferences, true) &&
@@ -187,15 +252,23 @@ internal static partial class Program
                 throw new Exception("Main elevation accepted a game launch command");
             }
             catch (ArgumentException) { }
-            foreach (var client in new string?[] { null, "国服-高清客户端（前台）", "国际服-Steam（前台）" })
-            {
-                var title = WindowsHdAdmin.Title(false, true, client);
-                Check(WindowsHdAdmin.MatchesTitle(title, false) && !WindowsHdAdmin.MatchesTitle(title, true) &&
-                    !WindowsHdAdmin.MatchesTitle(WindowsHdAdmin.Title(false, false, client), false),
-                    "Admin activation confused desktop profiles or permission levels");
-            }
             Check(WindowsHdAdmin.Title(true, true, null) == WindowsHdAdmin.WindowTitle &&
-                !WindowsHdAdmin.MatchesTitle(WindowsHdAdmin.WindowTitle, false), "HD admin title changed");
+                WindowsHdAdmin.Title(false, true, "高清版").Contains("管理员") &&
+                !WindowsHdAdmin.Title(false, false, "高清版").Contains("管理员"), "Window lost its permission indicator");
+
+            SettingsStore.Save(new FrontendSettings { ProjectRoot = _source, PythonPath = _python, WindowsHd = true });
+            using var model = new MainWindowViewModel(launchOnOpen: true);
+            var exits = 0;
+            model.ExitRequested += () => exits++;
+            model.Activity.Exporting = true;
+            model.RestartWindowsAdmin(() => 0);
+            model.Activity.Exporting = false;
+            model.RestartWindowsAdmin(() => 1223);
+            Check(exits == 0 && model.StatusText.Contains("取消"), "An export or cancelled UAC closed the original window");
+            model.RestartWindowsAdmin(() => throw new InvalidOperationException("test"));
+            Check(exits == 0 && model.StatusText.Contains("失败"), "Failed relaunch closed the original window");
+            model.RestartWindowsAdmin(() => 0);
+            Check(exits == 1, "Successful admin hand-off left the original desktop open");
         }
         finally { SettingsStore.SettingsPath = previous; }
     }

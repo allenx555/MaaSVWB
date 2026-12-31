@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 using MaaSVWB.Desktop.Services;
 using MaaSVWB.Desktop.ViewModels;
 using MaaSVWB.Desktop.Views;
@@ -16,7 +17,7 @@ public partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var launch = desktop.Args?.Contains("--start-game") == true;
-            var viewModel = new MainWindowViewModel(desktop.Args?.Contains("--windows") == true, launch,
+            var viewModel = new MainWindowViewModel(DesktopStartup.WindowsProfile(desktop.Args ?? []), launch,
                 elevated: WindowsHdAdmin.IsElevated());
             var preferences = viewModel.Preferences;
             AppearanceService.Apply(preferences.ThemeName, preferences.AccentName);
@@ -26,7 +27,7 @@ public partial class App : Application
             };
             desktop.MainWindow = window;
             window.Configure(viewModel);
-            Program.Instance?.Listen(window.Restore);
+            Program.Instance?.Listen(() => Dispatcher.UIThread.Post(window.Restore));
             // Restoring from the tray raises Opened again. Activation must never re-run a task.
             window.Opened += FirstOpen;
             async void FirstOpen(object? sender, EventArgs e)

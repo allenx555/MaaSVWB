@@ -1,6 +1,4 @@
-using System.Security.Principal;
 using Microsoft.Win32;
-using Avalonia.Threading;
 using MaaSVWB.Desktop.Models;
 
 namespace MaaSVWB.Desktop.Services;
@@ -12,23 +10,32 @@ public static class DesktopStartup
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string Entry = "MaaSVWB";
 
-    // Only the normal desktop entry and our login entry may opt into elevation.
-    // A hand-off exits the parent even when the user cancels, before discovery or daily tasks.
-    internal static int? PrepareMainWindow(string[] args, FrontendSettings settings, bool elevated,
-        Func<bool> showExisting, Func<int> request)
+    internal static bool WindowsProfile(string[] args) => args.Contains("--windows") || args.Contains("--windows-admin");
+
+    internal static int? Prepare(string[] args, bool elevated, Func<bool, bool> enter,
+        Func<bool, bool, bool, int> request)
     {
-        var elevateHd = settings.Preferences.ElevateOnHdStartup && settings.SelectedPlatform == RunnerPlatform.Windows;
-        if (args is ["--require-admin"])
+        var windows = WindowsProfile(args);
+        bool admin = args.Contains("--windows-admin"), child = args.Contains("--require-admin");
+        bool launch = args.Contains("--start-game"), foreground = args.Contains("--launcher-foreground");
+        if (windows)
         {
-            if (!elevated) return 740;
-            // Settings or even the Windows account can change during the UAC prompt.
-            return elevateHd ? null : 1223;
+            if ((child && admin) || (foreground && !launch) ||
+                args.Any(arg => arg is not ("--windows" or "--windows-admin" or "--require-admin"
+                    or "--start-game" or "--launcher-foreground"))) return 2;
         }
+        else if (args is not ([] or ["--login"] or ["--no-admin"] or ["--require-admin"])) return 2;
+        if (child && !elevated) return 740;
+
+        // Own the desktop before reading settings or requesting UAC. Duplicate launches only restore it.
+        if (!enter(child)) return launch ? 183 : 0;
+        if (windows) return admin && !elevated ? request(launch, foreground, true) : null;
         if (args is ["--no-admin"]) return null;
-        if (args is not ([] or ["--login"])) return 2;
-        if (elevated || !elevateHd) return null;
-        if (settings.Preferences.SingleInstance && showExisting()) return 0;
-        return request();
+        // Settings or even the Windows account can change during the UAC prompt.
+        var settings = SettingsStore.ReadStored();
+        var elevateHd = settings.Preferences.ElevateOnHdStartup && settings.SelectedPlatform == RunnerPlatform.Windows;
+        if (child) return elevateHd ? null : 1223;
+        return !elevated && elevateHd ? request(false, false, false) : null;
     }
 
     internal static bool ShouldRunDaily(string[]? args, DesktopPreferences preferences, bool standardProfile) =>
@@ -71,34 +78,5 @@ public static class DesktopStartup
             throw new InvalidOperationException("同名登录启动项已被占用，未修改。");
         if (enabled) key.SetValue(Entry, LoginCommand(current));
         else if (existing != LoginState.Disabled) key.DeleteValue(Entry, false);
-    }
-}
-
-// This event only activates the existing window. It never forwards command-line arguments.
-internal sealed class DesktopInstance : IDisposable
-{
-    private readonly EventWaitHandle _signal;
-    private RegisteredWaitHandle? _listener;
-    public bool IsFirst { get; }
-
-    public DesktopInstance(bool windowsProfile)
-    {
-        using var identity = WindowsIdentity.GetCurrent();
-        var name = $@"Local\MaaSVWB.{identity.User?.Value}.{windowsProfile}.{WindowsHdAdmin.IsElevated()}";
-        _signal = new(false, EventResetMode.AutoReset, name, out var created);
-        IsFirst = created;
-        if (!created) _signal.Set();
-    }
-
-    public void Listen(Action restore)
-    {
-        _listener = ThreadPool.RegisterWaitForSingleObject(_signal, (_, _) =>
-            Dispatcher.UIThread.Post(restore), null, Timeout.Infinite, false);
-    }
-
-    public void Dispose()
-    {
-        _listener?.Unregister(null);
-        _signal.Dispose();
     }
 }

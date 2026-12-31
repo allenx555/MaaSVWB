@@ -19,6 +19,7 @@ internal static partial class Program
 
     public static async Task<int> Main(string[] args)
     {
+        if (args is ["--test-desktop-instance", var id]) return DesktopInstanceChild(Guid.Parse(id));
         if (args.Length is 3 or 4 && args[0] == "--validate-decks")
             return ValidateDecks(args[1], args[2], args.ElementAtOrDefault(3));
         if (args.Length != 2 && (args.Length != 3 || args[2] is not ("--tracker" or "--control" or "--windows" or "--android" or "--dungeon")))
@@ -62,6 +63,7 @@ internal static partial class Program
             ("release upgrades and custom runtime settings", ReleaseUpgrade),
             ("desktop themes, contrast and accent changes", Appearance),
             ("desktop settings, shortcuts and daily presets", DesktopOptions),
+            ("single desktop across processes and admin hand-off", SingleDesktop),
             ("settings maintenance and updates", MaintenanceTests.RunAsync),
             ("arguments and Python events", ArgumentsAndEvents),
             ("disable by schedule ID with missing paths and retry after access denial", DisableSchedule),
