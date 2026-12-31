@@ -820,11 +820,20 @@ internal static partial class Program
             model.TutorialSelected = true;
             Check(model.SelectedSolutionTask.IsBatchModeSelected, "Tutorial lost its batch selection");
 
-            const string activationHint = "「设置 → 对战」中取消勾选「启动前确认」";
+            static void CheckAmuletHint(TaskTabViewModel tab)
+            {
+                Check(tab.AmuletActivationHint.Contains("「设置 → 对战」中取消勾选「启动前确认」") &&
+                      tab.AmuletActivationHint.Contains("「是否启动？」") &&
+                      tab.AmuletActivationHint.Contains("停止执行") && !tab.ExecutionHint.Contains("启动前确认"),
+                      $"Expected a separate amulet confirmation warning for {tab.Title}");
+            }
+
             foreach (var tab in new[] { model.Puzzle, model.Tutorial })
-                Check(tab.ExecutionHint.StartsWith(tab.Definition.ExecutionHint, StringComparison.Ordinal) &&
-                      tab.ExecutionHint.Contains(activationHint) && !tab.ExecutionHint.Contains("鼠标悬停"),
-                      $"Android {tab.Title} should explain activation without mouse controls");
+            {
+                CheckAmuletHint(tab);
+                Check(tab.ExecutionHint == tab.Definition.ExecutionHint && !tab.ExecutionHint.Contains("鼠标悬停"),
+                      $"Android {tab.Title} should omit mouse controls");
+            }
             foreach (var platform in new[] { RunnerPlatform.Windows, RunnerPlatform.Steam, RunnerPlatform.Epic })
             {
                 SettingsStore.Save(new FrontendSettings
@@ -835,11 +844,13 @@ internal static partial class Program
                 });
                 using var pc = new MainWindowViewModel(launchOnOpen: true);
                 foreach (var tab in new[] { pc.Puzzle, pc.Tutorial })
+                {
+                    CheckAmuletHint(tab);
                     Check(tab.ExecutionHint.StartsWith(tab.Definition.ExecutionHint, StringComparison.Ordinal) &&
-                          tab.ExecutionHint.Contains(activationHint) &&
                           tab.ExecutionHint.Contains("键盘按键设置 → 对战") &&
                           tab.ExecutionHint.Contains("「显示卡牌信息窗口」设为「鼠标悬停」"),
-                          $"Missing activation or hover instructions for {platform} {tab.Title}");
+                          $"Missing hover instructions for {platform} {tab.Title}");
+                }
             }
         }
         finally { SettingsStore.SettingsPath = previous; }

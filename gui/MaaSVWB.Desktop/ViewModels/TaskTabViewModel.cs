@@ -41,11 +41,12 @@ public sealed class TaskTabViewModel : ViewModelBase
 
     public string Description => Definition.Description;
 
-    public string ExecutionHint => Definition.ExecutionHint
-        + "\n请在游戏的「设置 → 对战」中取消勾选「启动前确认」，以便助手启动护符。"
-        + (_owner.WindowsHd
-            ? "\n请在「设置 → 操作 → 键盘按键设置 → 对战」中将「显示卡牌信息窗口」设为「鼠标悬停」，以便助手识别进化和超进化按钮。"
-            : "");
+    public string ExecutionHint => _owner.WindowsHd
+        ? Definition.ExecutionHint + "\n请在游戏的「设置 → 操作 → 键盘按键设置 → 对战」中将「显示卡牌信息窗口」设为「鼠标悬停」，以便助手识别进化和超进化按钮。"
+        : Definition.ExecutionHint;
+
+    public string AmuletActivationHint =>
+        "请在游戏的「设置 → 对战」中取消勾选「启动前确认」。启动护符时若弹出「是否启动？」，助手会停止执行。";
 
     public string Category => Definition.Category;
 

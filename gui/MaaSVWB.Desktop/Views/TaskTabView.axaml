@@ -132,6 +132,8 @@
         <StackPanel Spacing="9">
           <TextBlock Classes="panelTitle" Text="执行说明" />
           <TextBlock Classes="hint" Text="{Binding ExecutionHint}" />
+          <TextBlock Classes="hint" Text="{Binding AmuletActivationHint}"
+                     Foreground="{DynamicResource SvAccentStrongBrush}" />
         </StackPanel>
       </Border>
       <views:TaskLogView Grid.Row="1" DataContext="{Binding $parent[UserControl].DataContext}" />
