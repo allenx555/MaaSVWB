@@ -89,7 +89,7 @@ startup_timeout_sec = 45
 | 离线检查、本机助手状态和日志 | 无 |
 | 对已打开的助手发出开始、停止、刷新或连接测试请求 | `--allow-control` |
 | 读取已授权安卓模拟器 | `--serial <完整的 ADB 序列号>` |
-| 读取国服高清客户端或国际服 Steam | `--platform windows` 或 `--platform steam`，另加 `--hwnd <游戏窗口句柄> --window-pid <游戏进程号>` |
+| 读取国服高清客户端或国际服 Steam、Epic | `--platform windows`、`--platform steam` 或 `--platform epic`，另加 `--hwnd <游戏窗口句柄> --window-pid <游戏进程号>` |
 | 在上述目标上执行解法、导航、重置和单步输入 | 在绑定目标的基础上加 `--allow-input` |
 | 让 AI 接管已进入的单场对战 | 在绑定目标的基础上加 `--allow-input --allow-battle` |
 | 改变暂停时的空闲超时 | `--idle <秒>`，范围 10～600，默认 120 |
@@ -102,7 +102,7 @@ args = ["-X", "utf8", "-m", "tools.maasvwb_mcp", "--serial", "<已授权的序�
 
 **桌面助手和 Runner 分别授权。** 只开 `--allow-control` 也能让助手实际操作游戏，目标由助手当前设置决定，MCP 启动参数中的序列号或窗口不会限制助手。只开 `--allow-input` 可以在绑定目标上运行解法，不能控制桌面助手或接管普通对战。
 
-只绑定用户已授权的游戏实例。PC 上用 [`--list-windows` 查询游戏窗口](../windows-hd.md#只读测试连接)，取同一行的句柄和游戏进程号。桌面助手的进程号只用于查询或控制助手。输入时请保持游戏窗口无遮挡，高清版和 Steam 共用[前台鼠标](../windows-hd.md#前台鼠标)。调试结束后移除不再需要的授权参数并重启服务。
+只绑定用户已授权的游戏实例。PC 上用 [`--list-windows` 查询游戏窗口](../windows-hd.md#只读测试连接)，取同一行的句柄和游戏进程号。桌面助手的进程号只用于查询或控制助手。输入时请保持游戏窗口无遮挡，高清版、Steam 和 Epic 共用[前台鼠标](../windows-hd.md#前台鼠标)。调试结束后移除不再需要的授权参数并重启服务。
 
 ## 查询助手和任务
 

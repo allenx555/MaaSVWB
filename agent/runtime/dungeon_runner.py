@@ -53,7 +53,7 @@ class _DeckNavigation:
     def __init__(self, backend: MaaBackend, deadline: float, client_account: Callable[[], str] | None):
         self.backend = backend
         self.reader = backend.menu_reader
-        self.io = LiveScreen(backend, self.reader, steam_account=client_account)
+        self.io = LiveScreen(backend, self.reader, client_account=client_account)
         self.deadline = deadline
         self.account = ""
         self.last_frame = 0

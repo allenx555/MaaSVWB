@@ -85,8 +85,8 @@ def classify(words: list[Word], image: np.ndarray, reader: Reader, login_platfor
              *, read_line: LineReader | None = None) -> Scene:
     if image.shape[:2] != (720, 1280):
         return Scene(UNKNOWN)
-    boot = boot_scene(words, steam=reader.steam)
-    if not reader.steam and (not boot or boot.name == TITLE):
+    boot = boot_scene(words, international=reader.international)
+    if not reader.international and (not boot or boot.name == TITLE):
         if platform := platform_scene(words, login_platform):
             return platform
     if boot:
@@ -218,7 +218,7 @@ def bind_mouse(window: hd.GameWindow, controller, lease: DeviceLease, stopped: C
     if not lease.matches(window.address):
         raise Blocked("当前任务未持有目标设备锁")
     mouse = GameMouse(window, controller, lambda: lease.revoked or stopped())
-    mouse.steam_account = lease.steam_account
+    mouse.client_account = lease.client_account
     lease.pointer_guard = mouse.check
     return mouse
 
@@ -320,7 +320,7 @@ def wait_closed(window: hd.GameWindow, stopped: Callable[[], bool]) -> bool:
 def close_started_game(window: hd.GameWindow, stopped: Callable[[], bool]) -> bool:
     """Request a normal exit, never kill the game, launcher or emulator."""
     check_stop(stopped)
-    if window not in hd.game_windows(steam=window.steam) or not hd.input_allowed(window):
+    if window not in hd.game_windows(platform=window.platform) or not hd.input_allowed(window):
         return False
     check_no_login(window)
     check_stop(stopped)

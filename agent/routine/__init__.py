@@ -10,6 +10,17 @@ class Platform(StrEnum):
     ANDROID = "android"
     WINDOWS = "windows"
     STEAM = "steam"
+    EPIC = "epic"
+
+    @property
+    def international(self) -> bool:
+        return self in (Platform.STEAM, Platform.EPIC)
+
+    @property
+    def label(self) -> str:
+        if self.international:
+            return f"国际服-{self.value.title()}"
+        return "高清版" if self.pc else "安卓"
 
     @property
     def pc(self) -> bool:
@@ -17,7 +28,7 @@ class Platform(StrEnum):
 
     @property
     def region(self) -> str:
-        return "global" if self == Platform.STEAM else "cn"
+        return "global" if self.international else "cn"
 
     def folder(self, root: Path) -> Path:
         return root / self.value if self.pc else root

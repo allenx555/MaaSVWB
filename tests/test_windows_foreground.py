@@ -23,7 +23,7 @@ from runtime.paths import load_layout  # noqa: E402
 
 
 def _mock_pc_run(platform, root, execute, *, probe=False):
-    window = hd.GameWindow(21, 22) if platform == "windows" else hd.GameWindow(11, 12, True)
+    window = hd.GameWindow(21, 22) if platform == "windows" else hd.GameWindow(11, 12, Platform(platform))
     argv = ["runner", "--platform", platform] + ([] if probe else ["--execute"])
     with (patch.object(sys, "argv", argv), patch.object(runner, "configure_utf8_stdio"),
           patch.object(runner.Toolkit, "init_option"), patch.object(runner.windows_launcher, "prepare_dpi"),
@@ -48,7 +48,7 @@ def _hold_callback(platform, root, entered, release):
 @unittest.skipUnless(sys.platform == "win32", "Windows session mutex")
 class ForegroundProcessTests(unittest.TestCase):
     def test_other_client_is_blocked_until_callback_exit_or_process_death(self):
-        for owner, other in (("windows", "steam"), ("steam", "windows")):
+        for owner, other in (("windows", "steam"), ("steam", "windows"), ("epic", "steam")):
             with self.subTest(owner=owner), tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
                 entered, release = multiprocessing.Event(), multiprocessing.Event()
@@ -67,7 +67,7 @@ class ForegroundProcessTests(unittest.TestCase):
                         release.set()
                     child.join(5)
                     self.assertFalse(child.is_alive())
-                    self.assertEqual(child.exitcode == 0, owner == "windows")
+                    self.assertEqual(child.exitcode == 0, owner != "steam")
                     self.assertEqual(_mock_pc_run(other, root / "b", execute), 0)
                 finally:
                     if child.is_alive():
@@ -110,24 +110,28 @@ class WindowsForegroundTests(unittest.TestCase):
         self.user.GetForegroundWindow.return_value = hwnd.value
 
     def bind_steam(self, account):
-        self.game = hd.GameWindow(self.game.hwnd, self.game.pid, steam=True)
+        self.game = hd.GameWindow(self.game.hwnd, self.game.pid, platform=Platform.STEAM)
         self.choose.return_value = self.game
-        self.lease.steam_account = account
+        self.lease.client_account = account
         return ready.bind_mouse(self.game, self.controller, self.lease, lambda: False)
 
-    def test_steam_tutorial_checks_account_before_restore_but_read_only_tasks_do_not(self):
-        game = hd.GameWindow(self.game.hwnd, self.game.pid, steam=True)
-        with (patch.object(runner, "restore_game") as restore,
-              patch.object(runner, "connect_windows", side_effect=Blocked("capture")) as connect,
-              patch.object(runner.SteamSession, "check", side_effect=Blocked("account")) as check):
-            for task, execute in (("tracker", True), ("tutorial", False), ("tutorial", True)):
-                args = Mock(task=task, execute=execute, platform="steam")
-                expected = "account" if execute and task == "tutorial" else "capture"
-                with self.subTest(task=task, execute=execute), self.assertRaisesRegex(Blocked, expected):
-                    runner.run_device(args, game, None, threading.Event(), None, lease=DeviceLease(game.address))
-            check.assert_called_once()
-            restore.assert_not_called()
-            self.assertEqual(connect.call_count, 2)
+    def test_store_tutorial_checks_account_before_restore_but_read_only_tasks_do_not(self):
+        for platform, session in ((Platform.STEAM, runner.SteamSession), (Platform.EPIC, runner.EpicSession)):
+            game = hd.GameWindow(self.game.hwnd, self.game.pid, platform=platform)
+            with (self.subTest(platform=platform), patch.object(runner, "restore_game") as restore,
+                  patch.object(runner, "connect_windows", side_effect=Blocked("capture")) as connect,
+                  patch.object(session, "check", side_effect=Blocked("account")) as check):
+                for task, execute in (("tracker", True), ("tutorial", False), ("tutorial", True)):
+                    args = Mock(task=task, execute=execute, platform=platform)
+                    expected = "account" if execute and task == "tutorial" else "capture"
+                    with self.subTest(task=task, execute=execute), self.assertRaisesRegex(Blocked, expected):
+                        runner.run_device(args, game, None, threading.Event(), None, lease=DeviceLease(game.address))
+                if platform == Platform.EPIC:
+                    check.assert_called_once_with(game.pid)
+                else:
+                    check.assert_called_once_with()
+                restore.assert_not_called()
+                self.assertEqual(connect.call_count, 2)
 
     def test_runner_lends_exact_client_to_worker_callbacks_and_restores_nested_lease(self):
         self.user.GetForegroundWindow.return_value = self.game.hwnd
@@ -146,9 +150,10 @@ class WindowsForegroundTests(unittest.TestCase):
               patch.object(runner, "input_allowed", return_value=True),
               patch.object(runner, "save_screenshot", return_value=(1280, 720)),
               patch.object(runner.SteamSession, "check", return_value="session"),
+              patch.object(runner.EpicSession, "check", return_value="epic-session"),
               patch.object(runner, "create_tasker", side_effect=Blocked("offline")) as register):
-            for steam in (False, True):
-                game = hd.GameWindow(self.game.hwnd, self.game.pid, steam=steam)
+            for platform in (Platform.WINDOWS, Platform.STEAM, Platform.EPIC):
+                game = hd.GameWindow(self.game.hwnd, self.game.pid, platform)
                 self.choose.return_value = game
                 for task in ("puzzle", "tracker"):
                     args = Mock(task=task, execute=True, platform=game.platform, stop_file=None)
@@ -167,7 +172,7 @@ class WindowsForegroundTests(unittest.TestCase):
         self.user.IsIconic.return_value = True
         self.user.ShowWindowAsync.side_effect = lambda *_: setattr(self.user.IsIconic, "return_value", False)
         mouse.check()
-        self.choose.assert_called_with(self.game.hwnd, self.game.pid, steam=True)
+        self.choose.assert_called_with(self.game.hwnd, self.game.pid, platform=Platform.STEAM)
         self.user.ShowWindowAsync.assert_called_once()
         self.user.SetForegroundWindow.assert_called_once()
         account.assert_called()

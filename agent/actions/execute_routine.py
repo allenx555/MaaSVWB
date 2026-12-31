@@ -38,7 +38,7 @@ def run_callback(root: Path, context: Context, argv: CustomAction.RunArg, run: R
             raise NotSubmitted()
 
     backend = MaaBackend(context, reader.layout, checkpoint=before_input)
-    screen = LiveScreen(backend, reader, steam_account=lease.steam_account if lease else None)
+    screen = LiveScreen(backend, reader, client_account=lease.client_account if lease else None)
     nav = Navigator(screen, reader, run.journal, run.plan, stopped)
     return execute_daily(run, nav)
 

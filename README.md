@@ -7,7 +7,7 @@
 
 **《影之诗：超凡世界》自动化与记牌助手**
 
-在 Windows 上连接国服安卓模拟器、国服高清客户端或国际服 Steam 简体中文版。
+在 Windows 上连接国服安卓模拟器、国服高清客户端或国际服 Steam、Epic 简体中文版。
 
 <a href="https://github.com/allenx555/MaaSVWB/releases"><img alt="最新发行版" src="https://img.shields.io/github/v/release/allenx555/MaaSVWB" /></a>
 <img alt="Windows" src="https://img.shields.io/badge/platform-Windows-blueviolet" />
@@ -103,29 +103,30 @@
 | [国服安卓模拟器](./docs/release/README.md#安卓模拟器) | 后台 | 在 MuMu 等模拟器中开启 ADB 调试。 |
 | [国服高清客户端](./docs/zh_cn/windows-hd.md) | 前台 | 打开游戏或网易官方启动器，也可[通过 MuMu 启动高清版](./docs/zh_cn/windows-hd.md#通过-mumu-启动高清版)。 |
 | [国际服 Steam](./docs/zh_cn/windows-hd.md#国际服-steam前台) | 前台 | 登录 Steam，将游戏设为**简体中文**，手动完成首次登录和安全验证。 |
+| [国际服 Epic](./docs/zh_cn/windows-hd.md#国际服-epic前台) | 前台 | 登录 Epic 游戏启动器，启动**简体中文**版，手动完成首次登录和安全验证。 |
 
-国服安卓 MuMu 和 Steam 简中版均已逐关通过全部 **62 关对战教程**。盘面解密在 MuMu 上已通过 **78/78** 关，在 Steam 上已抽测通过 **10/78** 关。详见[各平台关卡实测](./docs/zh_cn/solution-status.md#实机验证范围)。高清版和 Steam 的[整轮日常](./docs/zh_cn/windows-hd.md#实机验证范围)仍待验收。
+国服安卓 MuMu 和 Steam 简中版均已逐关通过全部 **62 关对战教程**。盘面解密在 MuMu 上已通过 **78/78** 关，在 Steam 上已抽测通过 **10/78** 关。详见[各平台关卡实测](./docs/zh_cn/solution-status.md#实机验证范围)。Epic 已实测启动到标题页和只读连接，关卡尚未实测。各 Windows 客户端的[整轮日常](./docs/zh_cn/windows-hd.md#实机验证范围)仍待验收。
 
 ## 下载与快速开始
 
 **只想找牌组或复制长码？** 完成第 1 步后运行 `MaaSVWB.exe`，直接打开[牌组广场](./docs/release/README.md#牌组广场)，无需启动游戏或连接设备。
 
 1. 从 [Releases](https://github.com/allenx555/MaaSVWB/releases) 下载 ZIP，完整解压到可写的新目录。Windows x64 选 `win-x86_64`，ARM64 选 `win-aarch64`。包内已含运行时。
-2. 按上表准备游戏，保持 **16:9 横屏、无黑边**。高清版和 Steam 请关闭游戏所在屏幕的 HDR，或单独[关闭游戏的自动 HDR](./docs/zh_cn/windows-hd.md#请勿开启-hdr) 后重启游戏。
+2. 按上表准备游戏，保持 **16:9 横屏、无黑边**。高清版、Steam 和 Epic 请关闭游戏所在屏幕的 HDR，或单独[关闭游戏的自动 HDR](./docs/zh_cn/windows-hd.md#请勿开启-hdr) 后重启游戏。
 3. 运行 `MaaSVWB.exe`，在「日常 → 连接设置」选择客户端，刷新并选中设备或游戏窗口，点击「测试连接」。其他页面可从顶部「设备连接」打开同一面板。
 4. 盘面解密、对战教程和地城试炼都可从游戏主页或对应关卡列表开始。若停在其他关卡列表或「编辑牌组」的牌组列表，助手会先点底栏「主界面」再进入新任务，日常也支持从这些列表启动。初次使用可在助手中打开「解密与教程 → 盘面解密」，将「执行方式」设为「选择盘面解密」，在「关卡选择」中选一关后点击「开始执行」。
 
 **同一 Windows 用户只能运行一个 MaaSVWB 桌面助手。** 普通、管理员和独立高清版共用这个限制。重复启动只会唤起已有窗口，不会再次执行日常。
 
-**国服高清版默认请求管理员权限。** 主窗口按上次保存的客户端启动，安卓和 Steam 跳过 UAC。首次切到国服高清版时，可点击「保存设置」并重启助手，或[以管理员身份重启到高清版独立配置](./docs/zh_cn/windows-hd.md#打开高清版管理员窗口)。可在「设置 → 连接与启动 → 管理员权限」关闭默认提权。
+**国服高清版默认请求管理员权限。** 主窗口按上次保存的客户端启动，安卓、Steam 和 Epic 跳过 UAC。首次切到国服高清版时，可点击「保存设置」并重启助手，或[以管理员身份重启到高清版独立配置](./docs/zh_cn/windows-hd.md#打开高清版管理员窗口)。可在「设置 → 连接与启动 → 管理员权限」关闭默认提权。
 
 > [!IMPORTANT]
-> 高清版和 Steam 自动操作期间，**在游戏中按 F11 即可请求停止**。若按键被占用，助手会尝试 **Ctrl+Shift+F11**。以助手右上角「停止」按钮显示的按键为准。
+> Windows 客户端自动操作期间，**在游戏中按 F11 即可请求停止**。若按键被占用，助手会尝试 **Ctrl+Shift+F11**。以助手右上角「停止」按钮显示的按键为准。
 >
 > 请保持游戏窗口无遮挡，避免同时点击或拖动。游戏失焦时，助手会尝试切回前台。同一 Windows 登录会话一次只能运行一个[前台自动操作任务](./docs/zh_cn/windows-hd.md#前台鼠标)。
 
 > [!WARNING]
-> 国服首次默认勾选「乐园周常」中的「发送公会表情」和「乐园观战」。**公会成员能看到发送的表情。** 如不希望发送，请在运行日常或新建计划前取消勾选。Steam 首次不预选日常任务。
+> 国服首次默认勾选「乐园周常」中的「发送公会表情」和「乐园观战」。**公会成员能看到发送的表情。** 如不希望发送，请在运行日常或新建计划前取消勾选。Steam 和 Epic 首次不预选日常任务。
 >
 > 请先手动完成乐园新手引导并创建虚拟形象。助手遇到首次创建页面会结束本次乐园任务，不会替你保存外观。
 
@@ -134,7 +135,7 @@
 | 想了解什么 | 从这里开始 |
 | --- | --- |
 | 安装、连接与任务操作 | [完整用户手册](./docs/release/README.md)（随发行包提供） · [桌面设置与快捷键](./docs/release/README.md#桌面设置) |
-| 高清版和 Steam 连接问题 | [Windows 客户端指南](./docs/zh_cn/windows-hd.md) |
+| 高清版、Steam 和 Epic 连接问题 | [Windows 客户端指南](./docs/zh_cn/windows-hd.md) |
 | 日常任务怎么安排 | [任务选项与预设](./docs/zh_cn/daily.md) · [定时计划与补跑](./docs/zh_cn/daily.md#定时运行) |
 | 关卡是否已有解法 | [解密与教程清单](./docs/zh_cn/solution-status.md) |
 | 地城策略怎么改 | [自定义策略与换牌规则](./docs/zh_cn/battle-profile.md) |

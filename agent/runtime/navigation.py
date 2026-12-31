@@ -74,10 +74,10 @@ class _DailyActions:
 
 
 class LiveScreen(_DailyActions):
-    def __init__(self, backend: MaaBackend, reader: Reader, *, steam_account: Callable[[], str] | None = None):
+    def __init__(self, backend: MaaBackend, reader: Reader, *, client_account: Callable[[], str] | None = None):
         self.backend = backend
         self.reader = reader
-        self.steam_account = steam_account
+        self.client_account = client_account
         self.frame = 0
 
     def _page_words(self, image: np.ndarray, line: Rect | None = None) -> list[Word]:
@@ -114,8 +114,8 @@ class LiveScreen(_DailyActions):
             if confirmed:
                 page = self.reader.read([*words, confirmed], self.frame, captured, True, cues=cues, solo_target=target)
         if self.reader.windows_hd:
-            # The foreground guard checks Steam's session on input. Only HD has a game ID badge.
-            account = "" if self.reader.steam else self._windows_account(image, words, page.account)
+            # The foreground guard checks the store session on input. Only HD has a game ID badge.
+            account = "" if self.reader.international else self._windows_account(image, words, page.account)
             page = replace(page, account=account)
         branch = "computer" if target == "dungeon" else "guide"
         if solo and page.page == target == "dungeon":
@@ -145,9 +145,9 @@ class LiveScreen(_DailyActions):
         cues = visual_cues(image, self.reader, words)
         screen = self.reader.read(words, self.frame, captured, nav_lit, active, cues,
                                   read_line=lambda roi: self._page_words(image, roi))
-        if self.reader.steam:
-            if self.steam_account is None or not (account := self.steam_account()):
-                raise Blocked("缺少有效的 Steam 登录会话，停止输入。")
+        if self.reader.international:
+            if self.client_account is None or not (account := self.client_account()):
+                raise Blocked("缺少有效的国际服登录会话，停止输入。")
         else:
             account = self._windows_account(image, words, screen.account) if self.reader.windows_hd else screen.account
         if screen.page == "unknown" and account and nav_lit and self._lit(image, "nav_solo"):
@@ -232,16 +232,16 @@ class LiveScreen(_DailyActions):
 
 class Replay(_DailyActions):
     """Each step lasts until its expected input. No Controller or ADB access."""
-    def __init__(self, reader: Reader, steps: list[dict], *, steam_account: str = ""):
+    def __init__(self, reader: Reader, steps: list[dict], *, client_account: str = ""):
         self.reader = reader
-        self.steam_account = steam_account
+        self.client_account = client_account
         self.steps = list(steps)
         self.frame = 0
         self.actions: list[str] = []
 
     @classmethod
-    def load(cls, reader: Reader, path: Path, *, steam_account: str = "") -> Replay:
-        return cls(reader, json.loads(path.read_text(encoding="utf-8-sig"))["steps"], steam_account=steam_account)
+    def load(cls, reader: Reader, path: Path, *, client_account: str = "") -> Replay:
+        return cls(reader, json.loads(path.read_text(encoding="utf-8-sig"))["steps"], client_account=client_account)
 
     def read(self) -> Screen:
         self.frame += 1
@@ -253,10 +253,10 @@ class Replay(_DailyActions):
                                   step.get("park_card_active", False), frozenset(step.get("cues", ())))
         if screen.page == "unknown" and step["nav_lit"] and step.get("active_tab"):
             screen = home_link(self.reader, screen, words, lambda key: key == step["active_tab"]) or screen
-        if self.reader.steam:
-            if not self.steam_account:
-                raise Blocked("Steam 回放缺少模拟账号")
-            return replace(screen, account=self.steam_account)
+        if self.reader.international:
+            if not self.client_account:
+                raise Blocked("国际服回放缺少模拟账号")
+            return replace(screen, account=self.client_account)
         if self.reader.windows_hd:
             # Older shared samples supply the ID in the Android corner. New HD
             # captures carry the same labelled badge at the top right.

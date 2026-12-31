@@ -18,19 +18,19 @@ import run_android
 class ReplayTests(DailyReplayCase):
     def test_cli_replay_uses_hd_badge_or_steam_session_without_device_access(self):
         args = ["runner", "--task", "daily", "--daily-tasks", "scan_missions", "--plan-only"]
-        for platform in ("windows", "steam"):
+        for platform in ("windows", "steam", "epic"):
             sample = json.loads(SAMPLE.read_text(encoding="utf-8"))
             for scene in sample["steps"]:
-                scene["ocr"].pop(0)  # No Android account badge on either PC.
+                scene["ocr"].pop(0)  # No Android account badge on PC.
                 if platform == "windows":
                     scene["ocr"].append(word(1236, 4, "ID 000000000001"))
-            if platform == "steam":
+            if platform in ("steam", "epic"):
                 sample["steps"].insert(0, dict(nav_lit=False, expect="defer_account_link", point=[509, 556],
                                                ocr=[word(*w.center, w.text, w.score) for w in LINK_WORDS]))
             path = self.folder / f"{platform}.json"
             path.write_text(json.dumps(sample), encoding="utf-8")
             with (self.subTest(platform=platform), patch("run_android.configure_utf8_stdio"),
-                  patch("run_android.SteamSession", side_effect=AssertionError("live login")),
+                  patch("run_android.store_session", side_effect=AssertionError("live login")),
                   patch("run_android.data_directory", side_effect=AssertionError("production data")),
                   patch.object(sys, "argv", [*args, str(path), "--platform", platform])):
                 self.assertEqual(run_android.main(), 0)

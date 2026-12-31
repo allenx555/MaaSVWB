@@ -89,7 +89,7 @@ internal static partial class Program
             inactive.Options.Single(o => o.Selected).Task.Id == "park_spectate",
             "A legacy preset lost selected or inactive tasks");
         Check(again.LaunchModes.Select(x => x.Title).SequenceEqual(
-            ["国服-安卓（后台）", "国服-高清客户端（前台）", "国际服-Steam（前台）"]), "Wrong client choices");
+            ["国服-安卓（后台）", "国服-高清客户端（前台）", "国际服-Steam（前台）", "国际服-Epic（前台）"]), "Wrong client choices");
         foreach (var client in again.LaunchModes)
         {
             var foreground = new AutomationRequest.Execute("daily").UsesForeground(new(Platform: client.Platform));
@@ -114,7 +114,7 @@ internal static partial class Program
         var steam = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }),
             fixture.Root, platform: RunnerPlatform.Steam,
             switchPlatform: switches.Add);
-        Check(steam.Steam && steam.LaunchMode == steam.LaunchModes[2] && !steam.HasSelection &&
+        Check(steam.International && steam.LaunchMode == steam.LaunchModes[2] && !steam.HasSelection &&
             steam.Snapshot().Tasks.Length == 0 && !steam.RestoredList, "Steam imported a CN daily queue");
         steam.AutoStart = true;
         Check(steam.Startup.ForDaily()?.Route == "steam" && !steam.Snapshot().AutoStart && startup.ForDaily() is null,
@@ -128,6 +128,20 @@ internal static partial class Program
         steam.ConfigureStartup.Execute(null);
         steam.LaunchMode = steam.LaunchModes[0];
         Check(switches.SequenceEqual([1, 2, 0]), "Wrong client switch order");
+        var storeSettings = new FrontendSettings { SteamAutoStart = true, SteamClose = true, SteamRestart = true };
+        var epic = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }),
+            fixture.Root, platform: RunnerPlatform.Epic, switchPlatform: switches.Add,
+            startup: new WindowsStartupViewModel(storeSettings, RunnerPlatform.Epic));
+        Check(epic.International && epic.LaunchMode == epic.LaunchModes[3] && !epic.HasSelection
+            && !epic.AutoStart && !epic.Startup.ShowLoginPlatform && !epic.Startup.UseMuMu,
+            "Epic picked up another client's daily or launcher settings");
+        epic.AutoStart = true;
+        Check(epic.Startup.ForDaily() == new WindowsStartup("epic"), "Epic picked up Steam close or restart");
+        epic.Startup.WindowsRestart = true;
+        epic.Startup.SaveTo(storeSettings);
+        var reopened = new WindowsStartupViewModel(storeSettings, RunnerPlatform.Epic);
+        Check(reopened.ForDaily() == new WindowsStartup("epic", Restart: true) && storeSettings.SteamClose
+            && !storeSettings.EpicClose && storeSettings.SteamAutoStart, "Epic settings lost or leaked into Steam");
         var dedicated = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }),
             fixture.Root, platform: RunnerPlatform.Windows);
         Check(dedicated.LaunchModes.Single().Id == 1, "Dedicated HD switched clients");

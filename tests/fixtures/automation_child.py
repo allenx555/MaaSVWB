@@ -157,13 +157,13 @@ def main() -> int:
     if args.probe_launcher:
         emit_event("window_probe", "仅检查启动器", scene="启动器")
         return 0
-    if mode == "windows-steam-hdr" and args.platform == "steam":
+    if mode == f"windows-{args.platform}-hdr" and args.platform.international:
         emit_event("windows_hdr", "[HDR] 游戏自动 HDR 已开启", state="enabled")
         print("[警告] 检测到自动 HDR 已开启，请重启游戏。已停止任务。", flush=True)
         return 1
-    if args.platform == "steam":
+    if args.platform in ("steam", "epic"):
         emit_event("windows_hdr", "[HDR] 游戏自动 HDR 已关闭", state="auto_off")
-    if args.platform in ("windows", "steam") and not args.execute:
+    if args.platform in ("windows", "steam", "epic") and not args.execute:
         emit_event("window_probe", "1280×720 · OCR 2 处文字", text_count=2)
         return 0
     if mode == "daily":

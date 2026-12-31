@@ -6,15 +6,16 @@
 | --- | --- | --- |
 | 国服-高清客户端（前台） | 选择网易高清版的 Unity 游戏窗口 | 复用游戏或网易官方启动器，也可[通过 MuMu 启动高清版](#通过-mumu-启动高清版) |
 | 国际服-Steam（前台） | 选择 Steam 安装的 `ShadowverseWB.exe` 窗口，仅支持简体中文 | 使用 Steam 启动游戏，应用 ID 为 `2584990` |
+| 国际服-Epic（前台） | 选择 Epic 安装的 `ShadowverseWB.exe` 窗口，仅支持简体中文 | 通过 Epic 游戏启动器请求启动 |
 
-两个国服客户端共用 MuMu 实例的启动和就绪检查。[国服-安卓（后台）](daily.md#自动启动安卓模拟器)通过 ADB 操作安卓游戏。国服高清版通过 MuMu 打开官方启动器后，助手接管独立的 Windows 窗口，无需配置 ADB。国际服 Steam 不使用 MuMu。
+两个国服客户端共用 MuMu 实例的启动和就绪检查。[国服-安卓（后台）](daily.md#自动启动安卓模拟器)通过 ADB 操作安卓游戏。国服高清版通过 MuMu 打开官方启动器后，助手接管独立的 Windows 窗口，无需配置 ADB。Steam 和 Epic 不使用 MuMu。
 
 ## 请勿开启 HDR
 
 HDR 可能使截图过曝，导致文字和按钮无法识别。可关闭游戏所在屏幕的 HDR，或保留桌面 HDR，单独关闭游戏的自动 HDR。
 
 1. 在 Windows 中打开“设置 → 系统 → 屏幕 → 显卡”。
-2. 选择游戏本体。Steam 版请选择安装目录中的 `ShadowverseWB.exe`，不要选 `steam.exe` 或启动器。
+2. 选择游戏本体。Steam 和 Epic 版均为 `ShadowverseWB.exe`，请按各自的安装路径分别设置，避免选到启动器。
 3. 在应用选项中关闭自动 HDR，完全退出游戏后重新启动，再点“测试连接”。
 
 助手只读取设置。测试连接和执行任务时，助手会核对游戏窗口所在的显示器，以及游戏和系统的自动 HDR 偏好。屏幕 HDR 与游戏自动 HDR 同时开启时，日志会提示关闭自动 HDR 并停止任务。游戏已单独禁用自动 HDR 时可以保留桌面 HDR。无法查询时会记录“未知”。可分享诊断报告只包含检测状态，不包含程序路径。
@@ -35,6 +36,18 @@ HDR 可能使截图过曝，导致文字和按钮无法识别。可关闭游戏�
 
 ~~~powershell
 .\.venv\Scripts\python.exe tools\run_android.py --platform steam --task puzzle --solution puzzle_047 --execute
+~~~
+
+## 国际服-Epic（前台）
+
+登录 Epic 游戏启动器，将游戏设为**简体中文**，手动完成首次登录、账号关联和验证。在“连接设置”中选“Epic-前台”。如果游戏已经打开，刷新窗口并点“测试连接”。也可在设置中点“通过 Epic 启动到标题页”。该操作会复用已有窗口或通过 Epic 启动游戏，识别标题页后停止。
+
+Steam 和 Epic 的游戏进程同名。助手核对窗口标题、窗口类、进程路径和安装目录中的 `.egstore`，排除 Steam 的游戏目录。请保留 Epic 安装目录结构。切换商店后需重新选窗口。
+
+~~~powershell
+.\.venv\Scripts\python.exe tools\run_android.py --platform epic --list-windows
+.\.venv\Scripts\python.exe tools\run_android.py --platform epic
+.\.venv\Scripts\python.exe tools\run_android.py --platform epic --task launch --execute
 ~~~
 
 ## 开始日常时如何连接
@@ -71,15 +84,15 @@ HDR 可能使截图过曝，导致文字和按钮无法识别。可关闭游戏�
 .\.venv\Scripts\python.exe tools\run_android.py --platform windows --hwnd 123456 --window-pid 1234
 ~~~
 
-用 [MaaSVWB MCP 绑定窗口](./develop/maasvwb-mcp.md#权限与目标)时，将同一组 `--platform`、`--hwnd` 和 `--window-pid` 加到服务启动参数。高清版用 `windows`，Steam 用 `steam`。游戏重启后重新查询句柄和进程号。`list_instances` 返回的是桌面助手的进程号，不能用作游戏的 `--window-pid`。
+用 [MaaSVWB MCP 绑定窗口](./develop/maasvwb-mcp.md#权限与目标)时，将同一组 `--platform`、`--hwnd` 和 `--window-pid` 加到服务启动参数。高清版用 `windows`，Steam 用 `steam`，Epic 用 `epic`。游戏重启后重新查询句柄和进程号。`list_instances` 返回的是桌面助手的进程号，不能用作游戏的 `--window-pid`。
 
-测试图保存在 `debug/windows/smoke.png` 或 `debug/steam/smoke.png`。截图和框架日志可能包含账号信息，分享前请检查。游戏权限高于 Runner 或权限未知时，程序只允许只读连接与只读监听，不会自动提权。
+测试图保存在 `debug/windows/smoke.png`、`debug/steam/smoke.png` 或 `debug/epic/smoke.png`。截图和框架日志可能包含账号信息，分享前请检查。游戏权限高于 Runner 或权限未知时，程序只允许只读连接与只读监听，不会自动提权。
 
 ## 打开高清版管理员窗口
 
 如果“测试连接”显示“仅可读取”，例如 Runner 完整性级别为 8192、目标为 12288，可以按使用习惯选择启动方式。若显示“无法确认输入权限”，请先核对目标窗口和进程状态。
 
-- **主窗口默认在以国服高清版启动时请求管理员权限。** 启动时读取 `settings.json` 中上次保存的客户端，安卓和 Steam 跳过。窗口内切换客户端不改变权限，首次选择国服高清版后请保存设置并重启。可在“设置 → 连接与启动 → 管理员权限”取消勾选，或运行 `.\MaaSVWB.exe --no-admin` 临时跳过提权请求和启动时自动执行的日常。详见[助手权限](../release/README.md#助手权限)。
+- **主窗口默认在以国服高清版启动时请求管理员权限。** 启动时读取 `settings.json` 中上次保存的客户端，安卓、Steam 和 Epic 跳过。窗口内切换客户端不改变权限，首次选择国服高清版后请保存设置并重启。可在“设置 → 连接与启动 → 管理员权限”取消勾选，或运行 `.\MaaSVWB.exe --no-admin` 临时跳过提权请求和启动时自动执行的日常。详见[助手权限](../release/README.md#助手权限)。
 - **切换到高清版独立配置。** 请先保存当前设置，在“设置 → 连接与启动”选择“以管理员身份重启高清版助手”。助手会先检查本地运行环境，再请求 UAC 确认。管理员助手加载独立的 `settings.windows.json` 并准备好新窗口后，当前窗口才会关闭。取消、启动失败或等待超时都会保留当前窗口。也可以先退出助手，再使用以下命令。
 
 ~~~powershell
@@ -106,7 +119,7 @@ HDR 可能使截图过曝，导致文字和按钮无法识别。可关闭游戏�
 .\tools\run_gui.ps1 -WindowsHd -Admin -StartGame -LauncherForeground
 ~~~
 
-桌面程序的 `--start-game` 入口固定使用已打开的网易官方启动器。桌面端启动结果保存在 `debug/windows/startup-*.log` 或 `debug/steam/startup-*.log`。如需等待国服启动并检查退出码，可运行 `.\.venv\Scripts\python.exe tools\start_windows_hd.py --start-game --launcher-foreground`。
+桌面程序的 `--start-game` 入口固定使用已打开的网易官方启动器。桌面端启动结果保存在 `debug/windows/startup-*.log`、`debug/steam/startup-*.log` 或 `debug/epic/startup-*.log`。如需等待国服启动并检查退出码，可运行 `.\.venv\Scripts\python.exe tools\start_windows_hd.py --start-game --launcher-foreground`。
 
 ### 单独验证 UI Automation Invoke
 
@@ -124,12 +137,13 @@ HDR 可能使截图过曝，导致文字和按钮无法识别。可关闭游戏�
 
 | 启动方式 | 适用客户端 | 行为 |
 | --- | --- | --- |
-| 只连接当前画面 | 国服高清、国际服 Steam | 默认。请先手动进入相应的起始页面。 |
+| 只连接当前画面 | 国服高清、国际服 Steam 和 Epic | 默认。请先手动进入相应的起始页面。 |
 | 已打开的游戏 | 国服高清 | 允许处理已打开游戏的标题页。 |
 | 自动启动高清版 | 国服高清 | 复用游戏或网易官方启动器。可勾选通过 MuMu 打开高清版。 |
 | 通过 Steam 启动 | 国际服 Steam | 复用已有游戏，找不到窗口时请求 Steam 启动。 |
+| 通过 Epic 启动 | 国际服 Epic | 复用已有游戏，找不到窗口时请求 Epic 启动。 |
 
-通过 `--windows` 或 `--windows-admin` 打开的独立窗口仅提供国服高清客户端。国服高清客户端首次默认勾选登录奖励、通行证奖励、发送公会表情和乐园观战。公会表情对成员可见。Steam 首次使用时不预选任何日常任务。详见[每日任务](daily.md)。
+通过 `--windows` 或 `--windows-admin` 打开的独立窗口仅提供国服高清客户端。国服高清客户端首次默认勾选登录奖励、通行证奖励、发送公会表情和乐园观战。公会表情对成员可见。Steam 和 Epic 首次使用时不预选任何日常任务。详见[每日任务](daily.md)。
 
 ### 通过 MuMu 启动高清版
 
@@ -164,17 +178,17 @@ HDR 可能使截图过曝，导致文字和按钮无法识别。可关闭游戏�
 
 ## 前台鼠标
 
-两个 Windows 客户端都使用 MaaFramework 的 `Seize` 前台鼠标。请保持游戏窗口可见、无遮挡。
+各 Windows 客户端都使用 MaaFramework 的 `Seize` 前台鼠标。请保持游戏窗口可见、无遮挡。
 
 **在游戏中按 F11 请求停止。** 桌面助手会在前台自动操作期间临时注册你设置的停止键。若注册失败，会尝试 Ctrl+Shift+F11。右上角的「停止」按钮和运行日志会显示本次可用的按键。按钮上没有按键时，请直接点击按钮。可在「设置 → 快捷键」中修改停止键，留空可禁用。请等助手确认停止后再操作鼠标。
 
-同一 Windows 登录会话内，高清版和 Steam 的自动操作任务共用一把前台鼠标锁。锁从启动阶段起生效，单独运行“启动到标题页”（`--task launch --execute`）也要获取。即使目标账号和窗口不同，也请等当前任务结束后再启动下一项。测试连接和独立记牌监听不占用这把锁，监听仍独占所选游戏窗口。
+同一 Windows 登录会话内，高清版、Steam 和 Epic 的自动操作任务共用一把前台鼠标锁。锁从启动阶段起生效，单独运行“启动到标题页”（`--task launch --execute`）也要获取。即使目标账号和窗口不同，也请等当前任务结束后再启动下一项。测试连接和独立记牌监听不占用这把锁，监听仍独占所选游戏窗口。
 
 助手通过鼠标悬停查看随从或护符的详情，识别到进化、超进化或启动按钮后再点击。推进对话时会避开主战者和随从，以免弹出的详情遮挡关卡标题。国服安卓在模拟器中仍使用触屏点按。
 
 若悬停后看不到卡牌信息，请核对游戏的对战按键设置。Steam 简中版的路径为“设置 → 操作 → 键盘按键设置 → 对战”。建议将“显示卡牌信息窗口”设为“鼠标悬停”，“选择”设为“拖动”。日志显示助手采用的操作方式，助手不会读取或改写游戏内按键配置。日常的“恢复分辨率”只恢复本轮调整过的窗口尺寸。
 
-国服高清版和国际服 Steam 运行自动操作时，助手会尝试还原最小化的游戏并将所选窗口切回前台。普通激活失败或操作位置被遮挡时，助手会尝试短暂置顶游戏，随后立即取消临时置顶。Steam 还会核对登录会话和游戏运行状态，无法确认或会话变化时停止。请暂停手动操作鼠标，避免干扰点击和拖动。
+高清版、Steam 和 Epic 运行自动操作时，助手会尝试还原最小化的游戏并将所选窗口切回前台。普通激活失败或操作位置被遮挡时，助手会尝试短暂置顶游戏，随后立即取消临时置顶。Steam 还会核对登录会话和游戏运行状态，无法确认或会话变化时停止。请暂停手动操作鼠标，避免干扰点击和拖动。
 
 恢复后，助手会在下次点击或拖动前重新截图，比较画面和操作位置附近的图像，并检查点击位置或拖动路径是否仍被遮挡。若画面明显变化、无法确认窗口身份或仍有遮挡，助手会停止操作。已经发出的拖动可能继续到结束。日常启动期间切回前台后，会重新识别页面再决定是否点击。
 
@@ -186,16 +200,19 @@ HDR 可能使截图过曝，导致文字和按钮无法识别。可关闭游戏�
 
 国服高清版实测中，助手使用已保存的网易账号自动登录，选择官网安卓区并进入主页。对同一个“单人模式”入口，在游戏处于前台和助手处于前台两种情况下，`PostMessage` 和 `SendMessage` 都未让画面离开主页。`Seize` 成功打开单人模式，日常随后进入了地城试炼列表。高清版的悬停查看详情、官网 iOS 区和整轮日常尚未验证完成。
 
+国际服 Epic 简中版已实测从 Epic 启动到标题页和复用游戏窗口。1920×1080 画面通过 FramePool 截图并按 1280×720 识别，游戏输入和日常尚待验证。
+
 国际服 Steam 简中版已实测标题页和进入单人模式，整轮日常仍待验收。解密和对战教程的实测关卡、平台及复验情况见[关卡验收记录](./solution-status.md#实机验证范围)。
 
 ## 命令行运行日常
 
-未指定队列时，国服高清客户端命令行默认执行登录奖励和通行证奖励，Steam 默认只查任务。桌面端按勾选的列表运行。下面的命令会进入游戏并导航到任务页。只需截图时请使用[只读测试连接](#只读测试连接)。
+未指定队列时，国服高清客户端命令行默认执行登录奖励和通行证奖励，Steam 和 Epic 默认只查任务。桌面端按勾选的列表运行。下面的命令会进入游戏并导航到任务页。只需截图时请使用[只读测试连接](#只读测试连接)。
 
 ~~~powershell
 .\.venv\Scripts\python.exe tools\run_android.py --platform windows --task daily --daily-tasks scan_missions --execute --windows-start launcher
 .\.venv\Scripts\python.exe tools\run_android.py --platform windows --task daily --daily-tasks scan_missions --execute --windows-start mumu --launcher-foreground
 .\.venv\Scripts\python.exe tools\run_android.py --platform steam --task daily --daily-tasks scan_missions --execute --windows-start steam
+.\.venv\Scripts\python.exe tools\run_android.py --platform epic --task daily --daily-tasks scan_missions --execute --windows-start epic
 ~~~
 
 国服高清客户端还可以直接从已打开的游戏进入日常，按需指定登录平台。
@@ -220,8 +237,13 @@ HDR 可能使截图过曝，导致文字和按钮无法识别。可关闭游戏�
 
 普通启动使用 `%APPDATA%\MaaSVWB\settings.json`。`MaaSVWB.exe --windows` 和 `--windows-admin` 使用独立的 `settings.windows.json`，启动时不刷新安卓设备。不同启动方式的记牌器目录见[配置与对局记录](./develop/tracker.md#配置与对局记录)。
 
-国服高清、国际服 Steam 分别将日常列表与记录保存在 `%APPDATA%\MaaSVWB\windows` 和 `%APPDATA%\MaaSVWB\steam`。国服安卓与高清客户端共享同账号的领取、限次操作和对局记录，国际服单独保存。
+国服高清、国际服 Steam 和 Epic 的日常列表与记录分别保存在 `%APPDATA%\MaaSVWB` 下的 `windows`、`steam` 和 `epic` 子目录。国服安卓与高清客户端共享同账号的领取、限次操作和对局记录，国际服单独保存。
 
-国际服主页缺少国服的常驻账号标识。运行日常时助手只读核对当前 Steam 登录会话、客户端进程和游戏运行状态，用账号摘要区分记录。无法核对、账号切换或 Steam 进程变化时停止日常。助手不读取登录文件或密码。
+国际服主页缺少国服的常驻账号标识，助手用商店账号摘要区分日常记录。无法确认账号或账号发生变化时，助手会停止任务。
+
+- Steam 版核对当前登录会话、客户端进程和游戏运行状态。Steam 进程变化时也会停止日常。
+- Epic 版在输入前核对所选游戏进程的应用标识和账号摘要，更新重连后也必须匹配原账号。助手不读取 Epic 启动器登录文件，不记录原始启动参数或账号。
+
+两个商店的日常记录互相独立。如果两个账号关联了同一份游戏进度，请避免重复执行限次任务。
 
 升级前请阅读[账号记录迁移与恢复](daily.md#账号记录迁移与恢复)。[定时计划](daily.md#定时运行)仅支持安卓，切换客户端不会修改已注册的安卓计划。

@@ -2,7 +2,7 @@
     x:Class="MaaSVWB.Desktop.Views.WindowsMuMuView"
     xmlns="https://github.com/avaloniaui"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <StackPanel Spacing="6" IsVisible="{Binding !Steam}">
+  <StackPanel Spacing="6" IsVisible="{Binding !International}">
     <CheckBox FontSize="13" IsChecked="{Binding UseMuMu, Mode=TwoWay}"
               Content="游戏和启动器都未打开时，通过 MuMu 启动高清版" />
     <StackPanel Spacing="6" IsVisible="{Binding UseMuMu}">

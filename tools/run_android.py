@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import argparse
 from _thread import LockType
+from collections.abc import Callable
 from contextlib import closing, nullcontext
+from functools import partial
 import os
 import subprocess
 import sys
@@ -56,6 +58,7 @@ from runtime.session import (  # noqa: E402
 )
 from runtime.windows_resolution import check_client_size, verify_input_area  # noqa: E402
 from runtime.windows_foreground import foreground_lock, restore_game  # noqa: E402
+from runtime.windows_epic import EpicSession  # noqa: E402
 from runtime.windows_steam import SteamSession  # noqa: E402
 from runtime import windows_hdr, windows_launcher, windows_login, windows_ready  # noqa: E402
 from runtime.windows_hd import (  # noqa: E402
@@ -239,7 +242,7 @@ def replay_daily(plan: Plan, path: Path, platform: Platform = Platform.ANDROID) 
 
     platform = Platform(platform)
     reader = Reader(find_resource_root(PROJECT_ROOT) / "layouts" / "daily.json", platform=platform)
-    io = Replay.load(reader, path, steam_account=digest("replay/steam") if reader.steam else "")
+    io = Replay.load(reader, path, client_account=digest(f"replay/{platform.value}") if platform.international else "")
     with tempfile.TemporaryDirectory() as directory, closing(
             Journal(platform.folder(Path(directory)), plan, "replay", platform=platform)) as journal:
         run = RoutineRunner(plan, journal, lambda: False, replay=True)
@@ -253,12 +256,12 @@ def replay_daily(plan: Plan, path: Path, platform: Platform = Platform.ANDROID) 
 def launch_windows_game(config: windows_launcher.Startup, stop_file: Path | None = None) -> int:
     """Stop at the title screen without sending any input to the game."""
     if config.route not in windows_launcher.TITLE_ROUTES:
-        raise ValueError("只启动到标题页仅支持国服官方启动器、MuMu 高清版或 Steam。")
+        raise ValueError("只启动到标题页仅支持国服官方启动器、MuMu 高清版、Steam 或 Epic。")
 
     def stopped() -> bool:
         return stop_requested(stop_file)
 
-    platform = Platform.STEAM if config.route == "steam" else Platform.WINDOWS
+    platform = config.platform
     prepare_platform(PROJECT_ROOT, platform, for_input=True)
     folder = platform.folder(data_directory())
     try:
@@ -369,9 +372,9 @@ def _run(args: argparse.Namespace) -> int:
         emit_event("window_probe", f"启动器 · 已识别开始游戏按钮{hint}", scene="启动器")
         return 0
     if args.list_windows:
-        matches = game_windows(steam=platform == Platform.STEAM)
+        matches = game_windows(platform=platform)
         if not matches:
-            print("未发现国际服-Steam 游戏窗口。" if platform == Platform.STEAM else "未发现影之诗高清版游戏窗口。")
+            print(f"未发现{platform.label} 游戏窗口。")
         for window in matches:
             emit_event("game_window", window.name, hwnd=window.hwnd, pid=window.pid)
         return 0
@@ -390,10 +393,8 @@ def _run(args: argparse.Namespace) -> int:
             # A cold VM has no live ADB device yet. Lock its explicitly selected address first.
             device, address = None, args.serial
         else:
-            if platform == Platform.STEAM:
-                device = choose_window(args.hwnd, args.window_pid, steam=True)
-            else:
-                device = choose_window(args.hwnd, args.window_pid) if platform.pc else choose_device(args.adb, args.serial, print)
+            device = (choose_window(args.hwnd, args.window_pid, platform=platform) if platform.pc
+                      else choose_device(args.adb, args.serial, print))
             address = str(device.address)
     except RuntimeError as error:
         if not plan or not args.execute:
@@ -440,6 +441,16 @@ def _run(args: argparse.Namespace) -> int:
             return run.finish(False)
 
 
+def store_session(platform: Platform) -> Callable[[int], str]:
+    """Pin the account across an update. Only the game PID may change."""
+    if platform == Platform.EPIC:
+        return EpicSession().check
+    if platform == Platform.STEAM:
+        session = SteamSession()
+        return lambda _pid: session.check()
+    raise ValueError("仅国际服使用商店账号。")
+
+
 def run_windows_daily(args: argparse.Namespace, plan: Plan, folder: Path, stop_event: threading.Event,
                       stopped) -> int:
     """Hold the startup lock through launch, any one restart, and task handoff."""
@@ -453,20 +464,22 @@ def run_windows_daily(args: argparse.Namespace, plan: Plan, folder: Path, stop_e
         try:
             with foreground_lock(), device_lock(folder, "win32:startup"):
                 journal.recover_interrupted()
-                status("正在查找国际服-Steam 游戏窗口" if config.route == "steam" else "正在查找高清版游戏窗口")
+                status(f"正在查找{config.platform.label}游戏窗口")
                 window, started = windows_launcher.acquire(PROJECT_ROOT, config, args.hwnd, args.window_pid, stopped)
-                login = None if window.steam else windows_login.SavedLogin(PROJECT_ROOT, stopped, status)
-                steam_session = SteamSession() if window.steam else None
+                login = None if config.platform.international else windows_login.SavedLogin(PROJECT_ROOT, stopped, status)
+                account_check = store_session(config.platform) if config.platform.international else None
                 for attempt in range(2):
                     with device_lock(folder, window.address) as lease:
                         windows_launcher.check_stop(stopped)
                         windows_hdr.require_sdr(window, report=True)
-                        if steam_session:
-                            steam_session.check()
-                            lease.steam_account = steam_session.check
+                        if window.platform != config.platform:
+                            raise Blocked("游戏窗口与启动方式不符，已停止任务。")
+                        if account_check:
+                            lease.client_account = partial(account_check, window.pid)
+                            lease.client_account()
                         if not input_allowed(window):
-                            if window.steam:
-                                raise Blocked("无法确认 Steam 游戏的输入权限，请检查助手与游戏进程的权限级别。")
+                            if window.platform.international:
+                                raise Blocked(f"无法确认{window.platform.label} 游戏的输入权限，请检查助手与游戏进程的权限级别。")
                             raise Blocked("高清版输入权限不足或未知，未操作游戏。请在设置中选择“以管理员身份重启高清版助手”。")
                         restore_game(window, stopped)
                         # The owned dialog can disable Unity and prevent a resize.
@@ -623,10 +636,10 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
     for_input = requests_input(args) and not observe_only
     if window is not None:
         windows_hdr.require_sdr(window, report=prepared is None)
-        if for_input and window.steam and lease is not None:
-            if lease.steam_account is None:
-                lease.steam_account = SteamSession().check
-            lease.steam_account()
+        if for_input and platform.international and lease is not None:
+            if lease.client_account is None:
+                lease.client_account = partial(store_session(platform), window.pid)
+            lease.client_account()
 
         def stopped() -> bool:
             return ((lease is not None and lease.revoked) or stop_event.is_set()

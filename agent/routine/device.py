@@ -46,7 +46,7 @@ def current_platform() -> Platform:
 
 
 def uses_pc_mouse() -> bool:
-    """Both PC clients lend GameMouse.check. Android uses touch even on a PC."""
+    """PC clients lend GameMouse.check. Android uses touch even on a PC."""
     return _pointer_guard.get() is not None
 
 
@@ -78,7 +78,7 @@ class DeviceLease:
         self.device = device
         self.platform = Platform.ANDROID
         self.pointer_guard: PointerGuard | None = None
-        self.steam_account: Callable[[], str] | None = None
+        self.client_account: Callable[[], str] | None = None
         self._active = True
         self._revocation = Lock()
         self._using = Lock()

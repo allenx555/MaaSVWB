@@ -113,7 +113,7 @@ class SessionTests(DailyReplayCase):
         popup = special_login_popup()
         stamp = word(532, 310, "已领取", 0.99)
         stamped = dict(popup, ocr=popup["ocr"] + [stamp])
-        screen = Replay(reader, [stamped], steam_account="test").read()
+        screen = Replay(reader, [stamped], client_account="test").read()
         self.assertEqual((screen.page, screen.button), ("special_login", (639, 570)))
         self.assertIsNone(Replay(self.reader, [stamped]).read().button)
         for added in ([word(532, 310, "领取")], [word(532, 310, "已领取", 0.8)],
@@ -122,7 +122,7 @@ class SessionTests(DailyReplayCase):
                       [stamp, word(700, 336, "确认购买")]):
             with self.subTest(added=added):
                 sample = dict(popup, ocr=popup["ocr"] + added)
-                self.assertIsNone(Replay(reader, [sample], steam_account="test").read().button)
+                self.assertIsNone(Replay(reader, [sample], client_account="test").read().button)
 
     def test_windows_special_login_rechecks_stamps_on_the_same_frame(self):
         reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=Platform.WINDOWS)

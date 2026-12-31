@@ -161,7 +161,7 @@ class DungeonRunnerTests(unittest.TestCase):
         action = ExecuteDungeon()
         action.lease = DeviceLease("offline")
         action.lease.platform = Platform.STEAM
-        action.lease.steam_account = lambda: "test-account"
+        action.lease.client_account = lambda: "test-account"
         argv = MagicMock(node_name=entry, custom_action_param=json.dumps(request))
         backend = self.backend
         backend.reset_mock()

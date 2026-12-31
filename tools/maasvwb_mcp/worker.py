@@ -103,7 +103,7 @@ def main() -> int:
     try:
         for_input = not options["observe"]
         runner.prepare_platform(ROOT, platform, for_input=for_input)
-        device = (runner.choose_window(args.hwnd, args.window_pid, steam=platform == runner.Platform.STEAM)
+        device = (runner.choose_window(args.hwnd, args.window_pid, platform=platform)
                   if platform.pc else runner.choose_device(args.adb, args.serial))
         mouse = runner.foreground_lock() if platform.pc and for_input else nullcontext()
         with mouse, runner.device_lock(platform.folder(runner.data_directory()), str(device.address)) as lease:

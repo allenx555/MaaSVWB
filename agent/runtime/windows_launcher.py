@@ -1,4 +1,4 @@
-"""Connect to a running client or launch through the CN launcher (optionally via MuMu) or Steam."""
+"""Connect to a running client or launch through the CN launcher (optionally via MuMu) or an international store."""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -17,20 +17,22 @@ from typing import Any
 from maa.define import OCRResult
 from maa.pipeline import JOCR, JRecognitionType
 
+from routine import Platform
 from routine.config import data_directory
 from routine.device import Blocked, Cancelled, device_lock
 from runtime import windows_hd as hd
 from runtime.mumu import MuMuInstance, instance_lock, validate_target
 from runtime.mumu_discovery import detect_hd_mumu
 from runtime.session import create_tasker
+from runtime.windows_epic import URI as EPIC_URI
 from runtime.windows_steam import APP_ID
 
 TITLE = "MuMu模拟器影之诗高清版启动器"
 LAUNCHER = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / (
     "MuMuGamePartnership/Shadowverse/launcher.exe"
 )
-TITLE_ROUTES = ("launcher", "mumu", "steam")
-STEAM_URI = f"steam://rungameid/{APP_ID}"
+STORE_URIS = {Platform.STEAM: f"steam://rungameid/{APP_ID}", Platform.EPIC: EPIC_URI}
+TITLE_ROUTES = ("launcher", "mumu", *(p.value for p in STORE_URIS))
 ROUTES = ("running", *TITLE_ROUTES)
 _COM_ERROR = getattr(_ctypes, "COMError", OSError)
 
@@ -48,6 +50,10 @@ class Startup:
     mumu_cli: Path | None = None
     mumu_index: int | None = None
 
+    @property
+    def platform(self) -> Platform:
+        return Platform(self.route) if self.route in STORE_URIS else Platform.WINDOWS
+
     def validate(self) -> None:
         if self.route not in ROUTES:
             raise ValueError("未知的高清版启动方式")
@@ -57,7 +63,7 @@ class Startup:
             validate_target(self.mumu_cli, self.mumu_index)
         if self.invoke_only and (self.route != "launcher" or self.foreground):
             raise ValueError("仅 Invoke 模式只支持已打开的官方启动器，不能使用前台鼠标。")
-        if self.route == "steam" and self.foreground:
+        if self.platform.international and self.foreground:
             raise ValueError("独立启动不使用官方启动器的前台鼠标。")
         if self.route == "running" and self.foreground:
             raise ValueError("仅连接已运行游戏时不能操作启动器")
@@ -342,22 +348,24 @@ def acquire(root: Path, config: Startup, hwnd: int | None, pid: int | None,
     """Prefer a live client. Never relaunch a stale explicit window selection."""
     config.validate()
     check_stop(stopped)
-    if config.route == "steam":
-        if hwnd is not None or hd.game_windows(steam=True):
-            return hd.choose_window(hwnd, pid, steam=True), False
+    platform = config.platform
+    if platform.international:
+        if hwnd is not None or hd.game_windows(platform=platform):
+            return hd.choose_window(hwnd, pid, platform=platform), False
         check_stop(stopped)
+        store = platform.value.title()
         try:
-            os.startfile(STEAM_URI)
+            os.startfile(STORE_URIS[platform])
         except OSError as exc:
-            raise Blocked("无法启动 Steam，请确认已安装 Steam 并可正常启动游戏。") from exc
-        print("已通过 Steam 请求启动国际服，正在等待游戏窗口。", flush=True)
+            raise Blocked(f"无法启动 {store}，请确认已安装 {store} 并可正常启动游戏。") from exc
+        print(f"已通过 {store} 请求启动国际服，正在等待游戏窗口。", flush=True)
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
             check_stop(stopped)
-            if hd.game_windows(steam=True):
-                return hd.choose_window(steam=True), True
+            if hd.game_windows(platform=platform):
+                return hd.choose_window(platform=platform), True
             pause(0.5, stopped)
-        raise Blocked("等待国际服-Steam 窗口超时，请检查 Steam 登录、安装和更新状态。")
+        raise Blocked(f"等待{platform.label} 窗口超时，请检查 {store} 登录、安装和更新状态。")
     if hwnd is not None or config.route == "running" or hd.game_windows():
         return hd.choose_window(hwnd, pid), False
     if not find_launcher():
@@ -389,7 +397,7 @@ def after_update(root: Path, config: Startup, stopped: Callable[[], bool]) -> hd
     """Wait for a returning client or an eligible launcher."""
     for _ in range(40):
         pause(0.5, stopped)
-        if hd.game_windows(steam=config.route == "steam") or (config.route != "steam" and find_launcher()):
+        if hd.game_windows(platform=config.platform) or (not config.platform.international and find_launcher()):
             break
     window, _ = acquire(root, config, None, None, stopped)
     return window

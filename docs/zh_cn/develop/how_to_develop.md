@@ -74,7 +74,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\run_gui.ps1
 
 ## 直接运行 Runner
 
-[run_android.py](../../../tools/run_android.py) 同时服务三个客户端，默认平台为安卓。自动发现失败时追加 `--adb "adb.exe 的完整路径"`，发现多台设备时用 `--serial` 指定目标。以下命令按需单独运行。
+[run_android.py](../../../tools/run_android.py) 同时服务四个客户端，默认平台为安卓。自动发现失败时追加 `--adb "adb.exe 的完整路径"`，发现多台设备时用 `--serial` 指定目标。以下命令按需单独运行。
 
 只测试连接、保存 `debug/smoke.png`，不点击游戏。
 
@@ -168,7 +168,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\run_gui.ps1
 
 `0.x` 阶段的不兼容改动至少升次版本。所有不兼容改动都要按 [PR 规范](./pull_request_guidelines.md#正文与发布说明)标记，并在发布说明中写清迁移步骤。
 
-发布 `v1.0.0` 前，三个客户端的核心流程都应通过[实机验收](./testing.md#授权实机验收)，日常任务应能稳定连续运行。
+发布 `v1.0.0` 前，各客户端的核心流程都应通过[实机验收](./testing.md#授权实机验收)，日常任务应能稳定连续运行。
 维护者还需明确配置、解法格式和本机控制接口的兼容范围，验证升级、数据迁移和异常恢复。
 
 ### 发布节奏

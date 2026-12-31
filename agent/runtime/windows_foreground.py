@@ -39,7 +39,7 @@ def foreground_lock():
         raise Blocked(f"无法独占前台鼠标，其他权限级别的助手可能正在运行（Windows {error}）。")
     try:
         if error:
-            raise Blocked("前台鼠标已由其他高清版或 Steam 任务占用，请等待该任务结束。")
+            raise Blocked("前台鼠标已由其他 Windows 客户端任务占用，请等待该任务结束。")
         try:
             yield
         finally:
@@ -55,7 +55,7 @@ def restore_game(window: hd.GameWindow, stopped: Callable[[], bool]) -> None:
     hwnd = wintypes.HWND(window.hwnd)
     if not user.IsIconic(hwnd):
         return
-    if hd.choose_window(window.hwnd, window.pid, steam=window.steam) != window or not hd.input_allowed(window):
+    if hd.choose_window(window.hwnd, window.pid, platform=window.platform) != window or not hd.input_allowed(window):
         raise Blocked("未能核对最小化的游戏窗口。")
     check_stop(stopped)
     user.ShowWindowAsync(hwnd, 9)  # SW_RESTORE
@@ -100,7 +100,7 @@ class GameMouse:
         self.window = window
         self.stopped = stopped
         self.controller = controller
-        self.steam_account: Callable[[], str] | None = None
+        self.client_account: Callable[[], str] | None = None
         self._lock = Lock()
         self._needs_review = False
         self.size = controller.resolution
@@ -110,9 +110,9 @@ class GameMouse:
 
     def _verify_target(self) -> None:
         check_stop(self.stopped)
-        if self.steam_account:
-            self.steam_account()
-        if (hd.choose_window(self.window.hwnd, self.window.pid, steam=self.window.steam) != self.window
+        if self.client_account:
+            self.client_account()
+        if (hd.choose_window(self.window.hwnd, self.window.pid, platform=self.window.platform) != self.window
                 or not hd.input_allowed(self.window)):
             raise Blocked("无法确认游戏窗口或操作权限。")
         check_stop(self.stopped)
@@ -220,8 +220,8 @@ class GameMouse:
             self._check_active()
             if not points:
                 return
-            if self.steam_account:
-                self.steam_account()
+            if self.client_account:
+                self.client_account()
             windows_hdr.require_sdr(self.window)
             check_client_size(self.window, self.size)
             blocked = self._blocked_point(points)

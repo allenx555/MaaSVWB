@@ -121,9 +121,9 @@ class PcParkTests(daily.DailyReplayCase):
         tasks = ["park_key", "park_guild_emote", "park_spectate"]
         plan = self.catalog.queue({"tasks": tasks}, platform=reader.platform)
         # Replay with the actual HD badge position or a Steam session and no badge.
-        badge = [] if reader.steam else [word(1236, 5, "ID 000000000001")]
+        badge = [] if reader.international else [word(1236, 5, "ID 000000000001")]
         steps = [dict(f, ocr=badge + [w for w in f["ocr"] if not w[2].startswith("ID ")]) for f in frames]
-        io = Replay(reader, steps, steam_account=daily.digest("test/steam") if reader.steam else "")
+        io = Replay(reader, steps, client_account=daily.digest("test/steam") if reader.international else "")
         with closing(daily.Journal(reader.platform.folder(self.folder), plan, "test", platform=reader.platform)) as journal:
             run = daily.RoutineRunner(plan, journal, lambda: False, replay=True)
             nav = daily.Navigator(io, reader, journal, plan, run.stopped)

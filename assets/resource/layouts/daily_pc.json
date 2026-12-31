@@ -1,6 +1,6 @@
 {
     "reference_resolution": [1280, 720],
-    "description": "Windows 高清版和 Steam 共用的日常识别区域，覆盖 daily.json 中的同名区域。",
+    "description": "Windows 高清版、Steam 和 Epic 共用的日常识别区域，覆盖 daily.json 中的同名区域。",
     "fixed": {},
     "indexed": {},
     "regions": {

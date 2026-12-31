@@ -13,8 +13,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private RunnerPlatform _platform;
     private readonly WindowsStartupViewModel _hdStartup;
     private readonly WindowsStartupViewModel _steamStartup;
+    private readonly WindowsStartupViewModel _epicStartup;
     private readonly Lazy<TrackerViewModel> _cnTracker;
     private readonly Lazy<TrackerViewModel> _steamTracker;
+    private readonly Lazy<TrackerViewModel> _epicTracker;
     private GameWindow? _selectedWindow;
     private GameWindow? _missingWindow;
     private readonly string _catalogRoot;
@@ -37,7 +39,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         var settings = SettingsStore.Load(windowsProfile, elevated);
         _platform = windowsProfile ? RunnerPlatform.Windows : settings.SelectedPlatform;
         _hdStartup = new WindowsStartupViewModel(settings);
-        _steamStartup = new WindowsStartupViewModel(settings, steam: true);
+        _steamStartup = new WindowsStartupViewModel(settings, RunnerPlatform.Steam);
+        _epicStartup = new WindowsStartupViewModel(settings, RunnerPlatform.Epic);
         _projectRoot = settings.ProjectRoot;
         _pythonPath = settings.PythonPath;
         _catalogRoot = _projectRoot;
@@ -78,7 +81,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         {
             if (args.PropertyName == nameof(Maintenance.LogLimit)) Activity.LogLimit = Maintenance.LogLimit;
         };
-        foreach (var startup in new[] { _hdStartup, _steamStartup })
+        foreach (var startup in new[] { _hdStartup, _steamStartup, _epicStartup })
             startup.PropertyChanged += (_, change) =>
             {
                 if (WindowsHd && Startup == startup &&
@@ -87,10 +90,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             };
         SaveSettingsCommand = new RelayCommand(ApplySettings);
         ClearLogCommand = new RelayCommand(() => { _logLines.Clear(); LogText = string.Empty; });
-        _cnTracker = new(() => new TrackerViewModel(_catalogRoot, settings.TrackerDeckCode,
-            TrackerStore.ForProfile(windowsProfile), RunTrackerAsync, Stop, _automation.SendTrackerEdit));
-        _steamTracker = new(() => new TrackerViewModel(_catalogRoot, settings.SteamTrackerDeckCode,
-            TrackerStore.ForProfile(false, steam: true), RunTrackerAsync, Stop, _automation.SendTrackerEdit));
+        Lazy<TrackerViewModel> CreateTracker(RunnerPlatform profile, string deckCode) =>
+            new(() => new TrackerViewModel(_catalogRoot, deckCode, TrackerStore.ForProfile(profile),
+                RunTrackerAsync, Stop, _automation.SendTrackerEdit));
+        _cnTracker = CreateTracker(windowsProfile ? RunnerPlatform.Windows : RunnerPlatform.Android, settings.TrackerDeckCode);
+        _steamTracker = CreateTracker(RunnerPlatform.Steam, settings.SteamTrackerDeckCode);
+        _epicTracker = CreateTracker(RunnerPlatform.Epic, settings.EpicTrackerDeckCode);
 
         Puzzle = new TaskTabViewModel(
             this,
@@ -170,9 +175,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private void SaveClients(FrontendSettings settings)
     {
         settings.WindowsHd = NetEaseHd;
-        settings.Steam = Steam;
+        settings.Steam = _platform == RunnerPlatform.Steam;
+        settings.Epic = _platform == RunnerPlatform.Epic;
         _hdStartup.SaveTo(settings);
         _steamStartup.SaveTo(settings);
+        _epicStartup.SaveTo(settings);
     }
 
     private void SaveDailyStartup()
@@ -189,9 +196,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public ObservableCollection<GameWindow> Windows { get; } = [];
     public bool WindowsHd => _platform != RunnerPlatform.Android;
     public bool NetEaseHd => _platform == RunnerPlatform.Windows;
-    public bool Steam => _platform == RunnerPlatform.Steam;
+    public bool International => _platform.IsInternational();
     private string ClientName => Platforms[PlatformIndex].Title;
-    public WindowsStartupViewModel Startup => Steam ? _steamStartup : _hdStartup;
+    public WindowsStartupViewModel Startup => _platform switch
+    {
+        RunnerPlatform.Steam => _steamStartup,
+        RunnerPlatform.Epic => _epicStartup,
+        _ => _hdStartup
+    };
     public bool CanChangePlatform => !_windowsProfile && !IsBusy;
     public bool IsElevated { get; }
     public string WindowTitle => WindowsHdAdmin.Title(_windowsProfile, IsElevated, WindowsHd ? ClientName : null);
@@ -204,18 +216,17 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         get => (int)_platform;
         set
         {
-            var wasSteam = Steam;
+            var old = CurrentTracker;
             if (!CanChangePlatform || value < 0 || value >= Platforms.Count
                 || !SetProperty(ref _platform, (RunnerPlatform)value)) return;
             SelectedWindow = null;
             _missingWindow = null;
             Windows.Clear();
             ResetConnection();
-            if (Steam != wasSteam)
+            var next = CurrentTracker;
+            if (old != next)
             {
-                var old = wasSteam ? _steamTracker : _cnTracker;
                 if (old.IsValueCreated) old.Value.SavePreferences();
-                var next = Steam ? _steamTracker : _cnTracker;
                 if (!next.IsValueCreated) _ = next.Value.StartResourcesAsync();
                 OnPropertyChanged(nameof(Tracker));
             }
@@ -223,7 +234,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             Activity.ChangePlatform(Daily);
             OnPropertyChanged(nameof(Daily));
             OnPropertyChanged(nameof(WindowsHd));
-            OnPropertyChanged(nameof(Steam));
+            OnPropertyChanged(nameof(International));
             OnPropertyChanged(nameof(NetEaseHd));
             OnPropertyChanged(nameof(Startup));
             OnPropertyChanged(nameof(WindowTitle));
@@ -263,7 +274,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             ? "已选择 · 未测试" : "未连接");
     }
 
-    public TrackerViewModel Tracker => (Steam ? _steamTracker : _cnTracker).Value;
+    private Lazy<TrackerViewModel> CurrentTracker => _platform switch
+    {
+        RunnerPlatform.Steam => _steamTracker,
+        RunnerPlatform.Epic => _epicTracker,
+        _ => _cnTracker
+    };
+    public TrackerViewModel Tracker => CurrentTracker.Value;
 
     public string ProjectRoot
     {
@@ -491,7 +508,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 StatusText = Windows.Count == 0 ? (Startup.CanLaunchGame ? $"等待启动{ClientName}" : $"未发现{ClientName}")
                     : $"已发现 {Windows.Count} 个{ClientName}窗口";
                 AppendLog(Windows.Count == 0
-                    ? Steam ? "未发现国际服-Steam 窗口，请登录 Steam 并启动简体中文版游戏。"
+                    ? International ? $"未发现国际服-{_platform} 窗口，请登录 {_platform} 并启动简体中文版游戏。"
                             : "未发现游戏本体。测试连接将只读检查已打开的官方启动器。"
                     : $"{ClientName}窗口 {string.Join("，", Windows)}");
                 return;
@@ -651,7 +668,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             NotifyTask(category, false);
             return;
         }
-        if (WindowsHd && !windowsDaily && SelectedWindow is null && (execute || Steam || Windows.Count != 0))
+        if (WindowsHd && !windowsDaily && SelectedWindow is null && (execute || International || Windows.Count != 0))
         {
             StatusText = Windows.Count == 0 ? "请刷新窗口" : "请选择游戏窗口";
             AppendLog(StatusText);
@@ -842,6 +859,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         settings.DungeonBattleCount = DungeonBattleCount;
         if (_cnTracker.IsValueCreated) settings.TrackerDeckCode = _cnTracker.Value.DeckCode;
         if (_steamTracker.IsValueCreated) settings.SteamTrackerDeckCode = _steamTracker.Value.DeckCode;
+        if (_epicTracker.IsValueCreated) settings.EpicTrackerDeckCode = _epicTracker.Value.DeckCode;
         SaveClients(settings);
         SettingsStore.Save(settings, _windowsProfile);
         Tracker.SavePreferences();
@@ -878,7 +896,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _adminRestart?.Cancel();
         CancelDiscovery();
         Maintenance.Dispose();
-        foreach (var tracker in new[] { _cnTracker, _steamTracker })
+        foreach (var tracker in new[] { _cnTracker, _steamTracker, _epicTracker })
         {
             if (!tracker.IsValueCreated) continue;
             tracker.Value.End("应用关闭");

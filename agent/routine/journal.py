@@ -66,7 +66,7 @@ class Journal:
         """)
         # Only the two NetEase clients share account identities and legacy imports.
         # Older direct callers only supplied the storage directory.
-        self.platform = platform or {"windows": Platform.WINDOWS, "steam": Platform.STEAM}.get(
+        self.platform = platform or {p.value: p for p in Platform}.get(
             folder.name.lower(), Platform.ANDROID)
         self.region = self.platform.region
         self._account_root = folder.parent if self.platform == Platform.WINDOWS else folder

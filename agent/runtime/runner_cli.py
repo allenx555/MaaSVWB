@@ -23,7 +23,7 @@ def parse_args() -> argparse.Namespace:
             raise argparse.ArgumentTypeError("请指定文件路径，不能使用空值或目录")
         return Path(value)
 
-    parser = argparse.ArgumentParser(description="连接国服安卓、国服高清客户端或国际服 Steam（简中）",
+    parser = argparse.ArgumentParser(description="连接国服安卓、国服高清客户端或国际服 Steam / Epic（简中）",
                                      allow_abbrev=False)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--self-check", action="store_true", help="检查运行依赖和资源，不发现或连接设备")
@@ -33,7 +33,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--hwnd", type=lambda value: int(value, 0), help="游戏窗口句柄，支持十进制或 0x 前缀")
     parser.add_argument("--window-pid", type=int, help="核对所选游戏窗口的进程")
     parser.add_argument("--windows-start", choices=windows_launcher.ROUTES,
-                        help="指定 Windows 启动方式，Steam 国际服仅可使用 steam")
+                        help="指定 Windows 启动方式，国际服启动方式须与所选商店一致")
     parser.add_argument("--windows-entry", type=Path, default=argparse.SUPPRESS,
                         help="仅供高清版指定本机 mumu-cli.exe 完整路径")
     parser.add_argument("--mumu-index", type=int, default=argparse.SUPPRESS,
@@ -116,14 +116,14 @@ def parse_args() -> argparse.Namespace:
     args.platform = Platform(args.platform or Platform.ANDROID)
     args.task = args.task or "puzzle"
     windows = args.platform.pc
-    steam = args.platform == Platform.STEAM
-    if steam:
-        if args.probe_launcher or args.windows_start not in (None, "steam"):
-            parser.error("国际服只能通过 Steam 启动，不支持国服启动器")
+    international = args.platform.international
+    if international:
+        if args.probe_launcher or args.windows_start not in (None, args.platform.value):
+            parser.error(f"{args.platform.label} 只能通过对应商店启动")
         if args.task == "launch":
-            args.windows_start = "steam"
-    elif args.windows_start == "steam":
-        parser.error("通过 Steam 启动需指定 --platform steam")
+            args.windows_start = args.platform.value
+    elif args.windows_start in windows_launcher.STORE_URIS:
+        parser.error("需要指定与启动方式匹配的国际服客户端")
     if windows and args.resolution is not None and args.resolution not in WINDOWS_RESOLUTIONS:
         parser.error("1600x900 仅用于安卓模拟器")
     if not windows and args.resolution is not None and args.resolution not in RESOLUTIONS:
@@ -144,7 +144,7 @@ def parse_args() -> argparse.Namespace:
             allowed.update(("execute", "stop_file"))
         if args.task == "launch":
             if not windows or not args.execute:
-                parser.error("只启动游戏需要 --platform windows 或 steam，并指定 --task launch --execute")
+                parser.error("只启动游戏需要 --platform windows、steam 或 epic，并指定 --task launch --execute")
         elif args.schedule is None:
             allowed.update(("hwnd", "window_pid") if windows else ("adb", "serial"))
             allowed.add("save_draw")
@@ -173,7 +173,7 @@ def parse_args() -> argparse.Namespace:
             allowed.update(("profile", "deck_code"))
     if args.task == "daily" and (args.execute or args.plan_only):
         allowed.add("daily_tasks")
-        if not steam:
+        if not international:
             allowed.add("preset")
         if args.execute and not windows:
             allowed.add("schedule")
@@ -194,12 +194,12 @@ def parse_args() -> argparse.Namespace:
                         allowed.update(("android_mumu_cli", "android_mumu_index"))
     if windows and args.execute and args.task in ("launch", "daily"):
         allowed.add("windows_start")
-        if not steam and (args.windows_start or args.task == "launch"):
+        if not international and (args.windows_start or args.task == "launch"):
             allowed.add("launcher_foreground")
         if args.windows_start:
             if args.windows_start == "mumu":
                 allowed.update(("windows_entry", "mumu_index"))
-            if not steam and args.task == "daily":
+            if not international and args.task == "daily":
                 allowed.add("windows_login_platform")
             if args.task == "daily" and args.windows_start != "running":
                 allowed.update(("windows_restart", "windows_close"))

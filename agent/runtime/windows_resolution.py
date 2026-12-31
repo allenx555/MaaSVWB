@@ -80,7 +80,7 @@ def check_client_size(window: hd.GameWindow, expected: Size) -> None:
 def _measure(user: ctypes.WinDLL, window: hd.GameWindow, stopped: Stop) -> _Geometry:
     _check_stop(stopped)
     try:
-        if hd.choose_window(window.hwnd, window.pid, steam=window.steam) != window or not hd.input_allowed(window):
+        if hd.choose_window(window.hwnd, window.pid, platform=window.platform) != window or not hd.input_allowed(window):
             raise Blocked("无法确认游戏窗口身份或操作权限。")
         hd.check_window(window)
     except RuntimeError as exc:

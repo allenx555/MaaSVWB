@@ -39,7 +39,7 @@ class Access:
             if not self.serial or not self.serial.strip() or self.hwnd or self.window_pid:
                 raise ValueError("启动 MCP 时必须指定授权的 --serial")
             return ["--platform", "android", f"--serial={self.serial}"]
-        if self.platform not in ("windows", "steam") or self.serial or not (
+        if self.platform not in ("windows", "steam", "epic") or self.serial or not (
             self.hwnd and self.hwnd > 0 and self.window_pid and self.window_pid > 0
         ):
             raise ValueError("必须绑定游戏 --platform、--hwnd 和 --window-pid")

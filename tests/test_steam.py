@@ -25,7 +25,7 @@ from runtime import windows_hd as hd, windows_launcher as launcher, windows_stea
 from runtime.backend import MaaBackend  # noqa: E402
 from runtime.navigation import LiveScreen  # noqa: E402
 
-GAME = hd.GameWindow(11, 21, steam=True)
+GAME = hd.GameWindow(11, 21, Platform.STEAM)
 EXE = r"D:\Games\steamapps\common\ShadowverseWB\ShadowverseWB.exe"
 WORDS = [Word("菜单", .99, (110, 38)), Word("关联数据", .99, (280, 39)),
          Word("点击开始游戏", .99, (641, 647)), Word("点击显示ID", .99, (1205, 660))]
@@ -43,7 +43,7 @@ LINK_WORDS = [
 
 class SteamTests(unittest.TestCase):
     def test_choice_matches_title_class_process_and_library(self):
-        def window(hwnd, title=hd.STEAM_TITLE, cls=hd.GAME_CLASS):
+        def window(hwnd, title=hd.GLOBAL_TITLE, cls=hd.GAME_CLASS):
             return SimpleNamespace(class_name=cls, window_name=title, hwnd=hwnd)
 
         visible = [window(11), window(12, hd.GAME_TITLE), window(13), window(14, cls="Other"),
@@ -53,10 +53,10 @@ class SteamTests(unittest.TestCase):
               patch.object(hd.Toolkit, "find_desktop_windows", return_value=visible),
               patch.object(hd, "_owner", side_effect=lambda hwnd: hwnd + 10),
               patch.object(hd, "process_path", side_effect=paths.__getitem__)):
-            self.assertEqual(hd.game_windows(steam=True), [GAME])
+            self.assertEqual(hd.game_windows(platform=Platform.STEAM), [GAME])
             self.assertEqual(hd.game_windows(), [hd.GameWindow(12, 22)])
             self.assertIsNone(hd.login_window(GAME))
-            self.assertRaises(RuntimeError, hd.choose_window, 12, 22, steam=True)
+            self.assertRaises(RuntimeError, hd.choose_window, 12, 22, platform=Platform.STEAM)
             self.assertRaises(RuntimeError, hd.choose_window, 11, 21)
 
     def test_only_launch_fixed_app_when_missing_never_fall_back_or_replace_explicit_window(self):
@@ -71,7 +71,7 @@ class SteamTests(unittest.TestCase):
             windows.return_value = [GAME]
             self.assertEqual(acquire(), (GAME, False))
             self.assertRaises(RuntimeError, acquire, 11, 999)
-            self.assertTrue(all(call.kwargs == {"steam": True} for call in windows.call_args_list))
+            self.assertTrue(all(call.kwargs == {"platform": Platform.STEAM} for call in windows.call_args_list))
             start.assert_called_once_with("steam://rungameid/2584990")
             netease.assert_not_called()
 
@@ -88,20 +88,20 @@ class SteamTests(unittest.TestCase):
 
     def test_simplified_title_requires_menu_link_prompt_and_client_cue(self):
         title = Scene(TITLE, (641, 647))
-        self.assertEqual(boot_scene(WORDS, steam=True), title)
+        self.assertEqual(boot_scene(WORDS, international=True), title)
         self.assertIsNone(boot_scene(WORDS))
-        self.assertEqual(boot_scene(WORDS[:-1] + [Word("CRIWARE", .99, (55, 650))], steam=True), title)
-        self.assertIsNone(boot_scene(WORDS[:-1], steam=True))
-        self.assertIsNone(boot_scene(WORDS[:2] + [Word("Tap to Start", .99, (641, 647)), WORDS[-1]], steam=True))
+        self.assertEqual(boot_scene(WORDS[:-1] + [Word("CRIWARE", .99, (55, 650))], international=True), title)
+        self.assertIsNone(boot_scene(WORDS[:-1], international=True))
+        self.assertIsNone(boot_scene(WORDS[:2] + [Word("Tap to Start", .99, (641, 647)), WORDS[-1]], international=True))
         for label, expected in (("推荐进行账号关联", LOGIN), ("稍后设置", LOGIN), ("购买", BLOCKED),
                                 ("领取", BLOCKED), ("平台选择", BLOCKED)):
-            scene = boot_scene(WORDS + [Word(label, .99, (640, 150))], steam=True)
+            scene = boot_scene(WORDS + [Word(label, .99, (640, 150))], international=True)
             self.assertEqual(scene, Scene(expected))
-        self.assertEqual(boot_scene(LINK_WORDS, steam=True),
+        self.assertEqual(boot_scene(LINK_WORDS, international=True),
                          Scene(ACCOUNT_LINK, (509, 556), page="稍后设置"))
-        self.assertEqual(boot_scene([w for w in LINK_WORDS if w.text != "稍后设置"], steam=True), Scene(LOGIN))
+        self.assertEqual(boot_scene([w for w in LINK_WORDS if w.text != "稍后设置"], international=True), Scene(LOGIN))
         ambiguous = [*LINK_WORDS, Word("稍后设置", .999, (520, 556))]
-        self.assertEqual(boot_scene(ambiguous, steam=True), Scene(LOGIN))
+        self.assertEqual(boot_scene(ambiguous, international=True), Scene(LOGIN))
 
     def test_reader_exposes_only_the_safe_defer_action_for_complete_link_prompt(self):
         reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=Platform.STEAM)
@@ -160,7 +160,7 @@ class SteamTests(unittest.TestCase):
         reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=Platform.STEAM)
         with patch.object(LiveScreen, "_windows_account") as badge:
             self.assertRaises(Blocked, LiveScreen(backend, reader).read)
-            screen = LiveScreen(backend, reader, steam_account=lambda: "active").read()
+            screen = LiveScreen(backend, reader, client_account=lambda: "active").read()
             self.assertEqual(screen.account, "active")
             badge.assert_not_called()
 

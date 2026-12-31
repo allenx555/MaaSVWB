@@ -21,10 +21,10 @@ public sealed record WindowsStartup(string Route, bool Foreground = false, bool 
 {
     public void AddArguments(ICollection<string> args)
     {
-        if (Route is not ("running" or "launcher" or "mumu" or "steam"))
+        if (Route is not ("running" or "launcher" or "mumu" or "steam" or "epic"))
             throw new ArgumentException("不支持该 Windows 启动方式。");
-        if (Route == "steam" && (Foreground || LoginPlatform != "current"))
-            throw new ArgumentException("Steam 不使用国服启动器和登录平台。");
+        if ((Route is "steam" or "epic") && (Foreground || LoginPlatform != "current"))
+            throw new ArgumentException("国际服不使用国服启动器和登录平台。");
         args.Add("--windows-start");
         args.Add(Route);
         if (MuMuCli != "" || MuMuIndex != "")

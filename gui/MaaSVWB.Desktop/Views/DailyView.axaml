@@ -146,7 +146,7 @@
                       <TextBlock Classes="hint" Text="仅在日常自动启动遇到平台选择弹窗时生效。" />
                     </StackPanel>
                     <StackPanel IsVisible="{Binding Startup.CanLaunchGame}" Spacing="3">
-                      <CheckBox IsVisible="{Binding !Steam}" Content="启动器使用前台鼠标"
+                      <CheckBox IsVisible="{Binding !International}" Content="启动器使用前台鼠标"
                                 IsChecked="{Binding Startup.LauncherForeground, Mode=TwoWay}" />
                       <CheckBox Content="游戏更新后重启并重连一次" IsChecked="{Binding Startup.WindowsRestart, Mode=TwoWay}" />
                     </StackPanel>

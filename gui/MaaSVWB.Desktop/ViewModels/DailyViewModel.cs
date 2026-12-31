@@ -32,7 +32,7 @@ public sealed partial class DailyViewModel : ViewModelBase
     private readonly Dictionary<string, DailyOption> _options = [];
     public RunnerPlatform Platform { get; }
     public bool Android => Platform == RunnerPlatform.Android;
-    public bool Steam => Platform == RunnerPlatform.Steam;
+    public bool International => Platform.IsInternational();
     private DailyProgress _progress = new();
     public ObservableCollection<DailyItem> Items { get; } = [];
     public DailyRefresh[] RefreshStrategies { get; } = [];
@@ -100,8 +100,9 @@ public sealed partial class DailyViewModel : ViewModelBase
         var windowsHd = !Android;
         _resolution = windowsHd ? DailyQueue.HdDefault : Resolutions[0];
         _specifyResolution = windowsHd;
-        Startup = startup ?? new WindowsStartupViewModel(new FrontendSettings(), steam: Steam);
-        if (Startup.Steam != Steam) throw new ArgumentException("启动设置与当前客户端不匹配。");
+        var startupPlatform = Android ? RunnerPlatform.Windows : Platform;
+        Startup = startup ?? new WindowsStartupViewModel(new FrontendSettings(), startupPlatform);
+        if (Startup.Platform != startupPlatform) throw new ArgumentException("启动设置与当前客户端不匹配。");
         _closeGame = OnlyNew;
         _switchPlatform = switchPlatform;
         _saveStartup = saveStartup;

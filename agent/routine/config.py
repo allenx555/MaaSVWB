@@ -120,7 +120,7 @@ class Catalog:
     def manual_defaults(self, platform: str) -> list[str]:
         """Only used when a manual run or replay omits its task list."""
         client = Platform(platform)
-        if client == Platform.STEAM:
+        if client.international:
             return ["scan_missions"]
         return list(self.defaults) if not client.pc else ["login_rewards", "free_pass"]
 

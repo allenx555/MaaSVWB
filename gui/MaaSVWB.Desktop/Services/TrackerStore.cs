@@ -8,8 +8,9 @@ public sealed record TrackerPreferences(string ArtDirectory, bool ShowArt, int S
 
 public sealed class TrackerStore(string directory)
 {
-    public static TrackerStore ForProfile(bool windows, bool steam = false) => new(Path.Combine(
-        Path.GetDirectoryName(SettingsStore.SettingsPath)!, steam ? "tracker.steam" : windows ? "tracker.windows" : "tracker"));
+    public static TrackerStore ForProfile(RunnerPlatform profile) => new(Path.Combine(
+        Path.GetDirectoryName(SettingsStore.SettingsPath)!,
+        profile == RunnerPlatform.Android ? "tracker" : $"tracker.{profile.CliValue()}"));
 
     public T? Read<T>(string name)
     {

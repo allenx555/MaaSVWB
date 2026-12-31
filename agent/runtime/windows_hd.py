@@ -5,7 +5,7 @@ import ctypes
 from ctypes import wintypes
 from dataclasses import dataclass
 import os
-from pathlib import PureWindowsPath
+from pathlib import Path, PureWindowsPath
 import sys
 import time
 
@@ -18,7 +18,7 @@ from routine import Platform
 
 
 GAME_TITLE = "MuMu模拟器x影之诗高清版"
-STEAM_TITLE = "ShadowverseWB"
+GLOBAL_TITLE = "ShadowverseWB"
 GAME_CLASS = "UnityWndClass"
 GW_OWNER = 4
 
@@ -27,11 +27,7 @@ GW_OWNER = 4
 class GameWindow:
     hwnd: int
     pid: int
-    steam: bool = False
-
-    @property
-    def platform(self) -> Platform:
-        return Platform.STEAM if self.steam else Platform.WINDOWS
+    platform: Platform = Platform.WINDOWS
 
     @property
     def address(self) -> str:
@@ -39,7 +35,7 @@ class GameWindow:
 
     @property
     def name(self) -> str:
-        title = "国际服-Steam" if self.steam else GAME_TITLE
+        title = self.platform.label if self.platform.international else GAME_TITLE
         return f"{title} (PID {self.pid}, HWND {self.hwnd:#x})"
 
 
@@ -51,7 +47,7 @@ def _owner(hwnd: int) -> int:
 
 def login_window(window: GameWindow) -> GameWindow | None:
     """The NetEase account dialog is a separate owned window, absent from Unity frames."""
-    if window.steam or sys.platform != "win32":
+    if window.platform.international or sys.platform != "win32":
         return None
     user = ctypes.windll.user32
     user.FindWindowExW.restype = wintypes.HWND
@@ -128,12 +124,14 @@ def input_allowed(window: GameWindow) -> bool:
     return not input_restriction(window)
 
 
-def game_windows(*, steam: bool = False) -> list[GameWindow]:
+def game_windows(*, platform: Platform = Platform.WINDOWS) -> list[GameWindow]:
     if sys.platform != "win32":
         raise RuntimeError("连接此客户端需要 Windows。")
-    title = STEAM_TITLE if steam else GAME_TITLE
+    if not platform.pc:
+        raise ValueError("仅 Windows 客户端支持选择游戏窗口。")
+    title = GLOBAL_TITLE if platform.international else GAME_TITLE
     # The NetEase launcher can rename its running Unity image to .o.
-    images = {title.casefold() + ext for ext in ((".exe",) if steam else (".exe", ".o"))}
+    images = {title.casefold() + ext for ext in ((".exe",) if platform.international else (".exe", ".o"))}
     matches: list[GameWindow] = []
     for window in Toolkit.find_desktop_windows():
         if window.class_name != GAME_CLASS or window.window_name != title:
@@ -144,18 +142,24 @@ def game_windows(*, steam: bool = False) -> list[GameWindow]:
         pid = _owner(hwnd)
         if not pid:
             continue
-        exe = PureWindowsPath(process_path(pid))
+        path = process_path(pid)
+        exe = PureWindowsPath(path)
         if exe.name.casefold() not in images:
             continue
-        if steam and not exe.match("steamapps/common/ShadowverseWB/ShadowverseWB.exe"):
-            continue
-        matches.append(GameWindow(hwnd, pid, steam))
+        if platform.international:
+            # Both stores use the same Unity class, title and executable name.
+            steam = exe.match("steamapps/common/ShadowverseWB/ShadowverseWB.exe")
+            if platform == Platform.STEAM and not steam:
+                continue
+            if platform == Platform.EPIC and (steam or not (Path(path).parent / ".egstore").is_dir()):
+                continue
+        matches.append(GameWindow(hwnd, pid, platform))
     return matches
 
 
-def choose_window(hwnd: int | None = None, pid: int | None = None, *, steam: bool = False) -> GameWindow:
-    candidates = game_windows(steam=True) if steam else game_windows()
-    name = "国际服-Steam" if steam else "高清版"
+def choose_window(hwnd: int | None = None, pid: int | None = None, *, platform: Platform = Platform.WINDOWS) -> GameWindow:
+    candidates = game_windows(platform=platform)
+    name = platform.label
     if hwnd is not None:
         candidates = [w for w in candidates if w.hwnd == hwnd and (pid is None or w.pid == pid)]
         if not candidates:

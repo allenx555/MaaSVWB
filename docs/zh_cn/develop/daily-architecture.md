@@ -53,8 +53,8 @@
 
 ### 运行边界
 
-- 支持国服安卓 ADB、国服高清客户端和国际服 Steam 简中版。输入画面须为无黑边的 16:9 横屏，识别统一使用 1280×720。允许保留的分辨率和自动调整规则见[日常设置](../daily.md#自动调整分辨率与自动关闭)。
-- 安卓手动队列和计划快照分别保存自动启动选项。可按 ADB 地址匹配并启动 MuMu，优先复用已有实例。仅在授权关闭、整轮成功、游戏已关闭且实例身份复核通过时，才关闭本轮新启动的模拟器。高清版可通过 MuMu 打开官方启动器，结束时保留模拟器。Steam 走独立启动流程。
+- 支持国服安卓 ADB、国服高清客户端和国际服 Steam、Epic 简中版。输入画面须为无黑边的 16:9 横屏，识别统一使用 1280×720。允许保留的分辨率和自动调整规则见[日常设置](../daily.md#自动调整分辨率与自动关闭)。
+- 安卓手动队列和计划快照分别保存自动启动选项。可按 ADB 地址匹配并启动 MuMu，优先复用已有实例。仅在授权关闭、整轮成功、游戏已关闭且实例身份复核通过时，才关闭本轮新启动的模拟器。高清版可通过 MuMu 打开官方启动器，结束时保留模拟器。Steam 和 Epic 按所选商店启动。
 - 「完成每日任务」可自动刷新明确要求阶位或随机对战的目标，也可选 70 金币策略或禁用刷新。对战只进入地城。真人匹配、房间对战、付费购买、消耗卡包券、消耗钥匙、切换账号均不在自动动作集合内。未识别弹窗和登录验证需人工处理。
 - [官方卡包说明](https://shadowverse-wb.com/cht/system/cardbattle/card/)区分商店每日免费开包与消耗道具的购买。
   [官方对战介绍](https://shadowverse-wb.com/chs/system/cardbattle/battle/)将练习和限时地城列为单人内容。
@@ -102,7 +102,7 @@ flowchart TD
 ### 接入 MaaFramework
 
 1. 运行实机任务时传入 `--task daily --daily-tasks advance_solo_missions,park_key --execute`。仅测试连接时省略业务选项和 `--execute`。打开游戏任务页扫描也会产生输入。
-2. Windows 自动操作先获取同一登录会话的前台鼠标锁，再取得所需的启动锁和设备锁。高清版和 Steam 不能同时操作鼠标。安卓按目标设备独占。设备锁和绑定身份后取得的账号锁分别生效。
+2. Windows 自动操作先获取同一登录会话的前台鼠标锁，再取得所需的启动锁和设备锁。高清版、Steam 和 Epic 不能同时操作鼠标。安卓按目标设备独占。设备锁和绑定身份后取得的账号锁分别生效。
 3. Windows 自动启动完成就绪检查后，复用已绑定的 `TaskSession` 注册业务动作。若更新导致游戏重启，则重新定位窗口并绑定。日常队列时限从创建 `Navigator` 开始，启动检查和队列重连各自计数，见[登录与恢复](../daily.md#登录与恢复)。
 4. Runner 提交顶层任务 `执行计划`。`ExecuteRoutine.run` 在回调的 Context 中调用 `run_callback`，禁止向同一 Tasker 再次排队并等待。[批量解谜和教程](../../../agent/routine/batch.py)走 `execute_batch`，复用顺序执行和结果协议，只有解谜批量跳过符合条件的已完成项。
 5. 通用 Maa 客户端通过生成的单项入口传入任务 ID。Agent 自行校验队列、创建安卓运行记录并收尾，控制器由宿主管理。通用客户端联机行为仍待验收。
@@ -119,7 +119,7 @@ flowchart TD
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_daily_rewards.py"
 ```
 
-`--plan-only` 要和 `--task daily` 一起使用。回放与正式执行共用默认队列、动作白名单和玩法限制。只回放扫描可传 `--daily-tasks scan_missions`。安卓和高清版也接受 `--preset scan`，Steam 省略任务列表时默认只扫描。
+`--plan-only` 要和 `--task daily` 一起使用。回放与正式执行共用默认队列、动作白名单和玩法限制。只回放扫描可传 `--daily-tasks scan_missions`。安卓和高清版也接受 `--preset scan`，Steam 和 Epic 省略任务列表时默认只扫描。
 
 回放文件的 `steps` 按页面排列。每项包含 `ocr`（矩形、置信度、文字）、`nav_lit`（底栏高亮）、`expect`（下一次预期动作）以及可选的 `point`。最后一页不配置动作。
 
@@ -133,7 +133,7 @@ flowchart TD
 [Catalog](../../../agent/routine/config.py) 校验任务注册表和参数，拒绝重复、未知任务以及越界选项。通用 UI 的请求未明确指定任务时拒绝执行。
 旧命令和旧计划保留常规任务的只读扫描。独立乐园识别、宾果和限时活动提醒已移除，读取旧列表时仅保留其余任务，若无剩余任务则不执行。
 
-[桌面任务分组](../../../gui/MaaSVWB.Desktop/ViewModels/DailyItem.cs)将奖励归入「领取奖励」，将表情、观战和暂不可用的欧丝对战归入「乐园周常」。Runner 接收可用子项的原始 ID，在执行周常时自动读取任务卡。国服两个客户端首次默认勾选通行证奖励、表情和观战，Steam 首次不勾选。已有列表和计划不会自动新增任务。命令行的[默认队列与时限](../daily.md#命令行)由 `Catalog.manual_defaults` 和 `Catalog.parse` 决定。
+[桌面任务分组](../../../gui/MaaSVWB.Desktop/ViewModels/DailyItem.cs)将奖励归入「领取奖励」，将表情、观战和暂不可用的欧丝对战归入「乐园周常」。Runner 接收可用子项的原始 ID，在执行周常时自动读取任务卡。国服两个客户端首次默认勾选通行证奖励、表情和观战，Steam 和 Epic 首次不勾选。已有列表和计划不会自动新增任务。命令行的[默认队列与时限](../daily.md#命令行)由 `Catalog.manual_defaults` 和 `Catalog.parse` 决定。
 
 桌面端在各平台的 `daily-queue.json` 记录所有子项的顺序、已勾选的队列和未启用组的子项选择。旧列表中交错的执行顺序保留到用户首次移动任务，此后按组连续执行。计划只保存执行所需的队列，示例如下。
 
@@ -185,7 +185,7 @@ flowchart TD
 
 导航只维护有限的已知路径，例如「主页 ↔ 任务页」「主页 ↔ 商店 ↔ 免费开包页」和「主页 ↔ 单人入口 ↔ 已验证玩法」。未知页面可等待并重新截图，不能自动接管来源不明的对局。
 
-Pipeline 提供整帧 OCR。`Reader` 先载入 [daily.json](../../../assets/resource/layouts/daily.json)。高清版和 Steam 还必须载入 [daily_pc.json](../../../assets/resource/layouts/daily_pc.json)，覆盖 `account_badge`、`floor`、`shifted_stage_1`、`shifted_stage_clear`、`shifted_stage_3` 五个区域。缺少必需区域时不能回退到安卓坐标。
+Pipeline 提供整帧 OCR。`Reader` 先载入 [daily.json](../../../assets/resource/layouts/daily.json)。高清版、Steam 和 Epic 还必须载入 [daily_pc.json](../../../assets/resource/layouts/daily_pc.json)，覆盖 `account_badge`、`floor`、`shifted_stage_1`、`shifted_stage_clear`、`shifted_stage_3` 五个区域。缺少必需区域时不能回退到安卓坐标。
 
 同一决策尽量复用同一帧，记录帧号、采集时间、来源和置信度。每次输入后作废旧帧。
 同一观察接口提供实机和离线回放两种实现，回放按帧和预期动作推进，不能触碰真实设备。
@@ -210,6 +210,7 @@ Pipeline 提供整帧 OCR。`Reader` 先载入 [daily.json](../../../assets/reso
 | 国服安卓 | `daily.sqlite3` | `accounts.sqlite3` | `cn` |
 | 国服高清 | `windows\daily.sqlite3` | `accounts.sqlite3` | `cn` |
 | 国际服 Steam | `steam\daily.sqlite3` | `steam\accounts.sqlite3` | `global` |
+| 国际服 Epic | `epic\daily.sqlite3` | `epic\accounts.sqlite3` | `global` |
 
 `recover_interrupted` 在取得设备锁后将同设备旧轮次的 `running` 记录和未结束项目标为 `interrupted`，保留账号库里的待核对操作。若 `display_changes` 中仍有恢复记录，[日常会话](../../../agent/runtime/daily_session.py)会先检查本次恢复选项、目标身份和尺寸。不满足恢复条件时清除该条记录并提示手动核对。
 
@@ -220,7 +221,7 @@ Pipeline 提供整帧 OCR。`Reader` 先载入 [daily.json](../../../assets/reso
 - 同一账号在整轮任务中独占运行。写入 `pending` 并提交后才截图和复核按钮，其他账号不必等待本轮 OCR。
   派发前复核失败会撤销本次登记。控制器接收输入后，收到明确结果才改为 `confirmed`。断线或崩溃可能留下 `pending`，
   下次先检查游戏。若已领则补记完成，若无法确认则停在该项。定时补跑不会重复发出已有记录的操作。
-- 当前三个客户端都由 [game_day](../../../agent/routine/__init__.py) 按北京时间 04:00 划分本地记录，计划的 UTC 时差只影响触发时间。这个实现不能证明国际服的实际重置时刻。跨日或账号变化时停止，重新运行后再核对。
+- 各客户端都由 [game_day](../../../agent/routine/__init__.py) 按北京时间 04:00 划分本地记录，计划的 UTC 时差只影响触发时间。这个实现不能证明国际服的实际重置时刻。跨日或账号变化时停止，重新运行后再核对。
 - 明确未开放的可选活动可以跳过。已识别的真人任务只列入手动清单。
   启用项遇到未知目标或结果时保留未确认。只有已回到安全页且没有悬而未决的副作用时，才可继续独立项目。
 - 保留停止文件、Ctrl+C、Tasker 停止请求和 GUI 超时退出兜底。停止标记在本轮持续有效，
@@ -268,7 +269,7 @@ GUI 可编辑计划，避免同时再运行一套计时器。每轮原子写出�
 | E · 定时与复用 | 定时触发、结果导出、已有批量任务迁移 | 无 GUI 可执行，重叠触发不争用，发布包从任意工作目录可启动 |
 
 BattleRunner 统一回合预算和结算检查，各模式分别提供胜负识别。地城通用结算单独记录为 `settled`，不增加胜场。
-两个 Windows 客户端的接入范围见 [Windows 客户端连接与启动](../windows-hd.md)。
+各 Windows 客户端的接入范围见 [Windows 客户端连接与启动](../windows-hd.md)。
 
 每项开放前准备可领取、已领取、识别失败和中断恢复样本。验收时区分离线回放、
 真实 Maa 资源加载、授权设备端到端操作。尤其记录目标区服的重置点、每日 Quest 入口、

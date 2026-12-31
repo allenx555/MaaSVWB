@@ -4,15 +4,18 @@ using MaaSVWB.Desktop.Models;
 namespace MaaSVWB.Desktop.Services;
 
 // Values also correspond to the existing client selector indices.
-public enum RunnerPlatform { Android = 0, Windows = 1, Steam = 2 }
+public enum RunnerPlatform { Android = 0, Windows = 1, Steam = 2, Epic = 3 }
 
 public static class RunnerPlatforms
 {
+    public static bool IsInternational(this RunnerPlatform platform) => platform is RunnerPlatform.Steam or RunnerPlatform.Epic;
+
     public static string CliValue(this RunnerPlatform platform) => platform switch
     {
         RunnerPlatform.Android => "android",
         RunnerPlatform.Windows => "windows",
         RunnerPlatform.Steam => "steam",
+        RunnerPlatform.Epic => "epic",
         _ => throw new ArgumentOutOfRangeException(nameof(platform))
     };
 
@@ -21,6 +24,7 @@ public static class RunnerPlatforms
         RunnerPlatform.Android => "国服-安卓（后台）",
         RunnerPlatform.Windows => "国服-高清客户端（前台）",
         RunnerPlatform.Steam => "国际服-Steam（前台）",
+        RunnerPlatform.Epic => "国际服-Epic（前台）",
         _ => throw new ArgumentOutOfRangeException(nameof(platform))
     };
 }
@@ -29,7 +33,7 @@ public sealed record RunnerTarget(string AdbPath = "", string Serial = "", Runne
     GameWindow? Window = null, WindowsStartup? Startup = null)
 {
     public bool IsPc => Platform != RunnerPlatform.Android;
-    public bool Steam => Platform == RunnerPlatform.Steam;
+    public bool International => Platform.IsInternational();
 }
 
 public abstract record AutomationRequest
@@ -57,13 +61,14 @@ public abstract record AutomationRequest
                 throw new ArgumentException("环境自检不能包含设备、启动或截图选项。");
             return ["--self-check"];
         }
-        if (target.Steam && (target.AdbPath != "" || target.Serial != ""))
-            throw new ArgumentException("国际服-Steam 只能连接 Windows 游戏窗口。");
-        if (target.Startup is { } startup && (!target.IsPc || target.Steam != (startup.Route == "steam")
+        if (target.International && (target.AdbPath != "" || target.Serial != ""))
+            throw new ArgumentException("国际服只能连接 Windows 游戏窗口。");
+        if (target.Startup is { } startup && (!target.IsPc ||
+            (target.International ? startup.Route != target.Platform.CliValue() : startup.Route is "steam" or "epic")
             || this is not (Launch or Execute { Category: "daily" })))
             throw new ArgumentException("启动方式与当前客户端或任务不匹配。");
         if (this is Launch && (!target.IsPc || target.Window is not null ||
-            target.Startup is not { Route: "launcher" or "mumu" or "steam", Restart: false, Close: false,
+            target.Startup is not { Route: "launcher" or "mumu" or "steam" or "epic", Restart: false, Close: false,
                 LoginPlatform: "current" }))
             throw new ArgumentException("仅启动游戏需要独立的客户端启动操作。");
         if (target.IsPc)
@@ -80,7 +85,7 @@ public abstract record AutomationRequest
                 args.AddRange(["--hwnd", window.Handle.ToString(CultureInfo.InvariantCulture),
                     "--window-pid", window.Pid.ToString(CultureInfo.InvariantCulture)]);
             }
-            else if (this is Probe && !target.Steam) args.Add("--probe-launcher");
+            else if (this is Probe && !target.International) args.Add("--probe-launcher");
             else if (target.Startup is null) throw new ArgumentException("请先选择游戏窗口。");
         }
         else

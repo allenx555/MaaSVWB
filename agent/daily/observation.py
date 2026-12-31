@@ -177,8 +177,8 @@ class Reader:
         return self.platform.pc
 
     @property
-    def steam(self) -> bool:
-        return self.platform == Platform.STEAM
+    def international(self) -> bool:
+        return self.platform.international
 
     def read(self, words: Iterable[Word], frame: int, captured: float, nav_lit: bool,
              park_card_active: bool = False, cues: frozenset[str] = frozenset(), *,
@@ -200,7 +200,7 @@ class Reader:
                    missions: tuple[Mission, ...] = (), *, deck_name: str = "") -> Screen:
             return Screen(page, frame, captured, account, missions, status, button, deck_name=deck_name)
 
-        session = boot_scene(all_words, steam=self.steam)
+        session = boot_scene(all_words, international=self.international)
         if session:
             if session.name == ACCOUNT_LINK:
                 return screen("account_link", "defer", session.button)
@@ -266,7 +266,7 @@ class Reader:
             # Steam shows an already-claimed stamp above the calendar. Keep
             # rejecting claim prompts, including labels split across OCR boxes.
             calendar = "".join(w.text for w in region("dialog_text", 0.5) + actions
-                               if w not in stamps and not (self.steam and w.text == "已领取"
+                               if w not in stamps and not (self.international and w.text == "已领取"
                                                           and w.score >= .95 and 270 <= w.center[1] <= 360))
             if (re.search("取消|确认|确定|领取|退出|充值|兑换", calendar)
                     or len(controls) != 1 or not close

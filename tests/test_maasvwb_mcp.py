@@ -43,7 +43,8 @@ class OfflineTests(unittest.IsolatedAsyncioTestCase):
     async def test_explicit_targets_and_readonly(self):
         with patch("asyncio.create_subprocess_exec") as create:
             for access in (Access(), Access(serial="offline"), Access(allow_input=True),
-                           Access(allow_input=True, platform="steam", hwnd=5)):
+                           Access(allow_input=True, platform="steam", hwnd=5),
+                           Access(allow_input=True, platform="epic", hwnd=5)):
                 with self.assertRaises(ValueError):
                     await Manager(access).start("puzzle_001")
             with self.assertRaises(ValueError):
@@ -57,6 +58,7 @@ class OfflineTests(unittest.IsolatedAsyncioTestCase):
                     "puzzle_001", battle=True)
             create.assert_not_called()
         self.assertIn("--window-pid", Access(platform="windows", hwnd=5, window_pid=6).target())
+        self.assertIn("epic", Access(platform="epic", hwnd=5, window_pid=6).target())
 
     def test_setup_preserves_existing_config(self):
         with tempfile.TemporaryDirectory() as directory, patch("builtins.print"):

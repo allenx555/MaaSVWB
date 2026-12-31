@@ -3,7 +3,7 @@
 ## Project scope
 
 MaaSVWB supports the Simplified Chinese clients of Shadowverse: Worlds Beyond on
-Android emulators (CN), Windows HD (CN) and Steam (global). It runs puzzles, battle
+Android emulators (CN), Windows HD (CN), Steam and Epic (global). It runs puzzles, battle
 tutorials, daily queues and dungeon battles, and offers a read-only deck tracker.
 MaaFramework provides recognition and input. Python handles navigation, semantic
 actions and battle decisions. The Avalonia application under `gui/` is the official
@@ -25,7 +25,7 @@ desktop frontend.
 - Trace desktop requests, stop handling and events through the GUI's
   `Services/AutomationRequest.cs` and `Services/AutomationService.cs`,
   `tools/run_android.py` and `agent/runtime/runner_cli.py`. The runner serves all
-  three clients. Windows HD and Steam share a foreground mouse lock per session.
+  four clients. Windows HD, Steam and Epic share a foreground mouse lock per session.
 - `README.md` is the repository overview. `docs/release/README.md` ships as the
   standalone user manual. Keep setup and behavior consistent across both.
   Record solution coverage and platform-specific verification separately in

@@ -37,7 +37,7 @@ internal static partial class Program
             ("Windows HD listing and read-only connection without ADB", WindowsHd),
             ("Windows HD admin flags and launch-only command", WindowsAdmin),
             ("Windows HD daily route selection without a running client", WindowsStartupRoutes),
-            ("Steam listing, read-only probe, title, puzzle and daily requests", SteamRequests),
+            ("Steam and Epic listing, read-only probe, title, puzzle and daily requests", StoreRequests),
             ("desktop arguments to Python replay and result", PlatformRoundTrip),
             ("HD and Android daily resolution, finish options and export", DailyResolutionOptions),
             ("HD settings preserve the selected route and isolate title-only launches", WindowsTitleRoutes),
@@ -318,43 +318,51 @@ internal static partial class Program
             var code = await fixture.Service.RunAsync((fixture.Root, _python), target, request, fixture.Output.Enqueue,
                 onDaily: update => progress.Accept(update));
             Check(code == 0 && progress.MatchesExit(code) && progress.Final?.Platform == platform.CliValue()
-                && progress.Final.Region == (target.Steam ? "global" : "cn"),
+                && progress.Final.Region == (target.International ? "global" : "cn"),
                 $"Platform mismatch for {platform} {string.Join(Environment.NewLine, fixture.Output)}");
         }
     }
 
-    private static async Task SteamRequests()
+    private static async Task StoreRequests()
     {
+        foreach (var platform in new[] { RunnerPlatform.Steam, RunnerPlatform.Epic })
+            await CheckStoreRequests(platform);
+    }
+
+    private static async Task CheckStoreRequests(RunnerPlatform platform)
+    {
+        var store = platform.CliValue();
+        var other = platform == RunnerPlatform.Epic ? "steam" : "epic";
         using var fixture = new Fixture("normal");
         var selected = new GameWindow(0x12345, 234);
-        var steam = new RunnerTarget(Platform: RunnerPlatform.Steam);
+        var target = new RunnerTarget(Platform: platform);
         var view = new WindowsStartupViewModel(new FrontendSettings
         {
             WindowsStartupIndex = 2, WindowsLoginPlatform = "ios", LauncherForeground = true,
             WindowsRestart = true, WindowsClose = true
-        }, steam: true);
-        Check(view.ForDaily() is null && !view.ShowLoginPlatform && view.ForTitle() == new WindowsStartup("steam"),
-            "Steam picked up a NetEase launch policy");
+        }, platform);
+        Check(view.ForDaily() is null && !view.ShowLoginPlatform && view.ForTitle() == new WindowsStartup(store),
+            $"{platform} picked up a NetEase launch policy");
         view.SetDailyEnabled(true);
         foreach (var request in new AutomationRequest[] { new ListWindows(), new Probe(), new Launch(),
             new Execute("puzzle", SolutionId: "puzzle_047"), new Execute("daily", DailyQueue: new(["scan_missions"], "never", 1, 1)) })
         {
             var route = request switch
             {
-                Launch => steam with { Startup = view.ForTitle() },
-                Execute { Category: "daily" } => steam with { Startup = view.ForDaily() },
-                ListWindows => steam,
-                _ => steam with { Window = selected },
+                Launch => target with { Startup = view.ForTitle() },
+                Execute { Category: "daily" } => target with { Startup = view.ForDaily() },
+                ListWindows => target,
+                _ => target with { Window = selected },
             };
             var hdr = HdrCheck.Unknown;
             var result = await fixture.Service.RunAsync((fixture.Root, _python), route, request, fixture.Output.Enqueue,
                 onHdr: value => hdr = value);
-            Check(result == 0, $"Steam arguments rejected: {string.Join(", ", fixture.Output)}");
+            Check(result == 0, $"{platform} arguments rejected: {string.Join(", ", fixture.Output)}");
             Check(hdr == (request is ListWindows ? HdrCheck.Unknown : HdrCheck.AutoOff),
-                "Steam HDR event was not received for the selected request");
+                $"{platform} HDR event was not received for the selected request");
             using var received = fixture.Arguments();
             var args = received.RootElement;
-            Check(args.GetProperty("platform").GetString() == "steam"
+            Check(args.GetProperty("platform").GetString() == store
                 && args.GetProperty("windows_start").GetString() == route.Startup?.Route
                 && args.GetProperty("windows_login_platform").ValueKind == JsonValueKind.Null
                 && !args.GetProperty("probe_launcher").GetBoolean()
@@ -363,21 +371,21 @@ internal static partial class Program
                 && !args.TryGetProperty("mumu_index", out _)
                 && args.GetProperty("adb").ValueKind == JsonValueKind.Null
                 && args.GetProperty("serial").ValueKind == JsonValueKind.Null
-                && !args.GetProperty("detect_mumu").GetBoolean(), "Steam got Android or HD flags");
+                && !args.GetProperty("detect_mumu").GetBoolean(), $"{platform} got Android or HD flags");
         }
-        var report = DiagnosticReport.Format(DateTimeOffset.Now, "开发版", RunnerPlatform.Steam, "puzzle", "blocked",
+        var report = DiagnosticReport.Format(DateTimeOffset.Now, "开发版", platform, "puzzle", "blocked",
             RuntimeCheck.NotRun, null, hdr: HdrCheck.Enabled);
-        Check(report.Contains("国际服-Steam（前台）") && report.Contains("请关闭自动 HDR 后重启游戏")
-            && !report.Contains(fixture.Root), "Incorrect or unsafe Steam HDR report");
+        Check(report.Contains(platform.Title()) && report.Contains("请关闭自动 HDR 后重启游戏")
+            && !report.Contains(fixture.Root), $"Incorrect or unsafe {platform} HDR report");
         Check(ActivityLine.Parse("[警告] 检测到自动 HDR 已开启，已停止任务。", DateTimeOffset.Now).Tone == "warning",
             "HDR warning was not highlighted");
         foreach (var invalid in new (AutomationRequest request, RunnerTarget target)[] {
-            (new Probe(), steam), (new ListWindows(), steam with { Serial = "127.0.0.1:16384" }),
-            (new Launch(), steam with { Startup = new("launcher") }),
-            (new Launch(), steam with { Startup = new("mumu") }),
-            (new Launch(), steam with { Platform = RunnerPlatform.Windows, Startup = new("steam") }),
-            (new Launch(), steam with { Startup = new("steam", Foreground: true) }),
-            (new Launch(), steam with { Startup = new("steam", LoginPlatform: "ios") }) })
+            (new Probe(), target), (new Launch(), target with { Startup = new(other) }), (new ListWindows(), target with { Serial = "127.0.0.1:16384" }),
+            (new Launch(), target with { Startup = new("launcher") }),
+            (new Launch(), target with { Startup = new("mumu") }),
+            (new Launch(), target with { Platform = RunnerPlatform.Windows, Startup = new(store) }),
+            (new Launch(), target with { Startup = new(store, Foreground: true) }),
+            (new Launch(), target with { Startup = new(store, LoginPlatform: "ios") }) })
         {
             try
             {
@@ -810,12 +818,13 @@ internal static partial class Program
             Check(model.Puzzle.ExecutionHint == model.Puzzle.Definition.ExecutionHint &&
                   model.Tutorial.ExecutionHint == model.Tutorial.Definition.ExecutionHint,
                   "Android instructions should not mention mouse controls");
-            foreach (var platform in new[] { RunnerPlatform.Windows, RunnerPlatform.Steam })
+            foreach (var platform in new[] { RunnerPlatform.Windows, RunnerPlatform.Steam, RunnerPlatform.Epic })
             {
                 SettingsStore.Save(new FrontendSettings
                 {
                     ProjectRoot = _source, PythonPath = _python,
-                    WindowsHd = platform == RunnerPlatform.Windows, Steam = platform == RunnerPlatform.Steam
+                    WindowsHd = platform == RunnerPlatform.Windows, Steam = platform == RunnerPlatform.Steam,
+                    Epic = platform == RunnerPlatform.Epic
                 });
                 using var pc = new MainWindowViewModel(launchOnOpen: true);
                 foreach (var tab in new[] { pc.Puzzle, pc.Tutorial })

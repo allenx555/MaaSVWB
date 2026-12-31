@@ -153,7 +153,7 @@ CI 在 Windows 上运行桌面进程测试；发布流水线在 Windows x64/ARM6
 
 ## 平台和性能检查
 
-Windows 高清版和 Steam 在 `resource/layouts/daily.json` 的基础上加载 `daily_pc.json` 的账号标记、
+Windows 高清版、Steam 和 Epic 在 `resource/layouts/daily.json` 的基础上加载 `daily_pc.json` 的账号标记、
 楼层和关卡区域。必需区域缺失时停止。启动识别和任务执行复用同一窗口的 Tasker，重启游戏会重新绑定。
 记牌器只在同一帧、识别区域和 OCR 配置兼容时复用回合候选，胜负和异常提示仍单独检查。
 

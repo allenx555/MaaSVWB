@@ -47,7 +47,7 @@ class ExecuteDungeon(DeviceAction):
             )
             with self.device(context) as device:
                 run_dungeon(context, profile_id, battle_count, deck_code=deck_code, deck=deck,
-                            client_account=self.lease.steam_account if self.lease else None,
+                            client_account=self.lease.client_account if self.lease else None,
                             checkpoint=self.lease.checkpoint if self.lease else None,
                             before_first_input=partial(interrupt_scheduled_retry, device))
             print("自定义动作结束: dungeon", flush=True)

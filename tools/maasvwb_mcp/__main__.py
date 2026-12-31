@@ -281,7 +281,7 @@ def main() -> None:
     parser.add_argument("--allow-control", action="store_true", help="Allow GUI commands after reviewing its selection")
     parser.add_argument("--allow-input", action="store_true", help="Allow solution execution on the bound device")
     parser.add_argument("--allow-battle", action="store_true", help="Also allow interactive battles with --allow-input")
-    parser.add_argument("--platform", choices=("android", "windows", "steam"), default="android")
+    parser.add_argument("--platform", choices=("android", "windows", "steam", "epic"), default="android")
     parser.add_argument("--serial")
     parser.add_argument("--hwnd", type=lambda value: int(value, 0))
     parser.add_argument("--window-pid", type=int)

@@ -130,7 +130,7 @@ class WindowsHdTests(unittest.TestCase):
             connect.assert_not_called()
             self.assertEqual(emit.call_args.args[0], "game_window")
             self.assertEqual(run("--task", "daily", "--hwnd", "0x64", "--window-pid", "456"), 0)
-            pick.assert_called_once_with(100, 456)
+            pick.assert_called_once_with(100, 456, platform=runner.Platform.WINDOWS)
             probe.assert_called_once_with(connect.return_value, WINDOW)
             self.assertIn("仅可读取", emit.call_args.args[1])
             self.assertIn("无法确认输入权限", emit.call_args.args[1])

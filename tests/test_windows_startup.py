@@ -105,7 +105,7 @@ class WindowsStartupTests(unittest.TestCase):
 
     def test_platform_dialog_overrides_title_and_selects_only_the_requested_region(self):
         frame = np.zeros((720, 1280, 3), dtype=np.uint8)
-        reader = Mock(steam=False)
+        reader = Mock(international=False)
         panel = [Word("平台选择", .99, (639, 151)), Word("官网安卓区", .99, (444, 357)),
                  Word("官网iOS区", .99, (827, 357)), Word("本次登录:安卓平台", .97, (638, 417))]
         android = ready.Scene(ready.PLATFORM, (444, 357), page="官网安卓区")
@@ -137,7 +137,7 @@ class WindowsStartupTests(unittest.TestCase):
         first = Word.from_ocr((813, 473, 13, 14), .6393, "口")
         second = Word.from_ocr((710, 545, 14, 14), .4504, "日")
         frame = np.zeros((720, 1280, 3), dtype=np.uint8)
-        reader = Mock(steam=False)
+        reader = Mock(international=False)
         scenes = [ready.classify(TITLE[:-1] + panel + [first], frame, reader),
                   ready.classify(TITLE + panel + [second], frame, reader)]
         home = ready.Scene(ready.READY, page="home")
@@ -754,7 +754,7 @@ class WindowsStartupTests(unittest.TestCase):
 
     def test_probe_works_on_optimisation_and_wrong_resolution(self):
         image = np.zeros((720, 1280, 3), dtype=np.uint8)
-        reader = Mock(steam=False)
+        reader = Mock(international=False)
         self.assertEqual(ready.classify(TITLE, image, reader).name, ready.TITLE)
         self.assertEqual(ready.classify(TITLE, image[:, :1100], reader).name, ready.UNKNOWN)
         reader.read.assert_not_called()

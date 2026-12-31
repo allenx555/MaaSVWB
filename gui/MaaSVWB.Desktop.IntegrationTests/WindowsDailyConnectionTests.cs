@@ -15,7 +15,7 @@ internal static partial class Program
         {
             SynchronizationContext.SetSynchronizationContext(new AvaloniaSynchronizationContext());
             foreach (var mode in new[] { "windows-single", "windows-cold", "windows-many", "windows-stop",
-                "windows-manual", "windows-stop-after", "windows-unverified", "windows-steam-hdr" })
+                "windows-manual", "windows-stop-after", "windows-unverified", "windows-steam-hdr", "windows-epic-hdr" })
                 Run(mode);
         }
         finally
@@ -36,7 +36,7 @@ internal static partial class Program
             SettingsStore.Save(new FrontendSettings
             {
                 ProjectRoot = fixture.Root, PythonPath = _python, AdbPath = Path.Combine(fixture.Root, "unused.exe"),
-                WindowsHd = mode != "windows-steam-hdr", Steam = mode == "windows-steam-hdr",
+                WindowsHd = !mode.EndsWith("-hdr"), Steam = mode == "windows-steam-hdr", Epic = mode == "windows-epic-hdr",
                 WindowsStartupIndex = mode == "windows-manual" ? 0 : 2, WindowsLoginPlatform = "ios",
                 WindowsStartMuMu = mode == "windows-cold" ? true : null,
                 MuMuCli = Path.Combine(fixture.Root, "模拟器 目录", "mumu-cli.exe"), MuMuIndex = "0"
@@ -66,10 +66,11 @@ internal static partial class Program
             }
 
             var window = new GameWindow(0x12345, 234);
-            if (mode == "windows-steam-hdr")
+            if (mode.EndsWith("-hdr"))
             {
-                Check(model.Steam && model.Daily.Steam && !model.NetEaseHd && !model.Daily.HasSelection
-                    && model.Startup.ForDaily() is null, "Steam did not restore its own client policy");
+                var store = mode == "windows-epic-hdr" ? RunnerPlatform.Epic : RunnerPlatform.Steam;
+                Check(model.International && model.Daily.Platform == store && model.Startup.Platform == store && !model.NetEaseHd && !model.Daily.HasSelection
+                    && model.Startup.ForDaily() is null, $"{store} did not restore its own client policy");
                 model.Windows.Add(window);
                 model.SelectedWindow = window;
                 var probe = model.TestConnectionCommand.ExecuteAsync(null);
@@ -80,8 +81,9 @@ internal static partial class Program
                 Check(!model.ConnectionVerified && !model.IsBusy && model.Activity.LastHdr == HdrCheck.Enabled
                     && model.Activity.LastRequest == ("probe", "blocked") && model.StatusText.Contains("关闭游戏的自动 HDR")
                     && model.LogText.Contains("[警告]") && model.LogText.Contains("已停止任务"),
-                    $"Steam HDR did not block the connection: {model.StatusText} {model.LogText}");
-                Check(SettingsStore.Load().Steam && !SettingsStore.Load().WindowsHd, "Probe changed the Steam selection");
+                    $"{store} HDR did not block the connection: {model.StatusText} {model.LogText}");
+                Check(SettingsStore.Load().SelectedPlatform == store && !SettingsStore.Load().WindowsHd,
+                    $"Probe changed the {store} selection");
                 return;
             }
             if (mode == "windows-manual")

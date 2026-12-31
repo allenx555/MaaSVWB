@@ -91,7 +91,7 @@
               </ComboBox>
               <TextBlock Classes="hint" Text="优先连接已打开的游戏。切换选项和测试连接都不会启动游戏。" />
               <views:WindowsMuMuView DataContext="{Binding Startup}" />
-              <TextBlock Classes="hint" IsVisible="{Binding Steam}" Text="仅支持 Steam 国际服简体中文。请先登录 Steam，在游戏中处理首次登录、账号关联和验证提示。" />
+              <TextBlock Classes="hint" IsVisible="{Binding International}" Text="{Binding Startup.TitleHint}" />
               <StackPanel IsVisible="{Binding Startup.ShowLoginPlatform}" Spacing="6">
                 <Border Height="1" Margin="0,0,0,6" Background="{DynamicResource SvDividerBrush}" />
                 <TextBlock Classes="hint" Text="日常任务选项" />
@@ -125,7 +125,7 @@
               <CheckBox Content="以国服高清版启动助手时请求管理员权限" IsVisible="{Binding StandardProfile}"
                         IsChecked="{Binding Preferences.ElevateOnHdStartup, Mode=TwoWay}" />
               <TextBlock Classes="hint" IsVisible="{Binding StandardProfile}" TextWrapping="Wrap"
-                         Text="默认开启，保存后重启生效。上次保存的是安卓或 Steam 时跳过 UAC。切换客户端不会改变当前窗口的权限。" />
+                         Text="默认开启，保存后重启生效。上次保存的是安卓或国际服时跳过 UAC。切换客户端不会改变当前窗口的权限。" />
               <Button Classes="secondary compact" IsVisible="{Binding !IsElevated}" Command="{Binding RestartWindowsAdminCommand}"
                       Content="以管理员身份重启高清版助手" />
               <TextBlock Classes="hint" IsVisible="{Binding !IsElevated}" TextWrapping="Wrap"
@@ -205,7 +205,7 @@
             <StackPanel Spacing="6">
               <CheckBox Content="启用全局快捷键" IsChecked="{Binding Preferences.GlobalHotkeys}" />
               <TextBlock Classes="hint" Text="支持 F1～F24，或 Ctrl / Alt 搭配字母、数字和 Shift。留空可禁用。设置页不会启动任务。" />
-              <TextBlock Classes="hint" Text="高清版和 Steam 占用鼠标时，停止键自动全局生效。若注册失败，助手会尝试临时使用 Ctrl+Shift+F11。请查看窗口右上角的实际按键。" />
+              <TextBlock Classes="hint" Text="Windows 客户端占用鼠标时，停止键自动全局生效。若注册失败，助手会尝试临时使用 Ctrl+Shift+F11。请查看窗口右上角的实际按键。" />
               <TextBlock Classes="hint" Text="启用全局快捷键后，其他操作也能在窗口失焦时触发。保存后若提示冲突，请更换与 MaaEnd 等软件重复的按键。" />
               <TextBlock Text="{Binding ShortcutStatus}" Foreground="{DynamicResource SvAccentStrongBrush}" TextWrapping="Wrap" />
             </StackPanel>
@@ -281,7 +281,7 @@
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
               <StackPanel Spacing="2" VerticalAlignment="Center">
                 <TextBlock FontWeight="SemiBold" Text="保存识别调试图" />
-                <TextBlock Classes="hint" Text="安卓保存在 debug/vision，高清客户端保存在 debug/windows/debug/vision，Steam 保存在 debug/steam/debug/vision。" />
+                <TextBlock Classes="hint" Text="安卓保存在 debug/vision，高清客户端保存在 debug/windows/debug/vision，Steam 和 Epic 分别保存在 debug/steam/debug/vision 和 debug/epic/debug/vision。" />
               </StackPanel>
               <ToggleSwitch Grid.Column="1" IsChecked="{Binding SaveDraw, Mode=TwoWay}" MinWidth="0"
                             OnContent="" OffContent="" VerticalAlignment="Center" AutomationProperties.Name="保存识别调试图" />

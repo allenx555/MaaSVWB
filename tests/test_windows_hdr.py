@@ -20,7 +20,8 @@ from routine.device import Blocked, Cancelled, DeviceLease  # noqa: E402
 from runtime import windows_hd as hd, windows_hdr as hdr  # noqa: E402
 
 
-STEAM = hd.GameWindow(72, 73, steam=True)
+STEAM = hd.GameWindow(72, 73, runner.Platform.STEAM)
+EPIC = hd.GameWindow(74, 75, runner.Platform.EPIC)
 EXE = r"D:\SteamLibrary\steamapps\common\ShadowverseWB\ShadowverseWB.exe"
 
 
@@ -98,12 +99,12 @@ class HdrTests(unittest.TestCase):
             hdr.require_sdr(STEAM, report=True)
             self.assertEqual(event.call_args.kwargs["state"], "unknown")
 
-    def test_hdr_stops_before_any_connection_or_mouse_input_on_both_clients(self):
+    def test_hdr_stops_before_any_connection_or_mouse_input_on_pc_clients(self):
         hd_client = hd.GameWindow(101, 102)
-        for window, execute, task in ((STEAM, True, "puzzle"), (hd_client, True, "puzzle"),
+        for window, execute, task in ((EPIC, True, "puzzle"), (STEAM, True, "puzzle"), (hd_client, True, "puzzle"),
                                       (STEAM, True, "tutorial"), (hd_client, True, "tutorial"),
                                       (STEAM, False, "puzzle")):
-            args = Namespace(platform="steam" if window.steam else "windows", execute=execute, task=task)
+            args = Namespace(platform=window.platform.value, execute=execute, task=task)
             solution = "tutorial_spec_latest_sephie" if task == "tutorial" else "puzzle_047"
             log = io.StringIO()
             with (patch.object(sys, "platform", "win32"), patch.object(hd, "process_path", return_value=EXE),
@@ -123,9 +124,10 @@ class HdrTests(unittest.TestCase):
             self.assertNotIn("SteamLibrary", log.getvalue())
 
     def test_title_and_automatic_daily_block_before_login_or_resolution_changes(self):
-        for game in (STEAM, hd.GameWindow(88, 99)):
+        for game in (STEAM, EPIC, hd.GameWindow(88, 99)):
             for task in ("launch", "daily"):
-                platform, route = ("steam", "steam") if game.steam else ("windows", "launcher")
+                platform = game.platform.value
+                route = platform if game.platform.international else "launcher"
                 flags = ["run", "--platform", platform, "--task", task, "--windows-start", route, "--execute"]
                 if task == "daily":
                     flags.extend(["--daily-tasks", "scan_missions", "--resolution", "1920x1080"])
@@ -139,12 +141,13 @@ class HdrTests(unittest.TestCase):
                       patch.object(hdr, "warning", return_value="检测到自动 HDR 已开启") as guard,
                       patch.object(runner.windows_login.SavedLogin, "enter") as login,
                       patch.object(runner.SteamSession, "check") as account,
+                      patch.object(runner.EpicSession, "check") as epic_account,
                       patch.object(runner, "DailyGameSession") as resize,
                       patch.object(runner.windows_ready, "connect_for_start") as connect,
                       redirect_stdout(output)):
                     self.assertNotEqual(runner.main(), 0)
                     guard.assert_called_once_with(game, report=True)
-                    for operation in (login, account, resize, connect):
+                    for operation in (login, account, epic_account, resize, connect):
                         operation.assert_not_called()
                     self.assertIn("[警告] 检测到自动 HDR 已开启", output.getvalue())
                     if task == "daily":

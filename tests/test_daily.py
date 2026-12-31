@@ -1244,7 +1244,7 @@ class DailyTests(DailyReplayCase):
             return MagicMock(hit=True, all_results=[OCRResult(*row) for row in rows])
 
         backend.recognize.side_effect = recognize
-        page = LiveScreen(backend, reader, steam_account=lambda: "steam-test").read()
+        page = LiveScreen(backend, reader, client_account=lambda: "steam-test").read()
         self.assertEqual((page.page, page.status), ("deck_choice", "ranked"))
         self.assertEqual(page.options, (("巫师(2)", (274, 358)),))
         self.assertEqual(dict(page.deck_tabs)["unlimited"], (657, 185))
@@ -1282,7 +1282,7 @@ class DailyTests(DailyReplayCase):
         backend.capture_frame.return_value = image
         backend.recognize.return_value.all_results = [OCRResult(*r) for r in labels]
         reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=Platform.STEAM)
-        live = LiveScreen(backend, reader, steam_account=lambda: "steam-test")
+        live = LiveScreen(backend, reader, client_account=lambda: "steam-test")
         self.assertEqual(live.read().options, (("龙族", (640, 358)),))
         image[334:342, 213:215] = 0
         self.assertEqual(live.read().options[0], ("快梦", (274, 358)))

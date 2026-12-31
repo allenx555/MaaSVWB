@@ -44,7 +44,7 @@ class SyntheticController(ReadOnlyController):
 def main() -> int:
     mode = os.environ["MCP_TEST_MODE"]
     worker.RUNS = Path(os.environ["APPDATA"])
-    if "--serial=offline" not in sys.argv or "windows" in sys.argv or "steam" in sys.argv:
+    if "--serial=offline" not in sys.argv or {"windows", "steam", "epic"}.intersection(sys.argv):
         raise AssertionError("Offline test target required")
     controller = ReadOnlyController() if mode == "observe" else SyntheticController()
 
