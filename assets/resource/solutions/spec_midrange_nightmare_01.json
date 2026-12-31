@@ -35,7 +35,7 @@
             "action": "attack",
             "label": "栽培者先攻击主战者至六血",
             "after_ms": 5000,
-            "change_roi": "hand_and_board",
+            "change_roi": "enemy_leader_health",
             "post_timeout_ms": 10000,
             "attacker_index": 1,
             "ally_count": 1,

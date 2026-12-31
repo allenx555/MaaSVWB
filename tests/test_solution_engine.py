@@ -410,6 +410,19 @@ class SolutionEngineTests(unittest.TestCase):
                 executor.execute(solution, start_step=last)
             check.assert_called_once()
 
+    @patch("solution_engine.executor.time.sleep")
+    def test_low_board_change_attacks_check_enemy_health(self, _sleep) -> None:
+        for name, index in (("spec_amulet_bishop_2_02", 8), ("spec_midrange_nightmare_01", 1)):
+            with self.subTest(name=name):
+                solution = SolutionRepository(self.solution_dir).load(name)
+                backend = FakeBackend()
+                backend.follower_counts["ally"] = [3]
+                executor = SolutionExecutor(backend, layout=self.layout)
+                with patch.object(backend, "wait_changed", return_value=True) as change:
+                    executor.execute_checked_step(solution, solution.steps[index - 1], index)
+                self.assertEqual(backend.calls[0][3:5], self.layout.fixed_point("enemy_leader"))
+                self.assertEqual(change.call_args.args[1], self.layout.region("enemy_leader_health"))
+
     def test_live_hand_count_mismatch_stops_solution(self) -> None:
         solution = Solution.from_dict(
             {

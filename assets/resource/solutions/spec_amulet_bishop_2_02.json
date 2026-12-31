@@ -77,12 +77,12 @@
                 "index": 2,
                 "count": 4
             },
-            "label": "进化我方四个场上对象中的第二张卡牌（第一张随从）",
+            "label": "进化我方第二个场位的随从，等待召唤和随机伤害结算后再数随从",
             "detail_delay_ms": 1000,
             "evolution_timeout_ms": 8000,
             "change_roi": "battle_board",
             "post_timeout_ms": 8000,
-            "after_ms": 5000
+            "after_ms": 11000
         },
         {
             "action": "attack",
@@ -115,9 +115,9 @@
                 "type": "enemy_leader"
             },
             "label": "我方第二张随从攻击敌方主战者",
-            "change_roi": "battle_board",
+            "change_roi": "enemy_leader_health",
             "post_timeout_ms": 5000,
-            "after_ms": 1000
+            "after_ms": 2500
         },
         {
             "action": "attack",
