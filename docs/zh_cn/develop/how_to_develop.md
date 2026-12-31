@@ -53,7 +53,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\run_gui.ps1
 ## 开发流程
 
 1. 从 `main` 创建范围明确的分支。目录、解法和接口配置有变动时，先更新相应源文件。[interface.base.json](../../../assets/interface.base.json) 是通用 Maa 客户端的基础配置，`assets/interface.json` 是生成文件。
-2. 按[本地验证范围](./testing.md#本地运行)选择最小回归用例及必要检查。只改文档时检查差异、受影响的命令和链接。大版本更新才在本地跑全套测试。
+2. 按[本地验证范围](./testing.md#本地运行)选择最小回归用例及必要检查。只改文档时检查差异、受影响的命令和链接。大版本更新要跑全套，发标签前一律执行[完整本地 CI](./testing.md#发标签前的本地-ci)。
 3. 涉及实机行为时，仅在明确授权的设备上验证，分别记录运行环境和观察到的结果。提交前阅读 [PR 规范](./pull_request_guidelines.md)及 [AI 辅助开发说明](./ai-development.md)。
 
 不要提交 `.venv/`、`.dotnet/`、`.ai-tools/`、`.codex/config.toml`、OCR 模型、完整解包数据、原始视频、调试截图或构建产物。
@@ -185,7 +185,8 @@ powershell -ExecutionPolicy Bypass -File .\tools\run_gui.ps1
 | 卡图与卡牌索引 | `card-resources` | `cards-版本号` | [生成和更新卡图资源](./tracker.md#生成和更新卡图资源) |
 | 牌组库 | `deck-resources` | `decks-版本号` | [牌组库校验与发布](./deck-hub.md#校验与发布) |
 
-打标签前按[改动范围](./testing.md#本地运行)完成验证，核对目标提交和远端已有标签。保留已推送的标签，即使没有生成 Release 也不移动或复用。
+每次发标签前，先核对目标提交和远端已有标签，再按[发标签前的本地 CI](./testing.md#发标签前的本地-ci)运行 `.\tools\test.ps1 -TagCI`。
+全部通过后才能创建和推送标签，修订版、预发布版和资源标签也适用。保留已推送的标签，即使没有生成 Release 也不移动或复用。
 标签格式、分支构建和更新说明的起算规则见[发布包验证](./testing.md#发布包验证)。
 
 ### 主程序标签说明

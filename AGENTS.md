@@ -69,8 +69,18 @@ than exposing them to solution authors.
 
 For bug fixes and small changes, run only the smallest local regression test that
 covers the change and any checks required by the affected components. For docs-only
-changes, check the diff and affected links. Keep this scope when pushing or releasing
-a patch. Run the full local suite (`tools/test.ps1`) only for large version updates.
+changes, check the diff and affected links. Keep this scope for ordinary commits
+and branch pushes. Run the full local suite for large version updates.
+
+Before creating or pushing **any tag**, including a patch or prerelease, run
+`./tools/test.ps1 -TagCI` locally for that tag. Use the full release checks in
+[`check.yml`](.github/workflows/check.yml) regardless of the changed files.
+Test the exact commit to be tagged in a clean checkout. For `cards-*` and
+`decks-*`, run CI on the publisher's source checkout and validate the resource
+snapshot with its publishing script before using `-Publish`.
+If any required check fails or is incomplete, stop before tagging. Rerun the
+full checks after fixes or a change of target. One passing run covers creation
+and push of the same unchanged tag.
 
 For changes under `gui/`, build with
 `.dotnet/dotnet.exe build gui/MaaSVWB.Desktop/MaaSVWB.Desktop.csproj`.

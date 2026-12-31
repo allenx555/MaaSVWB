@@ -118,8 +118,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\setup_ai_dev.ps1
 ## 验证与交付
 
 按[本地验证范围](./testing.md#本地运行)选择测试。Bug 修复和小改动只跑最小回归用例和
-必要检查，大版本更新才跑全套。改动目录、正式解法或接口基础文件时，
-先用 `.\.venv\Scripts\python.exe tools/generate_interface.py` 生成接口。
+必要检查。大版本更新要跑全套，每次发标签前都要通过[完整本地 CI](./testing.md#发标签前的本地-ci)。
+改动目录、正式解法或接口基础文件时，先用 `.\.venv\Scripts\python.exe tools/generate_interface.py` 生成接口。
 提交前按 [PR 规范](./pull_request_guidelines.md)检查。
 
 报告实际运行的命令、结果和未覆盖范围。无设备测试、发布包自检和实机操作
