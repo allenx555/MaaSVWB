@@ -285,6 +285,21 @@ internal static partial class Program
             "Corrupt cache broke offline fallback");
         await feed.ImportAsync(tracker.Library, original, local, default);
         Check(feed.Load(tracker.Library, out _).Version == next.Version + 2, "Could not replace corrupt cache");
+
+        // Valid JSON can still contradict a revision shipped in the app.
+        var bundled = DeckFeed.Bundled(tracker.Library);
+        var first = bundled.Decks[0];
+        var changed = first with { Code = first.Code == Deck ? Alternate : Deck };
+        var broken = bundled with { Version = bundled.Version + 1, Decks = [changed] };
+        File.WriteAllBytes(Path.Combine(directory, "library.json"), DeckBytes(broken));
+        var fallback = feed.Load(tracker.Library, out _);
+        Check(fallback.Version == bundled.Version, "Conflicting cached history replaced the bundle");
+        var repaired = bundled with { Version = broken.Version + 1 };
+        File.WriteAllBytes(local, DeckBytes(repaired));
+        await feed.ImportAsync(tracker.Library, fallback, local, default);
+        var restored = feed.Load(tracker.Library, out _);
+        Check(restored.Version == repaired.Version && restored.Decks[0] == first,
+            "An invalid cached revision prevented repair from a valid update");
     }
 
     private static async Task DeckHubSharedCache()

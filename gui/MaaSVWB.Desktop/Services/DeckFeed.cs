@@ -25,10 +25,9 @@ public sealed class DeckFeed(string directory, HttpClient? http = null)
         status = "内置牌组";
         try
         {
-            var cached = ReadCache();
-            if (cached != null && cached.Version > catalog.Version)
+            var cached = ReadCache(catalog);
+            if (cached != null)
             {
-                CheckUpgrade(catalog, cached);
                 cached.ValidateCards(cards);
                 status = "本地缓存";
                 return cached;
@@ -41,7 +40,7 @@ public sealed class DeckFeed(string directory, HttpClient? http = null)
         return catalog;
     }
 
-    private DeckCatalog? ReadCache()
+    private DeckCatalog? ReadCache(DeckCatalog bundled)
     {
         try
         {
@@ -49,7 +48,12 @@ public sealed class DeckFeed(string directory, HttpClient? http = null)
             if (file.Length > DeckCatalog.MaxBytes) throw new InvalidDataException();
             var bytes = new byte[file.Length];
             file.ReadExactly(bytes);
-            return DeckCatalog.ReadSnapshot(bytes);
+            var cached = DeckCatalog.ReadSnapshot(bytes);
+            if (cached.Version <= bundled.Version) return null;
+            // A conflict with shipped history invalidates the cache for every profile.
+            // Keep card-index validation separate so an older profile cannot discard newer cards.
+            CheckUpgrade(bundled, cached);
+            return cached;
         }
         catch (FileNotFoundException) { return null; }
         catch (DirectoryNotFoundException) { return null; }
@@ -116,13 +120,12 @@ public sealed class DeckFeed(string directory, HttpClient? http = null)
                 var bundled = Bundled(cards);
                 CheckUpgrade(bundled, next);
                 DeckCatalog? cached;
-                try { cached = ReadCache(); }
+                try { cached = ReadCache(bundled); }
                 catch (Exception ex) when (ex is JsonException or InvalidDataException) { cached = null; }
-                if (cached != null && cached.Version > bundled.Version)
+                if (cached != null)
                 {
                     if (cached.Version >= next.Version)
                     {
-                        CheckUpgrade(bundled, cached);
                         cached.ValidateCards(cards);
                         return cached;
                     }
