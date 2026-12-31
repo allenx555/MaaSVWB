@@ -20,6 +20,7 @@ from routine.device import Blocked, Cancelled, InputBlocked, ItemBlocked, NotSub
 from routine.journal import Journal
 from runtime.backend import MaaBackend
 from runtime.events import emit_event
+from solution_engine.layout import Rect
 
 
 class ParkSetupRequired(Blocked):
@@ -78,8 +79,12 @@ class LiveScreen(_DailyActions):
         self.steam_account = steam_account
         self.frame = 0
 
-    def _page_words(self, image: np.ndarray) -> list[Word]:
-        result = self.backend.recognize("识别_日常页面", frame=image)
+    def _page_words(self, image: np.ndarray, line: Rect | None = None) -> list[Word]:
+        node = "识别_日常页面"
+        if line:
+            result = self.backend.recognize(node, {node: {"roi": list(line), "only_rec": True}}, frame=image)
+        else:
+            result = self.backend.recognize(node, frame=image)
         return [Word.from_ocr(r.box, r.score, r.text)
                 for r in result.all_results if isinstance(r, OCRResult)] if result else []
 
@@ -126,7 +131,8 @@ class LiveScreen(_DailyActions):
         active = bool(np.median(image[y:y+h, x:x+w, :3].min(axis=2)) >= 220)
         nav_lit = any(self._lit(image, k) for k in ("nav_home", "nav_shop", "nav_solo", "nav_park"))
         cues = visual_cues(image, self.reader, words)
-        screen = self.reader.read(words, self.frame, captured, nav_lit, active, cues)
+        screen = self.reader.read(words, self.frame, captured, nav_lit, active, cues,
+                                  read_line=lambda roi: self._page_words(image, roi))
         if self.reader.steam:
             if self.steam_account is None or not (account := self.steam_account()):
                 raise Blocked("缺少有效的 Steam 登录会话，停止输入。")

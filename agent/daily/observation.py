@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import re
-from typing import Iterable
+from typing import Callable, Iterable
 
 from daily.park_board import read_board
 from daily.park_pages import read_activity
@@ -11,7 +11,9 @@ from daily.reward_pages import read_rewards
 from daily.screen import Mission, Point, Screen, Word, unique_button
 from daily.session import ACCOUNT_LINK, DOWNLOAD, OPTIMIZE, RECONNECT, TITLE, boot_scene
 from routine import Platform, digest
-from solution_engine.layout import BoardLayout
+from solution_engine.layout import BoardLayout, Rect
+
+LineReader = Callable[[Rect], list[Word]]
 
 COMPUTER_LABELS = {"电脑对战", "电脑對战"}
 LEGACY_DEFER_LABELS = {
@@ -128,6 +130,31 @@ def park_key_status(words: list[Word], card: Point, active: bool) -> tuple[str, 
     return "unknown", None
 
 
+def _calendar_stamps(words: list[Word], days: list[Word], read_line: LineReader) -> set[Word]:
+    """Only discount text on a reward icon if its full stamp reads 已领取 on this frame."""
+    bonus = any(w.text == "额外" and w.score >= .95 and abs(w.center[0] - 677) <= 12
+                and abs(w.center[1] - 282) <= 8 for w in words)
+    stamps: set[Word] = set()
+    for word in words:
+        x, y = word.center
+        claim = word.text in {"已领取", "领取"}
+        fragment = .45 <= word.score < .5 and re.fullmatch("[A-Za-z]{1,2}", word.text)
+        if claim and bonus and abs(x - 533) <= 14 and abs(y - 310) <= 8:
+            roi = (500, 298, 66, 24)
+        elif (claim or fragment) and abs(y - 451) <= 8:
+            # The small stamps are centred above their day, not on the partial OCR box.
+            columns = [d.center[0] for d in days if abs(d.center[0] - x) <= 18]
+            if len(columns) != 1:
+                continue
+            roi = (columns[0] - 25, 442, 50, 19)
+        else:
+            continue
+        hits = read_line(roi)
+        if len(hits) == 1 and hits[0].text == "已领取" and .95 <= hits[0].score <= 1:
+            stamps.add(word)
+    return stamps
+
+
 class Reader:
     def __init__(self, layout: Path, *, platform: Platform = Platform.ANDROID) -> None:
         self.platform = Platform(platform)
@@ -151,7 +178,7 @@ class Reader:
 
     def read(self, words: Iterable[Word], frame: int, captured: float, nav_lit: bool,
              park_card_active: bool = False, cues: frozenset[str] = frozenset(), *,
-             solo_target: str = "") -> Screen:
+             solo_target: str = "", read_line: LineReader | None = None) -> Screen:
         all_words = [w for w in words if w.text]
 
         def region(key: str, minimum: float = 0.84) -> list[Word]:
@@ -221,20 +248,26 @@ class Reader:
         if has("dialog_title", "特[别別]登录奖励"):
             # This event calendar sits over the home screen. Its day labels
             # overlap the usual button region. It is not a daily receipt.
-            days = [w for w in actions if 485 <= w.center[1] <= 525
-                    and w.score >= 0.95 and re.fullmatch(r"第\d{1,2}天", w.text)]
-            controls = [w for w in actions if w not in days]
+            days = [w for w in all_words if 485 <= w.center[1] <= 525 and 270 <= w.center[0] < 1010
+                    and w.score >= .95 and re.fullmatch(r"第\d{1,2}天", w.text)]
+            blocked = screen("blocked", "无法确认特别登录奖励弹窗可安全关闭，请手动检查")
+            if (nav_lit or danger or len({w.text for w in days if w in actions}) < 3
+                    or not has("dialog_text", r"开放期限[：:]\d{4}/\d{1,2}/\d{1,2}(?:[01]\d|2[0-3]):[0-5]\d为止")):
+                return blocked
+            stamps: set[Word] = set()
+            if self.platform == Platform.WINDOWS and read_line:
+                stamps = _calendar_stamps(all_words, days, read_line)
+            controls = [w for w in actions if w not in days and w not in stamps]
             close = unique_button(controls, {"关闭"})
             # Steam shows an already-claimed stamp above the calendar. Keep
             # rejecting claim prompts, including labels split across OCR boxes.
             calendar = "".join(w.text for w in region("dialog_text", 0.5) + actions
-                               if not (self.steam and w.text == "已领取" and w.score >= .95
-                                       and 270 <= w.center[1] <= 360))
-            if (nav_lit or danger or re.search("取消|确认|确定|领取|退出|充值|兑换", calendar)
-                    or not has("dialog_text", r"开放期限[：:]\d{4}/\d{1,2}/\d{1,2}(?:[01]\d|2[0-3]):[0-5]\d为止")
-                    or len({w.text for w in days}) < 3 or len(controls) != 1 or not close
+                               if w not in stamps and not (self.steam and w.text == "已领取"
+                                                          and w.score >= .95 and 270 <= w.center[1] <= 360))
+            if (re.search("取消|确认|确定|领取|退出|充值|兑换", calendar)
+                    or len(controls) != 1 or not close
                     or abs(close[0] - 640) > 60 or not 540 <= close[1] <= 605):
-                return screen("blocked")
+                return blocked
             return screen("special_login", "dismiss", close)
         activity = read_activity(screen("unknown"), region, self.points, cues)
         if "确定要" in middle and (not activity or activity.page != "park_room_exit"):

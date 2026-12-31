@@ -14,7 +14,7 @@ from maa.tasker import Tasker
 import numpy as np
 
 from daily.menu import home_link
-from daily.observation import Point, Reader, Word
+from daily.observation import LineReader, Point, Reader, Word
 from daily.visual import visual_cues
 from daily.session import (
     ACCOUNT_LINK, BLOCKED, DOWNLOAD, LOGIN, OPTIMIZE, READY, RECONNECT, RESTART, TITLE, UNKNOWN, Scene, boot_scene,
@@ -27,6 +27,7 @@ from runtime.session import create_tasker
 from runtime.windows_foreground import GameMouse, restore_game
 from runtime.windows_launcher import check_stop, pause
 from runtime.windows_resolution import verify_input_area
+from solution_engine.layout import Rect
 
 
 NETEASE_LOGIN = "网易登录窗口"
@@ -39,10 +40,12 @@ def check_no_login(window: hd.GameWindow) -> None:
         raise Blocked("检测到网易登录窗口，已停止当前操作。")
 
 
-def words_on_screen(tasker, image: np.ndarray) -> list[Word]:
-    result = tasker.post_recognition(
-        JRecognitionType.OCR, JOCR(expected=[".+"], order_by="Vertical"), image
-    ).wait().get()
+def words_on_screen(tasker, image: np.ndarray, line: Rect | None = None) -> list[Word]:
+    options = JOCR(expected=[".+"], order_by="Vertical")
+    if line:
+        options.roi = line
+        options.only_rec = True
+    result = tasker.post_recognition(JRecognitionType.OCR, options, image).wait().get()
     if not result:
         raise RuntimeError("游戏窗口 OCR 未返回结果")
     return [Word.from_ocr(hit.box, hit.score, hit.text)
@@ -74,7 +77,8 @@ def platform_scene(words: list[Word], login_platform: str = "current") -> Scene 
     return Scene(PLATFORM, labels[target].center, page=target)
 
 
-def classify(words: list[Word], image: np.ndarray, reader: Reader, login_platform: str = "current") -> Scene:
+def classify(words: list[Word], image: np.ndarray, reader: Reader, login_platform: str = "current",
+             *, read_line: LineReader | None = None) -> Scene:
     if image.shape[:2] != (720, 1280):
         return Scene(UNKNOWN)
     boot = boot_scene(words, steam=reader.steam)
@@ -89,7 +93,8 @@ def classify(words: list[Word], image: np.ndarray, reader: Reader, login_platfor
         return bool(np.percentile(image[y:y + height, x:x + width, :3].min(axis=2), 99) >= 222)
 
     nav_lit = any(lit(k) for k in ("nav_home", "nav_shop", "nav_solo", "nav_park"))
-    page = reader.read(words, 1, time.monotonic(), nav_lit, cues=visual_cues(image, reader, words))
+    page = reader.read(words, 1, time.monotonic(), nav_lit, cues=visual_cues(image, reader, words),
+                       read_line=read_line)
     if page.page == "blocked":
         return Scene(BLOCKED)
     if page.page == "unknown":
@@ -234,7 +239,8 @@ def scene_reader(root: Path, window: hd.GameWindow, controller, login_platform: 
         words = words_on_screen(tasker, image)
         if hd.login_window(window):
             return Scene(NETEASE_LOGIN)
-        return classify(words, image, reader, login_platform)
+        return classify(words, image, reader, login_platform,
+                        read_line=lambda roi: words_on_screen(tasker, image, roi))
 
     return observe
 

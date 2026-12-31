@@ -5,6 +5,7 @@ import sys
 from unittest.mock import Mock, call, patch
 
 import numpy as np
+from maa.define import OCRResult, Rect
 
 from test_daily import ROOT, DailyReplayCase, step, word
 from daily.observation import Reader
@@ -54,6 +55,17 @@ def special_login_popup() -> dict:
         word(273, 402, "获得！"), word(402, 513, "第4天"), word(522, 513, "第5天"),
         word(642, 513, "第6天"), word(639, 570, "关闭"),
     ], lit=False)
+
+
+def windows_calendar_rows() -> list:
+    # Full-frame OCR dropped 已 on two icons and read part of another as letters.
+    return [
+        word(642, 199, "特别登录奖励"), word(638, 236, "开放期限：2027/01/16 23:59 为止"),
+        word(677, 282, "额外"), word(543, 310, "领取"), word(679, 335, "礼物"),
+        word(628, 445, "es", .457), word(770, 451, "领取"),
+        word(522, 512, "第5天"), word(643, 512, "第6天"), word(765, 512, "第7天"),
+        word(884, 512, "第8天"), word(638, 568, "关闭"),
+    ]
 
 
 def beginner_preview() -> dict:
@@ -111,6 +123,53 @@ class SessionTests(DailyReplayCase):
             with self.subTest(added=added):
                 sample = dict(popup, ocr=popup["ocr"] + added)
                 self.assertIsNone(Replay(reader, [sample], steam_account="test").read().button)
+
+    def test_windows_special_login_rechecks_stamps_on_the_same_frame(self):
+        reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=Platform.WINDOWS)
+        image = np.zeros((720, 1280, 3), dtype=np.uint8)
+        rows = windows_calendar_rows()
+        stamps = {(500, 298, 66, 24), (618, 442, 50, 19), (740, 442, 50, 19)}
+        backend = Mock()
+        backend.capture_frame.return_value = image
+
+        def recognize(node, override=None, *, frame):
+            self.assertIs(frame, image)
+            if not override:
+                return Mock(all_results=[OCRResult(*row) for row in rows])
+            self.assertTrue(override[node]["only_rec"])
+            roi = tuple(override[node]["roi"])
+            label = "ID 000000000001" if roi == reader.regions["account_badge"] else "已领取"
+            self.assertIn(roi, stamps | {reader.regions["account_badge"]})
+            return Mock(hit=True, all_results=[OCRResult(Rect(*roi), .96, label)])
+
+        backend.recognize.side_effect = recognize
+        result = LiveScreen(backend, reader).read()
+        self.assertEqual((result.page, result.button), ("special_login", (638, 568)))
+        backend.capture_frame.assert_called_once()
+        backend.tap.assert_not_called()
+        words = [Word.from_ocr(*row) for row in rows]
+        read_line = Mock(return_value=[Word("已领取", .96, (0, 0))])
+        scene = windows_ready.classify(words, image, reader, read_line=read_line)
+        self.assertEqual((scene.name, scene.page), (READY, "special_login"))
+        self.assertCountEqual([c.args[0] for c in read_line.call_args_list], stamps)
+
+    def test_windows_special_login_rejects_unverified_stamps_and_other_controls(self):
+        reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=Platform.WINDOWS)
+        words = [Word.from_ocr(*row) for row in windows_calendar_rows()]
+        stamp = Word("已领取", .96, (0, 0))
+        self.assertEqual(reader.read(words, 1, 0, False).page, "blocked")
+        for extra in (word(640, 350, "领取"), word(800, 570, "领取"), word(640, 350, "消耗钻石"),
+                      word(640, 350, "安全验证"), word(640, 350, "确认购买"), word(628, 445, "取消"),
+                      word(770, 451, "立即领取"), word(490, 570, "关闭")):
+            with self.subTest(extra=extra):
+                page = reader.read([*words, Word.from_ocr(*extra)], 1, 0, False, read_line=lambda _: [stamp])
+                self.assertEqual((page.page, page.button), ("blocked", None))
+        for failed in ([], [stamp, stamp], [Word("领取", .99, (0, 0))], [Word("已领取", .94, (0, 0))]):
+            for left in (500, 618, 740):
+                with self.subTest(failed=failed, left=left):
+                    page = reader.read(words, 1, 0, False, read_line=lambda roi: failed if roi[0] == left else [stamp])
+                    self.assertEqual((page.page, page.button), ("blocked", None))
+                    self.assertIn("特别登录奖励", page.status)
 
     def test_exit_confirmation_never_uses_beginner_text_behind_it(self):
         dialog = [word(640, 159, "确认"), word(640, 342, "是否退出对战？"),
