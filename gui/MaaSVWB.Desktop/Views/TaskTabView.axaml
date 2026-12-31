@@ -134,7 +134,7 @@
           <TextBlock Classes="hint" Text="{Binding ExecutionHint}" />
         </StackPanel>
       </Border>
-      <views:TaskLogView Grid.Row="1" />
+      <views:TaskLogView Grid.Row="1" DataContext="{Binding $parent[UserControl].DataContext}" />
     </Grid>
   </Grid>
 </UserControl>

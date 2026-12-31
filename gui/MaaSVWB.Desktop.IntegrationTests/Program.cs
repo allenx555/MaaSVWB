@@ -57,6 +57,7 @@ internal static partial class Program
             ("dungeon deck from desktop settings to Python", DungeonDeckArguments),
             ("shared solution tab keeps puzzle and tutorial selections", SolutionTabSelection),
             ("task logs separate failure reasons from traceback lines", LogFailureReasons),
+            ("task log TXT and screenshot ZIP stay separate from daily history", TaskLogExport),
             ("solution, dungeon and tracker CLI routing", CategoryRouting),
         };
         var tests = new (string Name, Func<Task> Run)[]

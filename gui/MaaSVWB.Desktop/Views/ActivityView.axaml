@@ -145,19 +145,7 @@
         <Button Grid.Column="2" Classes="icon" x:Name="ExportButton" IsEnabled="{Binding CanExport}"
                 AutomationProperties.Name="导出日志或诊断包" ToolTip.Tip="导出当前日志或选中的历史详情">
           <Button.Flyout>
-            <Flyout Placement="BottomEdgeAlignedRight">
-              <StackPanel Width="286" Spacing="10">
-                <TextBlock Classes="panelTitle" Text="导出详细调试资料" />
-                <TextBlock Classes="hint" Text="可分享诊断报告请到「设置 → 调试」导出。" />
-                <TextBlock Classes="hint" LineHeight="19" Text="导出当前日志或选中的历史详情。ZIP 还会按运行时段查找本平台的调试截图，可能包含同期其他任务的图片。" />
-                <TextBlock Classes="hint" LineHeight="19" Foreground="{DynamicResource SvWarningBrush}"
-                           Text="以下两种导出均未脱敏，可能含账号、设备信息、牌组码或本机路径。分享前请检查。" />
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-                  <Button Classes="secondary compact" Click="ExportLogs" Content="纯文本 TXT" />
-                  <Button Classes="primary compact" Click="ExportZip" Content="日志和截图 ZIP" />
-                </StackPanel>
-              </StackPanel>
-            </Flyout>
+            <views:LogExportFlyout />
           </Button.Flyout>
           <Path Classes="icon" Data="M8,1 V10 M4.5,6.5 L8,10 11.5,6.5 M2,10 V14 H14 V10" />
         </Button>

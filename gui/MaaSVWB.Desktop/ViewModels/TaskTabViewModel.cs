@@ -136,17 +136,11 @@ public sealed class TaskTabViewModel : ViewModelBase
         }
     }
 
-    public string LogText => _owner.LogText;
-
     public bool IsBusy => _owner.IsBusy;
-
-    public string StatusText => _owner.StatusText;
 
     public AsyncCommand RunCommand { get; }
 
     public ICommand StopCommand => _owner.StopCommand;
-
-    public ICommand ClearLogCommand => _owner.ClearLogCommand;
 
     private bool CanRun() => !IsBusy
         && (SelectedRunMode?.Id == "all_incomplete"
@@ -193,14 +187,9 @@ public sealed class TaskTabViewModel : ViewModelBase
         {
             OnPropertyChanged(nameof(ExecutionHint));
         }
-        if (args.PropertyName is nameof(MainWindowViewModel.LogText)
-            or nameof(MainWindowViewModel.IsBusy)
-            or nameof(MainWindowViewModel.StatusText))
-        {
-            OnPropertyChanged(args.PropertyName);
-        }
         if (args.PropertyName == nameof(MainWindowViewModel.IsBusy))
         {
+            OnPropertyChanged(nameof(IsBusy));
             RunCommand.RaiseCanExecuteChanged();
         }
     }

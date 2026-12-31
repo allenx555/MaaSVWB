@@ -1,0 +1,17 @@
+<Flyout
+    x:Class="MaaSVWB.Desktop.Views.LogExportFlyout"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Placement="BottomEdgeAlignedRight">
+  <StackPanel Width="286" Spacing="10">
+    <TextBlock Classes="panelTitle" Text="导出详细调试资料" />
+    <TextBlock Classes="hint" Text="可分享诊断报告请到「设置 → 调试」导出。" />
+    <TextBlock Classes="hint" LineHeight="19" Text="ZIP 会按日志时段查找当前平台已有的调试截图，可能包含同期其他任务的图片。" />
+    <TextBlock Classes="hint" LineHeight="19" Foreground="{DynamicResource SvWarningBrush}"
+               Text="以下两种导出均未脱敏，可能含账号、设备信息、牌组码或本机路径。分享前请检查。" />
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Classes="secondary compact" Click="ExportLogs" Content="纯文本 TXT" />
+      <Button Classes="primary compact" Click="ExportZip" Content="日志和截图 ZIP" />
+    </StackPanel>
+  </StackPanel>
+</Flyout>

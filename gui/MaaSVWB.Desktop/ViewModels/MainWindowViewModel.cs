@@ -27,7 +27,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private bool _saveDraw;
     private int _dungeonBattleCount;
     private string _logText = string.Empty;
-    private readonly Queue<string> _logLines = new();
+    private string _taskLogNotice = string.Empty;
+    private readonly Queue<(DateTimeOffset Time, string Text)> _logLines = new();
+    private DateTimeOffset _platformSince;
     private bool _logRefreshPending;
     private string _statusText = "准备就绪";
     private bool _isBusy;
@@ -57,6 +59,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         StopCommand = new RelayCommand(Stop, () => IsBusy);
         Daily = CreateDailyView();
         Activity = new ActivityViewModel(Daily, _catalogRoot);
+        Activity.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(Activity.Exporting)) OnPropertyChanged(nameof(CanExportTaskLog));
+        };
         Preferences = settings.Preferences;
         Layout = settings.Layout;
         _initialSerial = DeviceSerial;
@@ -92,7 +98,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                     Daily.LaunchChanged();
             };
         SaveSettingsCommand = new RelayCommand(ApplySettings);
-        ClearLogCommand = new RelayCommand(() => { _logLines.Clear(); LogText = string.Empty; });
+        ClearLogCommand = new RelayCommand(() =>
+        {
+            _logLines.Clear();
+            LogText = string.Empty;
+            TaskLogNotice = string.Empty;
+        });
         Lazy<TrackerViewModel> CreateTracker(RunnerPlatform profile, string deckCode) =>
             new(() => new TrackerViewModel(_catalogRoot, deckCode, TrackerStore.ForProfile(profile),
                 RunTrackerAsync, Stop, _automation.SendTrackerEdit));
@@ -238,6 +249,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             }
             Daily = CreateDailyView();
             Activity.ChangePlatform(Daily);
+            _platformSince = DateTimeOffset.Now;
+            TaskLogNotice = "";
             OnPropertyChanged(nameof(Daily));
             OnPropertyChanged(nameof(WindowsHd));
             OnPropertyChanged(nameof(International));
@@ -362,7 +375,34 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public string LogText
     {
         get => _logText;
-        private set => SetProperty(ref _logText, value);
+        private set
+        {
+            var couldExport = CanExportTaskLog;
+            if (SetProperty(ref _logText, value) && couldExport != CanExportTaskLog)
+                OnPropertyChanged(nameof(CanExportTaskLog));
+        }
+    }
+
+    public string TaskLogNotice
+    {
+        get => _taskLogNotice;
+        internal set => SetProperty(ref _taskLogNotice, value);
+    }
+
+    public bool CanExportTaskLog => !Activity.Exporting && !string.IsNullOrWhiteSpace(LogText);
+
+    internal DiagnosticExport? CaptureTaskLog()
+    {
+        if (!CanExportTaskLog) return null;
+        if (_logRefreshPending) RefreshLogText();
+        // The task pane retains raw text across client changes. Only collect pictures
+        // for the current client, starting at its first retained log line.
+        var first = _logLines.FirstOrDefault(line => line.Time >= _platformSince);
+        var finished = IsBusy ? DateTimeOffset.Now : _logLines.Last().Time;
+        if (first.Text is null) return new(null, _platform, _logLines.Peek().Time, finished, LogText);
+        var probe = _logLines.LastOrDefault(line => line.Time >= _platformSince
+            && line.Text.StartsWith("截图已保存: ", StringComparison.Ordinal));
+        return new(_catalogRoot, _platform, first.Time, finished, LogText, probe.Text is null ? null : probe.Time);
     }
 
     public string StatusText
@@ -881,7 +921,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         Dispatcher.UIThread.Post(() =>
         {
             if (Daily == daily) Activity.Append(time, line);
-            _logLines.Enqueue(line);
+            _logLines.Enqueue((time, line));
             while (_logLines.Count > Activity.LogLimit) _logLines.Dequeue();
             // Lay out the task log once for a burst of lines, including a complete traceback.
             if (_logRefreshPending) return;
@@ -892,8 +932,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     private void RefreshLogText()
     {
+        if (!_logRefreshPending) return;
         _logRefreshPending = false;
-        if (_logLines.Count > 0) LogText = string.Join(Environment.NewLine, _logLines) + Environment.NewLine;
+        if (_logLines.Count > 0)
+            LogText = string.Join(Environment.NewLine, _logLines.Select(line => line.Text)) + Environment.NewLine;
     }
 
     public void Dispose()
