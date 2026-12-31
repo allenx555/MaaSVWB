@@ -32,13 +32,15 @@ internal static partial class Program
             model.ConfigureControl(() => false);
             Check(model.ControlStatus.Contains("已开启"), model.ControlStatus);
 
-            void PumpUntil(Func<bool> complete)
+            void PumpUntil(Func<bool> complete, string step, int timeoutSeconds = 8)
             {
+                var timeout = TimeSpan.FromSeconds(timeoutSeconds);
                 var timer = Stopwatch.StartNew();
                 while (!complete())
                 {
+                    if (timer.Elapsed >= timeout)
+                        throw new TimeoutException($"{step} timed out after {timeoutSeconds}s (GUI: {model.StatusText})");
                     Dispatcher.UIThread.RunJobs();
-                    if (timer.ElapsedMilliseconds > 8000) throw new TimeoutException(model.StatusText);
                     Thread.Sleep(10);
                 }
             }
@@ -55,7 +57,12 @@ internal static partial class Program
                 using var client = Process.Start(start)!;
                 var output = client.StandardOutput.ReadToEndAsync();
                 var error = client.StandardError.ReadToEndAsync();
-                try { PumpUntil(() => client.HasExited && output.IsCompleted && error.IsCompleted); }
+                try
+                {
+                    // Windows PowerShell starts and compiles the pipe helper before the script's own I/O timeouts.
+                    PumpUntil(() => client.HasExited && output.IsCompleted && error.IsCompleted,
+                        $"control.ps1 {string.Join(' ', args)}", timeoutSeconds: 20);
+                }
                 finally { if (!client.HasExited) client.Kill(); }
                 Check(output.Result.Length > 0, error.Result);
                 var result = JsonSerializer.Deserialize<JsonElement>(output.Result);
@@ -64,7 +71,7 @@ internal static partial class Program
             }
             var started = Invoke("start", "daily");
             Check(started.GetProperty("ok").GetBoolean() && model.IsBusy, started.ToString());
-            PumpUntil(() => model.Activity.Lines.Any(x => x.Message == "子进程就绪"));
+            PumpUntil(() => model.Activity.Lines.Any(x => x.Message == "子进程就绪"), "Runner startup");
             using var arguments = fixture.Arguments();
             Check(arguments.RootElement.GetProperty("daily_tasks").GetString() ==
                 string.Join(",", model.Daily.Snapshot().Tasks), "Control bypassed the desktop daily selection");
@@ -73,7 +80,7 @@ internal static partial class Program
             Check(Invoke("logs").GetProperty("lines").EnumerateArray().Any(x =>
                 x.GetProperty("message").GetString() == "子进程就绪"), "Client missed live GUI log");
             Check(Invoke("stop").GetProperty("stopping").GetBoolean(), "GUI did not accept stop");
-            PumpUntil(() => !model.IsBusy);
+            PumpUntil(() => !model.IsBusy, "Runner shutdown");
             Check(Invoke("history").GetProperty("runs")[0].GetProperty("state").GetString() == "cancelled",
                 "Stop did not reach the child or was recorded as success");
             model.Preferences.LocalControl = false;
