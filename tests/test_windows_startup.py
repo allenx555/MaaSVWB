@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import run_android as runner  # noqa: E402
 import start_windows_hd as hd_tool  # noqa: E402
 from daily.observation import Word  # noqa: E402
+from routine import Platform  # noqa: E402
 from routine.device import Blocked, Cancelled, DeviceLease, InputBlocked  # noqa: E402
 from routine.runner import Outcome  # noqa: E402
 from runtime import windows_hd as hd, windows_launcher as launcher, windows_ready as ready  # noqa: E402
@@ -105,7 +106,7 @@ class WindowsStartupTests(unittest.TestCase):
 
     def test_platform_dialog_overrides_title_and_selects_only_the_requested_region(self):
         frame = np.zeros((720, 1280, 3), dtype=np.uint8)
-        reader = Mock(international=False)
+        reader = Mock(platform=Platform.WINDOWS, international=False)
         panel = [Word("平台选择", .99, (639, 151)), Word("官网安卓区", .99, (444, 357)),
                  Word("官网iOS区", .99, (827, 357)), Word("本次登录:安卓平台", .97, (638, 417))]
         android = ready.Scene(ready.PLATFORM, (444, 357), page="官网安卓区")
@@ -137,7 +138,7 @@ class WindowsStartupTests(unittest.TestCase):
         first = Word.from_ocr((813, 473, 13, 14), .6393, "口")
         second = Word.from_ocr((710, 545, 14, 14), .4504, "日")
         frame = np.zeros((720, 1280, 3), dtype=np.uint8)
-        reader = Mock(international=False)
+        reader = Mock(platform=Platform.WINDOWS, international=False)
         scenes = [ready.classify(TITLE[:-1] + panel + [first], frame, reader),
                   ready.classify(TITLE + panel + [second], frame, reader)]
         home = ready.Scene(ready.READY, page="home")
@@ -754,7 +755,7 @@ class WindowsStartupTests(unittest.TestCase):
 
     def test_probe_works_on_optimisation_and_wrong_resolution(self):
         image = np.zeros((720, 1280, 3), dtype=np.uint8)
-        reader = Mock(international=False)
+        reader = Mock(platform=Platform.WINDOWS, international=False)
         self.assertEqual(ready.classify(TITLE, image, reader).name, ready.TITLE)
         self.assertEqual(ready.classify(TITLE, image[:, :1100], reader).name, ready.UNKNOWN)
         reader.read.assert_not_called()

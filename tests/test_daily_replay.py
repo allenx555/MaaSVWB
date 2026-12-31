@@ -7,7 +7,9 @@ from unittest.mock import Mock, patch
 
 from test_daily import DailyReplayCase, SAMPLE, card, dungeon_route, step, word
 from test_steam import LINK_WORDS
+from daily.session import LOGIN
 from daily.tasks import execute_daily
+from routine import Platform
 from routine.journal import Journal
 from routine.runner import RoutineRunner
 from runtime.navigation import LiveScreen, Navigator, Replay
@@ -24,7 +26,7 @@ class ReplayTests(DailyReplayCase):
                 scene["ocr"].pop(0)  # No Android account badge on PC.
                 if platform == "windows":
                     scene["ocr"].append(word(1236, 4, "ID 000000000001"))
-            if platform in ("steam", "epic"):
+            if platform == "steam":
                 sample["steps"].insert(0, dict(nav_lit=False, expect="defer_account_link", point=[509, 556],
                                                ocr=[word(*w.center, w.text, w.score) for w in LINK_WORDS]))
             path = self.folder / f"{platform}.json"
@@ -35,6 +37,15 @@ class ReplayTests(DailyReplayCase):
                   patch.object(sys, "argv", [*args, str(path), "--platform", platform])):
                 self.assertEqual(run_android.main(), 0)
                 self.assertEqual(self.events[-1]["state"], "succeeded")
+
+    def test_epic_account_link_requires_manual_input_in_daily_replay(self):
+        path = self.folder / "epic-link.json"
+        prompt = dict(nav_lit=False, ocr=[word(*w.center, w.text, w.score) for w in LINK_WORDS])
+        path.write_text(json.dumps({"steps": [prompt]}), encoding="utf-8")
+        plan = self.catalog.queue({"tasks": ["scan_missions"]})
+        with patch.object(Replay, "tap", side_effect=AssertionError("Epic input")):
+            self.assertEqual(run_android.replay_daily(plan, path, Platform.EPIC), 3)
+        self.assertIn(LOGIN, self.events[-1]["reason"])
 
     def test_legacy_modes_are_readable_but_never_started(self):
         for mode, label in (("practice", "练习"), ("quest", "单人任务")):

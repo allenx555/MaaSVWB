@@ -1,11 +1,12 @@
-"""Shared, side-effect-free login and transport checks for both clients."""
+"""Shared, side-effect-free login and transport checks for all clients."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 from math import dist
 import re
 
-from daily.screen import Point, Word
+from daily.screen import DIALOG_DANGER, Point, Word
+from routine import Platform
 
 
 @dataclass(frozen=True)
@@ -33,7 +34,7 @@ RECONNECT = "网络连接中断"
 UNKNOWN = "尚未识别页面"
 
 
-def boot_scene(words: list[Word], *, international: bool = False) -> Scene | None:
+def boot_scene(words: list[Word], *, platform: Platform = Platform.ANDROID) -> Scene | None:
     def unique(text: str, x1: int, y1: int, x2: int, y2: int) -> Point | None:
         matches = [w for w in words if w.text == text and w.score >= 0.65]
         if len(matches) != 1 or matches[0].score < 0.90:
@@ -42,19 +43,25 @@ def boot_scene(words: list[Word], *, international: bool = False) -> Scene | Non
         return (x, y) if x1 <= x <= x2 and y1 <= y <= y2 else None
 
     labels = [w.text for w in words if w.score >= 0.60]
-    if international and any(re.search("账号关联|关联账号|数据继承|稍后设置", s) for s in labels):
-        # Only the complete, observed Steam first-run prompt may be postponed.
-        # A partial or unfamiliar association screen still requires the user.
-        prompt = "".join(labels)
+    if any(re.search(r"账号登录|手机登录|验证码|扫码登录|重新登录|登录失效|实名认证|账号验证|安全验证|密码登录|其他设备登录|账号切换|退出账号|用户协议|隐私政策", s)
+           or s in {"登录", "切换账号"} for s in labels):
+        return Scene(LOGIN)
+    if platform.international and any(re.search("账号关联|关联账号|数据继承|稍后设置", s) for s in labels):
+        # Only the observed Steam prompt may be postponed. The title page can
+        # remain visible behind it, but extra modal text or controls are unsafe.
+        prompt = "".join(w.text for w in words if w.score >= .5)
+        if (platform != Platform.STEAM or DIALOG_DANGER.search(prompt)
+                or re.search("数据继承|充值|兑换|同意|确认|取消|切换|退出|维护|重试|重连", prompt)):
+            return Scene(LOGIN)
         heading = unique("推荐进行账号关联", 500, 110, 780, 180)
         defer = unique("稍后设置", 420, 510, 580, 585)
         link = unique("进行账号关联", 660, 510, 880, 585)
-        if (heading and defer and link and "关联账号后" in prompt
-                and "恢复" in prompt and "游戏数据" in prompt and "以继续游戏" in prompt):
+        body = [w for w in words if w.score >= .5 and 270 <= w.center[0] <= 1010 and 100 <= w.center[1] <= 600
+                and w.text not in {"推荐进行账号关联", "稍后设置", "进行账号关联"}]
+        text = "".join(w.text for w in sorted(body, key=lambda w: (w.center[1], w.center[0])))
+        if (heading and defer and link and all(w.score >= .60 for w in body)
+                and re.fullmatch(r"关联账号后[，,]?可以通过登录已关联的账号恢复《?影之诗[：:]?超凡世界》?的游戏数据[，,]?以继续游戏[。.]?", text)):
             return Scene(ACCOUNT_LINK, defer, page="稍后设置")
-        return Scene(LOGIN)
-    if any(re.search(r"账号登录|手机登录|验证码|扫码登录|重新登录|登录失效|实名认证|账号验证|安全验证|密码登录|其他设备登录|账号切换|退出账号|用户协议|隐私政策", s)
-           or s in {"登录", "切换账号"} for s in labels):
         return Scene(LOGIN)
     if any(re.search(r"网络异常|连接失败|连接中断|网络错误|网络连接已断开|重新连接|断线重连", s) for s in labels):
         # Require a complete modal. A lone 'retry' might submit a purchase or
@@ -86,7 +93,7 @@ def boot_scene(words: list[Word], *, international: bool = False) -> Scene | Non
     button = unique("点击开始游戏", 460, 595, 820, 690)
     if not button:
         return None
-    if international:
+    if platform.international:
         # The international title page has data linking beside Menu. Never touch either button.
         menu = unique("菜单", 90, 20, 130, 54)
         # Seasonal artwork can wash out individual characters in the small ID label.

@@ -22,6 +22,7 @@ from routine.config import Plan  # noqa: E402
 from routine.device import Blocked, DeviceLease  # noqa: E402
 from routine.journal import Journal  # noqa: E402
 from runtime import windows_hd as hd, windows_launcher as launcher, windows_steam as steam  # noqa: E402
+from runtime import windows_ready  # noqa: E402
 from runtime.backend import MaaBackend  # noqa: E402
 from runtime.navigation import LiveScreen  # noqa: E402
 
@@ -88,20 +89,20 @@ class SteamTests(unittest.TestCase):
 
     def test_simplified_title_requires_menu_link_prompt_and_client_cue(self):
         title = Scene(TITLE, (641, 647))
-        self.assertEqual(boot_scene(WORDS, international=True), title)
+        self.assertEqual(boot_scene(WORDS, platform=Platform.STEAM), title)
         self.assertIsNone(boot_scene(WORDS))
-        self.assertEqual(boot_scene(WORDS[:-1] + [Word("CRIWARE", .99, (55, 650))], international=True), title)
-        self.assertIsNone(boot_scene(WORDS[:-1], international=True))
-        self.assertIsNone(boot_scene(WORDS[:2] + [Word("Tap to Start", .99, (641, 647)), WORDS[-1]], international=True))
+        self.assertEqual(boot_scene(WORDS[:-1] + [Word("CRIWARE", .99, (55, 650))], platform=Platform.STEAM), title)
+        self.assertIsNone(boot_scene(WORDS[:-1], platform=Platform.STEAM))
+        self.assertIsNone(boot_scene(WORDS[:2] + [Word("Tap to Start", .99, (641, 647)), WORDS[-1]], platform=Platform.STEAM))
         for label, expected in (("推荐进行账号关联", LOGIN), ("稍后设置", LOGIN), ("购买", BLOCKED),
                                 ("领取", BLOCKED), ("平台选择", BLOCKED)):
-            scene = boot_scene(WORDS + [Word(label, .99, (640, 150))], international=True)
+            scene = boot_scene(WORDS + [Word(label, .99, (640, 150))], platform=Platform.STEAM)
             self.assertEqual(scene, Scene(expected))
-        self.assertEqual(boot_scene(LINK_WORDS, international=True),
+        self.assertEqual(boot_scene(LINK_WORDS, platform=Platform.STEAM),
                          Scene(ACCOUNT_LINK, (509, 556), page="稍后设置"))
-        self.assertEqual(boot_scene([w for w in LINK_WORDS if w.text != "稍后设置"], international=True), Scene(LOGIN))
+        self.assertEqual(boot_scene([w for w in LINK_WORDS if w.text != "稍后设置"], platform=Platform.STEAM), Scene(LOGIN))
         ambiguous = [*LINK_WORDS, Word("稍后设置", .999, (520, 556))]
-        self.assertEqual(boot_scene(ambiguous, international=True), Scene(LOGIN))
+        self.assertEqual(boot_scene(ambiguous, platform=Platform.STEAM), Scene(LOGIN))
 
     def test_reader_exposes_only_the_safe_defer_action_for_complete_link_prompt(self):
         reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=Platform.STEAM)
@@ -111,6 +112,26 @@ class SteamTests(unittest.TestCase):
         self.assertIn("defer_account_link", LiveScreen.VERIFIED_ACTIONS)
         self.assertEqual(reader.read(WORDS + [Word("稍后设置", .99, (509, 556))], 1, 0, False).page,
                          "blocked")
+
+    def test_only_steam_can_defer_and_conflicting_prompts_never_authorize_input(self):
+        image = np.zeros((720, 1280, 3), dtype=np.uint8)
+        for platform in (Platform.EPIC, Platform.STEAM):
+            reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=platform)
+            self.assertEqual(windows_ready.classify(WORDS, image, reader), Scene(TITLE, (641, 647)))
+            for label in ("", "安全验证", "账号切换", "支付", "用户协议", "同意", "数据继承"):
+                with self.subTest(platform=platform, label=label):
+                    words = LINK_WORDS + ([Word(label, .99, (640, 245))] if label else [])
+                    page = reader.read(words, 1, 0, False)
+                    scene = windows_ready.classify(words, image, reader)
+                    if platform == Platform.STEAM and not label:
+                        self.assertEqual(scene, Scene(ACCOUNT_LINK, (509, 556), page="稍后设置"))
+                        continue
+                    self.assertEqual((page.page, page.button), ("blocked", None))
+                    self.assertIn(scene.name, {LOGIN, BLOCKED})
+                    click = Mock()
+                    self.assertRaises(Blocked, windows_ready.wait_for_daily, lambda: scene,
+                                      click, lambda: False, Mock(), False)
+                    click.assert_not_called()
 
     def test_hover_is_scoped_to_an_active_steam_input_lease_and_respects_stop(self):
         context, layout = Mock(), Mock()

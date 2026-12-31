@@ -200,7 +200,7 @@ class Reader:
                    missions: tuple[Mission, ...] = (), *, deck_name: str = "") -> Screen:
             return Screen(page, frame, captured, account, missions, status, button, deck_name=deck_name)
 
-        session = boot_scene(all_words, international=self.international)
+        session = boot_scene(all_words, platform=self.platform)
         if session:
             if session.name == ACCOUNT_LINK:
                 return screen("account_link", "defer", session.button)

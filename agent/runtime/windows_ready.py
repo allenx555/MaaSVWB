@@ -85,7 +85,7 @@ def classify(words: list[Word], image: np.ndarray, reader: Reader, login_platfor
              *, read_line: LineReader | None = None) -> Scene:
     if image.shape[:2] != (720, 1280):
         return Scene(UNKNOWN)
-    boot = boot_scene(words, international=reader.international)
+    boot = boot_scene(words, platform=reader.platform)
     if not reader.international and (not boot or boot.name == TITLE):
         if platform := platform_scene(words, login_platform):
             return platform
