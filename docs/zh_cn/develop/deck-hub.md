@@ -36,7 +36,7 @@ $id = (Get-Content -Raw -Encoding UTF8 artifacts/review-1.json | ConvertFrom-Jso
 
 [Update AI arena decks](../../../.github/workflows/arena-decks.yml) 在 `allenx555/MaaSVWB` 的 `main` 分支上按北京时间每天 09:00 触发，GitHub 排队时可能延后。维护者也可在 Actions 里选择这个工作流，点 **Run workflow** 并选 `main`。手动触发同样会更新线上库。两种触发共用一个队列。
 
-1. [更新脚本](../../../tools/arena_deck_feed.py)从 Git 读取 `deck-resources` 当前提交中的完整库。首次运行还没有资源分支和牌组标签时，从内置库开始。读取失败时停止。
+1. [更新脚本](../../../tools/arena_deck_feed.py)从 Git 读取 `deck-resources` 当前提交中的完整库，按内置库和资源分支全部历史快照中的最大编号继续分配，避免复用已下架的编号。首次运行还没有资源分支和牌组标签时，从内置库开始。分支历史不完整或快照读取失败时停止。
 2. [采集脚本](../../../tools/prepare_arena_decks.py)只请求一次 [SV AiRENA 参赛 AI 榜](https://sv-ai-arena.dev/leaderboard)的当季前 20 名。同牌表合并署名，按赛制、职业、基础卡 ID 和张数与所有历史修订去重。保留已收录的内容和来源，只追加新牌组，区服标为“未核实”。
 3. 脚本核对赛季、排名、两份卡牌明细、40 张牌、同卡上限、职业和指定卡池，再调用桌面校验器核对完整库。榜单受限、缺名次、卡池过期或任何校验失败时均不推送。
 4. 首次成功时建立资源分支，之后仅在有新增时递增库版本并提交。每次只推送 `deck-resources` 上的 `library.json`。若期间有其他人更新了分支，Git 会拒绝这次推送，重新运行即可按新基线生成。每日任务不修改 `main` 的内置库，不创建标签。需要正式标签时走下方手动发布流程。
@@ -60,7 +60,7 @@ $id = (Get-Content -Raw -Encoding UTF8 artifacts/review-1.json | ConvertFrom-Jso
 按北京时间在 `artifacts/arena-decks/YYYY-MM-DD/` 保存两个文件。同一天成功生成后，再次运行默认命令会直接跳过联网。
 
 - `review.txt` 列出赛季、采集时间、基线版本、每一名的 AI、作者、链接、牌组编号和修订号。先核对标为“新增”的行。候选名称按职业和代表卡生成，区服填“未核实”。署名过长时以清单为准。
-- `library.json` 是通过桌面校验的完整候选库。本地采集默认从 `deck-resources` 下载基线，返回 404 时使用内置库。可用 `--catalog` 指定本地完整基线。无新增时逐字节保留基线。
+- `library.json` 是通过桌面校验的完整候选库。本地采集默认从 `deck-resources` 下载基线，返回 404 时使用内置库。可用 `--catalog` 指定本地完整基线。无新增时逐字节保留基线。本地命令只读取单份基线，若历史最大编号已下架，请用 `--highest-used 49` 指定已分配到 `SV-0049`，下一副新牌组将从 `SV-0050` 或更高编号开始。
 
 已有本地榜单 JSON 时可离线回放。默认使用内置库，以文件修改时间记录回放样本时间，必须指定独立的新目录。
 

@@ -31,7 +31,7 @@ def baseline() -> tuple[str, bytes]:
             raise ValueError("存在牌组标签但找不到资源分支，请先核对线上库")
         return "", arena.BUNDLED.read_bytes()
 
-    git("fetch", "--no-tags", "--no-write-fetch-head", "--depth=1", "origin", parent)
+    git("fetch", "--no-tags", "--no-write-fetch-head", "origin", parent)
     if git("ls-tree", "--name-only", parent) != "library.json":
         raise ValueError("资源分支文件异常，停止更新")
     data = subprocess.check_output(["git", "show", f"{parent}:library.json"])
@@ -41,12 +41,43 @@ def baseline() -> tuple[str, bytes]:
     return parent, data
 
 
+def highest_published_id(parent: str) -> int:
+    """Reserve withdrawn IDs, including untagged daily snapshots skipped by a client."""
+    highest = arena.highest_id(json.loads(arena.BUNDLED.read_bytes())["decks"])
+    if not parent:
+        return highest
+    commits = git("rev-list", parent).splitlines()
+    shallow = Path(git("rev-parse", "--git-path", "shallow"))
+    if shallow.exists() and set(commits).intersection(shallow.read_text(encoding="ascii").splitlines()):
+        raise ValueError("牌组资源分支历史不完整，无法确认已分配的编号")
+
+    # Read one snapshot at a time through a single Git process. The public
+    # branch remains a single library.json with no extra catalog fields.
+    with subprocess.Popen(["git", "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as batch:
+        assert batch.stdin and batch.stdout
+        for commit in commits:
+            batch.stdin.write(f"{commit}:library.json\n".encode("ascii"))
+            batch.stdin.flush()
+            header = batch.stdout.readline().split()
+            if len(header) != 3 or header[1] != b"blob" or not 0 < int(header[2]) <= 2 * 1024 * 1024:
+                raise ValueError(f"无法读取历史牌组库 {commit}")
+            data = batch.stdout.read(int(header[2]))
+            if batch.stdout.read(1) != b"\n":
+                raise ValueError(f"历史牌组库不完整 {commit}")
+            highest = max(highest, arena.highest_id(json.loads(data)["decks"]))
+        batch.stdin.close()
+        if batch.wait():
+            raise ValueError("读取牌组库历史失败")
+    return highest
+
+
 def build_update() -> tuple[str, int, int]:
     parent, previous = baseline()
+    highest = highest_published_id(parent)
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     source = OUTPUT.parent / "baseline.json"
     source.write_bytes(previous)
-    arena.run(None, source, None, OUTPUT)
+    arena.run(None, source, None, OUTPUT, highest_used=highest)
     candidate = (OUTPUT / "library.json").read_bytes()
     catalog = json.loads(candidate)
     version = catalog["version"]

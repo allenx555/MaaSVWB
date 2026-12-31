@@ -220,14 +220,19 @@ def draft(group: list[Entry], pool: CardPool, serial: int, when: datetime) -> di
     }
 
 
-def prepare(baseline: bytes, entries: list[Entry], pool: CardPool, when: datetime) -> tuple[bytes, str]:
+def highest_id(decks: list[dict]) -> int:
+    return max(int(d["id"][3:]) for d in decks)
+
+
+def prepare(baseline: bytes, entries: list[Entry], pool: CardPool, when: datetime, *,
+            highest_used: int = 0) -> tuple[bytes, str]:
     catalog = json.loads(baseline)
     decks = catalog["decks"]
     before = catalog["version"]
     known: dict[Fingerprint, dict] = {}
     for deck in sorted(decks, key=lambda d: d["revision"]):
         known[pool.fingerprint(deck["code"])] = deck
-    highest = max(int(d["id"][3:]) for d in decks)
+    highest = max(highest_used, highest_id(decks))
     groups: dict[Fingerprint, list[Entry]] = {}
     for entry in entries:
         groups.setdefault(entry.key, []).append(entry)
@@ -297,7 +302,8 @@ def validate(candidate: Path, previous: Path | None) -> None:
     subprocess.run(command, cwd=ROOT, check=True, timeout=180)
 
 
-def run(snapshot: Path | None, catalog: Path | None, variants: Path | None, output: Path | None) -> None:
+def run(snapshot: Path | None, catalog: Path | None, variants: Path | None, output: Path | None, *,
+        highest_used: int = 0) -> None:
     when = datetime.now(BEIJING)
     if snapshot:
         if not output:
@@ -314,7 +320,7 @@ def run(snapshot: Path | None, catalog: Path | None, variants: Path | None, outp
     baseline, source = read_baseline(catalog, offline=snapshot is not None)
     data = snapshot.read_bytes() if snapshot else download(LEADERBOARD)
     entries = standings(json.loads(data), pool)
-    result, report = prepare(baseline, entries, pool, when)
+    result, report = prepare(baseline, entries, pool, when, highest_used=highest_used)
     mode = "离线回放，时间取文件修改时间" if snapshot else "实时采集"
     heading = f"SV AiRENA S{SEASON} · {when:%Y-%m-%d %H:%M:%S} 北京时间 · {mode} · 基线 {source}\n"
 
@@ -339,18 +345,21 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="生成 SV AiRENA 前 20 名的本地候选库和审核清单")
     parser.add_argument("--snapshot", type=Path, help="离线回放榜单 JSON，不联网抓取数据")
     parser.add_argument("--catalog", type=Path, help="指定完整基线，默认读取已发布库，未发布时用内置库")
+    parser.add_argument("--highest-used", type=int, default=0, help="历史已分配的最大编号（数字部分），包括已下架牌组")
     parser.add_argument("--variants", type=Path, help="用匹配卡牌索引的 decoded/card_variants.csv 代替内置指定卡池")
     parser.add_argument("--write-pool", action="store_true", help="从 --variants 更新指定卡池，不联网采集")
     parser.add_argument("--output", type=Path, help="新目录，默认 artifacts/arena-decks/北京时间日期")
     args = parser.parse_args()
     try:
         if args.write_pool:
-            if args.snapshot or args.catalog or args.output:
+            if args.snapshot or args.catalog or args.output or args.highest_used:
                 parser.error("--write-pool 只能和 --variants 一起使用")
             pool = load_pool(args.variants, write_pool=True)
             print(f"S{SEASON} 指定卡池共 {len(pool.rotation)} 张，已写入 {POOL_PATH}")
             return 0
-        run(args.snapshot, args.catalog, args.variants, args.output)
+        if not 0 <= args.highest_used <= 99999999:
+            parser.error("--highest-used 应为 0 到 99999999 之间的整数")
+        run(args.snapshot, args.catalog, args.variants, args.output, highest_used=args.highest_used)
     except (OSError, HTTPException, KeyError, TypeError, ValueError, csv.Error, subprocess.SubprocessError) as exc:
         print(f"候选库生成失败，未写入正式库。{exc}", file=sys.stderr)
         return 1

@@ -100,6 +100,22 @@ class ArenaDeckTests(unittest.TestCase):
         self.assertNotIn("\n", entries[0].label)
         self.assertIn(entries[0].url, new["credit"])
 
+    def test_offline_candidate_can_reserve_withdrawn_numbers(self) -> None:
+        with (tempfile.TemporaryDirectory() as temp, patch.object(arena, "load_pool", return_value=POOL),
+              patch.object(arena, "validate"), patch.object(arena, "download") as fetch, redirect_stdout(io.StringIO())):
+            root = Path(temp)
+            data = snapshot()
+            data["items"][0] = agent(1, IDS[:-1] + [16])
+            (root / "snapshot.json").write_text(json.dumps(data), encoding="utf-8")
+            (root / "library.json").write_bytes(baseline())
+            argv = ["prepare_arena_decks.py", "--snapshot", str(root / "snapshot.json"),
+                    "--catalog", str(root / "library.json"), "--highest-used", "49", "--output", str(root / "out")]
+            with patch.object(sys, "argv", argv):
+                self.assertEqual(arena.main(), 0)
+            latest = json.loads((root / "out/library.json").read_bytes())
+            self.assertEqual(latest["decks"][-1]["id"], "SV-0050")
+            fetch.assert_not_called()
+
     def test_incomplete_restricted_or_stale_rankings_stop_the_batch(self) -> None:
         for change in ({"page": 2}, {"restricted": True}, {"season": arena.SEASON - 1},
                        {"currentSeason": arena.SEASON + 1}, {"items": []}, {"totalCount": 19}):
@@ -251,6 +267,29 @@ class ArenaDeckTests(unittest.TestCase):
             self.assertNotEqual(rejected.returncode, 0)
             self.assertEqual(daily.baseline(), (update, Path("append/daily/library.json").read_bytes()))
             self.assertEqual(daily.git("ls-remote", "--tags", "origin"), "")
+
+            # A maintainer withdraws the highest ID. A fresh CI checkout has
+            # neither the old snapshot nor a tag for the automated addition.
+            removed = json.loads(baseline())
+            removed["version"] = newer + 1
+            blob = daily.git("hash-object", "-w", "--stdin", data=json.dumps(removed).encode())
+            tree = daily.git("mktree", data=f"100644 blob {blob}\tlibrary.json\n".encode())
+            withdrawal = daily.git("-c", "user.name=test", "-c", "user.email=test@example.invalid",
+                                   "commit-tree", tree, "-p", update, "-m", "withdraw SV-0049")
+            daily.git("push", "-q", "--no-follow-tags", "origin", f"{withdrawal}:{daily.BRANCH}")
+            daily.git("init", "-q", "fresh")
+            with chdir("fresh"):
+                daily.git("remote", "add", "origin", str(Path(temp) / "remote.git"))
+                next_commit, _, added = build("after-withdrawal")
+                self.assertEqual(added, 1)
+                self.assertEqual(daily.git("rev-parse", f"{next_commit}^"), withdrawal)
+                latest = json.loads(daily.git("show", f"{next_commit}:library.json"))
+                self.assertEqual(latest["decks"][:-1], removed["decks"])
+                self.assertEqual(latest["decks"][-1]["id"], "SV-0050")
+                self.assertEqual(daily.git("ls-tree", "--name-only", next_commit), "library.json")
+                daily.git("fetch", "--depth=1", "--no-tags", "--no-write-fetch-head", "origin", withdrawal)
+                with self.assertRaisesRegex(ValueError, "历史不完整"):
+                    daily.highest_published_id(withdrawal)
 
     def test_missing_branch_with_existing_tags_is_not_a_first_run(self) -> None:
         with patch.object(daily, "git", return_value="a" * 40 + "\trefs/tags/decks-2026123003"):
