@@ -6,7 +6,7 @@ using MaaSVWB.Desktop.Services;
 
 namespace MaaSVWB.Desktop.ViewModels;
 
-public sealed class MaintenanceViewModel : ViewModelBase, IDisposable
+public sealed partial class MaintenanceViewModel : ViewModelBase, IDisposable
 {
     private readonly string _root;
     private readonly Func<(string Root, string Runner)> _runtime;
@@ -37,6 +37,9 @@ public sealed class MaintenanceViewModel : ViewModelBase, IDisposable
         if (Settings.LogLimit is < 100 or > 10000) Settings.LogLimit = 2000;
         if (Settings.RetentionDays is < 1 or > 365) Settings.RetentionDays = 7;
         CheckNow = new(CheckAsync);
+        DownloadUpdate = new(DownloadUpdateAsync);
+        CancelUpdate = new(CancelUpdateCore);
+        InstallUpdate = new(InstallUpdateAsync);
         OpenRelease = new(() => Open(_latest?.Page ?? ReleaseCatalog.Repository + "/releases", text => UpdateStatus = text));
         OpenProject = new(() => Open(ReleaseCatalog.Repository, text => AboutStatus = text));
         OpenHistory = new(() => Open(ReleaseCatalog.Repository + "/releases", text => AboutStatus = text));
@@ -49,7 +52,6 @@ public sealed class MaintenanceViewModel : ViewModelBase, IDisposable
     }
 
     public MaintenanceSettings Settings { get; }
-    public string CurrentVersion { get; } = ReleaseCatalog.CurrentVersion(AppContext.BaseDirectory);
     public string FrameworkVersion { get; } = ReleaseCatalog.FrameworkVersion();
     public string Architecture => $"Windows {RuntimeInformation.ProcessArchitecture} · {RuntimeInformation.FrameworkDescription}";
     public string LatestVersion => _latest?.Tag ?? "—";
@@ -60,7 +62,11 @@ public sealed class MaintenanceViewModel : ViewModelBase, IDisposable
     public string UpdateStatus { get => _updateStatus; private set => SetProperty(ref _updateStatus, value); }
     public string Diagnostics { get => _diagnostics; private set => SetProperty(ref _diagnostics, value); }
     public string AboutStatus { get => _aboutStatus; private set => SetProperty(ref _aboutStatus, value); }
-    public bool Checking { get => _checking; private set => SetProperty(ref _checking, value); }
+    public bool Checking
+    {
+        get => _checking;
+        private set { if (SetProperty(ref _checking, value)) UpdateButtons(); }
+    }
     public bool Working { get => _working; private set => SetProperty(ref _working, value); }
     public bool ConfirmCleanup { get => _confirmCleanup; private set => SetProperty(ref _confirmCleanup, value); }
     public bool CheckOnStartup
@@ -73,7 +79,7 @@ public sealed class MaintenanceViewModel : ViewModelBase, IDisposable
         get => Settings.IncludePrereleases ? 1 : 0;
         set
         {
-            if (value is not (0 or 1) || value == Channel || Checking) return;
+            if (value is not (0 or 1) || value == Channel || !CanCheck) return;
             Settings.IncludePrereleases = value == 1;
             OnPropertyChanged();
             SetLatest(null);
@@ -140,18 +146,22 @@ public sealed class MaintenanceViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(Notes));
         OnPropertyChanged(nameof(HasRelease));
         OnPropertyChanged(nameof(HasUpdate));
+        OnPropertyChanged(nameof(CanDownload));
     }
 
     private async Task CheckAsync()
     {
-        if (Checking || _lifetime.IsCancellationRequested) return;
+        if (!CanCheck || _lifetime.IsCancellationRequested) return;
         Checking = true;
+        SetLatest(null);
         UpdateStatus = "正在查询 GitHub Releases…";
         try
         {
             SetLatest(await ReleaseCatalog.LatestAsync(Settings.IncludePrereleases, _lifetime.Token, _http));
             UpdateStatus = !HasRelease ? "未找到符合当前频道的版本。"
-                : HasUpdate ? $"发现新版本 {LatestVersion}，请到发布页下载。"
+                : HasUpdate && _latest?.Package is { } package
+                    ? $"发现新版本 {LatestVersion}，适用于 Windows {RuntimeInformation.ProcessArchitecture}，共 {package.Bytes / 1048576d:F1} MiB。"
+                : HasUpdate ? "未找到与当前架构匹配且带校验值的安装包，请打开发布页。"
                 : ReleaseTag.Parse(CurrentVersion) is null ? "当前构建没有可比较的版本号，请手动核对。"
                 : "该频道没有更新的版本。";
         }
@@ -286,6 +296,7 @@ public sealed class MaintenanceViewModel : ViewModelBase, IDisposable
     {
         if (_lifetime.IsCancellationRequested) return;
         _lifetime.Cancel();
+        _download?.Dispose();
         _runner.Dispose();
         _lifetime.Dispose();
     }

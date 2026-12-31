@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -44,8 +45,11 @@ public sealed partial record ReleaseTag(Version Number, string Suffix) : ICompar
 
 public sealed record PublishedRelease(string Tag, ReleaseTag Version, string Notes)
 {
+    internal ReleasePackage? Package { get; init; }
+
     // Only construct links from validated tags. Never open URLs supplied by release metadata.
-    public string Page => $"{ReleaseCatalog.Repository}/releases/tag/{Uri.EscapeDataString(Tag)}";
+    public string Page => PageFor(Tag);
+    internal static string PageFor(string tag) => $"{ReleaseCatalog.Repository}/releases/tag/{Uri.EscapeDataString(tag)}";
 }
 
 public static class ReleaseCatalog
@@ -108,7 +112,26 @@ public static class ReleaseCatalog
             || preview.ValueKind != JsonValueKind.False)) return null;
         var notes = item.TryGetProperty("body", out var body) && body.ValueKind == JsonValueKind.String
             ? body.GetString()?.Trim() : null;
-        if (notes?.Length > 4000) notes = notes[..4000] + "\n…前往发布页查看完整说明。";
-        return new(tag.GetString()!, version, string.IsNullOrEmpty(notes) ? "此版本没有更新说明。" : notes);
+        var name = tag.GetString()!;
+        return new(name, version, DisplayNotes(notes))
+        {
+            Package = ReleasePackage.Find(item, name, RuntimeInformation.ProcessArchitecture)
+        };
+    }
+
+    // Render the release template's headings and lists as plain text in both
+    // the update tab and the notice. Never render HTML or load remote content.
+    internal static string DisplayNotes(string? notes)
+    {
+        if (string.IsNullOrEmpty(notes)) return "此版本没有更新说明。";
+        if (notes.Length > 4000)
+        {
+            var length = char.IsHighSurrogate(notes[3999]) ? 3999 : 4000;
+            notes = notes[..length] + "\n…前往发布页查看完整说明。";
+        }
+        return string.Join('\n', notes.ReplaceLineEndings("\n").Split('\n').Select(line =>
+            line.StartsWith("### ", StringComparison.Ordinal) ? line[4..] :
+            line.StartsWith("## ", StringComparison.Ordinal) ? line[3..] :
+            line.StartsWith("- ", StringComparison.Ordinal) ? "• " + line[2..] : line));
     }
 }

@@ -10,7 +10,7 @@
             <TextBlock Classes="panelTitle" Text="更新频道" />
             <TextBlock Classes="hint" Text="测试版频道也会检查正式版。" />
           </StackPanel>
-          <ComboBox Grid.Column="1" Width="160" VerticalAlignment="Center" IsEnabled="{Binding !Checking}"
+          <ComboBox Grid.Column="1" Width="160" VerticalAlignment="Center" IsEnabled="{Binding CanCheck}"
                     AutomationProperties.Name="更新频道" SelectedIndex="{Binding Channel, Mode=TwoWay}">
             <ComboBoxItem Content="正式版" />
             <ComboBoxItem Content="测试版" />
@@ -41,8 +41,18 @@
           </StackPanel>
         </Grid>
         <TextBlock Text="{Binding UpdateStatus}" TextWrapping="Wrap" />
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" IsVisible="{Binding Downloading}">
+          <ProgressBar Minimum="0" Maximum="100" Value="{Binding Percent}" Height="6" VerticalAlignment="Center" />
+          <TextBlock Grid.Column="1" Text="{Binding Percent, StringFormat='{}{0}%'}" />
+        </Grid>
+        <TextBlock Classes="hint" IsVisible="{Binding ReadyToInstall}" TextWrapping="Wrap"
+                   Text="请先保存设置。确认后助手将在原目录更新并重启，这次不会自动执行日常。旧版保存在程序目录下以 backup- 开头的文件夹中。" />
         <StackPanel Orientation="Horizontal" Spacing="9">
-          <Button Classes="primary compact" Content="检查更新" Command="{Binding CheckNow}" IsEnabled="{Binding !Checking}" />
+          <Button Classes="primary compact" Content="下载更新" Command="{Binding DownloadUpdate}" IsVisible="{Binding CanDownload}" />
+          <Button Classes="secondary compact" Content="取消下载" Command="{Binding CancelUpdate}" IsVisible="{Binding Downloading}" />
+          <Button Classes="primary compact" Content="安装并重启" Command="{Binding InstallUpdate}" IsVisible="{Binding ReadyToInstall}" />
+          <Button Classes="secondary compact" Content="放弃更新" Command="{Binding CancelUpdate}" IsVisible="{Binding ReadyToInstall}" />
+          <Button Classes="secondary compact" Content="检查更新" Command="{Binding CheckNow}" IsVisible="{Binding CanCheck}" />
           <Button Classes="secondary compact" Content="打开发布页" Command="{Binding OpenRelease}" />
         </StackPanel>
         <StackPanel IsVisible="{Binding HasRelease}" Spacing="8">

@@ -1,6 +1,7 @@
 using System.Windows.Input;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using MaaSVWB.Desktop.Models;
@@ -40,6 +41,13 @@ public partial class MainWindow : Window
             if (layout.Maximized) WindowState = WindowState.Maximized;
         }
         model.ResetLayoutRequested += ResetLayout;
+        model.Maintenance.RestartForUpdate = apply =>
+        {
+            if (_exiting || _prompting || !model.CanRestartForUpdate) return false;
+            apply();
+            ExitAfterRun();
+            return true;
+        };
         model.PreferencesSaved += ApplyDesktopSettings;
         prefs.PropertyChanged += (_, e) =>
         {
@@ -180,6 +188,40 @@ public partial class MainWindow : Window
             Close();
         }
         catch (Exception) { await Ask("尚未确认任务已停止，已保留助手窗口。请检查运行日志。", false); }
+        finally { _prompting = false; }
+    }
+
+    internal async Task ShowUpdateNoticeAsync(UpdateNotice notice)
+    {
+        var dialog = new Window { Title = "MaaSVWB 更新公告", Width = 520, SizeToContent = SizeToContent.Height,
+            CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false };
+        var page = new Button { Content = "查看发布页", Classes = { "secondary" } };
+        var done = new Button { Content = "知道了", IsDefault = true, IsCancel = true, Classes = { "primary" } };
+        var error = new TextBlock { Classes = { "hint" }, IsVisible = false };
+        page.Click += (_, _) => MaintenanceViewModel.OpenAnnouncement(notice, message =>
+        {
+            error.Text = message;
+            error.IsVisible = true;
+        });
+        done.Click += (_, _) => dialog.Close();
+        dialog.Content = new StackPanel { Margin = new Thickness(22), Spacing = 16, Children =
+        {
+            new StackPanel { Spacing = 4, Children =
+            {
+                new TextBlock { Classes = { "sectionTitle" }, Text = "更新完成" },
+                new TextBlock { Text = $"{notice.Previous}  →  {notice.Tag}", TextWrapping = TextWrapping.Wrap }
+            }},
+            new Border { Classes = { "panel" }, Child = new ScrollViewer
+            {
+                MaxHeight = 300, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Content = new SelectableTextBlock { Text = notice.Notes, TextWrapping = TextWrapping.Wrap }
+            }},
+            error,
+            new StackPanel { Spacing = 10, Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right, Children = { page, done } }
+        }};
+        _prompting = true;
+        try { await dialog.ShowDialog(this); }
         finally { _prompting = false; }
     }
 

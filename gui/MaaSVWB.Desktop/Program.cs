@@ -11,6 +11,7 @@ internal static class Program
     {
         // Release smoke check must run before loading preferences or activating an existing instance.
         if (args is ["--check-runtime"]) return ProjectLocator.CanLocateBundledRuntime() ? 0 : 1;
+        if (args is ["--apply-update"]) return DesktopUpdater.Run();
         try
         {
             try

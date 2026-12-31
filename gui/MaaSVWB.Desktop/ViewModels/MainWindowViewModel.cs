@@ -75,7 +75,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
         ResetLayout = new RelayCommand(() => ResetLayoutRequested?.Invoke());
         TestNotification = new RelayCommand(() => SendNotification("测试通知，MaaSVWB 已就绪。"));
-        Maintenance = new(settings.Maintenance, _catalogRoot, () => Runtime, () => IsBusy || Activity.Exporting, IsElevated, Activity);
+        Maintenance = new(settings.Maintenance, _catalogRoot, () => Runtime, () => IsBusy || Activity.Exporting, IsElevated, Activity)
+        {
+            WindowsProfile = windowsProfile
+        };
         Activity.LogLimit = Maintenance.LogLimit;
         Maintenance.PropertyChanged += (_, args) =>
         {
@@ -153,6 +156,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public DailyViewModel Daily { get; private set; }
     public ActivityViewModel Activity { get; }
     public event Action? ExitRequested;
+
+    internal bool CanRestartForUpdate => !IsBusy && !Activity.Exporting && Daily.Schedule?.Idle != false &&
+        !new[] { _cnTracker, _steamTracker, _epicTracker }.Any(t => t.IsValueCreated && t.Value.UpdatingResources);
 
     private (string Root, string Runner) Runtime => ProjectLocator.ActiveRuntime(_catalogRoot, ProjectRoot, PythonPath);
 

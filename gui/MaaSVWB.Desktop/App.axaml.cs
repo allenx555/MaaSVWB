@@ -16,6 +16,7 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            var notice = UpdateNotice.Take(desktop.Args ?? [], AppContext.BaseDirectory);
             var launch = desktop.Args?.Contains("--start-game") == true;
             var restarting = Program.Instance?.RestartPending == true;
             var viewModel = new MainWindowViewModel(DesktopStartup.WindowsProfile(desktop.Args ?? []), launch || restarting,
@@ -41,7 +42,9 @@ public partial class App : Application
             async void FirstOpen(object? sender, EventArgs e)
             {
                 window.Opened -= FirstOpen;
-                if (launch)
+                if (notice != null)
+                    await window.ShowUpdateNoticeAsync(notice);
+                else if (launch)
                     await viewModel.LaunchWindowsAsync(new("launcher",
                         Foreground: desktop.Args?.Contains("--launcher-foreground") == true));
                 else if (restarting)

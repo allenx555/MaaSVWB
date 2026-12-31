@@ -6,6 +6,7 @@ namespace MaaSVWB.Desktop.ViewModels;
 public sealed partial class TrackerViewModel
 {
     private DeckHubViewModel? _hub;
+    internal bool UpdatingResources => ResourceBusy || _hub?.Updating == true;
     public DeckHubViewModel Hub => _hub ??= new(this, _store, new DeckFeed(Path.Combine(_cache, "deck-hub")),
         DungeonProfile.Load(_root), _resourceLifetime.Token);
     internal TrackerLibrary Library => _library;

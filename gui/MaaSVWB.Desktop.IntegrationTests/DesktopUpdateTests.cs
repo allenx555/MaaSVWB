@@ -1,0 +1,263 @@
+using System.Diagnostics;
+using System.IO.Compression;
+using System.Net;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text.Json;
+using MaaSVWB.Desktop.Models;
+using MaaSVWB.Desktop.Services;
+using MaaSVWB.Desktop.ViewModels;
+
+internal static partial class Program
+{
+    private static class DesktopUpdateTests
+    {
+        private const string Old = "v1.2.3", Next = "v1.2.4";
+        private const string Asset = "MaaSVWB-win-x86_64-v1.2.4.zip";
+        private static string Digest(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
+        private static string Interface(string tag) => JsonSerializer.Serialize(new { name = "MaaSVWB", version = tag });
+
+        private sealed class Feed(byte[] bytes) : HttpMessageHandler
+        {
+            public int Requests;
+            public string Redirect = "https://release-assets.githubusercontent.com/asset";
+            public byte[] Data = bytes.ToArray();
+            public bool Wait;
+            public string Tag = Next;
+            public string Json => JsonSerializer.Serialize(new
+            {
+                tag_name = Tag, draft = false, prerelease = false, body = "### 更新公告\r\n- 修复启动",
+                assets = new[] { "aarch64", "x86_64" }.Select(arch => new
+                {
+                    name = $"MaaSVWB-win-{arch}-{Tag}.zip", size = bytes.Length, state = "uploaded",
+                    digest = "sha256:" + Digest(bytes), browser_download_url = "https://untrusted.invalid/zip"
+                })
+            });
+
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+            {
+                Requests++;
+                Check(request.Headers.Authorization == null && request.Method == HttpMethod.Get && request.Content == null,
+                    "Unexpected credentials or upload");
+                var uri = request.RequestUri!;
+                if (uri.AbsoluteUri == "https://api.github.com/repos/allenx555/MaaSVWB/releases/latest")
+                    return new(HttpStatusCode.OK) { Content = new StringContent(Json) };
+                var arch = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "aarch64" : "x86_64";
+                if (uri.AbsoluteUri == $"{ReleaseCatalog.Repository}/releases/download/{Next}/MaaSVWB-win-{arch}-{Next}.zip")
+                    return new(HttpStatusCode.Redirect) { Headers = { Location = new Uri(Redirect) } };
+                Check(uri.AbsoluteUri == "https://release-assets.githubusercontent.com/asset", "Unsafe download URL");
+                if (Wait) await Task.Delay(Timeout.Infinite, token);
+                return new(HttpStatusCode.OK) { Content = new ByteArrayContent(Data) };
+            }
+        }
+
+        internal static async Task DownloadAsync()
+        {
+            using var fixture = new Fixture("normal");
+            var root = Directory.CreateDirectory(Path.Combine(fixture.Root, "已安装")).FullName;
+            File.WriteAllText(Path.Combine(root, "interface.json"), Interface(Old));
+            byte[] bytes = [1, 2, 3];
+            using var feed = new Feed(bytes);
+            using var client = new HttpClient(feed);
+            using var metadata = JsonDocument.Parse(feed.Json);
+            var release = metadata.RootElement;
+            Check(ReleasePackage.Find(release, Next, Architecture.X64)?.Name == Asset &&
+                ReleasePackage.Find(release, Next, Architecture.Arm64)?.Name == Asset.Replace("x86_64", "aarch64") &&
+                ReleasePackage.Find(release, Next, Architecture.X86) == null &&
+                ReleasePackage.Find(release, Old, Architecture.X64) == null, "Wrong release or architecture");
+            foreach (var invalid in new[] { feed.Json.Replace("sha256:", ""), feed.Json.Replace("uploaded", "new"),
+                feed.Json.Replace("aarch64", "x86_64"), feed.Json.Replace(Digest(bytes), new string('z', 64)) })
+            {
+                using var bad = JsonDocument.Parse(invalid);
+                Check(ReleasePackage.Find(bad.RootElement, Next, Architecture.X64) == null, "Accepted unsafe asset");
+            }
+
+            var daily = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }), fixture.Root);
+            var activity = new ActivityViewModel(daily, fixture.Root);
+            var busy = false;
+            using var vm = new MaintenanceViewModel(new(), fixture.Root, () => (fixture.Root, _python), () => busy,
+                false, activity, client) { InstallRoot = root, RestartForUpdate = _ => throw new Exception("Unexpected exit") };
+            bool Clean() => !Directory.EnumerateFiles(root, "*.zip").Any() && !vm.ReadyToInstall;
+            await vm.StartAsync();
+            Check(feed.Requests == 1 && vm.HasUpdate && vm.CanDownload && Clean(), "Startup downloaded the package");
+            Check(vm.Notes == "更新公告\n• 修复启动", "Missing release announcement");
+            await vm.DownloadUpdate.ExecuteAsync(null);
+            Check(vm.ReadyToInstall && !vm.CanDownload && !vm.CanCheck && vm.Percent == 100 &&
+                File.ReadAllBytes(Directory.GetFiles(root, "*.zip").Single()).SequenceEqual(bytes) &&
+                !Directory.EnumerateFiles(fixture.Root, "*.zip").Any(), vm.UpdateStatus);
+            vm.Channel = 1;
+            await vm.CheckNow.ExecuteAsync(null);
+            Check(feed.Requests == 3 && vm.Channel == 0 && vm.ReadyToInstall, "Release changed during confirmation");
+            busy = true;
+            await vm.InstallUpdate.ExecuteAsync(null);
+            Check(vm.ReadyToInstall && vm.UpdateStatus.Contains("等待"), "Exit attempted while busy");
+            vm.CancelUpdate.Execute(null);
+            Check(Clean() && vm.CanDownload, "Declining the update did not remove the download");
+            feed.Wait = true;
+            var waiting = vm.DownloadUpdate.ExecuteAsync(null);
+            Check(vm.Downloading, "Missing download state");
+            vm.CancelUpdate.Execute(null);
+            await waiting;
+            Check(Clean() && vm.UpdateStatus.Contains("取消"), "Download was not cancelled");
+            feed.Wait = false;
+            foreach (var invalid in new byte[][] { [3, 2, 1], [1], [1, 2, 3, 4] })
+            {
+                feed.Data = invalid;
+                await vm.DownloadUpdate.ExecuteAsync(null);
+                Check(Clean() && vm.CanDownload, "Corrupt or incomplete download was retained");
+            }
+            feed.Data = bytes;
+            foreach (var redirect in new[] { "https://github.com.evil.invalid/new", "http://release-assets.githubusercontent.com/new" })
+            {
+                feed.Redirect = redirect;
+                await vm.DownloadUpdate.ExecuteAsync(null);
+                Check(Clean(), "Followed untrusted redirect");
+            }
+            feed.Tag = Old;
+            await vm.CheckNow.ExecuteAsync(null);
+            Check(!vm.HasUpdate && !vm.CanDownload, "Offered the current version");
+        }
+
+        internal static Task NoticeAsync()
+        {
+            using var fixture = new Fixture("normal");
+            var root = Directory.CreateDirectory(Path.Combine(fixture.Root, "新版")).FullName;
+            File.WriteAllText(Path.Combine(root, "interface.json"), Interface(Next));
+            const string key = UpdateNotice.Variable;
+            var original = Environment.GetEnvironmentVariable(key);
+            try
+            {
+                Environment.SetEnvironmentVariable(key, null);
+                var notes = ReleaseCatalog.DisplayNotes(new string('测', 3999) + "🐛");
+                Check(!notes.Contains('\ud83d') && notes.Contains("完整说明"), "Truncated emoji in release notes");
+                var notice = new UpdateNotice(Old, Next, notes);
+                var start = new ProcessStartInfo();
+                notice.Attach(start);
+                Check(Environment.GetEnvironmentVariable(key) == null, "Notice leaked to the parent");
+                foreach (var windows in new[] { false, true })
+                {
+                    string[] args = [DesktopUpdater.RestartArgument(windows)];
+                    Environment.SetEnvironmentVariable(key, start.Environment[key]);
+                    Check(UpdateNotice.Take(args, root) == notice && UpdateNotice.Take(args, root) == null,
+                        "Missing or repeated announcement");
+                }
+                Environment.SetEnvironmentVariable(key, start.Environment[key]);
+                Check(UpdateNotice.Take([], root) == null && Environment.GetEnvironmentVariable(key) == null,
+                    "Ordinary launch displayed an announcement");
+                foreach (var invalid in new[] { "{", "null", JsonSerializer.Serialize(notice with { Tag = "v1.2.5" }),
+                    JsonSerializer.Serialize(notice with { Previous = Next }), JsonSerializer.Serialize(notice with { Previous = "v2.0.0" }) })
+                {
+                    Environment.SetEnvironmentVariable(key, invalid);
+                    Check(UpdateNotice.Take(["--no-admin"], root) == null && Environment.GetEnvironmentVariable(key) == null,
+                        "Invalid, stale or rolled back announcement");
+                }
+            }
+            finally { Environment.SetEnvironmentVariable(key, original); }
+            return Task.CompletedTask;
+        }
+
+        private static byte[] Archive(string version, string? extra = null)
+        {
+            using var output = new MemoryStream();
+            using (var archive = new ZipArchive(output, ZipArchiveMode.Create, true))
+            {
+                void Write(string name, string content)
+                {
+                    using var writer = new StreamWriter(archive.CreateEntry(name).Open());
+                    writer.Write(content);
+                }
+                Write("interface.json", Interface(version));
+                foreach (var name in new[] { "MaaSVWB.exe", "runtime/MaaSVWB.Agent.exe", "runtime/MaaSVWB.Runner.exe",
+                    "resource/default_pipeline.json", "catalog/automation_tasks.json", "catalog/puzzle_catalog.json",
+                    "catalog/tutorial_catalog.json", "battle/card_catalog.json", "battle/profiles/default.json",
+                    "cards/index.json", "README.md", "licenses/license.txt", "runtime/_runner/base_library.zip",
+                    "resource/model/ocr/det.onnx", "resource/model/ocr/rec.onnx", "resource/model/ocr/keys.txt" }) Write(name, version);
+                if (extra != null) Write(extra, "extra");
+            }
+            return output.ToArray();
+        }
+
+        internal static Task InstallAsync()
+        {
+            using var fixture = new Fixture("normal");
+            var root = Path.Combine(fixture.Root, "测试 目录");
+            ZipFile.ExtractToDirectory(new MemoryStream(Archive(Old)), root);
+            string Local(string name) => Path.Combine(root, name);
+            void UserFile(string name)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Local(name))!);
+                File.WriteAllText(Local(name), "mine");
+            }
+            string[] personal = ["debug/my.log", "config/saved.json", "my.txt", "battle/profiles/custom.json"];
+            foreach (var name in personal) UserFile(name);
+            UserFile("battle/profiles/default.json");
+            UserFile("resource/removed.json");
+            UpdateInstallation Create(byte[] zip, bool tamper = false)
+            {
+                var download = new UpdateDownload(root, Guid.NewGuid(), new(Next, Asset, zip.Length, Digest(zip)));
+                if (tamper) zip[0] ^= 1;
+                File.WriteAllBytes(download.Path, zip);
+                var result = new UpdateInstallation(download, Old);
+                Directory.CreateDirectory(result.Backup);
+                File.Copy(result.Original, result.Helper);
+                return result;
+            }
+            foreach (var bad in new[] { "resource/../my.txt", "runtime/bad:ads", "resource/a\\b", "debug/file",
+                "cards/INDEX.json", "catalog/file. ", "config/settings.json" })
+            {
+                try { Create(Archive(Next, bad)).Extract(); throw new Exception("Unsafe ZIP entry " + bad); }
+                catch (InvalidDataException) { }
+            }
+            try { Create(Archive(Old)).Extract(); throw new Exception("Mismatched package version"); }
+            catch (InvalidDataException) { }
+            try { Create(Archive(Next), true).Extract(); throw new Exception("Replaced ZIP after verification"); }
+            catch (InvalidDataException error) when (error.Message.Contains("已改变")) { }
+            var install = Create(Archive(Next));
+            install.Extract();
+            void Intact() => Check(ReleaseCatalog.CurrentVersion(root) == Old && File.ReadAllText(install.Original) == Old &&
+                File.ReadAllText(Local("runtime/MaaSVWB.Runner.exe")) == Old &&
+                personal.All(path => File.ReadAllText(Local(path)) == "mine"), "Old installation changed");
+            using (File.Open(Local("runtime/MaaSVWB.Runner.exe"), FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                try { install.Replace(() => throw new Exception("Restarted with active Runner")); }
+                catch (IOException) { }
+                Intact();
+            }
+            using (File.Open(Local("README.md"), FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                try { install.Replace(() => throw new Exception("Restarted after partial replacement")); }
+                catch (IOException) { }
+                Intact();
+            }
+            var attempted = false;
+            try
+            {
+                install.Replace(() =>
+                {
+                    attempted = true;
+                    Check(ReleaseCatalog.CurrentVersion(root) == Next, "Restarted before replacement");
+                    throw new InvalidOperationException("simulate failed launch");
+                });
+            }
+            catch (InvalidOperationException e) when (e.Message == "simulate failed launch") { }
+            Check(attempted, "No restart attempt");
+            Intact();
+            using var transient = File.Open(Local("runtime/_runner/base_library.zip"), FileMode.Open, FileAccess.Read, FileShare.None);
+            using var unlock = new Timer(_ => transient.Dispose(), null, 1900, Timeout.Infinite);
+            install.Replace(() => Check(File.ReadAllText(install.Original) == Next, "Relaunch target changed"));
+            Check(ReleaseCatalog.CurrentVersion(root) == Next && File.ReadAllText(install.Helper) == Old &&
+                ReleaseCatalog.CurrentVersion(install.Backup) == Old &&
+                File.ReadAllText(Path.Combine(install.Backup, "battle/profiles/default.json")) == "mine" &&
+                File.ReadAllText(Local("battle/profiles/default.json")) == Next && !File.Exists(Local("resource/removed.json")) &&
+                personal.All(path => File.ReadAllText(Local(path)) == "mine"), "Backup or personal data lost");
+            foreach (var windows in new[] { false, true })
+            {
+                string[] args = [DesktopUpdater.RestartArgument(windows)];
+                Check(DesktopStartup.WindowsProfile(args) == windows &&
+                    !DesktopStartup.ShouldRunDaily(args, new DesktopPreferences { RunDailyOnLaunch = true }, !windows),
+                    "Restart replayed a daily task or changed the profile");
+            }
+            return Task.CompletedTask;
+        }
+    }
+}
