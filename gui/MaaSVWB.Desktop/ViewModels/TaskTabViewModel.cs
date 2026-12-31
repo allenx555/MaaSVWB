@@ -41,7 +41,9 @@ public sealed class TaskTabViewModel : ViewModelBase
 
     public string Description => Definition.Description;
 
-    public string ExecutionHint => Definition.ExecutionHint;
+    public string ExecutionHint => _owner.WindowsHd
+        ? Definition.ExecutionHint + "\n请在游戏的「设置 → 操作 → 键盘按键设置 → 对战」中将「显示卡牌信息窗口」设为「鼠标悬停」，以便助手识别进化和超进化按钮。"
+        : Definition.ExecutionHint;
 
     public string Category => Definition.Category;
 
@@ -187,6 +189,10 @@ public sealed class TaskTabViewModel : ViewModelBase
 
     private void OwnerOnPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName == nameof(MainWindowViewModel.WindowsHd))
+        {
+            OnPropertyChanged(nameof(ExecutionHint));
+        }
         if (args.PropertyName is nameof(MainWindowViewModel.LogText)
             or nameof(MainWindowViewModel.IsBusy)
             or nameof(MainWindowViewModel.StatusText))

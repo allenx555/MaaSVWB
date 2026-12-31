@@ -6,6 +6,7 @@ import re
 import sys
 import tempfile
 import unittest
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
@@ -103,7 +104,7 @@ class FakeBackend:
 
     def tap_recognition(
         self, pipeline_node: str, timeout_ms: int, interval_ms: int = 250,
-        *, expected_text: str | None = None,
+        *, expected_text: str | None = None, on_timeout: Callable[[], None] | None = None,
     ) -> bool:
         self.calls.append(
             ("tap_recognition", pipeline_node, timeout_ms, interval_ms)

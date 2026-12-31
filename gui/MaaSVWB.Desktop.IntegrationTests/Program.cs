@@ -771,6 +771,24 @@ internal static partial class Program
                 && !model.Puzzle.IsBatchModeSelected, "Switching catalogs reset the puzzle or changed its mode");
             model.TutorialSelected = true;
             Check(model.SelectedSolutionTask.IsBatchModeSelected, "Tutorial lost its batch selection");
+
+            Check(model.Puzzle.ExecutionHint == model.Puzzle.Definition.ExecutionHint &&
+                  model.Tutorial.ExecutionHint == model.Tutorial.Definition.ExecutionHint,
+                  "Android instructions should not mention mouse controls");
+            foreach (var platform in new[] { RunnerPlatform.Windows, RunnerPlatform.Steam })
+            {
+                SettingsStore.Save(new FrontendSettings
+                {
+                    ProjectRoot = _source, PythonPath = _python,
+                    WindowsHd = platform == RunnerPlatform.Windows, Steam = platform == RunnerPlatform.Steam
+                });
+                using var pc = new MainWindowViewModel(launchOnOpen: true);
+                foreach (var tab in new[] { pc.Puzzle, pc.Tutorial })
+                    Check(tab.ExecutionHint.StartsWith(tab.Definition.ExecutionHint, StringComparison.Ordinal) &&
+                          tab.ExecutionHint.Contains("键盘按键设置 → 对战") &&
+                          tab.ExecutionHint.Contains("「显示卡牌信息窗口」设为「鼠标悬停」"),
+                          $"Missing hover instructions for {platform} {tab.Title}");
+            }
         }
         finally { SettingsStore.SettingsPath = previous; }
         return Task.CompletedTask;

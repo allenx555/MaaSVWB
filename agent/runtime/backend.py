@@ -694,10 +694,12 @@ class MaaBackend:
         interval_ms: int = 250,
         *,
         expected_text: str | None = None,
+        on_timeout: Callable[[], None] | None = None,
     ) -> bool:
-        """等待识别框出现并点击其中心。"""
+        """等待识别框出现并点击其中心。只有正常识别过但未命中才通知超时。"""
         override = {pipeline_node: {"expected": re.escape(expected_text)}} if expected_text else None
         deadline = time.monotonic() + timeout_ms / 1000
+        saw_miss = False
         while time.monotonic() < deadline:
             if self.is_stopping():
                 return False
@@ -706,7 +708,11 @@ class MaaBackend:
             if detail and detail.hit and detail.box is not None:
                 box = detail.box
                 return self.tap(box.x + box.w // 2, box.y + box.h // 2)
+            if detail is not None and not detail.hit:
+                saw_miss = True
             time.sleep(interval_ms / 1000)
+        if on_timeout and saw_miss and not self.is_stopping():
+            on_timeout()
         return False
 
     def category_expanded(self, category_box, *, frame=_FRAME_UNSET) -> bool | None:

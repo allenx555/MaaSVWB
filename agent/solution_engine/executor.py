@@ -70,7 +70,7 @@ class ActionBackend(Protocol):
 
     def tap_recognition(
         self, pipeline_node: str, timeout_ms: int, interval_ms: int = 250,
-        *, expected_text: str | None = None,
+        *, expected_text: str | None = None, on_timeout: Callable[[], None] | None = None,
     ) -> bool: ...
 
     def wait_changed(
@@ -569,6 +569,14 @@ class SolutionExecutor:
             )
         point = self._target_point(layout, step.get("target"), index)
         self._require_success(self.backend.open_card_details(*point), index, "evolve")
+
+        def missing_button() -> None:
+            button = "超进化" if evolution_type == "super" else "进化"
+            raise SolutionError(
+                f"第 {index} 步 evolve 执行失败，未识别到「{button}」按钮。"
+                "请在游戏的「设置 → 操作 → 键盘按键设置 → 对战」中检查「显示卡牌信息窗口」是否已设为「鼠标悬停」。"
+            )
+
         detail_delay = self._milliseconds(
             step.get("detail_delay_ms", 500), "detail_delay_ms", index
         )
@@ -582,6 +590,7 @@ class SolutionExecutor:
                     "evolution_timeout_ms",
                     index,
                 ),
+                on_timeout=missing_button if self._pc_mouse else None,
             ),
             index,
             "evolve",

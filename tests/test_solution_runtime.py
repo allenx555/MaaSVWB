@@ -15,7 +15,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "agent"))
 
 from pipeline_nodes import PUZZLE_DIALOG, PUZZLE_LIST, PUZZLE_OPERABLE, PUZZLE_TAB, PUZZLE_TIPS  # noqa: E402
-from routine.device import DeviceLease  # noqa: E402
+from routine import Platform  # noqa: E402
+from routine.device import DeviceLease, uses_pc_mouse  # noqa: E402
 from runtime.backend import MaaBackend  # noqa: E402
 from runtime.puzzle_navigator import PuzzleNavigator  # noqa: E402
 from runtime.runner import (  # noqa: E402
@@ -349,24 +350,63 @@ class SolutionRuntimeTests(unittest.TestCase):
                 controller.post_swipe.assert_not_called()
 
     @patch("runtime.backend.time.sleep")
-    def test_pc_missing_super_evolve_button_stops_after_hover_without_clicking(self, _sleep):
-        backend, _, controller = self.make_backend([])
-        controller.post_touch_move = MagicMock(return_value=_SuccessfulJob())
-        backend.context.run_recognition.side_effect = None
-        backend.context.run_recognition.return_value = SimpleNamespace(hit=False)
-        puzzle = SolutionRepository.for_project(PROJECT_ROOT).load("puzzle_047")
-        lease = DeviceLease("win32:42:43")
-        lease.pointer_guard = MagicMock()
-        with (
-            lease.borrow(),
-            patch("runtime.backend.time.monotonic", side_effect=range(100)),
-            self.assertRaisesRegex(SolutionError, "evolve"),
+    def test_pc_missing_evolve_button_suggests_hover_without_clicking(self, _sleep):
+        repository = SolutionRepository.for_project(PROJECT_ROOT)
+        for platform, name, step, x, button in (
+            (Platform.WINDOWS, "spec_midrange_nightmare_2_02", 2, 550, "超进化"),
+            (Platform.STEAM, "spec_basic_1_01", 3, 730, "进化"),
         ):
-            SolutionExecutor(backend, layout=backend.layout).execute(puzzle, start_step=2)
-        controller.post_touch_move.assert_called_once_with(730, 405)
-        self.assertEqual(backend.context.run_recognition.call_args.args[0], "识别_超进化按钮")
-        controller.post_click.assert_not_called()
-        controller.post_swipe.assert_not_called()
+            with self.subTest(platform=platform, button=button):
+                backend, _, controller = self.make_backend([False] * 5)
+                controller.post_touch_move = MagicMock(return_value=_SuccessfulJob())
+                lease = DeviceLease("win32:42:43")
+                lease.platform = platform
+                lease.pointer_guard = MagicMock()
+                message = f"第 {step} 步 evolve.*「{button}」按钮.*显示卡牌信息窗口.*鼠标悬停"
+                with (
+                    lease.borrow(),
+                    patch("runtime.backend.time.monotonic", side_effect=range(100)),
+                    self.assertRaisesRegex(SolutionError, message),
+                ):
+                    SolutionExecutor(backend, layout=backend.layout, pc_mouse=uses_pc_mouse()).execute(
+                        repository.load(name), start_step=step
+                    )
+                controller.post_touch_move.assert_called_once_with(x, 405)
+                self.assertEqual(backend.context.run_recognition.call_args.args[0], f"识别_教程{button}按钮")
+                controller.post_click.assert_not_called()
+                controller.post_swipe.assert_not_called()
+
+    @patch("runtime.backend.time.sleep")
+    def test_evolve_hover_hint_excludes_touch_stop_and_backend_failures(self, _sleep):
+        puzzle = SolutionRepository.for_project(PROJECT_ROOT).load("puzzle_047")
+        for case in ("android", "stop", "no_frame", "click_failed"):
+            with self.subTest(case=case):
+                backend, _, controller = self.make_backend([False] * 5)
+                lease = DeviceLease("offline")
+                if case != "android":
+                    lease.platform = Platform.WINDOWS
+                    lease.pointer_guard = MagicMock()
+                    controller.post_touch_move = MagicMock(return_value=_SuccessfulJob())
+                if case == "stop":
+                    def stop_after_miss(*_):
+                        backend.context.tasker.stopping = True
+                        return SimpleNamespace(hit=False)
+
+                    backend.context.run_recognition.side_effect = stop_after_miss
+                elif case == "no_frame":
+                    # 动作前截图成功，悬停后的按钮识别没有可用画面。
+                    backend.capture_frame = MagicMock(side_effect=[object()] + [None] * 5)
+                elif case == "click_failed":
+                    box = SimpleNamespace(x=240, y=330, w=180, h=56)
+                    backend.context.run_recognition.side_effect = [SimpleNamespace(hit=True, box=box)]
+                    controller.post_click.side_effect = [SimpleNamespace(wait=MagicMock(), succeeded=False)]
+                with (
+                    lease.borrow(),
+                    patch("runtime.backend.time.monotonic", side_effect=range(100)),
+                    self.assertRaisesRegex(SolutionError, "^第 2 步 evolve 执行失败$"),
+                ):
+                    executor = SolutionExecutor(backend, layout=backend.layout, pc_mouse=uses_pc_mouse())
+                    executor.execute(puzzle, start_step=2)
 
     @patch("runtime.backend.time.sleep")
     def test_dialogue_uses_blank_area_for_mouse_and_default_for_touch(self, _sleep):
