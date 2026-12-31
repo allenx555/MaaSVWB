@@ -77,13 +77,14 @@ class Battle:
         if mulligan is None:
             return View(frame, "unknown")
         if mulligan:
-            if self.started and backend.verify(BATTLE_TURN_ORDER, frame):
-                raise RuntimeError("已进入另一局换牌，原对战会话结束")
             if self.confirmed and not self.started:
                 return View(frame, "waiting")
-            if self.started or turn or not backend.verify(TUTORIAL_MULLIGAN_READY, frame):
-                return View(frame, "blocked")
-            return View(frame, "mulligan")
+            # A playable opening is enough to identify a new match even if the
+            # turn-order label is unreadable. A stray “交换” alone stays blocked.
+            ready = not turn and backend.verify(TUTORIAL_MULLIGAN_READY, frame)
+            if self.started and (ready or backend.verify(BATTLE_TURN_ORDER, frame)):
+                raise RuntimeError("已进入另一局换牌，原对战会话结束")
+            return View(frame, "mulligan" if ready else "blocked")
         if turn == BATTLE_OPPONENT_TURN:
             return View(frame, "opponent")
         if turn != BATTLE_PLAYER_TURN:

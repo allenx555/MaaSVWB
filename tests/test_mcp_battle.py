@@ -174,6 +174,34 @@ class BattleTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "另一局"):
             self.match.read()
 
+    def test_new_mulligan_without_turn_order_ends_the_session_before_another_pause(self):
+        commands = Queue()
+        self.backend.read_hand_count.return_value = 0
+
+        def send(kind, **fields):
+            if kind == "paused":
+                self.assertEqual(fields["battle"]["phase"], "player")
+                self.backend.read_turn.return_value = None
+                self.nodes.update({BATTLE_MULLIGAN: True, TUTORIAL_MULLIGAN_READY: True})
+                commands.put(dict(request="refresh", op="battle_state", pause_id=fields["pause_id"]))
+
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        run = session.Session(folder, send, commands, until=None, idle=1)
+        run.backend = self.backend
+        with self.assertRaisesRegex(RuntimeError, "另一局"):
+            run.run_battle()
+        self.backend.tap.assert_not_called()
+        self.backend.swipe.assert_not_called()
+
+    def test_exchange_text_alone_does_not_confirm_a_new_battle(self):
+        self.match.read()
+        self.nodes[BATTLE_MULLIGAN] = True
+        self.backend.read_turn.return_value = None
+        self.assertEqual(self.match.read().phase, "blocked")
+        self.nodes[TUTORIAL_MULLIGAN_READY] = True
+        self.backend.read_turn.return_value = BATTLE_PLAYER_TURN
+        self.assertEqual(self.match.read().phase, "blocked")
+
     def test_hand_expansion_cost_and_slot_identity(self):
         with patch.object(self.match.hand, "read_battle_hand", return_value=BattleHand(False)):
             view = self.match.read()
