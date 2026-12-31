@@ -130,6 +130,28 @@ class WindowsStartupTests(unittest.TestCase):
                 ready.wait_for_daily(Mock(return_value=android), tap, running, Mock(), False)
             tap.assert_called_once_with(android.button)
 
+    def test_platform_dialog_tolerates_one_faint_glyph_below_the_login_line(self):
+        panel = [Word("平台选择", .99, (639, 151)), Word("官网安卓区", .99, (444, 357)),
+                 Word("官网iOS区", .99, (827, 357)), Word("本次登录:安卓平台", .98, (638, 417))]
+        # Recorded while the start prompt behind the dialog was fading in and out.
+        first = Word.from_ocr((813, 473, 13, 14), .6393, "口")
+        second = Word.from_ocr((710, 545, 14, 14), .4504, "日")
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        reader = Mock(steam=False)
+        scenes = [ready.classify(TITLE[:-1] + panel + [first], frame, reader),
+                  ready.classify(TITLE + panel + [second], frame, reader)]
+        home = ready.Scene(ready.READY, page="home")
+        with patch.object(ready, "pause"):
+            tap = Mock()
+            self.assertFalse(ready.wait_for_daily(Mock(side_effect=[*scenes, home, home]), tap, running, Mock(), False))
+            tap.assert_called_once_with((444, 357))
+        for extra in ([first, second], [Word("口", .95, first.center)], [Word("日", .45, (640, 357))],
+                      [Word("确认", .45, second.center)], [Word("购", .45, first.center)]):
+            self.assertEqual(ready.classify(TITLE + panel + extra, frame, reader).name, ready.UNKNOWN)
+        self.assertEqual(ready.classify(TITLE + panel[:-1] + [first], frame, reader).name, ready.UNKNOWN)
+        self.assertEqual(ready.classify(TITLE + panel + [first, Word("验证码", 1, (640, 250))],
+                                        frame, reader).name, ready.LOGIN)
+
     def test_login_takes_priority_over_unity_even_if_it_appears_during_ocr(self):
         controller = Mock()
         image = np.zeros((720, 1280, 3), dtype=np.uint8)

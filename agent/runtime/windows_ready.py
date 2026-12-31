@@ -61,6 +61,10 @@ def platform_scene(words: list[Word], login_platform: str = "current") -> Scene 
     # The title menu and the start prompt remain visible behind the dialog.
     expected = {PLATFORM: (639, 151), "官网安卓区": (444, 357), "官网iOS区": (827, 357)}
     current = {"本次登录:安卓平台": "官网安卓区", "本次登录:iOS平台": "官网iOS区"}
+    # OCR sometimes reads the pointer in the blank area below the login line
+    # as a single faint glyph. Never filter the controls or an extra prompt.
+    if len(panel) == len(expected) + 2:  # Current platform and one extra result.
+        panel = [w for w in panel if not (w.center[1] >= 460 and w.text in {"口", "日"} and 0 <= w.score < .65)]
     labels = {w.text.replace("：", ":"): w for w in panel}
     matches = current.keys() & labels.keys()
     if len(matches) != 1:
