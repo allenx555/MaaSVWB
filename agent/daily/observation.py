@@ -114,13 +114,18 @@ def park_key_status(words: list[Word], card: Point, active: bool) -> tuple[str, 
             or any(re.search("对战|宝箱开启|开启宝箱|购买|消耗|支付|兑换|钻石", w.text) for w in words)):
         return "unknown", None
     progress = [s for s in labels if s.startswith("进度")]
+    done = any(re.fullmatch(r"[✓✔√]?(?:已?完成|已领取)", w.text) and w.score >= 0.8 for w in words)
+    claims = {"领取", "领取奖励"}
+    has_claim = any(w.text in claims for w in words)
+    if (done and has_claim) or (progress == ["进度0/1"] and (done or has_claim)):
+        return "unknown", None
     if progress == ["进度0/1"]:
         return "visit", None
     if progress != ["进度1/1"] or any("前往" in w.text for w in words):
         return "unknown", None
-    if any(re.fullmatch(r"[✓✔√]?(?:已?完成|已领取)", w.text) and w.score >= 0.8 for w in words):
+    if done:
         return "done", None
-    claim = unique_button(words, {"领取", "领取奖励"})
+    claim = unique_button(words, claims)
     if claim:
         return "claimable", claim
     # The card itself can be tapped. Require a bright active card and a
@@ -289,19 +294,25 @@ class Reader:
         if (has("title", "编辑虚拟形象") and has("park_editor", "体型")
                 and has("park_editor", "肤色") and has("park_decide", "决定")):
             return screen("park_setup", "editor")
-        if (has("park_header", "对战入口") and has("park_guide", "可以打开乐园卡牌对战画面。")):
+        if (has("park_header", "对战入口") and
+                (has("park_guide", "首先是“对战入口”。从这里") or has("park_guide", "可以打开乐园卡牌对战画面。"))):
             return screen("park_setup", "guide")
         if activity:
             if re.search("消费|支付|消耗|充值|确认购买|确定匹配|匹配中|开始匹配|加入房间", middle):
                 return screen("blocked")
             return activity
         rewards = read_rewards(screen("unknown"), region, nav_lit, cues)
+        if "park_board_dimmed" in cues and (not rewards or rewards.page == "park_bingo"):
+            # Wait out a fade or overlay. A verified key receipt above the board takes precedence.
+            return screen("unknown", "loading")
         if rewards:
             return rewards
         if (has("title", "任务") and has("park_tasks_tab", "乐园任务")
                 and has("park_daily_header", "每日任务") and not re.search("取消|确认|关闭|消耗|购买", middle)):
             status, point = park_key_status(region("park_daily_entry", 0.4), self.points["park_entry_card"],
                                             park_card_active)
+            if status == "claimable" and "park_daily_entry_dimmed" in cues:
+                status, point = "unknown", None
             board = read_board(region, self.regions, cues)
             options = [(card.key, card.point) for card in board.cards if card.point and board.find(card.key)]
             return Screen("park_tasks", frame, captured, account, status=status, button=point,
@@ -312,7 +323,11 @@ class Reader:
             point = unique_button(region("park_lobby_header"), {"乐园任务"})
             ready = has("park_plaza_label", "广场") or (
                 has("solo_options", "公会休闲区") and has("solo_options", "私人"))
-            return screen("park_lobby", "ready" if ready else "loading", point)
+            if not ready or "plaza_dimmed" in cues or (self.platform.pc and not point):
+                return screen("park_lobby", "loading")
+            if "park_entry_dimmed" in cues:
+                return screen("park_setup", "restricted")
+            return screen("park_lobby", "ready", point)
         if (has("dialog_title", "获得奖励|获得道具|领取奖励") and has("dialog_text", "宝箱钥匙(?:[×xX]?1把?)?")
                 and not re.search("消耗|购买|支付|兑换|钻石|取消|开启宝箱", middle)):
             return screen("park_receipt", "received", unique_button(actions, {"好的", "关闭"}))
@@ -357,7 +372,13 @@ class Reader:
             return screen("park_menu", "exit", unique_button(region("park_footer"), {"返回主界面"}))
         if (has("park_header", "消息") and has("park_header", "乐园任务")
                 and has("park_header", "对战入口") and not re.search("取消|确认|关闭|退出", middle)):
-            return screen("park", "menu", unique_button(region("park_header"), {"乐园任务"}))
+            if "park_entry_dimmed" in cues:
+                # During the guide even the normal menu is replaced by a skip button.
+                return screen("park_setup", "restricted")
+            point = unique_button(region("park_header"), {"乐园任务"})
+            if self.platform.pc and not point:
+                return screen("unknown", "loading")
+            return screen("park", "menu", point)
         close = unique_button(actions, {"关闭", "返回主页"})
         if not nav_lit and not danger:
             if has("deck_title", "选择牌组[·・]?地城试炼"):

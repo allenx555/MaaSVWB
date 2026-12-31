@@ -24,8 +24,9 @@ from solution_engine.layout import Rect
 
 
 class ParkSetupRequired(Blocked):
-    def __init__(self, frame: int):
-        super().__init__("请先手动完成乐园新手引导和虚拟形象设置，本次不再执行乐园任务")
+    def __init__(self, frame: int, *, restricted: bool = False):
+        super().__init__("乐园任务入口置灰，请检查入园引导或遮挡，本次不再执行乐园任务" if restricted else
+                         "请先手动完成乐园新手引导和虚拟形象设置，本次不再执行乐园任务")
         self.frame = frame
 
 
@@ -106,11 +107,12 @@ class LiveScreen(_DailyActions):
         self.frame += 1
         captured = time.monotonic()
         words = self._page_words(image)
-        page = self.reader.read(words, self.frame, captured, True, solo_target=target)
+        cues = visual_cues(image, self.reader, words)
+        page = self.reader.read(words, self.frame, captured, True, cues=cues, solo_target=target)
         if target == "dungeon" and solo and page.page == "unknown":
             confirmed = self._confirm_computer_label(image, words)
             if confirmed:
-                page = self.reader.read([*words, confirmed], self.frame, captured, True, solo_target=target)
+                page = self.reader.read([*words, confirmed], self.frame, captured, True, cues=cues, solo_target=target)
         if self.reader.windows_hd:
             # The foreground guard checks Steam's session on input. Only HD has a game ID badge.
             account = "" if self.reader.steam else self._windows_account(image, words, page.account)
@@ -390,7 +392,7 @@ class Navigator:
             if stable and current.page == "park_setup":
                 # A first visit hides the account badge. Only stopping is safe.
                 self.last_frame = 0
-                raise ParkSetupRequired(current.frame)
+                raise ParkSetupRequired(current.frame, restricted=current.status == "restricted")
             if stable and current.page in self.DISMISSIBLE:
                 action, limit = self.DISMISSIBLE[current.page]
                 used = dismissed.get(current.page, 0)

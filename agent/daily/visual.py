@@ -55,6 +55,22 @@ def _greeting(pixels: np.ndarray) -> bool:
                 and 0.13 < ink[46:].mean() < 0.43)
 
 
+def _dim_park_entry(image: np.ndarray, reader: Reader, words: list[Word]) -> bool:
+    # Sample the text itself. In the first-visit captures its 95th percentile
+    # is below 125 (over 210 when enabled), even with a bright adjacent tile.
+    for word in words:
+        if word.text != "乐园任务" or word.score < .84:
+            continue
+        cx, cy = word.center
+        for key in ("park_lobby_header", "park_header"):
+            x, y, w, h = reader.regions[key]
+            if x <= cx < x + w and y <= cy < y + h:
+                text = image[cy-10:cy+10, cx-32:cx+32, :3]
+                if np.percentile(text.min(axis=2), 95) < 180:
+                    return True
+    return False
+
+
 def visual_cues(image: np.ndarray, reader: Reader, words: list[Word]) -> frozenset[str]:
     def patch(key: str) -> np.ndarray:
         x, y, w, h = reader.regions[key]
@@ -66,6 +82,18 @@ def visual_cues(image: np.ndarray, reader: Reader, words: list[Word]) -> frozens
 
     cues = set()
     labels = {word.text for word in words}
+    if reader.platform.pc and "乐园任务" in labels:
+        if _dim_park_entry(image, reader, words):
+            cues.add("park_entry_dimmed")
+        if "广场一览" in labels and np.percentile(patch("park_plaza_label").min(axis=2), 95) < 180:
+            cues.add("plaza_dimmed")
+        if "任务" in labels and labels & {"每日任务", "宾果任务"}:
+            if np.percentile(patch("park_tasks_tab").min(axis=2), 95) < 180:
+                cues.add("park_board_dimmed")
+            if "每日任务" in labels:
+                for key in ("park_daily_entry", *(f"park_weekly_{slot}" for slot in range(1, 7))):
+                    if np.median(patch(key).min(axis=2)) < 220:
+                        cues.add(key + "_dimmed")
     if any("点击" in label for label in labels) and _pack_skip(patch("pack_skip_icon")):
         cues.add("pack_skip")
     if {"每周任务", "本周获得点数"} <= labels:

@@ -54,6 +54,8 @@ def read_activity(base: Screen, region: Region, points: dict, cues: frozenset[st
             watch = [w for w in region("spectate_list", 0.96) if w.text == "观战"]
             point = min(watch, key=lambda w: w.center[1]).center if watch else None
             empty = any(re.search("没有.*对战|暂无|没有.*观战", w.text) for w in region("panel_body", 0.95))
+            if empty and point:
+                return replace(base, page="unknown", status="loading")
             return replace(base, page="park_spectators", status="available" if point else "empty" if empty else "unknown",
                            button=point, options=exit_tab)
         if {"阶位对战", "连胜对战"} <= header and "乐园任务" in labels("panel_header"):
@@ -65,6 +67,8 @@ def read_activity(base: Screen, region: Region, points: dict, cues: frozenset[st
         if "取消" in labels("dialog_action") or "退出房间" in dialog:
             return replace(base, page="blocked")
         ready = unique_button(region("spectate_ready", 0.95), {"准备观战"})
+        if ready and "开始对战" in labels("spectate_ready", 0.45):
+            return replace(base, page="unknown", status="loading")
         playing = [w for w in region("panel_header", 0.95) if w.text == "正在对战"]
         return replace(base, page="park_spectator_room", status="ready" if ready and len(playing) == 2 else "idle",
                        button=ready if len(playing) == 2 else None)

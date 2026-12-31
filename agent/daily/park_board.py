@@ -90,7 +90,7 @@ def _progress(words: list[Word]) -> tuple[int, int] | None:
     return None
 
 
-def _card(period: str, words: list[Word], top: int) -> ParkCard:
+def _card(period: str, words: list[Word], top: int, *, dimmed: bool = False) -> ParkCard:
     # Each card has four bands. A neighbouring reward or a link on another row
     # cannot supply missing evidence, even if its OCR text is identical.
     def band(start: int, end: int) -> list[Word]:
@@ -124,7 +124,7 @@ def _card(period: str, words: list[Word], top: int) -> ParkCard:
         state = ("claimed" if label == "已领取" else "claimable" if "领取" in label else "complete")
     elif not label or label in _LINKS:
         state = "incomplete"
-        if control and label == _SHORTCUTS.get(key) and control.score >= 0.95:
+        if not dimmed and control and label == _SHORTCUTS.get(key) and control.score >= 0.95:
             point = control.center
     else:
         return unknown
@@ -142,7 +142,7 @@ def read_board(region: Callable[[str, float], list[Word]], regions: dict, cues: 
     if any(w.text == "每周任务" for w in region("park_weekly_header", 0.95)):
         for slot in range(1, 7):
             name = f"park_weekly_{slot}"
-            cards.append(_card("weekly", region(name, 0.45), regions[name][1]))
+            cards.append(_card("weekly", region(name, 0.45), regions[name][1], dimmed=name + "_dimmed" in cues))
     for name in ("park_daily_entry", "park_daily_2"):
         cards.append(_card("daily", region(name, 0.45), regions[name][1]))
     summary = region("park_weekly_points", 0.90)

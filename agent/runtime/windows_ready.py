@@ -108,8 +108,10 @@ def classify(words: list[Word], image: np.ndarray, reader: Reader, login_platfor
         # The daily queue re-reads the receipt and checks the reservation before
         # any input. Startup has no authority to dismiss a reward dialog.
         return Scene(READY, page=page.page, account=page.account)
+    if page.page == "park_bingo" and page.button:
+        return Scene(READY, page=page.page, account=page.account)
     if page.page in {"home", "menu", "missions", "shop", "packs", "solo", "computer", "park", "park_lobby",
-                     "login", "notice", "dungeon",
+                     "park_tasks", "login", "notice", "dungeon",
                      "legacy_progress", "beginner_mission", "beginner_preview", "special_login",
                      "pass_intro", "pass_notice", "park_setup"}:
         return Scene(READY, page=page.page, account=page.account)

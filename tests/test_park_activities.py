@@ -14,6 +14,8 @@ import test_daily as daily
 from test_daily import lobby, plaza, step, word
 from daily.screen import Word
 from daily.visual import visual_cues
+from routine import Platform
+from runtime import windows_ready
 from runtime.navigation import Replay
 
 
@@ -104,6 +106,137 @@ def watch():
             page("confirm_spectator_end", (637, 171, "结束观战"), (634, 346, "确定结束观战吗？"),
                  (510, 533, "取消"), (765, 533, "结束")),
             room("spectator_leave"), room("close_spectator_room", leave=True), plaza("park_tasks")]
+
+
+class PcParkTests(daily.DailyReplayCase):
+    def readers(self):
+        for platform in (Platform.WINDOWS, Platform.STEAM):
+            yield daily.Reader(daily.ROOT / "assets/resource/layouts/daily.json", platform=platform)
+
+    @staticmethod
+    def words(source: dict) -> list[Word]:
+        return [Word.from_ocr(*w) for w in source["ocr"]]
+
+    def run_park(self, reader: daily.Reader, frames: list[dict], *, code=0):
+        tasks = ["park_key", "park_guild_emote", "park_spectate"]
+        plan = self.catalog.queue({"tasks": tasks}, platform=reader.platform)
+        # Replay with the actual HD badge position or a Steam session and no badge.
+        badge = [] if reader.steam else [word(1236, 5, "ID 000000000001")]
+        steps = [dict(f, ocr=badge + [w for w in f["ocr"] if not w[2].startswith("ID ")]) for f in frames]
+        io = Replay(reader, steps, steam_account=daily.digest("test/steam") if reader.steam else "")
+        with closing(daily.Journal(reader.platform.folder(self.folder), plan, "test", platform=reader.platform)) as journal:
+            run = daily.RoutineRunner(plan, journal, lambda: False, replay=True)
+            nav = daily.Navigator(io, reader, journal, plan, run.stopped)
+            self.assertEqual(run.finish(daily.execute_daily(run, nav)), code, self.events[-1])
+            self.assertEqual(io.actions, [f["expect"] for f in frames if f.get("expect")])
+            return run.results
+
+    def test_dim_lobby_and_partial_plaza_guide_skip_park_without_input(self):
+        # The active bottom tab or highlighted battle tile stays white during onboarding.
+        for reader in self.readers():
+            for source, cx, cy in ((lobby(None), 968, 92), (plaza(None), 1129, 91)):
+                with self.subTest(client=reader.platform, x=cx):
+                    image = np.zeros((720, 1280, 3), dtype=np.uint8)
+                    image[490:517, 585:696] = 226
+                    image[660:697, 976:1041] = 255
+                    image[135:151, 1170:1231] = 245
+                    image[cy-10:cy+10, cx-32:cx+32] = 118
+                    image[cy, cx] = 255
+                    words = self.words(source)
+                    scene = windows_ready.classify(words, image, reader)
+                    self.assertEqual((scene.name, scene.page, scene.button), (windows_ready.READY, "park_setup", None))
+                    frame = dict(source, cues=visual_cues(image, reader, words))
+                    results = self.run_park(reader, [frame], code=2)
+                    self.assertEqual({result.reason for result in results.values()}, {"park_setup_required"})
+                    image[cy-8:cy+8, cx-30:cx+30:4] = 230
+                    bright = reader.read(words, 1, 0, bool(source["nav_lit"]), cues=visual_cues(image, reader, words))
+                    self.assertEqual(bright.button, (cx, cy))
+            # The first line appears before the full instruction, even without pixel evidence.
+            words = self.words(plaza(None)) + [Word("首先是“对战入口”。从这里", 1, (613, 623))]
+            partial = reader.read(words, 1, 0, False)
+            self.assertEqual((partial.page, partial.button), ("park_setup", None))
+
+    def test_dim_claim_and_weekly_shortcuts_cannot_authorize_input(self):
+        for reader in self.readers():
+            image = np.full((720, 1280, 3), 244, dtype=np.uint8)
+            for region in ("park_daily_entry", "park_weekly_4"):
+                x, y, w, h = reader.regions[region]
+                image[y:y+h, x:x+w] = 161
+            for label in ("领取", "完成"):
+                with self.subTest(client=reader.platform, label=label):
+                    data = board()
+                    data["ocr"] = [word(1060, 365, label) if w[2] == "完成" else w for w in data["ocr"]]
+                    words = self.words(data)
+                    page = reader.read(words, 1, 0, False, cues=visual_cues(image, reader, words))
+                    self.assertEqual(page.status, "done" if label == "完成" else "unknown")
+                    self.assertIsNone(page.button)
+                    self.assertEqual(dict(page.options), {"park_spectate": (556, 535)})
+            image.fill(244)
+            words = self.words(daily.park_card(state="领取"))
+            page = reader.read(words, 2, 1, False, cues=visual_cues(image, reader, words))
+            self.assertEqual((page.status, page.button), ("claimable", (1060, 362)))
+
+    def test_dim_plaza_and_board_transitions_cannot_supply_actions(self):
+        for reader in self.readers():
+            for source, key in ((lobby(None), "park_plaza_label"), (board(), "park_tasks_tab")):
+                with self.subTest(client=reader.platform, region=key):
+                    words = self.words(source)
+                    image = np.full((720, 1280, 3), 244, dtype=np.uint8)
+                    x, y, w, h = reader.regions[key]
+                    image[y:y+h, x:x+w] = 110
+                    screen = reader.read(words, 1, 0, True, cues=visual_cues(image, reader, words))
+                    self.assertEqual((screen.status, screen.button, screen.options), ("loading", None, ()))
+
+    def test_conflicting_key_and_spectator_labels_cannot_advance_the_queue(self):
+        empty: dict = area(None, empty=True)
+        empty["ocr"].append(word(1100, 247, "观战"))
+        mixed = room(None)
+        mixed["ocr"].append(word(640, 546, "开始对战"))
+        for reader in self.readers():
+            for sample in (empty, mixed):
+                screen = reader.read(self.words(sample), 1, 0, False)
+                self.assertIsNone(screen.button)
+                self.assertNotIn(screen.status, ("available", "ready"))
+            for data in (daily.park_card(state="完成", extra=[word(1060, 355, "领取")]),
+                         daily.park_card(state="完成", progress="0/1")):
+                screen = reader.read(self.words(data), 1, 0, False)
+                self.assertEqual((screen.status, screen.button), ("unknown", None))
+
+    def test_pc_start_on_task_board_or_bingo_does_not_require_another_plaza_visit(self):
+        bingo = page("return_park_tasks", (116, 35, "任务"), (101, 135, "乐园任务"),
+                     (433, 136, "宾果任务"), (565, 195, "连线奖励"), (700, 441, "领取"))
+        tasks = board(done=["guild", "watch"], bingo=True)
+        for reader in self.readers():
+            for source, expected in ((bingo, "park_bingo"), (tasks, "park_tasks")):
+                with self.subTest(client=reader.platform, page=expected):
+                    image = np.full((720, 1280, 3), 244, dtype=np.uint8)
+                    words = self.words(source)
+                    scene = windows_ready.classify(words, image, reader)
+                    self.assertEqual((scene.name, scene.page, scene.button), (windows_ready.READY, expected, None))
+            self.run_park(reader, [bingo, tasks, *finish()])
+
+    def test_pc_key_greeting_and_spectating_finish_together_and_do_not_repeat(self):
+        frames = [
+            step("home", "park_lobby"), lobby("park_tasks"), daily.park_card("leave_park_tasks", "前往", "0/1"),
+            lobby("enter_plaza"), plaza("park_tasks"), daily.park_card("park_key", "领取"),
+            page("close_key_receipt", (640, 120, "获得奖励"), (640, 307, "宝箱钥匙1把"), (640, 556, "好的")),
+            *channel(), chat("return_plaza", "guild"), plaza("park_tasks"),
+            board("open_spectators", done=["guild"]), *watch()[1:], board(done=["guild", "watch"]),
+            plaza("park_menu"), page("exit_park", (908, 663, "主界面菜单"), (1050, 672, "其他菜单"),
+                                    (1207, 672, "返回主界面")),
+            page("confirm_home", (640, 140, "返回主界面"), (640, 281, "要退出影之诗乐园并返回主界面吗？"),
+                 (530, 595, "取消"), (762, 595, "返回主界面")), step("home"),
+        ]
+        for reader in self.readers():
+            with self.subTest(client=reader.platform):
+                results = self.run_park(reader, frames)
+                self.assertEqual(results["park_key"].reason, "park_claimed")
+                for key in ("park_guild_emote", "park_spectate"):
+                    self.assertEqual(results[key].reason, "park_verified")
+                again = self.run_park(reader, [board(done=["guild", "watch"]), *finish()])
+                self.assertEqual(again["park_key"].reason, "park_recorded")
+                self.assertEqual(again["park_guild_emote"].reason, "park_already_done")
+                self.assertEqual(again["park_spectate"].reason, "park_already_done")
 
 
 class ParkActivities(daily.DailyReplayCase):

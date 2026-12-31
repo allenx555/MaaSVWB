@@ -18,6 +18,8 @@ def open_tasks(nav: Navigator, current: Screen | None = None) -> Screen:
     current = current or nav.observe()
     if current.page == "park_tasks":
         return current
+    if current.page == "park_bingo":
+        return nav.goto("park_tasks")
     if current.page not in {"park_lobby", "park"}:
         current = nav.goto("park_lobby")
     return _tasks(nav, current)
