@@ -83,6 +83,13 @@ class FakeBackend:
     def read_hand_count(self) -> int | None:
         return self.hand_counts.pop(0) if self.hand_counts else None
 
+    def wait_hand_card_cost(self, count: int, index: int, cost: int) -> bool:
+        self.calls.append(("wait_hand_card_cost", count, index, cost))
+        return True
+
+    def puzzle_play_unchanged(self, before, hand_count: int) -> bool:
+        return False
+
     def read_energy_points(self) -> tuple[int, int] | None:
         return self.energy_points.pop(0) if self.energy_points else None
 
@@ -349,6 +356,59 @@ class SolutionEngineTests(unittest.TestCase):
                 ("swipe", 750, 665, 640, 430, 350),
             ],
         )
+
+    def test_hand_cost_requires_a_valid_slot_and_cost_on_play_card(self) -> None:
+        card = dict(action="play_card", hand_index=2, hand_count=2, hand_cost=1)
+        for invalid in (dict(hand_cost=True), dict(hand_cost=1.5), dict(hand_cost=-1), dict(hand_cost=21),
+                        dict(hand_index=3), dict(action="attack")):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(SolutionError, "hand_cost"):
+                Solution.from_dict(dict(id="bad_cost", name="bad cost", category="puzzle",
+                                        reference_resolution=[1280, 720], steps=[card | invalid]))
+
+    @patch("solution_engine.executor.time.sleep")
+    def test_barbaros_checks_the_generated_card_after_expanding_before_dragging(self, sleep) -> None:
+        solution = SolutionRepository(self.solution_dir).load("spec_barbaros_01")
+        for pc_mouse in (True, False):
+            with self.subTest(pc_mouse=pc_mouse):
+                backend = FakeBackend()
+                backend.hand_counts = [2, 2]
+                backend.hand_expanded_states = [False, False]
+                executor = SolutionExecutor(backend, layout=self.layout, pc_mouse=pc_mouse)
+                executor.execute(solution)
+                self.assertEqual(backend.calls, [
+                    ("tap", 1025, 665), ("swipe", 600, 665, 640, 430, 350), ("tap", 640, 265),
+                    ("tap", 1025, 665), ("wait_hand_card_cost", 2, 2, 1),
+                    ("swipe", 750, 665, 640, 430, 350), ("tap", 640, 265),
+                ])
+                sleep.assert_any_call(4.0)
+
+    @patch("solution_engine.executor.time.sleep")
+    def test_barbaros_coins_require_zero_cost_even_when_the_count_matches(self, _sleep) -> None:
+        solution = SolutionRepository(self.solution_dir).load("spec_barbaros_02")
+        for number, count in ((5, 2), (7, 1)):
+            with self.subTest(number=number):
+                backend = FakeBackend()
+                backend.hand_counts = [count]
+                backend.hand_expanded_states = [True]
+                with (patch.object(backend, "wait_hand_card_cost", return_value=False) as confirm,
+                      self.assertRaisesRegex(SolutionError, f"第 {number} 步.*费用为 0")):
+                    SolutionExecutor(backend, layout=self.layout).execute(solution, start_step=number)
+                confirm.assert_called_once_with(count, 1, 0)
+                self.assertEqual(backend.calls, [])
+
+    @patch("solution_engine.executor.time.sleep")
+    def test_only_the_authored_final_play_before_list_return_checks_for_a_missed_card(self, _sleep) -> None:
+        solution = SolutionRepository(self.solution_dir).load("spec_ougi_02")
+        last = len(solution.steps)
+        backend = FakeBackend()
+        executor = SolutionExecutor(backend, layout=self.layout)
+        with patch.object(backend, "puzzle_play_unchanged", return_value=True) as check:
+            executor.execute(replace(solution, navigation=None), start_step=last)
+            executor.execute_checked_step(solution, dict(solution.steps[-1]), last)
+            check.assert_not_called()
+            with self.assertRaisesRegex(SolutionError, f"第 {last} 步出牌未生效"):
+                executor.execute(solution, start_step=last)
+            check.assert_called_once()
 
     def test_live_hand_count_mismatch_stops_solution(self) -> None:
         solution = Solution.from_dict(

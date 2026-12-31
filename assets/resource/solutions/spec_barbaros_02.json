@@ -62,52 +62,54 @@
             "label": "海域斥候攻击敌方唯一的守护随从，腾出场位",
             "change_roi": "battle_board",
             "post_timeout_ms": 5000,
-            "after_ms": 500
+            "after_ms": 2500
         },
         {
             "action": "play_card",
             "hand_index": 1,
             "hand_count": 3,
-            "label": "使用实时三张手牌中左起第一张",
-            "change_roi": "battle_board",
+            "label": "打出巴巴洛丝，等待入场和海盗旗结算",
+            "change_roi": "hand_and_board",
             "post_timeout_ms": 5000,
-            "after_ms": 500
+            "after_ms": 5500
         },
         {
             "action": "play_card",
             "hand_index": 1,
             "hand_count": 2,
-            "label": "使用实时两张手牌中左起第一张（行动前重新确认手牌展开状态）",
+            "hand_cost": 0,
+            "label": "使用左侧零费「闪耀的金币」",
             "change_roi": "battle_board",
             "post_timeout_ms": 5000,
-            "after_ms": 500
+            "after_ms": 1100
         },
         {
             "action": "select_choice",
             "choice_index": 2,
             "choice_count": 2,
-            "label": "在两个模式中选择第二个选项",
+            "label": "选择第二个模式，等待第一枚金币和海盗旗结算",
             "change_roi": "battle_board",
             "post_timeout_ms": 5000,
-            "after_ms": 500
+            "after_ms": 3500
         },
         {
             "action": "play_card",
             "hand_index": 1,
             "hand_count": 1,
-            "label": "使用实时一张手牌中左起第一张",
+            "hand_cost": 0,
+            "label": "使用剩余的零费「闪耀的金币」",
             "change_roi": "battle_board",
             "post_timeout_ms": 5000,
-            "after_ms": 500
+            "after_ms": 1100
         },
         {
             "action": "select_choice",
             "choice_index": 2,
             "choice_count": 2,
-            "label": "在两个模式中选择第二个选项",
+            "label": "选择第二个模式，等待最后的海盗旗离场",
             "change_roi": "battle_board",
             "post_timeout_ms": 5000,
-            "after_ms": 500
+            "after_ms": 3500
         },
         {
             "action": "attack",

@@ -14,7 +14,10 @@ from unittest.mock import ANY, MagicMock, call, patch
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "agent"))
 
-from pipeline_nodes import PUZZLE_DIALOG, PUZZLE_LIST, PUZZLE_OPERABLE, PUZZLE_TAB, PUZZLE_TIPS  # noqa: E402
+from pipeline_nodes import (  # noqa: E402
+    BATTLE_HAND_COST, BATTLE_PLAYER_TURN, CURRENT_ENERGY, CURRENT_HAND_COUNT,
+    PUZZLE_DIALOG, PUZZLE_LIST, PUZZLE_OPERABLE, PUZZLE_TAB, PUZZLE_TIPS,
+)
 from routine import Platform  # noqa: E402
 from routine.device import DeviceLease, uses_pc_mouse  # noqa: E402
 from runtime.backend import MaaBackend  # noqa: E402
@@ -218,6 +221,80 @@ class SolutionRuntimeTests(unittest.TestCase):
         )
         backend = cast(Any, MaaBackend(cast(Any, context), layout))
         return backend, PuzzleNavigator(backend), controller
+
+    def test_generated_card_requires_full_fan_and_two_consecutive_cost_matches(self):
+        backend, _, controller = self.make_backend([])
+        partial = np.zeros((720, 1280, 3), dtype=np.uint8)
+        partial[588:613, 540:565] = [25, 185, 80]
+        full = partial.copy()
+        full[586:611, 676:701] = [25, 185, 80]
+        backend.capture_frame = MagicMock(side_effect=[full, partial, full, full, None, full, full])
+        backend._sleep_interruptible = MagicMock(return_value=True)
+        backend.context.run_recognition.side_effect = [
+            SimpleNamespace(hit=True, best_result=SimpleNamespace(text=text))
+            for text in ("1", "4", "1", "1", "1")
+        ]
+        self.assertTrue(backend.wait_hand_card_cost(2, 2, 1))
+        self.assertEqual(backend.capture_frame.call_count, 7)
+        for item in backend.context.run_recognition.call_args_list:
+            self.assertEqual(item.args[0], BATTLE_HAND_COST)
+            self.assertEqual(item.args[2][BATTLE_HAND_COST]["roi"], [676, 586, 24, 24])
+        controller.post_swipe.assert_not_called()
+
+    @patch("runtime.backend.time.sleep")
+    def test_missing_generated_card_or_stop_never_drags_or_selects_target(self, _sleep):
+        puzzle = SolutionRepository.for_project(PROJECT_ROOT).load("spec_barbaros_01")
+        for stop in (False, True):
+            with self.subTest(stop=stop):
+                backend, _, controller = self.make_backend([])
+                backend.read_hand_count = MagicMock(return_value=2)
+                backend.hand_is_expanded = MagicMock(return_value=True)
+                backend._sleep_interruptible = MagicMock(return_value=not stop)
+                controller.cached_image = np.zeros((720, 1280, 3), dtype=np.uint8)
+                with (patch("runtime.backend.time.monotonic", side_effect=[0, 0.1, 3.1]),
+                      self.assertRaisesRegex(SolutionError, "第 2 步.*费用为 1")):
+                    SolutionExecutor(backend, layout=backend.layout).execute(puzzle, start_step=2)
+                controller.post_swipe.assert_not_called()
+                controller.post_click.assert_not_called()
+
+    @patch("runtime.backend.time.sleep")
+    def test_final_play_distinguishes_animation_from_spending_and_leaving_the_board(self, _sleep):
+        puzzle = SolutionRepository.for_project(PROJECT_ROOT).load("spec_barbaros_01")
+        for case in ("unchanged", "spent", "fewer_cards", "transition", "unknown", "delayed"):
+            with self.subTest(case=case):
+                backend, _, controller = self.make_backend([])
+                before = np.full((720, 1280, 3), 70, dtype=np.uint8)
+                before[506:513, 768:793] = [60, 60, 182]
+                before[588:613, 540:565] = before[586:611, 676:701] = [25, 185, 80]
+                after = before + 4  # Pixel verification passes even if the card never moved.
+                backend.capture_frame = lambda: after if controller.post_swipe.called else before
+                backend.context.wait_freezes = MagicMock(return_value=True)
+                backend._sleep_interruptible = MagicMock(return_value=True)
+
+                def recognize(node, image, _override):
+                    played = image is after
+                    if node == CURRENT_ENERGY and played and case == "unknown":
+                        return None
+                    if node == BATTLE_PLAYER_TURN and played and case == "transition":
+                        return SimpleNamespace(hit=False)
+                    spent = case == "spent" or (case == "delayed" and backend._sleep_interruptible.call_count > 1)
+                    text = {
+                        CURRENT_HAND_COUNT: "1" if played and case == "fewer_cards" else "2",
+                        CURRENT_ENERGY: "2/6" if played and spent else "3/6",
+                        BATTLE_HAND_COST: "1",
+                    }.get(node, "")
+                    return SimpleNamespace(hit=True, best_result=SimpleNamespace(text=text))
+
+                backend.context.run_recognition.side_effect = recognize
+                executor = SolutionExecutor(backend, layout=backend.layout)
+                if case == "unchanged":
+                    with self.assertRaisesRegex(SolutionError, "第 2 步出牌未生效.*手牌数和能量点"):
+                        executor.execute(puzzle, start_step=2)
+                else:
+                    executor.execute(puzzle, start_step=2)
+                backend.context.wait_freezes.assert_called_once()
+                controller.post_swipe.assert_called_once_with(750, 665, 640, 430, 350)
+                controller.post_click.assert_called_once_with(640, 265)
 
     @patch("runtime.runner.time.sleep")
     def test_reward_screen_is_dismissed_before_waiting_for_puzzle_list(

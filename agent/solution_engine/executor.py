@@ -61,6 +61,10 @@ class ActionBackend(Protocol):
 
     def read_hand_count(self) -> int | None: ...
 
+    def wait_hand_card_cost(self, count: int, index: int, cost: int) -> bool: ...
+
+    def puzzle_play_unchanged(self, before: Any, hand_count: int) -> bool: ...
+
     def read_energy_points(self) -> tuple[int, int] | None: ...
 
     def read_follower_count(self, side: str) -> int | None: ...
@@ -154,6 +158,15 @@ class SolutionExecutor:
         after_ms = self._milliseconds(step.get("after_ms", 0), "after_ms", index)
         if after_ms:
             time.sleep(after_ms / 1000)
+
+        # A previous animation can satisfy change_roi. A final play has no next
+        # step to catch an unspent card. Manual debug actions can reuse the index.
+        if (solution.category == "puzzle" and solution.navigation is not None
+                and index == len(solution.steps) and step is solution.steps[-1]
+                and step["action"] == "play_card"
+                and change_check is not None
+                and self.backend.puzzle_play_unchanged(change_check[0], step["hand_count"])):
+            raise SolutionError(f"第 {index} 步出牌未生效，手牌数和能量点均未变化。请检查出牌和目标选择。")
 
     def _prepare_change_check(
         self, step: dict, index: int
@@ -411,6 +424,12 @@ class SolutionExecutor:
     def _handle_play_card(self, solution: Solution, step: dict, index: int) -> None:
         layout = self._require_layout(index)
         source = self._hand_card_point(solution, step, index)
+        if "hand_cost" in step and not self.backend.wait_hand_card_cost(
+            step["hand_count"], step["hand_index"], step["hand_cost"]
+        ):
+            raise SolutionError(
+                f"第 {index} 步未确认第 {step['hand_index']} 张手牌已就位且费用为 {step['hand_cost']}，停止出牌"
+            )
         destination = layout.fixed_point("play_area")
         duration = self._milliseconds(step.get("duration_ms", 350), "duration_ms", index)
         for attempt in range(2):

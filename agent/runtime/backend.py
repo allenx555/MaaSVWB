@@ -16,6 +16,7 @@ from maa.pipeline import JWaitFreezes
 from daily.observation import Reader
 from pipeline_nodes import (
     BATTLE_FOLLOWER_ATTACK,
+    BATTLE_HAND_COST,
     BATTLE_LEADER_HEALTH,
     BATTLE_OPPONENT_TURN,
     BATTLE_PLAYER_TURN,
@@ -23,6 +24,7 @@ from pipeline_nodes import (
     CURRENT_HAND_COUNT,
     DUNGEON_FLOOR,
     DUNGEON_LIST,
+    PUZZLE_OPERABLE,
     TUTORIAL_ADVANCE,
 )
 from routine.device import check_pointer, current_platform, uses_pc_mouse
@@ -512,6 +514,45 @@ class MaaBackend:
         if len(gems) > 9 or any(right[0] - left[0] < 65 for left, right in zip(gems, gems[1:])):
             return ()
         return tuple(gems)
+
+    def wait_hand_card_cost(self, count: int, index: int, cost: int) -> bool:
+        """The hand counter can update before a generated card reaches its slot."""
+        deadline = time.monotonic() + 3.0
+        hits = 0
+        while time.monotonic() < deadline and not self.is_stopping():
+            frame = self.capture_frame()
+            gems = self.hand_cost_gems(frame)
+            matched = False
+            if len(gems) == count:
+                x, y, _ = gems[index - 1]
+                detail = self.recognize(BATTLE_HAND_COST, {
+                    BATTLE_HAND_COST: {"roi": [x - 12, y - 12, 24, 24]},
+                }, frame=frame)
+                matched = bool(detail and detail.hit and getattr(detail.best_result, "text", "") == str(cost))
+            hits = hits + 1 if matched else 0
+            if hits >= 2:
+                return time.monotonic() <= deadline and not self.is_stopping()
+            if not self._sleep_interruptible(150):
+                break
+        return False
+
+    def puzzle_play_unchanged(self, before, hand_count: int) -> bool:
+        """Only diagnose a missed final play on a repeatedly confirmed playable board."""
+        if self.is_stopping() or self.read_hand_count(frame=before) != hand_count:
+            return False
+        energy = self.read_energy_points(frame=before)
+        if energy is None:
+            return False
+        for sample in range(3):
+            if self.is_stopping() or (sample and not self._sleep_interruptible(500)):
+                return False
+            frame = self.capture_frame()
+            if (frame is None or self.read_hand_count(frame=frame) != hand_count
+                    or self.read_energy_points(frame=frame) != energy
+                    or not self.verify(PUZZLE_OPERABLE, frame) or not self.verify(BATTLE_PLAYER_TURN, frame)):
+                return False
+        LOGGER.warning("末步出牌后手牌仍为 %d 张，能量点仍为 %d/%d", hand_count, *energy)
+        return not self.is_stopping()
 
     def hand_is_expanded(
         self, point: tuple[int, int]

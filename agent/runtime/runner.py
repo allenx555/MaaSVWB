@@ -353,7 +353,7 @@ def run_solution(
         # The standalone 解谜 tab has no reward step. Only observe its return.
         reward = None if identity and identity.series == "解谜" else layout.fixed_point("puzzle_reward_continue")
         if not wait_for_puzzle_list(backend, reward):
-            raise SolutionError("解密完成后 60 秒内未返回盘面解密列表")
+            raise SolutionError(f"执行第 {len(solution.steps)} 步后 60 秒内未返回盘面解密列表，未确认通关")
     elif solution.navigation is not None and solution.category == "tutorial":
         LOGGER.info("[完成] 教程动作已执行，推进结束对白并等待返回教程列表")
         if any("tutorial_prompt" in step for step in solution.steps):

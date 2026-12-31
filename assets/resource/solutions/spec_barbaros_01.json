@@ -36,24 +36,29 @@
                 "index": 1,
                 "count": 1
             },
-            "label": "使用第一张手牌的法术，以对方第一个随从为目标",
-            "change_roi": "battle_board",
+            "label": "用三费「燃尽之缘」攻击守护，等待一费副本加入手牌",
+            "expand_delay_ms": 700,
+            "target_delay_ms": 850,
+            "change_roi": "hand_and_board",
             "post_timeout_ms": 5000,
-            "after_ms": 500
+            "after_ms": 4000
         },
         {
             "action": "play_card",
             "hand_index": 2,
             "hand_count": 2,
+            "hand_cost": 1,
             "target": {
                 "type": "enemy_follower",
                 "index": 1,
                 "count": 1
             },
-            "label": "使用第二张手牌的法术，以对方第一个随从为目标",
-            "change_roi": "battle_board",
+            "label": "用右侧一费「燃尽之缘」击破守护，触发两面海盗旗",
+            "expand_delay_ms": 700,
+            "target_delay_ms": 850,
+            "change_roi": "hand_and_board",
             "post_timeout_ms": 5000,
-            "after_ms": 500
+            "after_ms": 2000
         }
     ]
 }

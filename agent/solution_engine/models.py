@@ -66,6 +66,12 @@ class Solution:
                     raise SolutionError(f"第 {index} 步 mulligan 需要不重复的起手序号 1 到 4")
             if action not in SUPPORTED_ACTIONS:
                 raise SolutionError(f"第 {index} 步包含未知动作: {action!r}")
+            if "hand_cost" in step:
+                cost = step["hand_cost"]
+                if (action != "play_card" or type(cost) is not int or not 0 <= cost <= 20
+                        or type(step.get("hand_count")) is not int or type(step.get("hand_index")) is not int
+                        or not 1 <= step["hand_index"] <= step["hand_count"] <= 9):
+                    raise SolutionError(f"第 {index} 步 hand_cost 需要有效的出牌位置和 0 到 20 的费用")
             if action in {
                 "wait_free_play", "inspect_card", "inspect_crest", "confirm_activation", "show_spellboost",
                 "open_battle_record", "show_battle_info", "inspect_invocation",
