@@ -1257,6 +1257,8 @@ class DailyTests(DailyReplayCase):
         for hits, extra, expected in (
             (labels, [], (766, 629)), ([], [], None), (labels * 2, [], None),
             ([word(531, 336, "巫师", .7)], [], None), ([word(531, 336, "新牌组")], [], None),
+            ([word(531, 336, "所需水晶：100")], [], None), ([word(531, 336, "阶位赛")], [], None),
+            ([word(531, 336, "支付100金币")], [], None),
             (labels, [word(752, 628, "决定")], None), (labels, [word(630, 430, "消耗钻石")], None),
         ):
             with self.subTest(hits=hits, extra=extra):
@@ -1350,7 +1352,7 @@ class DailyTests(DailyReplayCase):
         self.assertFalse(read(wizard, lit=True).options)
 
     def test_dungeon_only_treats_verified_deck_labels_as_names(self):
-        for name in ("水晶教", "阶位法"):
+        for name in ("水晶教", "阶位法", "水晶教(2)"):
             with self.subTest(name=name):
                 grid = deck_grid("指定系列1", word(274, 358, "巫师(2)"), word(640, 494, name))
                 self.assertEqual(Replay(self.reader, [grid]).read().options,
@@ -1358,10 +1360,13 @@ class DailyTests(DailyReplayCase):
                 dialog = Replay(self.reader, [deck_dialog(name)]).read()
                 self.assertEqual((dialog.deck_name, dialog.button), (name, (766, 629)))
 
-        for warning in ("消耗水晶", "支 付水晶", "水晶不足", "水晶×100", "阶位对战", "匹配"):
+        for warning in ("消耗水晶", "支 付水晶", "水晶不足", "水晶×100", "阶位对战", "匹配",
+                        "水晶：100", "所需水晶：100", "将扣减水晶", "阶位赛", "水晶教：100", "进入阶位法"):
             with self.subTest(warning=warning):
                 grid = deck_grid("无限制1", word(274, 358, "快梦"), word(640, 358, warning))
                 self.assertFalse(Replay(self.reader, [grid]).read().options)
+                edge = deck_grid("无限制1", word(1006, 630, warning))
+                self.assertFalse(Replay(self.reader, [edge]).read().options)
                 self.assertIsNone(Replay(self.reader, [deck_dialog(warning)]).read().button)
         for warning in (word(640, 430, "水晶"), word(640, 430, "阶位"), word(610, 450, "消耗钻石"),
                         word(640, 358, "水晶教", .70)):

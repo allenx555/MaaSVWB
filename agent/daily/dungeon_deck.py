@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import re
 
-from daily.screen import LineReader, Point, Word
+from daily.screen import DIALOG_DANGER, LineReader, Point, Word
 from solution_engine.layout import Rect
 
 
 _CLASS_NAME = re.compile(r"(精灵|皇家护卫|巫师|龙族|梦魇|主教|超越者)(?:\(\d+\))?")
+_SAFE_NAMES = re.compile(r"(?:水晶教|阶位法)(?:\(\d+\))?")
 _UNAVAILABLE = re.compile(r"未持有|未拥有|不足|不可|无法|不能|不符合|不完整|未解锁|已过期|禁用|缺少|缺卡|缺牌|新牌组")
 _VARIANTS = str.maketrans("靈護衛師龍夢魘（）組無擁鎖過", "灵护卫师龙梦魇()组无拥锁过")
 
@@ -29,22 +30,16 @@ def _name(word: Word, *, detected: bool) -> str:
     compact = word.text.translate(_VARIANTS)
     if (word.score >= .95 and (detected or len(text) >= 2) and 1 <= len(text) <= 32
             and any(c.isalnum() for c in text) and not _UNAVAILABLE.search(compact)
-            and not re.search("取消|决定|确认|选择|变更|关闭|编辑|购买|消耗|匹配|挑战|返回|关卡", compact)):
+            and (not DIALOG_DANGER.search(compact) or _SAFE_NAMES.fullmatch(text))
+            and not re.search("取消|决定|确认|选择|变更|关闭|编辑|充值|兑换|挑战|返回|关卡", compact)):
         return text
     return ""
 
 
 def deck_dialog_text(words: list[Word], labels: tuple[tuple[str, Point], ...]) -> str:
     """Disambiguate 水晶教 and 阶位法 only in verified name boxes, never across the whole page."""
-    parts = []
-    for word in words:
-        text = word.text
-        if (("水晶" in text or "阶位" in text) and (_name(word, detected=True), word.center) in labels
-                and not re.search(r"^(水晶|阶位)$|对战|是否|需要|使用|花费|扣除|充值|兑换|\d+水晶|水晶[×xX\d]", text)):
-            # Keep every other warning in the box, including payment and matchmaking.
-            text = text.replace("水晶", "").replace("阶位", "")
-        parts.append(text)
-    return "".join(parts)
+    safe = {label for label in labels if _SAFE_NAMES.fullmatch(label[0])}
+    return "".join(w.text for w in words if (_name(w, detected=True), w.center) not in safe)
 
 
 def deck_label(words: list[Word], roi: Rect, read_line: LineReader | None) -> tuple[str, Point] | None:
@@ -60,6 +55,8 @@ def deck_label(words: list[Word], roi: Rect, read_line: LineReader | None) -> tu
         return None
     if labels and (name := _name(labels[0], detected=True)):
         return name, labels[0].center
+    if labels and DIALOG_DANGER.search(labels[0].text):
+        return None  # A cropped line must not override a warning on the full frame.
     if read_line:
         hits = read_line(roi)
         if len(hits) == 1 and (name := _name(hits[0], detected=False)):

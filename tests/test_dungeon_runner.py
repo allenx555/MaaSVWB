@@ -255,6 +255,13 @@ class DungeonRunnerTests(unittest.TestCase):
         self.assertEqual(self._auto([spaced, deck_dialog("快 梦")], name=""), "default_midrange")
         self._auto([spaced, deck_dialog("快梦")], error="不一致")
 
+    def test_shared_deck_rejects_cost_and_ranked_prompts_even_if_both_names_match(self):
+        for warning in ("水晶：100", "所需水晶：100", "将扣减水晶", "阶位赛"):
+            with self.subTest(warning=warning):
+                grid = deck_grid("无限制1", word(640, 358, warning))
+                self._auto([grid, deck_dialog(warning)], name="", error="选牌时检测到异常提示")
+                self.backend.tap.assert_called_once_with(930, 530)
+
     def test_shared_deck_stops_before_selecting_an_ambiguous_name(self):
         for series, title, name in (("unlimited", "无限制1", "快梦"), ("unlimited", "无限制1", ""),
                                     ("ranked", "指定系列1", "快梦")):

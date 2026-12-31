@@ -9,13 +9,12 @@ from daily.dungeon_deck import active_format, deck_dialog_text, deck_label, visi
 from daily.park_board import read_board
 from daily.park_pages import read_activity
 from daily.reward_pages import read_rewards
-from daily.screen import LineReader, Mission, Point, Screen, Word, unique_button
+from daily.screen import DIALOG_DANGER, LineReader, Mission, Point, Screen, Word, unique_button
 from daily.session import ACCOUNT_LINK, DOWNLOAD, OPTIMIZE, RECONNECT, TITLE, boot_scene
 from routine import Platform, digest
 from solution_engine.layout import BoardLayout
 
 COMPUTER_LABELS = {"电脑对战", "电脑對战"}
-_DIALOG_DANGER = re.compile("购买|消费|支付|钥匙|卡包券|钻石|消耗|匹配|阶位|房间|未开放|已结束|付费|金币|水晶|变更券")
 LEGACY_DEFER_LABELS = {
     "稍后", "稍後", "稍后检测", "稍後檢測", "稍后再说", "稍後再說", "稍后再试", "稍後再試",
     "暂不检测", "暫不檢測", "以后再说", "以後再說", "晚点再说", "晚點再說",
@@ -214,7 +213,7 @@ class Reader:
             return screen("blocked", session.name)
         dialog_words = region("dialog_text", 0.5) + region("dialog_action", 0.5)
         middle = "".join(w.text for w in dialog_words)
-        danger = _DIALOG_DANGER.search(middle)
+        danger = DIALOG_DANGER.search(middle)
         actions = region("dialog_action", 0.45)
         overlay_actions = [w for w in all_words if w.score >= 0.45
                            and 300 <= w.center[0] < 980 and 420 <= w.center[1] < 680]
@@ -389,7 +388,7 @@ class Reader:
                 if not current:
                     return screen("blocked") if danger else screen("deck_choice", "loading")
                 options = visible_decks(all_words, self.regions, cues, read_line)
-                if danger and _DIALOG_DANGER.search(deck_dialog_text(dialog_words, options)):
+                if danger and DIALOG_DANGER.search(deck_dialog_text(dialog_words, options)):
                     return screen("blocked")
                 tabs = (("unlimited", unique_button(region("deck_unlimited"), {"无限制", "無限制"})),
                         ("ranked", unique_button(region("deck_ranked"), {"指定系列"})))
@@ -399,7 +398,7 @@ class Reader:
             if (has("deck_title", "确认牌组") and has("dialog_text", "使用以下牌组进行对战。?")
                     and unique_button(region("deck_buttons"), {"取消"})):
                 label = deck_label(all_words, self.regions["deck_confirm_name"], read_line)
-                if danger and (not label or _DIALOG_DANGER.search(deck_dialog_text(dialog_words, (label,)))):
+                if danger and (not label or DIALOG_DANGER.search(deck_dialog_text(dialog_words, (label,)))):
                     return screen("blocked")
                 if not label:
                     return screen("deck_confirm", "unavailable")
