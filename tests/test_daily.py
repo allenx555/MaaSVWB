@@ -1293,6 +1293,7 @@ class DailyTests(DailyReplayCase):
             ("无限制1", "巫師(2)", "巫师（2）", "default_midrange"),
             ("无限制1", "梦魔(2)", "梦魇(2)", "default_midrange"),
             ("无限制1", "快夢", "快梦", "aggro_nightmare"),
+            ("无限制1", "快 梦", "快 梦", "default_midrange"),
             ("无限制1", "快梦(2)", "快梦(2)", "default_midrange"),
             ("指定系列1", "快梦", "快梦", "default_midrange"),
         )):
@@ -1389,6 +1390,8 @@ class DailyTests(DailyReplayCase):
              [unlimited, deck_grid("指定系列1", wizard, word(640, 358, "--A法"), point=[640, 358])], "--A法"),
             (["--deck-format", "ranked", "--deck-name=阶位法"],
              [deck_grid("指定系列1", word(274, 358, "水晶教"), word(640, 358, "阶位法"), point=[640, 358])], "阶位法"),
+            (["--deck-format", "ranked", "--deck-name=A 法"],
+             [deck_grid("指定系列1", word(274, 358, "A法"), word(640, 358, "A 法"), point=[640, 358])], "A 法"),
             (["--deck-format", "ranked", "--deck-name=巫师"],
              [ranked, deck_grid("无限制1", word(274, 358, "巫师"), fast, point=[640, 358])], "快梦"),
             (["--deck-format", "ranked", "--deck-name=   "],

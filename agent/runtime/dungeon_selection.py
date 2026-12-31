@@ -7,7 +7,7 @@ from battle_engine.models import DEFAULT_DUNGEON_PROFILE, NIGHTMARE_PROFILE
 from battle_engine.policy import BattlePolicy
 from battle_engine.repository import BattleProfileRepository
 from battle_engine.strategies import BattleOptions
-from daily.dungeon_deck import normalize_name
+from daily.dungeon_deck import class_alias, normalize_name
 from daily.observation import Reader
 from daily.screen import Point, Screen
 from routine.config import DungeonDeck
@@ -53,17 +53,34 @@ def _open_format(nav: DeckNavigation, grid: Screen, target: str) -> Screen:
     return nav.observe({"deck_choice"}, status=target, extra_reads=4)
 
 
+def _grid_name(grid: Screen, name: str) -> str:
+    names = [label for label, _ in grid.options]
+    if name in names:
+        return name
+    # Only use the default class spelling as a fallback when no literal name matches.
+    alias = class_alias(name)
+    return next((label for label in names if class_alias(label) == alias), "")
+
+
+def _preferred_name(grid: Screen, preference: DungeonDeck) -> str:
+    if grid.status != preference.format or not preference.name.strip():
+        return ""
+    name = normalize_name(preference.name)
+    # OCR can omit spaces typed in settings. Never discard spaces read on either screen.
+    return _grid_name(grid, name) or _grid_name(grid, "".join(name.split()))
+
+
 def _choose_deck(nav: DeckNavigation, grid: Screen, preference: DungeonDeck) -> tuple[Screen, str, Point]:
-    preferred = normalize_name(preference.name)
-    if preferred and preference.format == "ranked":
+    if preference.name.strip() and preference.format == "ranked":
         grid = _open_format(nav, grid, "ranked")
+        target = _preferred_name(grid, preference)
         for name, point in grid.options:
-            if name == preferred:
+            if name == target:
                 return grid, name, point
 
     grid = _open_format(nav, grid, "unlimited")
     if grid.options:
-        target = preferred if preference.format == "unlimited" else ""
+        target = _preferred_name(grid, preference)
         # Equal priorities keep the visible order, including when 快梦 is missing.
         return grid, *min(grid.options, key=lambda tile: (tile[0] != target, tile[0] != "快梦"))
 
@@ -83,16 +100,18 @@ def select_deck(nav: DeckNavigation, preference: DungeonDeck) -> tuple[Screen, s
         nav.input(grid, "open_deck_list", nav.reader.points["open_deck_list"])
         grid = nav.observe({"deck_choice"})
     grid, selected, point = _choose_deck(nav, grid, preference)
+    if sum(name == selected for name, _ in grid.options) > 1:
+        raise Blocked(f"地城当前页有多副同名牌组「{selected}」，请先改名，未开局")
     nav.input(grid, "select_deck", point)
     deck = nav.observe({"deck_confirm"})
     if not deck.deck_name:
         raise Blocked("无法核对地城牌组名称，未开局")
-    if selected != deck.deck_name:
+    if selected != _grid_name(grid, deck.deck_name):
         raise Blocked("地城确认页的牌组名称与所选牌组不一致，未开局")
     if not deck.button:
         raise ItemBlocked("没有确认地城开局按钮")
     requested = preference.name.strip()
-    if requested and (grid.status != preference.format or selected != normalize_name(requested)):
+    if requested and selected != _preferred_name(grid, preference):
         emit_event("navigation", f"当前页没有可用的{_FORMAT_LABEL[preference.format]}「{requested}」，"
                    f"已自动改选{_FORMAT_LABEL[grid.status]}「{selected}」")
     return deck, grid.status

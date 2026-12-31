@@ -239,6 +239,30 @@ class DungeonRunnerTests(unittest.TestCase):
         self.assertEqual(self._auto([grid, deck_grid("指定系列1", fast), deck_dialog("快梦")],
                                     series="ranked"), "default_midrange")
 
+    def test_shared_deck_preserves_distinct_names_and_selects_the_exact_policy(self):
+        for other, name, profile in (
+            ("快 梦", "快梦", "aggro_nightmare"), ("快梦", "快 梦", "default_midrange"),
+            ("梦魔", "梦魇", "default_midrange"), ("梦魇", "梦魔", "default_midrange"),
+            ("阶位法", "水晶教", "default_midrange"),
+        ):
+            with self.subTest(name=name):
+                grid = deck_grid("无限制1", word(274, 358, other), word(640, 358, name))
+                self.assertEqual(self._auto([grid, deck_dialog(name)], name=name), profile)
+                self.assertEqual(self.backend.tap.call_args_list[1].args, (640, 358))
+                self._auto([grid, deck_dialog(other)], name=name, error="不一致")
+
+        spaced = deck_grid("无限制1", word(274, 358, "快 梦"))
+        self.assertEqual(self._auto([spaced, deck_dialog("快 梦")], name=""), "default_midrange")
+        self._auto([spaced, deck_dialog("快梦")], error="不一致")
+
+    def test_shared_deck_stops_before_selecting_an_ambiguous_name(self):
+        for series, title, name in (("unlimited", "无限制1", "快梦"), ("unlimited", "无限制1", ""),
+                                    ("ranked", "指定系列1", "快梦")):
+            with self.subTest(series=series, name=name):
+                grid = deck_grid(title, word(274, 358, "快梦"), word(640, 358, "快梦"))
+                self._auto([grid, deck_dialog("快梦")], series=series, name=name, error="同名")
+                self.backend.tap.assert_called_once_with(930, 530)
+
     def test_shared_deck_stops_before_decide_if_no_usable_deck_or_wrong_confirmation(self):
         empty = word(274, 319, "新牌组")
         self._auto([deck_grid("无限制1", empty), deck_grid("指定系列1", empty)], error="均未识别到可用牌组")

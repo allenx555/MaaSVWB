@@ -13,19 +13,23 @@ _VARIANTS = str.maketrans("靈護衛師龍夢魘（）組無擁鎖過", "灵护�
 
 
 def normalize_name(name: str) -> str:
-    text = re.sub(r"\s+", "", name).translate(_VARIANTS)
+    return name.strip().translate(_VARIANTS)
+
+
+def class_alias(name: str) -> str:
     # The same default name often reads 梦魔 in the grid and 梦魇 on confirmation.
-    return re.sub(r"^梦魔(?=\(|$)", "梦魇", text)
+    return re.sub(r"^梦魔(?=\(\d+\)$|$)", "梦魇", name)
 
 
 def _name(word: Word, *, detected: bool) -> str:
-    text = normalize_name(word.text)
-    if text == "快梦" or _CLASS_NAME.fullmatch(text):
+    text = normalize_name(word.raw_text or word.text)
+    if text == "快梦" or _CLASS_NAME.fullmatch(class_alias(text)):
         return text if word.score >= .85 else ""
     # Require a detected box for isolated glyphs (common noise on empty tiles).
+    compact = word.text.translate(_VARIANTS)
     if (word.score >= .95 and (detected or len(text) >= 2) and 1 <= len(text) <= 32
-            and any(c.isalnum() for c in text) and not _UNAVAILABLE.search(text)
-            and not re.search("取消|决定|确认|选择|变更|关闭|编辑|购买|消耗|匹配|挑战|返回|关卡", text)):
+            and any(c.isalnum() for c in text) and not _UNAVAILABLE.search(compact)
+            and not re.search("取消|决定|确认|选择|变更|关闭|编辑|购买|消耗|匹配|挑战|返回|关卡", compact)):
         return text
     return ""
 

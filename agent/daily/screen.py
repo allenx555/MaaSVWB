@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import dist
 import re
 from typing import TYPE_CHECKING
@@ -21,11 +21,13 @@ class Word:
     text: str
     score: float
     center: Point
+    # UI matching ignores whitespace, but spaces can distinguish user-defined deck names.
+    raw_text: str = field(default="", compare=False, repr=False)
 
     @classmethod
     def from_ocr(cls, box, score, text) -> Word:
         x, y, w, h = box
-        return cls(re.sub(r"\s+", "", text), float(score), (int(x + w // 2), int(y + h // 2)))
+        return cls(re.sub(r"\s+", "", text), float(score), (int(x + w // 2), int(y + h // 2)), text)
 
 
 LineReader = Callable[[Rect], list[Word]]
