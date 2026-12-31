@@ -26,6 +26,7 @@ from runtime.backend import MaaBackend
 from runtime.paths import load_layout
 from runtime.puzzle_batch import PuzzleListScanner
 from runtime.puzzle_identity import puzzle_catalog
+from runtime.puzzle_navigator import PuzzleNavigator
 from runtime.runner import run_solution
 from solution_engine.models import SolutionError
 
@@ -193,6 +194,116 @@ class PuzzleBatchTests(unittest.TestCase):
         self.assertEqual(solve.call_args.args[1], "spec_basic_1_02")
         self.assertEqual(run.results["spec_basic_1_01"].reason, "already_claimed")
         self.assertEqual(run.results["spec_basic_1_02"].reason, "solved")
+
+    def test_unrequested_group_still_bounds_the_requested_row_and_reward(self):
+        for neighbor in ("协作②", "协作2", "协作"):
+            with self.subTest(neighbor=neighbor):
+                self.current = page(word("协作①", 215), word(neighbor, 345), word("完成", 423),
+                                    word("已领取", 460, 430), word("学习【协作】吧！", 465))
+                solve = Mock()
+                run = self.batch(("spec_collaboration_1_01",), solve)
+                self.assertEqual(run.state, "blocked")
+                self.assertEqual(run.results["spec_collaboration_1_01"].state, "skipped")
+                solve.assert_not_called()
+                self.backend.tap.assert_not_called()
+
+    def test_last_basic_row_remains_unique_when_the_five_row_header_scrolls_away(self):
+        ids = ("spec_basic_1_04",)
+        self.current = page(word("基本能力①", 240), word("学习【超进化时】吧！", 540))
+
+        def scroll(*args):
+            self.current = page(word("同时学习【爆能强化】【模式】吧！", 324),
+                                word("爆能强化皇家护卫", 435), top=False, shade=70)
+            return True
+
+        self.backend.swipe.side_effect = scroll
+        scanner = PuzzleListScanner(self.backend, ROOT, ids)
+        row = scanner.select_first(ids)
+        self.assertEqual((row.solution_id, row.completed), (ids[0], False))
+        identity = scanner.entries[row.solution_id].identity
+        self.assertFalse(identity.repeated)
+        self.assertEqual(identity.opening["hand_count"], 2)
+        self.backend.swipe.assert_called_once()
+
+    def test_ambiguous_group_cannot_certify_a_repeated_title(self):
+        self.current = page(word("协作①", 215), word("完成", 300), word("已领取", 330, 430),
+                            word("学习【协作】吧！", 340), word("协作1", 460))
+        solve = Mock()
+        run = self.batch(("spec_collaboration_1_01",), solve)
+        self.assertEqual(run.state, "blocked")
+        self.backend.tap.assert_not_called()
+        self.backend.swipe.assert_not_called()
+        solve.assert_not_called()
+
+    def test_repeated_title_is_repositioned_with_its_header_for_the_runner(self):
+        ids = ("spec_collaboration_1_01", "spec_collaboration_1_02")
+        self.current = page(word("协作①", 345), word("完成", 444), word("已领取", 469, 430),
+                            word("学习【协作】吧！", 480), word("熟练运用【协作】吧！", 590))
+
+        def scroll(x, y, end_x, end_y, duration):
+            distance = y - end_y
+            self.current = page(word("协作①", 345 - distance), word("完成", 444 - distance),
+                                word("已领取", 469 - distance, 430), word("学习【协作】吧！", 480 - distance),
+                                word("熟练运用【协作】吧！", 590 - distance), top=False, shade=70)
+            return True
+
+        self.backend.swipe.side_effect = scroll
+        scanner = PuzzleListScanner(self.backend, ROOT, ids)
+        first = scanner.select_first(ids)
+        self.assertEqual((first.solution_id, first.completed), (ids[0], True))
+        self.backend.swipe.assert_not_called()
+        second = scanner.select_first(ids[1:])
+        self.assertEqual((second.solution_id, second.completed), (ids[1], False))
+        self.backend.swipe.assert_called_once()
+        entry = scanner.entries[second.solution_id]
+        navigator = PuzzleNavigator(self.backend, identity=entry.identity)
+        # Re-run the runner's visible-only selection and check both taps on the new viewport.
+        center = self.current.words[-1].box.y + 11
+        for region in ("puzzle_row_left", "puzzle_row_right"):
+            x, _, w, h = self.backend.layout.region(region)
+            self.current.image[center-h//2:center+h//2, x:x+w] = [255, 210, 100]
+        confirm_x, confirm_y = self.backend.layout.fixed_point("puzzle_confirm")
+        result = navigator.select_puzzle(entry.identity.title_pattern, confirm_x, confirm_y,
+                                         scanner.top, scanner.bottom, 0, skip_completed=True,
+                                         visible_category=entry.category)
+        self.assertEqual(result, "selected")
+        self.assertEqual([c.args for c in self.backend.tap.call_args_list], [(138, center), (confirm_x, confirm_y)])
+        self.backend.swipe.assert_called_once()
+
+    def test_headerless_duplicate_cannot_certify_completion_after_an_overshoot(self):
+        ids = ("spec_collaboration_1_02",)
+        self.current = page(word("协作①", 345), word("熟练运用【协作】吧！", 590))
+
+        def scroll(x, y, end_x, end_y, duration):
+            if y > end_y:
+                self.current = page(word("完成", 310), word("已领取", 340, 430),
+                                    word("熟练运用【协作】吧！", 350), top=False, shade=70)
+            else:
+                self.current = page(word("协作①", 235), word("熟练运用【协作】吧！", 480),
+                                    top=False, shade=40)
+            return True
+
+        self.backend.swipe.side_effect = scroll
+        row = PuzzleListScanner(self.backend, ROOT, ids).select_first(ids)
+        self.assertEqual((row.solution_id, row.completed), (ids[0], False))
+        self.assertEqual(self.backend.swipe.call_count, 2)
+        self.backend.tap.assert_not_called()
+
+    def test_repeated_title_stops_if_the_header_does_not_return(self):
+        self.current = page(word("协作①", 345), word("熟练运用【协作】吧！", 590))
+
+        def scroll(*args):
+            self.current = page(word("完成", 310), word("已领取", 340, 430),
+                                word("熟练运用【协作】吧！", 350), top=False, shade=70)
+            return True
+
+        self.backend.swipe.side_effect = scroll
+        solve = Mock()
+        run = self.batch(("spec_collaboration_1_02",), solve)
+        self.assertEqual(run.state, "blocked")
+        self.assertEqual(self.backend.swipe.call_count, 2)
+        self.backend.tap.assert_not_called()
+        solve.assert_not_called()
 
     def test_completed_without_claim_is_not_skipped_and_a_failure_stops_the_queue(self):
         self.current = page(word("基本能力①", 240), word("完成", 330), word("【入场曲】", 369),

@@ -5,7 +5,8 @@
     "reference_resolution": [1280, 720],
     "navigation": {
         "display_name": "同时学习【爆能强化】【模式】吧！",
-        "name_pattern": ".*爆能强化.*",
+        "name_pattern": ".*爆能强化.*模式.*",
+        "opening": { "hand_count": 2 },
         "categories": [
             {
                 "display_name": "盘面解谜",

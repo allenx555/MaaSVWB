@@ -17,7 +17,7 @@ from .backend import MaaBackend
 from .puzzle_identity import PuzzleIdentity, puzzle_catalog
 from .puzzle_navigator import (
     LIST_BOTTOM, LIST_CLICK_SETTLE_MS, LIST_OCR_STABLE_MS, LIST_SWIPE_DURATION_MS,
-    LIST_SWIPE_SETTLE_MS, PuzzleNavigator, _ListMatch, _category_pattern,
+    LIST_SWIPE_SETTLE_MS, PuzzleNavigator, _ListMatch, _category_pattern, _group_name,
 )
 from .solo_menu import open_solo_list
 
@@ -48,8 +48,12 @@ class PuzzleListScanner:
         self.reset_to_top = True
         self.expanded = ""
         self.entries: dict[str, _Entry] = {}
+        self.catalog_groups: dict[str, set[str]] = {}
         repository = SolutionRepository.for_project(root)
         for item in puzzle_catalog():
+            # Unrequested groups (even those without a solution) still bound the preceding rows.
+            if item.get("group"):
+                self.catalog_groups.setdefault(item["series"], set()).add(item["group"])
             name = item["id"]
             if name not in ids:
                 continue
@@ -97,6 +101,7 @@ class PuzzleListScanner:
     def _scan(self, navigator: PuzzleNavigator, entries: dict[str, _Entry],
               frame: np.ndarray, can_defer: bool) -> PuzzleListSelection | None:
         stationary = 0
+        aligned: set[str] = set()
         for attempt in range(30):
             if self.series == "解谜":
                 row = self._first_row(navigator, entries, frame, 145, LIST_BOTTOM)
@@ -107,25 +112,37 @@ class PuzzleListScanner:
                 row, header = self._group_row(navigator, entries, frame, headers)
                 if header is not None:
                     group, box, bottom = header
-                    if box.y > 350 and not stationary:
-                        # Make room for both rows of a repeated title and its group header.
-                        frame, moved = self._scroll(navigator, frame, min(box.y - 240, self.bottom[1] - self.top[1]))
+                    members = {name: e for name, e in entries.items() if e.group == group}
+                    repeated = any(e.identity.repeated for e in members.values())
+                    if repeated and sum(g == group for g, _ in headers) != 1:
+                        raise SolutionError(f"同名关卡所在类别不唯一：{group}")
+                    can_move = not stationary and group not in aligned
+                    low_header = box.y > 350 and can_move
+                    if not low_header:
+                        expanded = self.backend.category_expanded(box, frame=frame)
+                        if expanded is None:
+                            raise SolutionError(f"无法确认类别展开状态：{group}")
+                        if not expanded:
+                            if self.expanded == group or not self.backend.tap(box.x + box.w // 2, box.y + box.h // 2):
+                                raise SolutionError(f"未能展开盘面解密类别：{group}")
+                            self.expanded = group
+                            time.sleep(LIST_CLICK_SETTLE_MS / 1000)
+                            frame = self._settled(navigator)
+                            stationary = 0
+                            continue
+                        self.expanded = group
+                        row = self._first_row(navigator, members, frame, box.y + box.h, bottom)
+                        if row:
+                            return row
+                    # If a repeated title is clipped, keep its header on the same page.
+                    if low_header or (repeated and can_move and bottom == LIST_BOTTOM and box.y >= 240):
+                        distance = min(max(20, box.y - 240), self.bottom[1] - self.top[1])
+                        frame, moved = self._scroll(navigator, frame, distance)
+                        if repeated and moved:
+                            aligned.add(group)
+                            frame = self._recover_header(navigator, frame, group, distance)
                         stationary = 0 if moved else stationary + 1
                         continue
-                    expanded = self.backend.category_expanded(box, frame=frame)
-                    if expanded is None:
-                        raise SolutionError(f"无法确认类别展开状态：{group}")
-                    if not expanded:
-                        if self.expanded == group or not self.backend.tap(box.x + box.w // 2, box.y + box.h // 2):
-                            raise SolutionError(f"未能展开盘面解密类别：{group}")
-                        self.expanded = group
-                        time.sleep(LIST_CLICK_SETTLE_MS / 1000)
-                        frame = self._settled(navigator)
-                        stationary = 0
-                        continue
-                    self.expanded = group
-                    members = {name: e for name, e in entries.items() if e.group == group}
-                    row = self._first_row(navigator, members, frame, box.y + box.h, bottom)
             if row:
                 return row
             if stationary >= 2:
@@ -134,6 +151,16 @@ class PuzzleListScanner:
             frame, moved = self._scroll(navigator, frame, 240)
             stationary = 0 if moved else stationary + 1
         raise SolutionError(f"未能在{self.series}列表核实剩余 {len(entries)} 关，已停止选关")
+
+    def _recover_header(self, navigator: PuzzleNavigator, frame: np.ndarray, group: str,
+                        distance: int) -> np.ndarray:
+        # Inertia can carry the header above the viewport. Correct at most once.
+        if any(g == group for g, _ in self._headers(navigator, frame)[0]):
+            return frame
+        frame, _ = self._scroll(navigator, frame, -max(20, distance // 2))
+        if not any(g == group for g, _ in self._headers(navigator, frame)[0]):
+            raise SolutionError(f"滚动后未能确认同名关卡所在类别：{group}")
+        return frame
 
     def _frame(self, *, allow_menu: bool = False) -> np.ndarray:
         if self.backend.is_stopping():
@@ -185,13 +212,15 @@ class PuzzleListScanner:
                 return frame
         raise SolutionError("未能确认盘面解密列表已回到顶部")
 
-    def _headers(self, navigator: PuzzleNavigator, frame: np.ndarray) -> tuple[list[tuple[str, Rect]], bool]:
+    def _headers(self, navigator: PuzzleNavigator, frame: np.ndarray) -> tuple[list[tuple[str | None, Rect]], bool]:
         detail = self.backend.recognize(PUZZLE_CATEGORY, {PUZZLE_CATEGORY: {"expected": ".+"}}, frame=frame)
         if detail is None:
             raise SolutionError("未能读取盘面解密类别")
         groups = {e.group: e.category for e in self.entries.values()
                   if e.identity.series == self.series and e.category}
-        headers: list[tuple[str, Rect]] = []
+        catalog = self.catalog_groups.get(self.series, set())
+        boundaries = {_group_name(group) for group in catalog}
+        headers: list[tuple[str | None, Rect]] = []
         badges = []
         for item in detail.filtered_results:
             if not isinstance(item, OCRResult):
@@ -205,30 +234,34 @@ class PuzzleListScanner:
             matches = [group for group, category in groups.items()
                        if re.fullmatch(_category_pattern(category), text)]
             # When OCR drops the circled digit, verify it in the same frame.
-            numbered = [g for g in groups if g.endswith(("①", "②")) and g[:-1] == text]
-            if numbered and (len(numbered) > 1 or not matches or groups[numbered[0]].get("suffix_pattern")):
+            numbered = [g for g in catalog if g.endswith(("①", "②")) and g[:-1] == text]
+            if numbered and (len(numbered) > 1 or not matches or groups[matches[0]].get("suffix_pattern")):
                 matches = [g for g in numbered if navigator._category_suffix_matches(
                     box, ".*[①1]$" if g.endswith("①") else ".*[②2]$", frame, text)]
             if len(matches) == 1:
                 headers.append((matches[0], box))
+            elif _group_name(text) in boundaries:
+                # Even an unreadable suffix ends the previous group, but cannot select a new one.
+                headers.append((None, box))
         headers.sort(key=lambda pair: pair[1].y)
-        all_done = bool(headers) and all(any(15 <= box.y - y <= 50 for y in badges) for _, box in headers)
+        requested = [box for group, box in headers if group in groups]
+        all_done = bool(requested) and all(any(15 <= box.y - y <= 50 for y in badges) for box in requested)
         return headers, all_done
 
     def _group_row(self, navigator: PuzzleNavigator, entries: dict[str, _Entry],
-                   frame: np.ndarray, headers: list[tuple[str, Rect]]
+                   frame: np.ndarray, headers: list[tuple[str | None, Rect]]
                    ) -> tuple[PuzzleListSelection | None, tuple[str, Rect, int] | None]:
         pending_groups = {entry.group for entry in entries.values()}
-        # A five-row group extends past the viewport. Its header can scroll off
-        # screen only after we have confirmed it was open.
+        # Only unique titles can be verified once their group has scrolled off screen.
         if self.expanded in pending_groups and all(g != self.expanded for g, _ in headers):
             bottom = headers[0][1].y if headers else LIST_BOTTOM
-            members = {name: e for name, e in entries.items() if e.group == self.expanded}
-            row = self._first_row(navigator, members, frame, 210, bottom)
+            members = {name: e for name, e in entries.items()
+                       if e.group == self.expanded and not e.identity.repeated}
+            row = self._first_row(navigator, members, frame, 210, bottom) if members else None
             if row:
                 return row, None
         for index, (group, box) in enumerate(headers):
-            if group not in pending_groups:
+            if group is None or group not in pending_groups:
                 continue
             bottom = headers[index + 1][1].y if index + 1 < len(headers) else LIST_BOTTOM
             return None, (group, box, bottom)
