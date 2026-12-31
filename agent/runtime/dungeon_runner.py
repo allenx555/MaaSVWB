@@ -20,6 +20,7 @@ from pipeline_nodes import (
     DUNGEON_RETURN,
     DUNGEON_SHIFTED,
 )
+from routine.device import current_platform
 from solution_engine.layout import BoardLayout
 from solution_engine.models import SolutionError
 
@@ -27,6 +28,7 @@ from .backend import MaaBackend
 from .battle_runner import BattleOutcome, BattleRunner
 from .dungeon_session import DungeonSession, DungeonSettlementAction
 from .events import emit_event
+from .navigation import LiveScreen
 from .paths import load_layout, resolve_project_root
 from .solo_menu import open_solo_list
 
@@ -170,6 +172,16 @@ class DungeonRunner:
         raise SolutionError("120 秒内未能进入地城战斗")
 
     def _select_first_stage(self, frame) -> bool:
+        if current_platform().pc:
+            # On PC a cleared stage 1 moves left and stage 2 occupies the normal slot.
+            menus = LiveScreen(self.backend, self.backend.menu_reader)
+            page = menus.read_solo_menu(frame, "dungeon")
+            if not page or page.page != "dungeon" or not page.button:
+                return False
+            LOGGER.info("[入口] 选择已核对的地城关卡1")
+            if not self.backend.tap(*page.button):
+                raise SolutionError("点击地城关卡失败")
+            return True
         if self.backend.verify(DUNGEON_FIRST, frame):
             LOGGER.info("[入口] 选择当前第一个地城关卡")
             if not self.backend.tap(*self.layout.fixed_point("dungeon_stage_first")):

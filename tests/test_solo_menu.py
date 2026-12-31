@@ -16,9 +16,13 @@ sys.path.insert(0, str(ROOT / "agent"))
 from daily.observation import Reader, Word
 from pipeline_nodes import DUNGEON_LIST, PUZZLE_LIST, TUTORIAL_LIST
 from routine import Platform
+from routine.device import DeviceLease
 from runtime.backend import MaaBackend
+from runtime.dungeon_runner import DungeonRunner
+from runtime.dungeon_session import DungeonSession
 from runtime.navigation import LiveScreen
 from runtime.paths import load_layout
+from runtime.puzzle_batch import PuzzleListScanner
 from runtime.runner import run_solution
 from runtime.solo_menu import open_solo_list
 from runtime.windows_ready import READY, UNKNOWN, classify
@@ -27,6 +31,13 @@ from solution_engine.models import SolutionError
 
 def label(x: int, y: int, text: str, score: float = 1.0) -> OCRResult:
     return OCRResult(Rect(x - 10, y - 10, 20, 20), score, text)
+
+
+def pc_lease(platform: Platform) -> DeviceLease:
+    lease = DeviceLease("win32:123:456")
+    lease.platform = platform
+    lease.pointer_guard = Mock()
+    return lease
 
 
 class SoloMenuTests(unittest.TestCase):
@@ -63,7 +74,12 @@ class SoloMenuTests(unittest.TestCase):
         def recognize(node, frame, override):
             page = next(name for name, image in self.frames.items() if image is frame)
             if node == "识别_日常页面":
-                return SimpleNamespace(hit=True, all_results=self.nav + self.labels.get(page, []))
+                hits = self.nav + self.labels.get(page, [])
+                if override.get(node, {}).get("only_rec"):
+                    x, y, w, h = override[node]["roi"]
+                    hits = [hit for hit in hits if x <= hit.box.x + hit.box.w // 2 < x + w
+                            and y <= hit.box.y + hit.box.h // 2 < y + h]
+                return SimpleNamespace(hit=bool(hits), all_results=hits)
             return SimpleNamespace(hit=node == page)
 
         self.context.run_recognition.side_effect = recognize
@@ -99,6 +115,63 @@ class SoloMenuTests(unittest.TestCase):
         self.assertEqual(self.controller.post_click.call_args_list,
                          [call(270, 681), call(251, 489), call(968, 469)])
         self.assertEqual(self.events.call_count, 3)
+
+    def test_return_to_puzzles_and_tutorials_uses_the_clients_floor_region(self):
+        self.labels[DUNGEON_LIST][1] = label(418, 209, "第1层")
+        for platform in (Platform.WINDOWS, Platform.STEAM):
+            for target, button in ((PUZZLE_LIST, (959, 428)), (TUTORIAL_LIST, (681, 426))):
+                self.controller.post_click.reset_mock()
+                with self.subTest(platform=platform, target=target), pc_lease(platform).borrow():
+                    self.replay(DUNGEON_LIST, "home", "home", "solo", "solo", "guide", "guide", target)
+                    self.assertTrue(open_solo_list(self.backend, self.frames[DUNGEON_LIST], target))
+                    self.assertEqual(self.controller.post_click.call_args_list,
+                                     [call(640, 681), call(270, 681), call(1028, 488), call(*button)])
+                self.controller.post_click.reset_mock()
+                self.assertFalse(open_solo_list(self.backend, self.frames[DUNGEON_LIST], target))
+                self.controller.post_click.assert_not_called()
+
+    def test_batch_scanner_can_start_on_the_hd_dungeon_list(self):
+        self.labels[DUNGEON_LIST][1] = label(418, 209, "第1层")
+        self.replay(DUNGEON_LIST, DUNGEON_LIST, "home", "home", "solo", "solo",
+                    "guide", "guide", PUZZLE_LIST, PUZZLE_LIST)
+        with pc_lease(Platform.WINDOWS).borrow():
+            scanner = PuzzleListScanner(self.backend, ROOT, ("puzzle_001",))
+            self.assertIs(scanner._frame(allow_menu=True), self.frames[PUZZLE_LIST])
+        self.assertEqual(self.controller.post_click.call_args_list,
+                         [call(640, 681), call(270, 681), call(1028, 488), call(959, 428)])
+
+    def test_only_standalone_dungeon_accepts_the_current_floor_above_one(self):
+        self.labels[DUNGEON_LIST][1] = label(418, 209, "第2层")
+        frame = self.frames[DUNGEON_LIST]
+        with pc_lease(Platform.WINDOWS).borrow():
+            reader = self.backend.menu_reader
+            page = LiveScreen(self.backend, reader).read_solo_menu(frame, "dungeon")
+            assert page is not None
+            self.assertEqual((page.page, page.button), ("dungeon", (640, 400)))
+            words = [Word.from_ocr(r.box, r.score, r.text) for r in self.nav + self.labels[DUNGEON_LIST]]
+            self.assertEqual(reader.read(words, 1, 0, True).page, "unknown")
+
+    def test_pc_dungeon_list_checks_floor_and_never_selects_shifted_stage_two(self):
+        frame = self.frames[DUNGEON_LIST]
+        row = [label(46, 292, "完成"), label(45, 435, "关卡1"), label(480, 434, "关卡2"),
+               label(956, 434, "关卡3")]
+        anchors = [label(149, 50, "地城试炼"), label(418, 209, "第1层")]
+        runner = DungeonRunner(self.backend, self.backend.layout, Mock(), DungeonSession(1))
+        for platform in (Platform.WINDOWS, Platform.STEAM):
+            with self.subTest(platform=platform), pc_lease(platform).borrow():
+                self.assertTrue(self.backend.verify(DUNGEON_LIST, frame))
+                override = self.context.run_recognition.call_args.args[2]
+                expected = Reader(ROOT / "assets/resource/layouts/daily.json", platform=platform)
+                self.assertEqual(override["识别_地城楼层"]["roi"], list(expected.regions["floor"]))
+                for words, button in ((row, (45, 435)), ([label(480, 434, "关卡1")], (640, 400)),
+                                      (row[1:], None), (row[:-1], None), (row + [row[1]], None),
+                                      (row + [label(640, 288, "消耗钥匙")], None)):
+                    self.controller.post_click.reset_mock()
+                    self.labels[DUNGEON_LIST] = anchors + words
+                    self.assertEqual(runner._select_first_stage(frame), button is not None)
+                    self.assertEqual(self.controller.post_click.call_args_list, [call(*button)] if button else [])
+        self.assertTrue(self.backend.verify(DUNGEON_LIST, frame))
+        self.assertEqual(self.context.run_recognition.call_args.args[2], {})
 
     def test_wrong_list_or_branch_goes_home_once_before_following_the_requested_route(self):
         for source, target, branch, point in (
@@ -188,6 +261,20 @@ class SoloMenuTests(unittest.TestCase):
         with self.assertRaisesRegex(SolutionError, "账号已变化"):
             open_solo_list(self.backend, self.frames[PUZZLE_LIST], DUNGEON_LIST)
         self.controller.post_click.assert_called_once_with(640, 681)
+
+    def test_hd_account_change_uses_top_right_badge_and_steam_ignores_both_badges(self):
+        self.labels[PUZZLE_LIST].append(label(1236, 4, "ID 000000000001"))
+        self.labels["home"].append(label(1236, 4, "ID 000000000002"))
+        self.replay(PUZZLE_LIST, "home", "home")
+        with pc_lease(Platform.WINDOWS).borrow(), self.assertRaisesRegex(SolutionError, "账号已变化"):
+            open_solo_list(self.backend, self.frames[PUZZLE_LIST], DUNGEON_LIST)
+        self.controller.post_click.assert_called_once_with(640, 681)
+        self.labels["home"].append(label(70, 708, "ID 000000000003"))
+        with pc_lease(Platform.STEAM).borrow():
+            menus = LiveScreen(self.backend, self.backend.menu_reader)
+            page = menus.read_solo_menu(self.frames["home"], "puzzle")
+            assert page is not None
+            self.assertEqual(page.account, "")
 
     def test_stuck_source_or_wrong_branch_never_skips_home_confirmation(self):
         clock = [0.]

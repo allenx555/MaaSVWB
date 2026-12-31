@@ -15,7 +15,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import run_android as runner  # noqa: E402
-from routine.device import Blocked, DeviceLease, InputBlocked, NotSubmitted  # noqa: E402
+from routine import Platform  # noqa: E402
+from routine.device import Blocked, DeviceLease, InputBlocked, NotSubmitted, current_platform, uses_pc_mouse  # noqa: E402
 from runtime import windows_foreground as fg, windows_hd as hd, windows_ready as ready  # noqa: E402
 from runtime.backend import MaaBackend  # noqa: E402
 from runtime.paths import load_layout  # noqa: E402
@@ -127,6 +128,38 @@ class WindowsForegroundTests(unittest.TestCase):
             check.assert_called_once()
             restore.assert_not_called()
             self.assertEqual(connect.call_count, 2)
+
+    def test_runner_lends_exact_client_to_worker_callbacks_and_restores_nested_lease(self):
+        self.user.GetForegroundWindow.return_value = self.game.hwnd
+
+        def inspect(action):
+            with action.device(Mock()):
+                client = self.backend.menu_reader.platform
+                with DeviceLease("android-test").borrow():
+                    self.assertIs(self.backend.menu_reader.platform, Platform.ANDROID)
+                    self.assertFalse(uses_pc_mouse())
+                self.assertIs(current_platform(), client)
+                return client, uses_pc_mouse()
+
+        with (ThreadPoolExecutor(max_workers=1) as worker, patch.object(runner, "restore_game"),
+              patch.object(runner, "connect_windows", return_value=self.controller),
+              patch.object(runner, "input_allowed", return_value=True),
+              patch.object(runner, "save_screenshot", return_value=(1280, 720)),
+              patch.object(runner.SteamSession, "check", return_value="session"),
+              patch.object(runner, "create_tasker", side_effect=Blocked("offline")) as register):
+            for steam in (False, True):
+                game = hd.GameWindow(self.game.hwnd, self.game.pid, steam=steam)
+                self.choose.return_value = game
+                for task in ("puzzle", "tracker"):
+                    args = Mock(task=task, execute=True, platform=game.platform, stop_file=None)
+                    with self.subTest(client=game.platform, task=task), self.assertRaisesRegex(Blocked, "offline"):
+                        runner.run_device(args, game, None, threading.Event(), None, lease=DeviceLease(game.address))
+                    actions = register.call_args.kwargs["extra_actions"]
+                    names = ("ExecuteDeckTracker",) if task == "tracker" else (
+                        "ExecuteSolution", "ExecuteRoutine", "ExecuteDungeon")
+                    for name in names:
+                        self.assertEqual(worker.submit(inspect, actions[name]).result(), (game.platform, task != "tracker"))
+                    self.assertIs(worker.submit(current_platform).result(), Platform.ANDROID)
 
     def test_steam_rechecks_session_and_drag_target_after_poll_restores_game(self):
         account = Mock(return_value="one")

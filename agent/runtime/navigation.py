@@ -111,7 +111,13 @@ class LiveScreen(_DailyActions):
             confirmed = self._confirm_computer_label(image, words)
             if confirmed:
                 page = self.reader.read([*words, confirmed], self.frame, captured, True, solo_target=target)
+        if self.reader.windows_hd:
+            # The foreground guard checks Steam's session on input. Only HD has a game ID badge.
+            account = "" if self.reader.steam else self._windows_account(image, words, page.account)
+            page = replace(page, account=account)
         branch = "computer" if target == "dungeon" else "guide"
+        if solo and page.page == target == "dungeon":
+            return page
         if page.button and ((page.page == "home" and home) or (page.page in {"solo", branch} and solo)):
             return page
         if allow_home:

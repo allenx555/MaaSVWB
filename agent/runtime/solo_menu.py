@@ -5,12 +5,10 @@ import time
 
 import numpy as np
 
-from daily.observation import Reader
 from pipeline_nodes import DUNGEON_LIST, PUZZLE_LIST, TUTORIAL_LIST
 from runtime.backend import MaaBackend
 from runtime.events import emit_event
 from runtime.navigation import LiveScreen
-from runtime.paths import find_resource_root
 from solution_engine.models import SolutionError
 
 
@@ -23,7 +21,7 @@ def open_solo_list(backend: MaaBackend, frame: np.ndarray | None, list_node: str
     """Return False only before any menu input, so an in-level start is still possible."""
     target = _TARGETS[list_node]
     route = ("home", "solo", "computer" if target == "dungeon" else "guide", target)
-    menus = LiveScreen(backend, Reader(find_resource_root() / "layouts" / "daily.json"))
+    menus = LiveScreen(backend, backend.menu_reader)
     current = menus.read_solo_menu(frame, target, allow_home=True)
     labels = _LABELS
     if current and current.page == "menu":

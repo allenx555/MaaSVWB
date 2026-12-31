@@ -689,6 +689,8 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
         run.event("window_state", "已连接所选安卓设备并确认游戏画面", state="android_connected")
     from actions.registry import instances
 
+    assert lease is not None
+    lease.platform = platform
     actions = instances(run, lease=lease)
     if debug_action is not None:
         debug_action.lease = lease
@@ -704,7 +706,6 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
         display_target = "MCP 单场对战"
     done_event = threading.Event()
     submission_lock = threading.Lock()
-    assert lease is not None
     task = None
     monitor = start_stop_monitor(tasker, args.stop_file, done_event, stop_event, submission_lock, lease)
     try:

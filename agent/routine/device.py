@@ -8,7 +8,7 @@ from pathlib import Path
 import sqlite3
 from threading import Lock
 
-from routine import digest
+from routine import Platform, digest
 
 
 class Blocked(Exception):
@@ -37,6 +37,12 @@ class InputBlocked(Blocked):
 
 PointerGuard = Callable[..., None]
 _pointer_guard: ContextVar[PointerGuard | None] = ContextVar("pointer_guard", default=None)
+_platform: ContextVar[Platform] = ContextVar("device_platform", default=Platform.ANDROID)
+
+
+def current_platform() -> Platform:
+    """Client of this Maa callback, independent of whether it can send input."""
+    return _platform.get()
 
 
 def uses_pc_mouse() -> bool:
@@ -70,6 +76,7 @@ class DeviceLease:
 
     def __init__(self, device: str):
         self.device = device
+        self.platform = Platform.ANDROID
         self.pointer_guard: PointerGuard | None = None
         self.steam_account: Callable[[], str] | None = None
         self._active = True
@@ -86,12 +93,14 @@ class DeviceLease:
         try:
             if not self._active:
                 raise Blocked("设备会话已结束")
-            # Nested backends (e.g. dungeon combat) share this callback's guard.
+            # Maa may run callbacks on another thread. Scope both values to the loan.
+            client = _platform.set(self.platform)
             token = _pointer_guard.set(self.pointer_guard)
             try:
                 yield self.device
             finally:
                 _pointer_guard.reset(token)
+                _platform.reset(client)
         finally:
             self._using.release()
 

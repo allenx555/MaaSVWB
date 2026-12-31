@@ -373,7 +373,8 @@ class Reader:
         if has("title", "地城试炼") and has("nav_solo", "单人模式"):
             if danger or re.search("确认|取消|关闭|注意事项|公告|维护中|重新连接", middle):
                 return screen("blocked")
-            if not has("floor", "第1层"):
+            # Standalone trials use the current floor. Daily missions require floor one.
+            if not has("floor", r"第\d+[层層]" if solo_target == "dungeon" else "第1层"):
                 return screen("unknown")
             if has("selected_stage", "关卡1") and has("solo_options", "通关奖励"):
                 return screen("stage", "ready", unique_button(region("dungeon_challenge"), {"挑战"}))

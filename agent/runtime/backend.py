@@ -13,6 +13,7 @@ from maa.context import Context
 from maa.define import OCRResult
 from maa.pipeline import JWaitFreezes
 
+from daily.observation import Reader
 from pipeline_nodes import (
     BATTLE_FOLLOWER_ATTACK,
     BATTLE_LEADER_HEALTH,
@@ -20,9 +21,11 @@ from pipeline_nodes import (
     BATTLE_PLAYER_TURN,
     CURRENT_ENERGY,
     CURRENT_HAND_COUNT,
+    DUNGEON_FLOOR,
+    DUNGEON_LIST,
     TUTORIAL_ADVANCE,
 )
-from routine.device import check_pointer, uses_pc_mouse
+from routine.device import check_pointer, current_platform, uses_pc_mouse
 from solution_engine.layout import BoardLayout
 
 from .paths import find_resource_root
@@ -68,6 +71,15 @@ class MaaBackend:
         self.layout = layout
         self.checkpoint = checkpoint
         self._before_first_input = before_first_input
+        self._menu_reader: Reader | None = None
+
+    @property
+    def menu_reader(self) -> Reader:
+        """Standalone navigation and dungeon OCR use the same client layout."""
+        platform = current_platform()
+        if self._menu_reader is None or self._menu_reader.platform != platform:
+            self._menu_reader = Reader(find_resource_root() / "layouts" / "daily.json", platform=platform)
+        return self._menu_reader
 
     @staticmethod
     def _wait_success(job) -> bool:
@@ -751,6 +763,9 @@ class MaaBackend:
         if image is None:
             LOGGER.debug("截图失败，跳过识别 %s", pipeline_node)
             return None
+        if pipeline_node == DUNGEON_LIST and current_platform().pc:
+            # Apply to the floor subnode on every list probe, including wait_recognition.
+            override = {DUNGEON_FLOOR: {"roi": list(self.menu_reader.regions["floor"])}, **(override or {})}
         detail = self.context.run_recognition(
             pipeline_node,
             cast(np.ndarray, image),
