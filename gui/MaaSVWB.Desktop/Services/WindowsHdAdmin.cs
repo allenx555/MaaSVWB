@@ -50,15 +50,31 @@ public static class WindowsHdAdmin
 
     public static int Request(bool startGame = false, bool foreground = false, bool windowsProfile = true)
     {
+        using var child = Start(ElevationRequest(Environment.ProcessPath ?? "", startGame, foreground, windowsProfile));
+        return child is null ? 1223 : 0;
+    }
+
+    internal static async Task<int> RequestRestartAsync(DesktopRestart restart, CancellationToken cancellationToken)
+    {
+        LocalRuntime();
+        var info = ElevationRequest(Environment.ProcessPath ?? "", false, false);
+        info.ArgumentList.Add("--restart");
+        info.ArgumentList.Add(restart.Id.ToString("N"));
+        using var child = Start(info);
+        if (child is null) return 1223;
+        await restart.WaitAsync(child, TimeSpan.FromSeconds(15), cancellationToken);
+        return 0;
+    }
+
+    private static Process? Start(ProcessStartInfo info)
+    {
         try
         {
-            using var child = Process.Start(ElevationRequest(Environment.ProcessPath ?? "", startGame, foreground, windowsProfile));
-            if (child is null) throw new InvalidOperationException("未启动管理员助手。");
-            return 0;
+            return Process.Start(info) ?? throw new InvalidOperationException("未启动管理员助手。");
         }
         catch (Win32Exception e) when (e.NativeErrorCode == 1223)
         {
-            return 1223; // User cancelled UAC. Do not retry or downgrade.
+            return null; // User cancelled UAC. Do not retry or downgrade.
         }
     }
 

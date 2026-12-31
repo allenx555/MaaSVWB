@@ -13,9 +13,11 @@ internal sealed class DesktopInstance : IDisposable
     private readonly Mutex _owner;
     private readonly EventWaitHandle _signal;
     private RegisteredWaitHandle? _listener;
-    public bool IsFirst { get; }
+    private Guid? _restart;
+    public bool IsFirst { get; private set; }
+    public bool RestartPending => _restart.HasValue;
 
-    internal DesktopInstance(bool waitForParent, string application = "MaaSVWB.Desktop")
+    internal DesktopInstance(bool waitForParent, string application = "MaaSVWB.Desktop", Guid? restart = null)
     {
         using var identity = WindowsIdentity.GetCurrent();
         var user = identity.User ?? throw new UnauthorizedAccessException();
@@ -29,16 +31,31 @@ internal sealed class DesktopInstance : IDisposable
                 if (newSignal) AllowStandardDesktop(_signal, user);
                 if (newOwner) AllowStandardDesktop(_owner, user);
             }
-            // A runas child can start before its parent finishes closing the UI and saving the layout.
-            try { IsFirst = _owner.WaitOne(waitForParent ? TimeSpan.FromSeconds(10) : TimeSpan.Zero); }
-            catch (AbandonedMutexException) { IsFirst = true; }
-            if (!IsFirst) _signal.Set();
+            _restart = restart;
+            if (!RestartPending) Enter(waitForParent);
         }
         catch
         {
             Dispose();
             throw;
         }
+    }
+
+    private void Enter(bool waitForParent)
+    {
+        // A runas child can start before its parent finishes closing the UI and saving the layout.
+        try { IsFirst = _owner.WaitOne(waitForParent ? TimeSpan.FromSeconds(10) : TimeSpan.Zero); }
+        catch (AbandonedMutexException) { IsFirst = true; }
+        if (!IsFirst) _signal.Set();
+    }
+
+    internal bool TakeOver()
+    {
+        if (_restart is not { } id) throw new InvalidOperationException("没有待交接的助手窗口。");
+        _restart = null;
+        if (!DesktopRestart.RequestTakeOver(id)) return false;
+        Enter(waitForParent: true);
+        return IsFirst;
     }
 
     [DllImport("advapi32.dll", SetLastError = true)]

@@ -30,6 +30,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private bool _logRefreshPending;
     private string _statusText = "准备就绪";
     private bool _isBusy;
+    private CancellationTokenSource? _adminRestart;
     public MainWindowViewModel(bool windowsProfile = false, bool launchOnOpen = false, bool elevated = false)
     {
         _windowsProfile = windowsProfile;
@@ -49,7 +50,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _selectedDungeonProfile = DungeonProfile.Select(DungeonProfiles, settings.DungeonProfileId);
         RefreshDevicesCommand = new AsyncCommand(RefreshDevicesAsync, () => !IsBusy);
         TestConnectionCommand = new AsyncCommand(TestConnectionAsync, () => !IsBusy);
-        RestartWindowsAdminCommand = new RelayCommand(() => RestartWindowsAdmin(() => WindowsHdAdmin.Request()));
+        RestartWindowsAdminCommand = new AsyncCommand(() => RestartWindowsAdminAsync(WindowsHdAdmin.RequestRestartAsync));
         LaunchWindowsCommand = new AsyncCommand(() => LaunchWindowsAsync(Startup.ForTitle()));
         DungeonRunCommand = new AsyncCommand(RunDungeonAsync, () => !IsBusy && HasDungeonProfiles);
         StopCommand = new RelayCommand(Stop, () => IsBusy);
@@ -376,7 +377,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public AsyncCommand RefreshDevicesCommand { get; }
 
     public AsyncCommand TestConnectionCommand { get; }
-    public RelayCommand RestartWindowsAdminCommand { get; }
+    public AsyncCommand RestartWindowsAdminCommand { get; }
     public AsyncCommand LaunchWindowsCommand { get; }
 
     public AsyncCommand DungeonRunCommand { get; }
@@ -544,7 +545,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
     }
 
-    internal void RestartWindowsAdmin(Func<int> request)
+    internal async Task RestartWindowsAdminAsync(Func<DesktopRestart, CancellationToken, Task<int>> request)
     {
         if (!NetEaseHd || IsBusy || IsElevated) return;
         if (Activity.Exporting)
@@ -552,21 +553,41 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             StatusText = "正在导出日志，请在导出完成后重启助手。";
             return;
         }
+        using var restart = new CancellationTokenSource();
+        _adminRestart = restart;
+        _operation = "restart";
+        StatusText = "正在等待管理员助手就绪…";
+        IsBusy = true;
+        var exit = false;
         try
         {
-            var result = request();
-            if (result == 0)
+            using var handoff = new DesktopRestart();
+            var result = await request(handoff, restart.Token);
+            restart.Token.ThrowIfCancellationRequested();
+            if (result == 1223) StatusText = "已取消管理员启动，当前窗口保持不变";
+            else if (result != 0) StatusText = $"管理员启动失败，错误码 {result}";
+            else if (Activity.Exporting) StatusText = "正在导出日志，已保留当前窗口。";
+            else
             {
-                ExitRequested?.Invoke();
-                return;
+                handoff.Accept();
+                exit = true;
             }
-            StatusText = result == 1223 ? "已取消管理员启动，当前窗口保持不变" : $"管理员启动失败，错误码 {result}";
+        }
+        catch (OperationCanceledException) when (restart.IsCancellationRequested)
+        {
+            StatusText = "已取消管理员启动，当前窗口保持不变";
         }
         catch (Exception e)
         {
             StatusText = $"管理员启动失败，{e.Message}";
         }
-        AppendLog(StatusText);
+        finally
+        {
+            _adminRestart = null;
+            IsBusy = false;
+        }
+        if (exit) ExitRequested?.Invoke();
+        else AppendLog(StatusText);
     }
 
     public async Task LaunchWindowsAsync(WindowsStartup startup)
@@ -806,6 +827,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     private Task RequestStopAsync()
     {
+        _adminRestart?.Cancel();
         CancelDiscovery();
         return _automation.StopAsync();
     }
@@ -863,6 +885,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public void Dispose()
     {
         CloseControl();
+        _adminRestart?.Cancel();
         CancelDiscovery();
         Maintenance.Dispose();
         foreach (var tracker in new[] { _cnTracker, _steamTracker })

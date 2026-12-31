@@ -12,13 +12,17 @@ public static class DesktopStartup
 
     internal static bool WindowsProfile(string[] args) => args.Contains("--windows") || args.Contains("--windows-admin");
 
-    internal static int? Prepare(string[] args, bool elevated, Func<bool, bool> enter,
+    internal static int? Prepare(string[] args, bool elevated, Func<bool, Guid?, bool> enter,
         Func<bool, bool, bool, int> request)
     {
         var windows = WindowsProfile(args);
         bool admin = args.Contains("--windows-admin"), child = args.Contains("--require-admin");
         bool launch = args.Contains("--start-game"), foreground = args.Contains("--launcher-foreground");
-        if (windows)
+        Guid? restart = null;
+        if (args is ["--windows", "--require-admin", "--restart", var token] &&
+            Guid.TryParseExact(token, "N", out var id))
+            restart = id;
+        else if (windows)
         {
             if ((child && admin) || (foreground && !launch) ||
                 args.Any(arg => arg is not ("--windows" or "--windows-admin" or "--require-admin"
@@ -27,8 +31,8 @@ public static class DesktopStartup
         else if (args is not ([] or ["--login"] or ["--no-admin"] or ["--require-admin"])) return 2;
         if (child && !elevated) return 740;
 
-        // Own the desktop before reading settings or requesting UAC. Duplicate launches only restore it.
-        if (!enter(child)) return launch ? 183 : 0;
+        // Only a requested restart may prepare its window while the current desktop still owns the lock.
+        if (!enter(child, restart)) return launch ? 183 : 0;
         if (windows) return admin && !elevated ? request(launch, foreground, true) : null;
         if (args is ["--no-admin"]) return null;
         // Settings or even the Windows account can change during the UAC prompt.

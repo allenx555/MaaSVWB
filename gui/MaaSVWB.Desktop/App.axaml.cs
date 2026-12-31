@@ -17,14 +17,22 @@ public partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var launch = desktop.Args?.Contains("--start-game") == true;
-            var viewModel = new MainWindowViewModel(DesktopStartup.WindowsProfile(desktop.Args ?? []), launch,
+            var restarting = Program.Instance?.RestartPending == true;
+            var viewModel = new MainWindowViewModel(DesktopStartup.WindowsProfile(desktop.Args ?? []), launch || restarting,
                 elevated: WindowsHdAdmin.IsElevated());
             var preferences = viewModel.Preferences;
             AppearanceService.Apply(preferences.ThemeName, preferences.AccentName);
-            var window = new MainWindow
+            var window = new MainWindow();
+            // Finish loading the local runtime, catalogs and window before asking the old desktop
+            // to exit. Device discovery and all interactive services still require the mutex.
+            if (restarting && !Program.Instance!.TakeOver())
             {
-                DataContext = viewModel,
-            };
+                viewModel.Dispose();
+                Dispatcher.UIThread.Post(() => desktop.Shutdown(1));
+                base.OnFrameworkInitializationCompleted();
+                return;
+            }
+            window.DataContext = viewModel;
             desktop.MainWindow = window;
             window.Configure(viewModel);
             Program.Instance?.Listen(() => Dispatcher.UIThread.Post(window.Restore));
@@ -36,6 +44,8 @@ public partial class App : Application
                 if (launch)
                     await viewModel.LaunchWindowsAsync(new("launcher",
                         Foreground: desktop.Args?.Contains("--launcher-foreground") == true));
+                else if (restarting)
+                    await viewModel.RefreshDevicesCommand.ExecuteAsync(null);
                 else if (DesktopStartup.ShouldRunDaily(desktop.Args, preferences, viewModel.StandardProfile))
                     await viewModel.RunOnLaunchAsync();
             }

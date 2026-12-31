@@ -16,7 +16,11 @@ internal static class Program
             try
             {
                 var exit = DesktopStartup.Prepare(args, WindowsHdAdmin.IsElevated(),
-                    waitForParent => (Instance = new DesktopInstance(waitForParent)).IsFirst,
+                    (waitForParent, restart) =>
+                    {
+                        Instance = new DesktopInstance(waitForParent, restart: restart);
+                        return Instance.IsFirst || Instance.RestartPending;
+                    },
                     WindowsHdAdmin.Request);
                 if (exit.HasValue) return exit.Value;
             }

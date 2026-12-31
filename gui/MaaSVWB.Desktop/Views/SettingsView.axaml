@@ -129,7 +129,7 @@
               <Button Classes="secondary compact" IsVisible="{Binding !IsElevated}" Command="{Binding RestartWindowsAdminCommand}"
                       Content="以管理员身份重启高清版助手" />
               <TextBlock Classes="hint" IsVisible="{Binding !IsElevated}" TextWrapping="Wrap"
-                         Text="请先保存当前设置。确认 UAC 后将关闭当前窗口，改用高清版独立配置。取消则保留当前窗口。" />
+                         Text="请先保存当前设置。管理员助手加载高清版独立配置并准备好新窗口后，当前窗口才会关闭。取消或启动失败时保留当前窗口。" />
               <TextBlock Classes="hint" IsVisible="{Binding IsElevated}" Foreground="{DynamicResource SvWarningBrush}"
                          Text="当前助手已以管理员身份运行，使用本地项目或程序自带的 Runner。" />
             </StackPanel>

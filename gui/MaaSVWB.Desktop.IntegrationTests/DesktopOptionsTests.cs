@@ -6,7 +6,7 @@ using MaaSVWB.Desktop.ViewModels;
 
 internal static partial class Program
 {
-    private static Task DesktopOptions()
+    private static async Task DesktopOptions()
     {
         var legacy = JsonSerializer.Deserialize<FrontendSettings>("""{"SaveDraw":true}""")!;
         var bounds = new WindowLayout(1, 2, 1120, 760, false);
@@ -51,7 +51,7 @@ internal static partial class Program
             DesktopStartup.Identify("\"C:\\Other.exe\" --login", executable) == LoginState.Occupied,
             "Login entry did not distinguish old installations from unrelated commands");
         using var fixture = new Fixture("normal");
-        CheckMainWindowElevation(fixture.Root);
+        await CheckMainWindowElevation(fixture.Root);
         DailyViewModel Open(bool hd = false) => new(_source, _ => throw new Exception("Preset ran a task"),
             new RelayCommand(() => { }), fixture.Root, platform: hd ? RunnerPlatform.Windows : RunnerPlatform.Android);
         var daily = Open();
@@ -90,7 +90,6 @@ internal static partial class Program
         Check(SchedulePathCheck.Matches(xml, plan, target), "Matching plan flagged");
         Check(!SchedulePathCheck.Matches(xml, plan, target with { Root = Path.Combine(fixture.Root, "new") }),
             "Moved schedule path was ignored");
-        return Task.CompletedTask;
     }
 
     private static void CheckForegroundStop()
@@ -143,13 +142,15 @@ internal static partial class Program
         var name = $"MaaSVWB.Test.{id:N}";
         using (var duplicate = new DesktopInstance(false, name))
             if (duplicate.IsFirst) return 1;
-        using var successor = new DesktopInstance(true, name);
-        return successor.IsFirst ? 0 : 2;
+        using var successor = new DesktopInstance(true, name, restart: id);
+        if (!successor.RestartPending || successor.IsFirst) return 2;
+        return successor.TakeOver() && successor.IsFirst && !successor.RestartPending ? 0 : 3;
     }
 
     private static Task SingleDesktop()
     {
-        var id = Guid.NewGuid();
+        using var restart = new DesktopRestart();
+        var id = restart.Id;
         var name = $"MaaSVWB.Test.{id:N}";
         var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false, CreateNoWindow = true };
         if (Path.GetFileNameWithoutExtension(start.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
@@ -163,15 +164,47 @@ internal static partial class Program
             var restored = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             owner.Listen(() => restored.TrySetResult());
             Check(child.Start() && restored.Task.Wait(TimeSpan.FromSeconds(5)), "Second process did not restore the owner");
+            // Keep the mutex on this thread until the child has explicitly requested the hand-off.
+            restart.WaitAsync(child, TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+        }
+        // Releasing the mutex alone must not approve a cancelled or superseded restart.
+        Check(!child.WaitForExit(150), "Child took over before the parent accepted the hand-off");
+        using (var closing = new DesktopInstance(false, name))
+        {
+            Check(closing.IsFirst, "Unconfirmed child acquired the mutex");
+            restart.Accept();
             Check(!child.WaitForExit(150), "Child did not wait for the existing desktop to close");
         }
         Check(child.WaitForExit(12000) && child.ExitCode == 0, "Child failed to take over after shutdown");
+        using (var failed = new DesktopRestart())
+        {
+            try
+            {
+                failed.WaitAsync(child, TimeSpan.FromSeconds(1)).GetAwaiter().GetResult();
+                throw new Exception("A child that exited before signaling was accepted");
+            }
+            catch (InvalidOperationException) { }
+        }
+        Guid expired;
+        using (var timeout = new DesktopRestart())
+        using (var live = Process.GetCurrentProcess())
+        {
+            expired = timeout.Id;
+            try
+            {
+                timeout.WaitAsync(live, TimeSpan.Zero).GetAwaiter().GetResult();
+                throw new Exception("A running process was accepted without a ready signal");
+            }
+            catch (TimeoutException) { }
+        }
+        using (var late = new DesktopInstance(true, name, restart: expired))
+            Check(!late.TakeOver() && !late.IsFirst, "An expired restart acquired the desktop");
         using var reopened = new DesktopInstance(false, name);
         Check(reopened.IsFirst, "Desktop remained locked after exit");
         return Task.CompletedTask;
     }
 
-    private static void CheckMainWindowElevation(string root)
+    private static async Task CheckMainWindowElevation(string root)
     {
         var previous = SettingsStore.SettingsPath;
         try
@@ -181,14 +214,16 @@ internal static partial class Program
             Directory.CreateDirectory(Path.GetDirectoryName(SettingsStore.SettingsPath)!);
             File.WriteAllText(SettingsStore.SettingsPath,
                 """{"WindowsHd":true,"Preferences":{"SingleInstance":false,"RunDailyOnLaunch":true}}""");
-            Check(DesktopStartup.Prepare([], false, _ => false, (_, _, _) => throw new Exception("Unexpected UAC")) == 0,
+            Check(DesktopStartup.Prepare([], false, (_, _) => false, (_, _, _) => throw new Exception("Unexpected UAC")) == 0,
                 "Old multi-window preference bypassed the desktop guard");
             int? Start(string[] args, bool elevated = false, bool existing = false, int result = 0)
             {
                 SettingsStore.Save(settings);
-                return DesktopStartup.Prepare(args, elevated, wait =>
+                return DesktopStartup.Prepare(args, elevated, (wait, restart) =>
                 {
                     Check(wait == args.Contains("--require-admin"), "Only a runas child may wait for the owner");
+                    Check(restart?.ToString("N") == (args.Contains("--restart") ? args.Last() : null),
+                        "Unexpected restart identity");
                     return !existing;
                 }, (launch, foreground, windows) =>
                 {
@@ -229,6 +264,12 @@ internal static partial class Program
                 Start(["--windows", "--require-admin"], elevated: true) is null &&
                 Start(["--windows", "--require-admin"]) == 740 && Start(["--windows-admin", "--require-admin"]) == 2 &&
                 Start(["--windows", "--launcher-foreground"]) == 2, "HD profile validation or hand-off failed");
+            string[] restartArgs = ["--windows", "--require-admin", "--restart", Guid.NewGuid().ToString("N")];
+            Check(Start(restartArgs, elevated: true) is null && Start(restartArgs) == 740 &&
+                Start([.. restartArgs, "--start-game"], elevated: true) == 2 &&
+                Start(["--windows", "--require-admin", "--restart", "other.exe"], elevated: true) == 2 &&
+                Start(["--windows", "--restart", restartArgs.Last()], elevated: true) == 2,
+                "Unexpected interactive restart flags or elevation");
             foreach (var elevated in new[] { false, true })
             {
                 foreach (var route in new string[][] { [], ["--login"], ["--no-admin"], ["--windows"], ["--windows-admin"] })
@@ -261,14 +302,26 @@ internal static partial class Program
             var exits = 0;
             model.ExitRequested += () => exits++;
             model.Activity.Exporting = true;
-            model.RestartWindowsAdmin(() => 0);
+            await model.RestartWindowsAdminAsync((_, _) => Task.FromResult(0));
             model.Activity.Exporting = false;
-            model.RestartWindowsAdmin(() => 1223);
+            await model.RestartWindowsAdminAsync((_, _) => Task.FromResult(1223));
             Check(exits == 0 && model.StatusText.Contains("取消"), "An export or cancelled UAC closed the original window");
-            model.RestartWindowsAdmin(() => throw new InvalidOperationException("test"));
+            await model.RestartWindowsAdminAsync((_, _) => throw new InvalidOperationException("test"));
             Check(exits == 0 && model.StatusText.Contains("失败"), "Failed relaunch closed the original window");
-            model.RestartWindowsAdmin(() => 0);
-            Check(exits == 1, "Successful admin hand-off left the original desktop open");
+            var stopped = model.RestartWindowsAdminAsync(async (_, token) =>
+            {
+                await Task.Delay(Timeout.Infinite, token);
+                return 0;
+            });
+            model.StopCommand.Execute(null);
+            await stopped;
+            Check(exits == 0 && !model.IsBusy, "Stopping the hand-off closed the original window");
+            var ready = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var handoff = model.RestartWindowsAdminAsync((_, _) => ready.Task);
+            Check(exits == 0 && model.IsBusy, "The original window closed before the new one was ready");
+            ready.SetResult(0);
+            await handoff;
+            Check(exits == 1 && !model.IsBusy, "Successful admin hand-off left the original desktop open");
         }
         finally { SettingsStore.SettingsPath = previous; }
     }
