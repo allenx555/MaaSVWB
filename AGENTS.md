@@ -86,6 +86,17 @@ Use `doc:` for documentation and AI guidance, `feat:` for new playable content o
 capabilities, and `fix:` for corrections. Use the same type for branch prefixes
 (e.g. `doc/video-authoring`). Keep each commit focused on one outcome.
 
+## Release tags
+
+When asked to tag a main application release or prerelease, keep the version as
+the tag name and use `git tag -a --cleanup=whitespace`. Write the annotation in
+Simplified Chinese from the changes since the previous published release, using
+the same range as `tools/release_notes.py`. Start with a short title without the
+version, then a blank line and user-facing bullets. Add `### 注意事项` only for
+relevant upgrade steps, limitations or verification gaps. Follow the example in
+[the release guide](docs/zh_cn/develop/how_to_develop.md#主程序标签说明).
+Keep commit titles in English and leave published tags in place.
+
 ## Video-based puzzle authoring
 
 For a puzzle video task, start with `docs/zh_cn/develop/video-solution-start.md`.

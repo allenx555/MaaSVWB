@@ -56,7 +56,8 @@ Implicit targets can select the wrong follower after a board change.
 BREAKING CHANGE: Add a target to every select_target step before loading old solutions.
 ```
 
-发布说明按 [git-cliff 配置](../../../.github/cliff.toml) 分组并展示标题。
+主程序的[中文更新摘要](./how_to_develop.md#主程序标签说明)写在版本标签的附注中。
+摘要下方的详细变更按 [git-cliff 配置](../../../.github/cliff.toml) 分组展示英文提交标题。
 文档提交统一写 `doc:`。发布脚本兼容历史写法。
 仅对无需进入发布说明的自动同步等维护提交，在正文单独一行写 `[skip changelog]`。
 

@@ -87,6 +87,54 @@ class ReleaseNotesTests(unittest.TestCase):
         self.assertRegex(metadata["tag"], r"^v1\.1\.1-ci\.[0-9]+\.g[0-9a-f]+$")
         self.assertEqual(prepare([], metadata["tag"], True)["base"], "")
 
+    def render_changelog(self, tag):
+        if not shutil.which("git-cliff"):
+            self.skipTest("requires git-cliff for offline rendering")
+        config = Path(release_notes.__file__).resolve().parents[1] / ".github/cliff.toml"
+        result = prepare([published("v1.0.0")], tag, release_notes.is_prerelease(tag))
+        return subprocess.check_output(
+            ["git-cliff", "--offline", "--config", str(config), "--strip", "header", "--tag", tag,
+             "--tag-pattern", result["tag_pattern"], result["range"]], text=True, encoding="utf-8",
+        )
+
+    def test_chinese_tag_summary_precedes_commits_and_uses_the_exact_tag(self):
+        self.isolate_history()
+        notes = "- 新增两道解谜关卡。\n- 改进地城选牌。\n\n### 注意事项\n\n请检查牌组名。"
+        self.git("tag", "-a", "v1.2.0", "--cleanup=whitespace", "-m", "新增解谜关卡", "-m", notes)
+        self.git("tag", "-a", "v1.2.0-rc.1", "-m", "测试地城选牌")
+        stable = self.render_changelog("v1.2.0")
+        self.assertIn("## v1.2.0 · 新增解谜关卡", stable)
+        self.assertIn(f"### 本次更新\n\n{notes}\n\n## 详细变更", stable)
+        self.assertLess(stable.index("## 详细变更"), stable.index("### ✨ 新功能"))
+        self.assertIn("V1.1.0", stable)
+        self.assertNotIn("测试地城选牌", stable)
+        preview = self.render_changelog("v1.2.0-rc.1")
+        self.assertIn("## v1.2.0-rc.1 · 测试地城选牌", preview)
+        self.assertNotIn("本次更新", preview)
+        self.assertNotIn("新增解谜关卡", preview)
+
+    def test_version_subject_and_existing_heading_are_not_repeated(self):
+        self.isolate_history()
+        self.git("tag", "-a", "v1.2.0", "--cleanup=whitespace", "-m", "MaaSVWB v1.2.0",
+                 "-m", "### 本次更新\n\n- 新增解谜关卡。")
+        body = self.render_changelog("v1.2.0")
+        self.assertEqual(body.count("v1.2.0"), 1)
+        self.assertEqual(body.count("### 本次更新"), 1)
+        self.assertIn("- 新增解谜关卡。", body)
+
+    def test_tags_without_chinese_notes_keep_the_original_changelog(self):
+        self.isolate_history()
+        self.git("tag", "-a", "v1.1.2", "-m", "MaaSVWB v1.1.2")
+        self.git("tag", "-a", "v1.1.3", "-m", "v1.1.3")
+        self.git("tag", "-a", "v1.1.4", "-m", "English release title")
+        for tag in ("v1.1.1", "v1.1.2", "v1.1.3", "v1.1.4"):
+            with self.subTest(tag=tag):
+                body = self.render_changelog(tag)
+                self.assertIn(f"## {tag[1:]} (", body)
+                self.assertIn("### ✨ 新功能", body)
+                self.assertNotIn("本次更新", body)
+                self.assertNotIn("详细变更", body)
+
     def test_workflow_metadata_uses_environment_without_a_second_tag_lookup(self):
         workflow = Path(release_notes.__file__).resolve().parents[1] / ".github/workflows/install.yml"
         source = workflow.read_text(encoding="utf-8")

@@ -26,7 +26,21 @@ body = """
         {%- endif %}
 {% endmacro -%}
 
-{% if version %}\
+{% if version and message and message is matching("\\p{Han}") %}\
+    {% set lines = message | trim | split(pat="\n") %}\
+    {% set title = lines | first | trim %}\
+    {% set legacy_title = "MaaSVWB " ~ version %}\
+    {% set notes = lines | slice(start=1) | join(sep="\n") | trim %}\
+    ## {{ version }}{% if title != version and title != legacy_title %} · {{ title }}{% endif %} ({{ timestamp | date(format="%Y-%m-%d") }})
+    {% if notes %}
+    {% if notes is not starting_with("### ") %}\
+    ### 本次更新
+
+    {% endif %}\
+    {{ notes }}
+    {% endif %}
+    ## 详细变更
+{% elif version %}\
     ## {{ version | trim_start_matches(pat="v") }} ({{ timestamp | date(format="%Y-%m-%d") }})
 {% else %}\
     ## 未发布
