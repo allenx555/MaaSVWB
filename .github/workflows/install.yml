@@ -113,6 +113,7 @@ jobs:
           name: MaaSVWB-${{ matrix.os }}-${{ matrix.arch }}
           path: "build/release/*.zip"
           if-no-files-found: error
+          retention-days: 7
 
       - name: Download final archive for verification
         uses: actions/download-artifact@v4
