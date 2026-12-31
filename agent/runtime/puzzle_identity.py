@@ -72,6 +72,13 @@ class PuzzleIdentity:
             # During the goal overlay the title moves from the top left to the center.
             params["roi"] = list(backend.layout.region("puzzle_goal_title"))
         detail = backend.recognize(PUZZLE_TITLE, {PUZZLE_TITLE: params}, frame=frame)
+        # OCR can split 【爆能强化】【模式】 across boxes. Reread the same line
+        # only when no box matched and the pattern identifies one catalog entry.
+        if (not self.repeated and detail is not None and not detail.hit
+                and not getattr(detail, "filtered_results", ()) and len(getattr(detail, "all_results", ())) > 1):
+            detail = backend.recognize(
+                PUZZLE_TITLE, {PUZZLE_TITLE: {**params, "only_rec": True}}, frame=frame
+            )
         text = getattr(getattr(detail, "best_result", None), "text", "")
         if (not detail or not detail.hit or not isinstance(text, str) or not re.search(self.title_pattern, text)
                 or len(getattr(detail, "filtered_results", ())) > 1):

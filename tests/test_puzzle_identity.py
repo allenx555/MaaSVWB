@@ -39,13 +39,22 @@ class PuzzleEntryTests(unittest.TestCase):
         self.backend.verify.side_effect = lambda node, *args: node == PUZZLE_OPERABLE
         self.backend.probe.side_effect = self.backend.verify
         self.backend.recognize.return_value = self.title("同时学习【守护】【突进】【疾驰】吧！")
+        self.split_title = self.missed_title("同时学习【爆能强化】", "【模式】吧！")
         self.navigator = start("runtime.runner.PuzzleNavigator")
         self.select = start("runtime.runner._select_puzzle", return_value="selected")
         self.executor = start("runtime.runner.SolutionExecutor")
 
     @staticmethod
-    def title(name):
-        return SimpleNamespace(hit=True, best_result=SimpleNamespace(text=name))
+    def title(name, *, matches=1):
+        best = SimpleNamespace(text=name)
+        return SimpleNamespace(hit=True, best_result=best, filtered_results=[best] * matches)
+
+    @staticmethod
+    def missed_title(*parts):
+        return SimpleNamespace(
+            hit=False, filtered_results=[], best_result=None,
+            all_results=[SimpleNamespace(text=part) for part in parts],
+        )
 
     def from_list(self):
         self.backend.verify.side_effect = lambda node, *args: node in (PUZZLE_LIST, PUZZLE_OPERABLE)
@@ -177,6 +186,50 @@ class PuzzleEntryTests(unittest.TestCase):
         self.backend.tap.assert_not_called()
         self.backend.swipe.assert_not_called()
         self.executor.assert_not_called()
+
+    def test_split_title_rechecks_same_frame_and_title_region(self):
+        solution = SolutionRepository.for_project(ROOT).load("spec_basic_1_04")
+        identity = PuzzleIdentity.for_solution(solution)
+        self.backend.layout = BoardLayout.load(ROOT / "assets/resource/layouts/default.json")
+        frame = object()
+        for goal in (False, True):
+            with self.subTest(goal=goal):
+                self.backend.recognize.reset_mock()
+                self.backend.recognize.side_effect = [self.split_title, self.title(solution.name)]
+                identity.require_title(self.backend, frame, goal=goal)
+                params: dict = {"expected": identity.title_pattern}
+                if goal:
+                    params["roi"] = list(self.backend.layout.region("puzzle_goal_title"))
+                self.assertEqual(self.backend.recognize.call_args_list, [
+                    call(PUZZLE_TITLE, {PUZZLE_TITLE: params}, frame=frame),
+                    call(PUZZLE_TITLE, {PUZZLE_TITLE: {**params, "only_rec": True}}, frame=frame),
+                ])
+
+    def test_split_title_still_requires_one_matching_read_before_play(self):
+        self.from_list()
+        self.backend.read_hand_count.return_value = 2
+        ambiguous = self.title("同时学习【爆能强化】【模式】吧！", matches=2)
+        for retry in (None, self.split_title, self.title("学习【模式】吧！"), ambiguous):
+            with self.subTest(retry=retry), self.assertRaisesRegex(SolutionError, "未确认目标题名"):
+                self.backend.recognize.side_effect = [self.split_title, retry]
+                run_solution(MagicMock(), "spec_basic_1_04")
+        self.backend.tap.assert_not_called()
+        self.executor.assert_not_called()
+
+    def test_line_retry_requires_a_split_miss_and_unique_catalog_title(self):
+        repo = SolutionRepository.for_project(ROOT)
+        for name, detail in (
+            ("spec_basic_1_04", self.title("同时学习【爆能强化】【模式】吧！", matches=2)),
+            ("spec_basic_1_04", self.missed_title()),
+            ("spec_basic_1_04", self.missed_title("学习【模式】吧！")),
+            ("unlimited_mode_01", self.split_title),
+        ):
+            with self.subTest(name=name, detail=detail):
+                self.backend.recognize.reset_mock()
+                self.backend.recognize.return_value = detail
+                with self.assertRaisesRegex(SolutionError, "未确认目标题名"):
+                    PuzzleIdentity.for_solution(repo.load(name)).require_title(self.backend, object())
+                self.backend.recognize.assert_called_once()
 
     def test_manual_duplicate_title_requires_list_even_if_only_one_solution_exists(self):
         for name, title in (
