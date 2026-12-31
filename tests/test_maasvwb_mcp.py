@@ -82,6 +82,20 @@ class OfflineTests(unittest.IsolatedAsyncioTestCase):
                 configure(root)
             self.assertEqual(path.read_text(encoding="utf-8"), "# personal")
 
+    async def test_liquefy_only_runs_in_desktop_preview_mode(self):
+        self.assertIn("liquefy", desktop.TASKS)
+        for available in (False, True):
+            current = {"busy": False, "selection": {"liquefy": {"previewAvailable": available}}}
+            current["snapshot"] = desktop.snapshot(current)
+            with patch.object(desktop, "request", new=AsyncMock(return_value=current)) as call:
+                if available:
+                    await desktop.control(12, "start", current["snapshot"], "liquefy")
+                    call.assert_awaited_with("start", 12, task="liquefy")
+                else:
+                    with self.assertRaises(ValueError):
+                        await desktop.control(12, "start", current["snapshot"], "liquefy")
+                    call.assert_awaited_once_with("status", 12)
+
     async def test_gui_snapshot(self):
         current = {"busy": False, "selection": {"puzzle": "puzzle_001"}}
         current["snapshot"] = desktop.snapshot(current)

@@ -83,6 +83,19 @@ internal static partial class Program
             PumpUntil(() => !model.IsBusy, "Runner shutdown");
             Check(Invoke("history").GetProperty("runs")[0].GetProperty("state").GetString() == "cancelled",
                 "Stop did not reach the child or was recorded as success");
+            model.Liquefy.Automatic = true;
+            model.Liquefy.Acknowledged = true;
+            Check(!Invoke("start", "liquefy").GetProperty("ok").GetBoolean() && !model.IsBusy,
+                "Local control was able to submit a destructive request");
+            model.Liquefy.Preview = true;
+            Check(Invoke("status").GetProperty("selection").GetProperty("liquefy").GetProperty("previewAvailable").GetBoolean(),
+                "Desktop preview status missing");
+            File.WriteAllText(Path.Combine(fixture.Root, "mode.txt"), "liquefy");
+            Check(Invoke("start", "liquefy").GetProperty("accepted").GetBoolean(), "Preview command was rejected");
+            PumpUntil(() => !model.IsBusy, "Preview completion");
+            using var preview = fixture.Arguments();
+            Check(preview.RootElement.GetProperty("select_for_preview").GetBoolean() &&
+                !preview.RootElement.GetProperty("auto_liquefy").GetBoolean(), "Control request was not preview-only");
             model.Preferences.LocalControl = false;
             model.ConfigureControl(() => false);
             Check(!Invoke("status").GetProperty("ok").GetBoolean(), "Disabled endpoint still accessible");
@@ -141,6 +154,7 @@ internal static partial class Program
             {
                 "{", """{"command":"unknown"}""", """{"command":"start"}""",
                 """{"command":"start","task":"shell"}""", """{"command":"start","task":"daily","path":"x"}""",
+                """{"command":"start","task":"liquefy","automatic":true}""",
                 """{"command":"status","command":"stop"}""", """{"command":"stop","follow":true}""",
                 """{"command":"logs","tail":-1}""", """{"command":"logs","tail":10001}"""
             })

@@ -45,7 +45,8 @@ class SelfCheckTests(unittest.TestCase):
             instance = resource.return_value
             instance.post_bundle.assert_called_once_with(str(root / "resource"))
             self.assertEqual({call.args[0] for call in instance.register_custom_action.call_args_list},
-                             {"ExecuteSolution", "ExecuteDungeon", "ExecuteDeckTracker", "ExecuteRoutine"})
+                             {"ExecuteSolution", "ExecuteDungeon", "ExecuteDeckTracker", "ExecuteRoutine",
+                              "ExecuteLiquefy"})
             emit.assert_called_once()
 
     def test_broken_tutorial_recording_fails_instead_of_using_the_checkout(self):

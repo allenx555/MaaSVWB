@@ -32,7 +32,7 @@ internal sealed record ControlRequest(string Command, string? Task = null, int? 
         return request switch
         {
             { Command: "logs", Task: null, Tail: null or >= 0 and <= 10000 } => request,
-            { Command: "start", Task: "daily" or "puzzle" or "tutorial" or "dungeon" or "tracker",
+            { Command: "start", Task: "daily" or "puzzle" or "tutorial" or "dungeon" or "tracker" or "liquefy",
                 Tail: null, Follow: null } => request,
             { Command: "status" or "devices" or "history" or "refresh" or "probe" or "stop",
                 Task: null, Tail: null, Follow: null } => request,

@@ -63,6 +63,22 @@ def main() -> int:
         cwd_matches_project_root=project_root is not None and root.samefile(project_root),
     )
     (root / "arguments.json").write_text(json.dumps(data, default=str), encoding="utf-8")
+    if mode == "liquefy":
+        from runtime.runner_cli import task_entry
+        entry, _, override = task_entry(args, None, None)
+        params = override[entry]["custom_action_param"]
+        if not params["keep_three_normal"] or args.task != "liquefy":
+            return 2
+        emit_event("liquefy", "扫描", state="scan", page=1, pages=3, unknown=2)
+        if params.get("automatic"):
+            if params["max_batches"] != 2 or params["max_copies"] != 1 or params["max_kinds"] != 1:
+                return 3
+            emit_event("liquefy", "到账", state="credited", batches=2, total_copies=2, total_gain=30)
+        elif params["select_for_preview"]:
+            emit_event("liquefy", "预览", state="preview", gain=10, copies=1, kinds=1)
+        else:
+            return 4
+        return 0
     if mode == "platform":
         import run_android
         from daily.tasks import HANDLERS

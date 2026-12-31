@@ -15,7 +15,7 @@ from .runs import Access, Manager
 from runtime.paths import load_layout
 
 Category = Literal["puzzle", "tutorial"]
-Task = Literal["daily", "puzzle", "tutorial", "dungeon", "tracker"]
+Task = Literal["daily", "puzzle", "tutorial", "dungeon", "tracker", "liquefy"]
 
 
 def create_server(access: Access):
@@ -73,7 +73,7 @@ def create_server(access: Access):
     @mcp.tool()
     async def control_desktop(pid: int, snapshot: str, operation: Literal["start", "stop", "refresh", "probe"],
                               task: Task | None = None) -> dict[str, Any]:
-        """按刚核对的状态操作助手。只有 start 指定 task，沿用 GUI 选择。accepted 和 stopping 仅表示已受理。"""
+        """按刚核对的状态操作助手。只有 start 指定 task。liquefy 只允许预览。accepted 和 stopping 仅表示已受理。"""
         if not access.allow_control:
             raise ValueError("只读模式，启动服务时须明确授权 --allow-control")
         async with manager.lock:

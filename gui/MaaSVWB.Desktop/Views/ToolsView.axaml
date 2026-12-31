@@ -1,0 +1,90 @@
+<UserControl
+    x:Class="MaaSVWB.Desktop.Views.ToolsView"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:views="clr-namespace:MaaSVWB.Desktop.Views">
+  <Grid ColumnDefinitions="1.42*,*">
+    <Border Classes="workspace">
+      <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
+        <StackPanel Spacing="6">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Classes="sectionTitle" Text="分解多余普卡" />
+            <Border CornerRadius="6" Background="{DynamicResource SvAccentLightBrush}" Padding="8,3" VerticalAlignment="Center">
+              <TextBlock FontSize="12" Foreground="{DynamicResource SvAccentStrongBrush}" Text="仅限国服 · 不选闪卡" />
+            </Border>
+          </StackPanel>
+          <TextBlock Classes="hint" IsVisible="{Binding International}" Text="请在设备连接中切换到国服安卓或高清客户端。" />
+          <TextBlock Classes="hint" IsVisible="{Binding !International}" Text="从游戏主页或卡牌一览开始。请先清空选区，并确认当前账号与筛选范围。" />
+        </StackPanel>
+        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+                      IsEnabled="{Binding !IsBusy}">
+          <StackPanel Spacing="10" DataContext="{Binding Liquefy}">
+            <Border Classes="panel" Padding="14,12">
+              <StackPanel Spacing="4">
+                <TextBlock Classes="panelTitle" Text="保留策略" />
+                <RadioButton GroupName="Retention" IsChecked="{Binding KeepThreeNormal, Mode=TwoWay}" Content="每种保留 3 张普卡" />
+                <TextBlock Margin="26,0,0,2" Classes="hint" Text="闪卡不计入。持有 4 普 2 闪时，只分解 1 张普卡。" />
+                <RadioButton GroupName="Retention" IsChecked="{Binding KeepThreeTotal, Mode=TwoWay}" Content="普卡和闪卡合计保留 3 张" />
+                <TextBlock Margin="26,0,0,0" Classes="hint" Text="按游戏上限选择。持有 4 普 2 闪时，分解 3 张普卡。" />
+              </StackPanel>
+            </Border>
+            <Border Classes="panel" Padding="14,12">
+              <StackPanel Spacing="8">
+                <TextBlock Classes="panelTitle" Text="执行方式" />
+                <WrapPanel Orientation="Horizontal" ItemSpacing="18">
+                  <RadioButton GroupName="LiquefyMode" IsChecked="{Binding Preview, Mode=TwoWay}" Content="仅预览，手动确认" />
+                  <RadioButton GroupName="LiquefyMode" IsChecked="{Binding Automatic, Mode=TwoWay}" Content="自动分解" />
+                </WrapPanel>
+                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10">
+                  <StackPanel Spacing="4">
+                    <TextBlock Classes="hint" Text="每批种类上限" />
+                    <NumericUpDown Minimum="1" Maximum="40" FormatString="0" Value="{Binding MaxKinds, Mode=TwoWay}"
+                                   HorizontalAlignment="Stretch" AutomationProperties.Name="每批种类上限" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Spacing="4">
+                    <TextBlock Classes="hint" Text="每批张数上限" />
+                    <NumericUpDown Minimum="1" Maximum="999" FormatString="0" Value="{Binding MaxCopies, Mode=TwoWay}"
+                                   HorizontalAlignment="Stretch" AutomationProperties.Name="每批张数上限" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="2" Spacing="4" IsVisible="{Binding Automatic}">
+                    <TextBlock Classes="hint" Text="最多批次" />
+                    <NumericUpDown Minimum="1" Maximum="99" FormatString="0" Value="{Binding MaxBatches, Mode=TwoWay}"
+                                   HorizontalAlignment="Stretch" AutomationProperties.Name="最多分解批次" />
+                  </StackPanel>
+                </Grid>
+                <TextBlock Classes="hint" IsVisible="{Binding Preview}" Text="选一批后停在确认框，可在游戏中核对或取消。" />
+                <TextBlock Classes="hint" IsVisible="{Binding Automatic}" Text="逐批核对卡图、张数和乙太。没有可选普卡或核对异常时提前停止。" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+        <StackPanel Grid.Row="2" Spacing="8">
+          <Border IsVisible="{Binding Liquefy.Automatic}" Background="{DynamicResource SvWarningBackgroundBrush}"
+                  CornerRadius="8" Padding="10,5">
+            <CheckBox IsEnabled="{Binding !IsBusy}" IsChecked="{Binding Liquefy.Acknowledged, Mode=TwoWay}">
+              <TextBlock Foreground="{DynamicResource SvWarningBrush}" Text="{Binding Liquefy.Warning}" TextWrapping="Wrap" FontWeight="SemiBold" />
+            </CheckBox>
+          </Border>
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <TextBlock Classes="hint" VerticalAlignment="Center" Text="{Binding ClientName}" />
+            <Button Grid.Column="1" Classes="primary" IsVisible="{Binding !IsBusy}"
+                    Command="{Binding Liquefy.Start}" Content="{Binding Liquefy.ActionText}" />
+            <Button Grid.Column="1" Classes="secondary" IsVisible="{Binding IsBusy}" Command="{Binding StopCommand}" Content="停止运行" />
+          </Grid>
+        </StackPanel>
+      </Grid>
+    </Border>
+    <Grid Grid.Column="1" RowDefinitions="Auto,*" RowSpacing="12" Margin="14">
+      <Border Classes="panel" DataContext="{Binding Liquefy}">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="panelTitle" Text="分解进度" />
+          <TextBlock Classes="hint" Text="{Binding Pages}" />
+          <TextBlock Text="{Binding Selected}" TextWrapping="Wrap" />
+          <TextBlock Foreground="{DynamicResource SvAccentStrongBrush}" FontWeight="SemiBold" Text="{Binding Credited}" TextWrapping="Wrap" />
+          <TextBlock Classes="hint" Text="{Binding Detail}" />
+        </StackPanel>
+      </Border>
+      <views:TaskLogView Grid.Row="1" />
+    </Grid>
+  </Grid>
+</UserControl>

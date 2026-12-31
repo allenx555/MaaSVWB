@@ -45,6 +45,7 @@
     <TabItem Header="地城试炼"><views:DungeonView /></TabItem>
     <TabItem x:Name="TrackerTab" Header="记牌器"><views:TrackerView x:Name="TrackerPanel" DataContext="{Binding Tracker}" /></TabItem>
     <TabItem Header="牌组广场"><views:DeckHubView x:Name="DeckHubPanel" DataContext="{Binding Tracker.Hub}" /></TabItem>
+    <TabItem Header="小工具"><views:ToolsView /></TabItem>
     <TabItem Header="设置"><views:SettingsView /></TabItem>
   </TabControl>
 </Window>

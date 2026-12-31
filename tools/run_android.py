@@ -645,7 +645,7 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
             return ((lease is not None and lease.revoked) or stop_event.is_set()
                     or stop_requested(args.stop_file))
 
-        if args.execute and args.task == "daily":
+        if args.execute and args.task in ("daily", "liquefy"):
             windows_ready.check_no_login(window)
         if for_input and prepared is not None:
             if lease is None or lease.pointer_guard is None:
@@ -666,7 +666,7 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
     else:
         # A MuMu instance can have another game on its default display.
         # Tutorials also need the game's display for both recognition and input.
-        if args.task in ("daily", "dungeon", "tracker", "tutorial"):
+        if args.task in ("daily", "dungeon", "tracker", "tutorial", "liquefy"):
             controller = connect_daily_controller(device, stop_event.is_set)
         else:
             controller = connect_controller(device)
@@ -746,7 +746,7 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
                 emit_event("run", "任务已由用户停止", state="stopped")
                 return 130
             if window is not None:
-                if args.task == "daily":
+                if args.task in ("daily", "liquefy"):
                     windows_ready.check_no_login(window)
                 if lease.pointer_guard:
                     lease.pointer_guard()

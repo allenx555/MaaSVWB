@@ -76,7 +76,8 @@ def check_agent(package_root: Path, working_directory: Path) -> None:
         actions = sorted(client.custom_action_list)
         if not client.disconnect() or process.wait(timeout=15) != 0:
             raise RuntimeError("Agent failed to disconnect cleanly")
-        if actions != ["ExecuteDeckTracker", "ExecuteDungeon", "ExecuteRoutine", "ExecuteSolution"]:
+        if actions != ["ExecuteDeckTracker", "ExecuteDungeon", "ExecuteLiquefy",
+                       "ExecuteRoutine", "ExecuteSolution"]:
             raise RuntimeError(f"Unexpected Agent actions: {actions}")
     finally:
         if process.poll() is None:

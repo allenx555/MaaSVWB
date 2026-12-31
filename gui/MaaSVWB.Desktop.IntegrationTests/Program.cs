@@ -22,8 +22,8 @@ internal static partial class Program
         if (args is ["--test-desktop-instance", var id]) return DesktopInstanceChild(Guid.Parse(id));
         if (args.Length is 3 or 4 && args[0] == "--validate-decks")
             return ValidateDecks(args[1], args[2], args.ElementAtOrDefault(3));
-        if (args.Length != 2 && (args.Length != 3 || args[2] is not ("--tracker" or "--control" or "--windows" or "--android" or "--dungeon")))
-            throw new ArgumentException("Expected source root and Python executable, optionally --tracker, --control, --windows, --android or --dungeon");
+        if (args.Length != 2 && (args.Length != 3 || args[2] is not ("--tracker" or "--control" or "--windows" or "--android" or "--dungeon" or "--liquefy")))
+            throw new ArgumentException("Expected source root and Python executable, optionally --tracker, --control, --windows, --android, --dungeon or --liquefy");
         _source = Path.GetFullPath(args[0]);
         _python = Path.GetFullPath(args[1]);
         var control = new (string Name, Func<Task> Run)[]
@@ -82,8 +82,14 @@ internal static partial class Program
             ("concurrent run is rejected", ConcurrentRun),
             ("failed start permits a later run", FailedStart),
         };
-        tests = args.Length == 2 ? [windows[0], .. control, .. tests, .. dungeon, .. android, .. windows.Skip(1), .. TrackerTests]
-            : args[2] switch { "--control" => control, "--windows" => windows, "--android" => android, "--dungeon" => dungeon, _ => TrackerTests };
+        var liquefy = new (string Name, Func<Task> Run)[]
+        {
+            ("normal-card retention, preview and automatic limits", LiquefySelection),
+            ("HD foreground and Android CLI through the Python event stream", LiquefyRouting)
+        };
+        tests = args.Length == 2 ? [windows[0], .. control, .. tests, .. dungeon, .. liquefy, .. android, .. windows.Skip(1), .. TrackerTests]
+            : args[2] switch { "--control" => control, "--windows" => windows, "--android" => android, "--dungeon" => dungeon,
+                "--liquefy" => liquefy, _ => TrackerTests };
         var failures = 0;
         foreach (var test in tests)
         {
