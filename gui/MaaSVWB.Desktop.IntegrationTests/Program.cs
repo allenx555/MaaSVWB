@@ -820,9 +820,11 @@ internal static partial class Program
             model.TutorialSelected = true;
             Check(model.SelectedSolutionTask.IsBatchModeSelected, "Tutorial lost its batch selection");
 
-            Check(model.Puzzle.ExecutionHint == model.Puzzle.Definition.ExecutionHint &&
-                  model.Tutorial.ExecutionHint == model.Tutorial.Definition.ExecutionHint,
-                  "Android instructions should not mention mouse controls");
+            const string activationHint = "「设置 → 对战」中取消勾选「启动前确认」";
+            foreach (var tab in new[] { model.Puzzle, model.Tutorial })
+                Check(tab.ExecutionHint.StartsWith(tab.Definition.ExecutionHint, StringComparison.Ordinal) &&
+                      tab.ExecutionHint.Contains(activationHint) && !tab.ExecutionHint.Contains("鼠标悬停"),
+                      $"Android {tab.Title} should explain activation without mouse controls");
             foreach (var platform in new[] { RunnerPlatform.Windows, RunnerPlatform.Steam, RunnerPlatform.Epic })
             {
                 SettingsStore.Save(new FrontendSettings
@@ -834,9 +836,10 @@ internal static partial class Program
                 using var pc = new MainWindowViewModel(launchOnOpen: true);
                 foreach (var tab in new[] { pc.Puzzle, pc.Tutorial })
                     Check(tab.ExecutionHint.StartsWith(tab.Definition.ExecutionHint, StringComparison.Ordinal) &&
+                          tab.ExecutionHint.Contains(activationHint) &&
                           tab.ExecutionHint.Contains("键盘按键设置 → 对战") &&
                           tab.ExecutionHint.Contains("「显示卡牌信息窗口」设为「鼠标悬停」"),
-                          $"Missing hover instructions for {platform} {tab.Title}");
+                          $"Missing activation or hover instructions for {platform} {tab.Title}");
             }
         }
         finally { SettingsStore.SettingsPath = previous; }

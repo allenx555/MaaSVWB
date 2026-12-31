@@ -409,6 +409,37 @@ class SolutionRuntimeTests(unittest.TestCase):
                     executor.execute(puzzle, start_step=2)
 
     @patch("runtime.backend.time.sleep")
+    def test_activation_dialog_stops_before_confirming_or_selecting_a_target(self, _sleep):
+        repository = SolutionRepository.for_project(PROJECT_ROOT)
+        for platform, name, step in (
+            (Platform.WINDOWS, "spec_evidence_royal_01", 1),
+            (Platform.STEAM, "spec_rodeo_bishop_02", 2),
+            (Platform.ANDROID, "tutorial_spec_10_evidence_basics", 3),
+        ):
+            with self.subTest(platform=platform, name=name):
+                backend, _, controller = self.make_backend([])
+                controller.post_touch_move = MagicMock(return_value=_SuccessfulJob())
+                backend.wait_tutorial_prompt = MagicMock(return_value=True)
+                backend.context.run_recognition.side_effect = [
+                    SimpleNamespace(hit=True, box=SimpleNamespace(x=207, y=252, w=40, h=20)),
+                    SimpleNamespace(hit=False),  # 确认框尚未出现
+                    SimpleNamespace(hit=True),
+                ]
+                lease = DeviceLease("offline")
+                lease.platform = platform
+                if platform.pc:
+                    lease.pointer_guard = MagicMock()
+                with lease.borrow(), self.assertRaisesRegex(
+                    SolutionError, f"第 {step} 步.*是否启动.*设置 → 对战.*取消勾选「启动前确认」"
+                ):
+                    SolutionExecutor(backend, layout=backend.layout, pc_mouse=uses_pc_mouse()).execute(
+                        repository.load(name), start_step=step
+                    )
+                self.assertEqual(backend.context.run_recognition.call_args.args[0], "识别_护符启动确认")
+                controller.post_click.assert_called_once_with(227, 262)
+                controller.post_swipe.assert_not_called()
+
+    @patch("runtime.backend.time.sleep")
     def test_dialogue_uses_blank_area_for_mouse_and_default_for_touch(self, _sleep):
         backend, _, controller = self.make_backend([False, True, True] * 2)
         lease = DeviceLease("win32:42:43")

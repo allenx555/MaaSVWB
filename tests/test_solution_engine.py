@@ -70,7 +70,7 @@ class FakeBackend:
     def wait_recognition(
         self, pipeline_node: str, timeout_ms: int, interval_ms: int = 500
     ) -> bool:
-        return pipeline_node != "识别_基础战斗结束回合确认"
+        return pipeline_node not in {"识别_基础战斗结束回合确认", "识别_护符启动确认"}
 
     def wait_recognition_gone(
         self, pipeline_node: str, timeout_ms: int, interval_ms: int = 500
@@ -610,6 +610,15 @@ class SolutionEngineTests(unittest.TestCase):
                 ("tap", 880, 265),
             ],
         )
+
+    @patch("solution_engine.executor.time.sleep")
+    def test_amulet_without_confirmation_preserves_hand_count_failure(self, _sleep) -> None:
+        solution = SolutionRepository(self.solution_dir).load("spec_evidence_royal_01")
+        backend = FakeBackend()
+        backend.hand_counts = [1]
+        with self.assertRaisesRegex(SolutionError, "第 2 步实时手牌为 1 张.*上一动作可能未成功结算$"):
+            SolutionExecutor(backend, layout=self.layout, pc_mouse=True).execute(solution)
+        self.assertFalse(any(call[0] == "swipe" for call in backend.calls))
 
     def test_first_puzzle_uses_semantic_indexes(self) -> None:
         solution = SolutionRepository(self.solution_dir).load("puzzle_001")

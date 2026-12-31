@@ -6,6 +6,7 @@ from typing import Any, Callable, Protocol
 
 from pipeline_nodes import (
     ACTIVATE_BUTTON,
+    ACTIVATION_CONFIRM,
     BATTLE_END_CONFIRM,
     BATTLE_MULLIGAN,
     FUSE_BUTTON,
@@ -646,6 +647,12 @@ class SolutionExecutor:
             step["action"],
         )
         self._hand_expanded = False
+        # 详情栏和确认框都有「启动」按钮。只检查弹窗，避免把后续选目标的点击发给它。
+        if self.backend.wait_recognition(ACTIVATION_CONFIRM, 1_000, 200):
+            raise SolutionError(
+                f"第 {index} 步启动护符时出现「是否启动？」确认框。"
+                "请在游戏的「设置 → 对战」中取消勾选「启动前确认」，然后重新进入关卡。"
+            )
 
     def _handle_end_turn(
         self, _solution: Solution, _step: dict, index: int

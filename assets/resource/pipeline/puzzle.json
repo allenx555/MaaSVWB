@@ -112,6 +112,13 @@
         "expected": "^启动$|^啟動$",
         "threshold": 0.3
     },
+    "识别_护符启动确认": {
+        "recognition": "OCR",
+        "roi": [714, 505, 108, 55],
+        "expected": "^(启动|啟動)$",
+        "threshold": 0.7,
+        "only_rec": true
+    },
     "识别_盘面解密名称": {
         "recognition": "OCR",
         "roi": [55, 190, 490, 410],
