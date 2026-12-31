@@ -93,7 +93,7 @@ public partial class MainWindow : Window
     {
         if (_keys is null) return;
         _model.ConfigureControl(() => _exiting || _prompting);
-        try { _model.ShortcutStatus = _keys.Apply(_model.Preferences); }
+        try { _model.ApplyShortcuts(_keys); }
         catch (FormatException e) { _model.ShortcutStatus = e.Message; }
         if (_model.Preferences.MinimizeToTray && _tray is null)
         {
@@ -131,7 +131,7 @@ public partial class MainWindow : Window
 
     private void HandleShortcut(ShortcutAction action)
     {
-        if (_exiting || _prompting) return;
+        if (_exiting || _prompting && action != ShortcutAction.Stop) return;
         switch (action)
         {
             case ShortcutAction.Stop:

@@ -12,13 +12,17 @@ public enum ShortcutAction { Start, Stop, Overlay, Through }
 
 public sealed class DesktopShortcuts : IDisposable
 {
-    private readonly Window _window;
+    private readonly Window? _window;
     private readonly Action<ShortcutAction> _execute;
-    private readonly nint _handle;
+    private readonly Func<int, uint, uint, bool> _register;
+    private readonly Action<int> _unregister;
     private readonly HashSet<int> _registered = [];
     private Dictionary<ShortcutAction, KeyGesture> _bindings = [];
     private readonly HashSet<Key> _held = [];
     private const int BaseId = 0x4D10;
+    private const int StopId = BaseId + (int)ShortcutAction.Stop;
+    private static readonly KeyGesture BackupStop = new(Key.F11, KeyModifiers.Control | KeyModifiers.Shift);
+    private bool _temporaryStop;
     private const int WmHotkey = 0x312;
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool RegisterHotKey(nint hwnd, int id, uint modifiers, uint key);
@@ -59,11 +63,37 @@ public sealed class DesktopShortcuts : IDisposable
     {
         _window = window;
         _execute = execute;
-        _handle = window.TryGetPlatformHandle()?.Handle ?? 0;
+        var handle = window.TryGetPlatformHandle()?.Handle ?? 0;
+        _register = (id, modifiers, key) => handle != 0 && RegisterHotKey(handle, id, modifiers, key);
+        _unregister = id => UnregisterHotKey(handle, id);
         Win32Properties.AddWndProcHookCallback(window, WndProc);
         window.AddHandler(InputElement.KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
         window.AddHandler(InputElement.KeyUpEvent, OnKeyUp, RoutingStrategies.Tunnel);
         window.Deactivated += OnDeactivated;
+    }
+
+    internal DesktopShortcuts(Action<ShortcutAction> execute, Func<int, uint, uint, bool> register, Action<int> unregister)
+    {
+        _execute = execute;
+        _register = register;
+        _unregister = unregister;
+    }
+
+    private bool TryRegister(int id, KeyGesture g)
+    {
+        uint modifiers = 0x4000; // MOD_NOREPEAT
+        if (g.KeyModifiers.HasFlag(KeyModifiers.Alt)) modifiers |= 1;
+        if (g.KeyModifiers.HasFlag(KeyModifiers.Control)) modifiers |= 2;
+        if (g.KeyModifiers.HasFlag(KeyModifiers.Shift)) modifiers |= 4;
+        var key = g.Key switch
+        {
+            >= Key.F1 and <= Key.F24 => 0x70 + g.Key - Key.F1,
+            >= Key.A and <= Key.Z => 0x41 + g.Key - Key.A,
+            _ => 0x30 + g.Key - Key.D0,
+        };
+        if (!_register(id, modifiers, (uint)key)) return false;
+        _registered.Add(id);
+        return true;
     }
 
     public string Apply(DesktopPreferences settings)
@@ -71,36 +101,53 @@ public sealed class DesktopShortcuts : IDisposable
         var bindings = Parse(settings);
         Clear();
         _bindings = bindings;
-        if (!settings.GlobalHotkeys) return "快捷键仅在助手窗口内生效";
+        if (!settings.GlobalHotkeys) return "除前台自动操作期间的停止键外，快捷键仅在助手窗口内生效。";
         var conflicts = new List<string>();
         foreach (var (action, g) in _bindings)
         {
-            var id = BaseId + (int)action;
-            uint modifiers = 0x4000; // MOD_NOREPEAT
-            if (g.KeyModifiers.HasFlag(KeyModifiers.Alt)) modifiers |= 1;
-            if (g.KeyModifiers.HasFlag(KeyModifiers.Control)) modifiers |= 2;
-            if (g.KeyModifiers.HasFlag(KeyModifiers.Shift)) modifiers |= 4;
-            var key = g.Key switch
-            {
-                >= Key.F1 and <= Key.F24 => 0x70 + g.Key - Key.F1,
-                >= Key.A and <= Key.Z => 0x41 + g.Key - Key.A,
-                _ => 0x30 + g.Key - Key.D0,
-            };
-            if (_handle != 0 && RegisterHotKey(_handle, id, modifiers, (uint)key)) _registered.Add(id);
-            else conflicts.Add(g.ToString());
+            if (!TryRegister(BaseId + (int)action, g)) conflicts.Add(g.ToString());
         }
         return conflicts.Count == 0 ? $"已注册 {_registered.Count} 个全局快捷键"
             : $"全局快捷键可能已被占用，在窗口内也可能无效，请更换：{string.Join("、", conflicts)}";
     }
 
+    internal (string? Key, string Message) SetForegroundStop(bool active)
+    {
+        // A shortcut enabled permanently in settings belongs to the window, not this run.
+        if (_temporaryStop)
+        {
+            _unregister(StopId);
+            _registered.Remove(StopId);
+            _temporaryStop = false;
+        }
+        if (!active) return (null, "");
+        if (!_bindings.TryGetValue(ShortcutAction.Stop, out var stop))
+            return (null, "停止快捷键已禁用，请用助手窗口的停止按钮。");
+        if (!_registered.Contains(StopId))
+        {
+            if (!TryRegister(StopId, stop))
+            {
+                if (_bindings.Values.Contains(BackupStop) || !TryRegister(StopId, BackupStop))
+                    return (null, $"[警告] 无法注册全局停止键，请用助手窗口的停止按钮，并在设置中更换 {stop}。");
+                _temporaryStop = true;
+                return (BackupStop.ToString(), $"{stop} 注册失败，本次可在游戏中按 {BackupStop} 停止。");
+            }
+            _temporaryStop = true;
+        }
+        return (stop.ToString(), $"在游戏中按 {stop} 即可停止当前任务。");
+    }
+
     private nint WndProc(nint hwnd, uint msg, nint wParam, nint lParam, ref bool handled)
     {
-        if (msg == WmHotkey && _registered.Contains((int)wParam))
-        {
-            handled = true;
-            Dispatcher.UIThread.Post(() => _execute((ShortcutAction)((int)wParam - BaseId)));
-        }
+        if (msg == WmHotkey && DispatchHotkey((int)wParam)) handled = true;
         return 0;
+    }
+
+    internal bool DispatchHotkey(int id)
+    {
+        if (!_registered.Contains(id)) return false;
+        Dispatcher.UIThread.Post(() => _execute((ShortcutAction)(id - BaseId)));
+        return true;
     }
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
@@ -120,14 +167,16 @@ public sealed class DesktopShortcuts : IDisposable
 
     private void Clear()
     {
-        foreach (var id in _registered) UnregisterHotKey(_handle, id);
+        foreach (var id in _registered) _unregister(id);
         _registered.Clear();
+        _temporaryStop = false;
         _held.Clear();
     }
 
     public void Dispose()
     {
         Clear();
+        if (_window is null) return;
         Win32Properties.RemoveWndProcHookCallback(_window, WndProc);
         _window.RemoveHandler(InputElement.KeyDownEvent, OnKeyDown);
         _window.RemoveHandler(InputElement.KeyUpEvent, OnKeyUp);

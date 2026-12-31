@@ -21,14 +21,17 @@
               <ItemsPresenter Name="PART_ItemsPresenter" Grid.Column="1" ItemsPanel="{TemplateBinding ItemsPanel}" />
               <TextBlock Name="GlobalStatus" Grid.Column="2" Classes="caption" HorizontalAlignment="Right" VerticalAlignment="Center"
                          Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding StatusText}" />
-              <Button Name="ConnectionButton" Grid.Column="3" Classes="secondary compact" VerticalAlignment="Center"
-                      Content="设备连接">
-                <Button.Flyout>
-                  <Flyout Placement="BottomEdgeAlignedRight">
-                    <views:ConnectionView Width="340" />
-                  </Flyout>
-                </Button.Flyout>
-              </Button>
+              <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Button Name="ConnectionButton" Classes="secondary compact" Content="设备连接">
+                  <Button.Flyout>
+                    <Flyout Placement="BottomEdgeAlignedRight">
+                      <views:ConnectionView Width="340" />
+                    </Flyout>
+                  </Button.Flyout>
+                </Button>
+                <Button Classes="secondary compact" IsVisible="{Binding ForegroundTask}" Command="{Binding StopCommand}"
+                        Content="{Binding ForegroundStopLabel}" AutomationProperties.Name="停止前台任务" />
+              </StackPanel>
             </Grid>
           </Border>
           <ContentPresenter Grid.Row="1" Name="PART_SelectedContentHost"

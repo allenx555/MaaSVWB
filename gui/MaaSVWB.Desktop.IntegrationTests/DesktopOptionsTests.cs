@@ -19,6 +19,7 @@ internal static partial class Program
         Check(legacy.SaveDraw && prefs.SingleInstance && prefs.ConfirmExit && prefs.ElevateOnHdStartup &&
             !prefs.RunDailyOnLaunch && !prefs.GlobalHotkeys && !prefs.MinimizeToTray, "Unsafe desktop defaults");
         Check(DesktopShortcuts.Parse(prefs).Count == 4, "Missing desktop shortcuts");
+        CheckForegroundStop();
         prefs.StartKey = "Ctrl+1";
         Check(DesktopShortcuts.Parse(prefs)[ShortcutAction.Start].Key == Avalonia.Input.Key.D1, "Numeric shortcut");
         prefs.StartKey = "Ctrl+A+B";
@@ -89,6 +90,50 @@ internal static partial class Program
         Check(!SchedulePathCheck.Matches(xml, plan, target with { Root = Path.Combine(fixture.Root, "new") }),
             "Moved schedule path was ignored");
         return Task.CompletedTask;
+    }
+
+    private static void CheckForegroundStop()
+    {
+        var registrations = new Dictionary<int, (uint Modifiers, uint Key)>();
+        var occupied = new HashSet<(uint, uint)>();
+        using var keys = new DesktopShortcuts(_ => throw new Exception("Unexpected keyboard input"),
+            (id, mods, key) => !occupied.Contains((mods, key)) && registrations.TryAdd(id, (mods, key)),
+            id => Check(registrations.Remove(id), "Released a shortcut we did not own"));
+        var prefs = new DesktopPreferences();
+        keys.Apply(prefs);
+        Check(registrations.Count == 0, "Local shortcuts were registered globally at startup");
+        Check(keys.SetForegroundStop(true).Key == "F11" && registrations.Values.Single() == (0x4000u, 0x7au),
+            "Foreground default did not register only F11 with MOD_NOREPEAT");
+        keys.SetForegroundStop(false);
+        Check(registrations.Count == 0, "F11 leaked after the foreground task");
+
+        occupied.Add((0x4000, 0x7a)); // Another application already owns F11.
+        var backup = keys.SetForegroundStop(true);
+        Check(backup.Key == "Ctrl+Shift+F11" && backup.Message.Contains(backup.Key) &&
+            registrations.Values.Single() == (0x4006u, 0x7au), "Missing or incorrectly advertised backup shortcut");
+        keys.SetForegroundStop(false);
+        prefs.StartKey = "Ctrl+Shift+F11";
+        keys.Apply(prefs);
+        Check(keys.SetForegroundStop(true).Key == null && registrations.Count == 0, "Reused Start for Stop");
+        prefs.StartKey = "F10";
+        occupied.Add((0x4006, 0x7a));
+        keys.Apply(prefs);
+        var conflict = keys.SetForegroundStop(true);
+        Check(conflict.Key == null && conflict.Message.Contains("警告") && registrations.Count == 0,
+            "Conflicting shortcut reported as available");
+        occupied.Clear();
+        prefs.StopKey = "Alt+Q";
+        keys.Apply(prefs);
+        Check(keys.SetForegroundStop(true).Key == "Alt+Q" && registrations.Values.Single() == (0x4001u, 0x51u),
+            "Ignored custom foreground stop shortcut");
+        prefs.StopKey = "";
+        keys.Apply(prefs);
+        Check(keys.SetForegroundStop(true).Key == null && registrations.Count == 0, "Disabled stop key was registered");
+
+        keys.Apply(new DesktopPreferences { GlobalHotkeys = true });
+        Check(registrations.Count == 4 && keys.SetForegroundStop(true).Key == "F11", "Global hotkeys changed");
+        keys.SetForegroundStop(false);
+        Check(registrations.Count == 4, "Released permanent global shortcut after a task");
     }
 
     private static void CheckMainWindowElevation(string root)

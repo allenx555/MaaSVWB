@@ -15,6 +15,9 @@ public sealed partial class MainWindowViewModel
     private string _loginHint = "";
     public string LoginHint { get => _loginHint; private set => SetProperty(ref _loginHint, value); }
     private string _shortcutStatus = "", _noticeStatus = "";
+    private DesktopShortcuts? _shortcuts;
+    private bool _foregroundTask;
+    private string _foregroundStopLabel = "停止";
     public DesktopPreferences Preferences { get; }
     public MaintenanceViewModel Maintenance { get; }
     public WindowLayout? Layout { get; }
@@ -30,6 +33,32 @@ public sealed partial class MainWindowViewModel
     public event Action? PreferencesSaved;
     public event Action? ResetLayoutRequested;
     public RelayCommand ResetLayout { get; }
+
+    public bool ForegroundTask
+    {
+        get => _foregroundTask;
+        private set { if (SetProperty(ref _foregroundTask, value)) UpdateForegroundStop(); }
+    }
+    public string ForegroundStopLabel
+    {
+        get => _foregroundStopLabel;
+        private set => SetProperty(ref _foregroundStopLabel, value);
+    }
+
+    internal void ApplyShortcuts(DesktopShortcuts shortcuts)
+    {
+        ShortcutStatus = shortcuts.Apply(Preferences);
+        _shortcuts = shortcuts;
+        if (ForegroundTask) UpdateForegroundStop();
+    }
+
+    private void UpdateForegroundStop()
+    {
+        if (_shortcuts is null) return;
+        var (key, message) = _shortcuts.SetForegroundStop(ForegroundTask);
+        ForegroundStopLabel = key == null ? "停止" : $"停止 · {key}";
+        if (ForegroundTask) AppendLog(message);
+    }
 
     private void ApplySettings()
     {

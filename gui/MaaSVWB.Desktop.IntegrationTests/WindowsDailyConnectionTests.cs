@@ -44,6 +44,14 @@ internal static partial class Program
             using var model = new MainWindowViewModel(launchOnOpen: true);
             Check(model.ProjectRoot == fixture.Root && model.PythonPath == _python && model.WindowsHd &&
                 model.Windows.Count == 0 && model.SelectedWindow is null, "Expected an empty Windows fixture");
+            var stopId = 0;
+            var registrations = 0;
+            using var keys = new DesktopShortcuts(action =>
+            {
+                Check(action == ShortcutAction.Stop, "Foreground hotkey did not dispatch Stop");
+                model.StopCommand.Execute(null);
+            }, (id, _, _) => { registrations++; stopId = id; return true; }, _ => stopId = 0);
+            model.ApplyShortcuts(keys);
 
             void PumpUntil(Func<bool> complete)
             {
@@ -67,6 +75,7 @@ internal static partial class Program
                 var probe = model.TestConnectionCommand.ExecuteAsync(null);
                 PumpUntil(() => probe.IsCompleted);
                 probe.GetAwaiter().GetResult();
+                Check(registrations == 0, "Read-only probe took over the keyboard");
                 Dispatcher.UIThread.RunJobs();
                 Check(!model.ConnectionVerified && !model.IsBusy && model.Activity.LastHdr == HdrCheck.Enabled
                     && model.Activity.LastRequest == ("probe", "blocked") && model.StatusText.Contains("关闭游戏的自动 HDR")
@@ -88,15 +97,21 @@ internal static partial class Program
                     connected = model.Daily.Heading == "测试窗口已连接" && model.SelectedWindow == window;
             };
             var run = model.Daily.Start.ExecuteAsync(null);
+            Check(model.ForegroundTask && stopId != 0 && model.ForegroundStopLabel.Contains("F11"),
+                "Global stop was unavailable at the start of discovery");
+            var shortcut = stopId;
             if (mode is "windows-stop" or "windows-stop-after")
             {
                 PumpUntil(() => run.IsCompleted || model.LogText.Contains("等待停止窗口查找"));
                 Check(!run.IsCompleted && model.IsBusy, "Discovery ended before Stop");
-                model.Daily.Stop.Execute(null);
+                if (mode == "windows-stop") Check(keys.DispatchHotkey(shortcut), "Foreground Stop was not handled");
+                else model.Daily.Stop.Execute(null);
             }
             PumpUntil(() => run.IsCompleted);
             run.GetAwaiter().GetResult();
             Check(!model.IsBusy && model.Daily.Idle, $"{mode} left the desktop busy");
+            Check(!model.ForegroundTask && registrations == 1 && stopId == 0 && !keys.DispatchHotkey(shortcut),
+                $"{mode} leaked the foreground stop shortcut");
             var trace = Path.Combine(fixture.Root, "windows-calls.jsonl");
             var calls = File.ReadLines(trace)
                 .Select(line => JsonSerializer.Deserialize<JsonElement>(line)).ToArray();

@@ -570,6 +570,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         try
         {
             StatusText = $"正在启动并检查{ClientName}标题页…";
+            ForegroundTask = new AutomationRequest.Launch().UsesForeground(new(Platform: _platform, Startup: startup));
             var (code, scene) = await _automation.LaunchAsync(Runtime, _platform, startup, IsElevated,
                 AppendLog, state => Activity.LastHdr = state);
             var stopped = _automation.WasStopped;
@@ -588,7 +589,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             StatusText = $"{ClientName}启动检查失败，{e.Message}";
             AppendLog(StatusText);
         }
-        finally { IsBusy = false; }
+        finally
+        {
+            ForegroundTask = false;
+            IsBusy = false;
+        }
     }
 
     private bool ShowHdrWarning(bool stopped)
@@ -649,6 +654,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         AppendLog($"[{DateTime.Now:HH:mm:ss}] {(execute ? "开始任务" : "连接测试")}：{displayName}");
         try
         {
+            ForegroundTask = request.UsesForeground(new(Platform: _platform, Startup: startup));
             if (windowsDaily)
             {
                 ResetConnection("正在刷新窗口…");
@@ -752,6 +758,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
         finally
         {
+            ForegroundTask = false;
             if (tracking)
             {
                 _automation.TrackerUpdated -= OnTrackerUpdated;

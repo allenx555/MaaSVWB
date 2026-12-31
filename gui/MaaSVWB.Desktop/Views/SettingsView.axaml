@@ -205,7 +205,8 @@
             <StackPanel Spacing="6">
               <CheckBox Content="启用全局快捷键" IsChecked="{Binding Preferences.GlobalHotkeys}" />
               <TextBlock Classes="hint" Text="支持 F1～F24，或 Ctrl / Alt 搭配字母、数字和 Shift。留空可禁用。设置页不会启动任务。" />
-              <TextBlock Classes="hint" Text="全局模式在窗口失焦时仍生效。保存后若提示冲突，请更换与 MaaEnd 等软件重复的按键。" />
+              <TextBlock Classes="hint" Text="高清版和 Steam 占用鼠标时，停止键自动全局生效。若注册失败，助手会尝试临时使用 Ctrl+Shift+F11。请查看窗口右上角的实际按键。" />
+              <TextBlock Classes="hint" Text="启用全局快捷键后，其他操作也能在窗口失焦时触发。保存后若提示冲突，请更换与 MaaEnd 等软件重复的按键。" />
               <TextBlock Text="{Binding ShortcutStatus}" Foreground="{DynamicResource SvAccentStrongBrush}" TextWrapping="Wrap" />
             </StackPanel>
           </Border>
