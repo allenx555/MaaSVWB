@@ -16,6 +16,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "agent"), str(ROOT / "tools")]
 
+from routine import Platform
 from routine.device import Blocked, Cancelled, Transient, device_lock
 from routine.runner import Outcome
 from routine.schedule import Schedule, Trigger
@@ -188,6 +189,13 @@ class MuMuStartupTests(unittest.TestCase):
         self.game = hd.GameWindow(102, 202)
         self.hd_config = launcher.Startup("mumu", foreground=True)
 
+    def show_hd_after_click(self, click: Mock):
+        def game_windows(*, platform=Platform.WINDOWS):
+            self.assertIs(platform, Platform.WINDOWS)
+            return [self.game] if click.called else []
+
+        self.windows.side_effect = game_windows
+
     def acquire_hd(self):
         return launcher.acquire(self.folder, self.hd_config, None, None, lambda: self.stop)
 
@@ -215,7 +223,7 @@ class MuMuStartupTests(unittest.TestCase):
         hit = OCRResult(Rect(1020, 592, 110, 32), .99, "开始游戏")
         tasker.post_recognition.return_value.wait.return_value.get.return_value.nodes = [
             Mock(recognition=Mock(filtered_results=[hit]))]
-        self.windows.side_effect = lambda: [self.game] if controller.post_click.called else []
+        self.show_hd_after_click(controller.post_click)
         self.assertEqual(self.acquire_hd(), (self.game, True))
         self.detect.assert_called_once_with()
         self.assertTrue(all(args[0] == str(self.cli) for args in self.commands))
@@ -233,7 +241,7 @@ class MuMuStartupTests(unittest.TestCase):
         self.assertRaises(RuntimeError, launcher.acquire, self.folder, self.hd_config, 102, 202, lambda: False)
         self.find.return_value = self.launcher
         with patch.object(launcher, "start_once", return_value=True) as click:
-            self.windows.side_effect = lambda: [self.game] if click.called else []
+            self.show_hd_after_click(click)
             self.assertEqual(self.acquire_hd(), (self.game, True))
             click.assert_called_once()
         self.detect.assert_not_called()
