@@ -32,9 +32,9 @@ from pipeline_nodes import (
     BATTLE_VICTORY,
     DUNGEON_REPLAY,
     DUNGEON_RETURN,
-    EVOLVE_BUTTON,
-    SUPER_EVOLVE_BUTTON,
+    evolution_buttons,
 )
+from routine.device import uses_pc_mouse
 from solution_engine.layout import BoardLayout
 from solution_engine.models import SolutionError
 
@@ -689,6 +689,8 @@ class BattleRunner:
         ):
             raise SolutionError(f"使用卡牌失败: {fresh.name}")
         session.remaining_actions -= 1
+        if uses_pc_mouse() and not self.backend.clear_card_hover():
+            raise SolutionError("未能移开出牌后的悬停指针")
         if step.target.type in {"enemy_leader", "ally_leader"}:
             time.sleep(0.7)
             if self.backend.is_stopping():
@@ -857,10 +859,7 @@ class BattleRunner:
         candidates: tuple[tuple[int, str | None], ...],
         *, session: _TurnSession | None = None,
     ) -> bool:
-        evolution_nodes = {
-            "normal": EVOLVE_BUTTON,
-            "super": SUPER_EVOLVE_BUTTON,
-        }
+        evolution_nodes = evolution_buttons(both_sides=uses_pc_mouse())
         types = session.evolution_types if session is not None else None
         if types is None:
             types = self.policy.profile.evolution.type_order

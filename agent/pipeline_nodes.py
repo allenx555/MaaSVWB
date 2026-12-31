@@ -73,3 +73,10 @@ BATTLE_FOLLOWER_ATTACK = "识别_基础战斗随从攻击力"
 BATTLE_LEADER_HEALTH = "识别_基础战斗主战者生命值"
 BATTLE_VICTORY = "识别_基础战斗胜利结算"
 BATTLE_DEFEAT = "识别_基础战斗失败结算"
+
+
+def evolution_buttons(*, both_sides: bool) -> dict[str, str]:
+    """A PC hover or a tutorial can put the details panel on either side."""
+    if both_sides:
+        return {"normal": TUTORIAL_EVOLVE, "super": TUTORIAL_SUPER_EVOLVE}
+    return {"normal": EVOLVE_BUTTON, "super": SUPER_EVOLVE_BUTTON}

@@ -19,6 +19,9 @@ from battle_engine.repository import (  # noqa: E402
     BattleProfileRepository,
     CardCatalogRepository,
 )
+from pipeline_nodes import TUTORIAL_EVOLVE, TUTORIAL_SUPER_EVOLVE  # noqa: E402
+from routine import Platform  # noqa: E402
+from routine.device import DeviceLease  # noqa: E402
 from runtime.backend import MaaBackend, ObservedBoardState  # noqa: E402
 from runtime.battle_runner import BattleOutcome, BattleRunner, Settlement, _TurnSession  # noqa: E402
 from battle_engine.turn_board import Attack, Follower, TurnBoard  # noqa: E402
@@ -467,6 +470,19 @@ class BattleRunnerTests(unittest.TestCase):
                 ("识别_进化按钮", 900, 150),
             ],
         )
+
+    @patch("runtime.battle_runner.time.sleep")
+    def test_pc_evolution_checks_both_sides_for_each_button(self, _sleep):
+        lease = DeviceLease("win32:123:456")
+        lease.platform = Platform.STEAM
+        lease.pointer_guard = MagicMock()
+        backend = _EvolutionBackend(1, (False, True))
+        runner = self._runner_with_backend(backend)
+        session = _TurnSession(1, evolution_types=("super", "normal"))
+        with lease.borrow():
+            self.assertTrue(runner._try_evolve_candidates(1, ((1, None),), session=session))
+        self.assertEqual(backend.recognitions,
+                         [(TUTORIAL_SUPER_EVOLVE, 900, 150), (TUTORIAL_EVOLVE, 900, 150)])
 
     @patch("runtime.battle_runner.time.sleep")
     def test_exhausted_evolution_candidates_dismiss_details_using_active_input(self, _sleep):

@@ -8,13 +8,10 @@ from pipeline_nodes import (
     ACTIVATE_BUTTON,
     BATTLE_END_CONFIRM,
     BATTLE_MULLIGAN,
-    EVOLVE_BUTTON,
     FUSE_BUTTON,
     HAND_MULTI_PROMPT,
     HAND_SELECTION_CONFIRM,
     HAND_SELECTION_ENABLED,
-    SUPER_EVOLVE_BUTTON,
-    TUTORIAL_EVOLVE,
     TUTORIAL_ACTIVATE,
     TUTORIAL_BATTLE_INFO,
     TUTORIAL_FUSE,
@@ -23,7 +20,7 @@ from pipeline_nodes import (
     TUTORIAL_LEADER_OPERABLE,
     TUTORIAL_MULLIGAN_READY,
     TUTORIAL_SPELLBOOST,
-    TUTORIAL_SUPER_EVOLVE,
+    evolution_buttons,
 )
 
 from .actions import SUPPORTED_ACTIONS
@@ -565,12 +562,7 @@ class SolutionExecutor:
     def _handle_evolve(self, solution: Solution, step: dict, index: int) -> None:
         layout = self._require_layout(index)
         evolution_type = step.get("evolution_type", "normal")
-        # 鼠标悬停在左侧随从时，详情面板会移到右侧。
-        both_sides = self._pc_mouse or solution.category == "tutorial"
-        evolution_nodes = {
-            "normal": TUTORIAL_EVOLVE if both_sides else EVOLVE_BUTTON,
-            "super": TUTORIAL_SUPER_EVOLVE if both_sides else SUPER_EVOLVE_BUTTON,
-        }
+        evolution_nodes = evolution_buttons(both_sides=self._pc_mouse or solution.category == "tutorial")
         if evolution_type not in evolution_nodes:
             raise SolutionError(
                 f"第 {index} 步 evolution_type 必须是 normal 或 super"

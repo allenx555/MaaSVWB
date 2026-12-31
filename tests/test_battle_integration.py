@@ -20,6 +20,8 @@ from battle_engine.models import CardCatalog  # noqa: E402
 from battle_engine.objectives import BattleGoals  # noqa: E402
 from battle_engine.policy import BattlePolicy  # noqa: E402
 from battle_engine.repository import BattleProfileRepository, CardCatalogRepository  # noqa: E402
+from routine import Platform  # noqa: E402
+from routine.device import DeviceLease  # noqa: E402
 from runtime.backend import LeaderHealth, MaaBackend, ObservedBoardState  # noqa: E402
 from runtime.battle_runner import BattleRunner, _TurnSession  # noqa: E402
 from runtime.solo import DAILY_DUNGEON_OPTIONS  # noqa: E402
@@ -267,6 +269,26 @@ class BattleIntegrationTests(unittest.TestCase):
                     runner._run_actions(session)
                 self.assertEqual(device.sources, [])
                 self.assertEqual(session.played_counts, {})
+
+    def test_pc_clears_hover_before_observation_and_never_replays_after_failure(self):
+        lease = DeviceLease("win32:123:456")
+        lease.platform = Platform.WINDOWS
+        lease.pointer_guard = MagicMock()
+        for cleared in (True, False):
+            with (self.subTest(cleared=cleared), lease.borrow(),
+                  self.runner(["basic_follower"]) as (runner, device, session),
+                  patch.object(device, "clear_card_hover", create=True, return_value=cleared) as clear,
+                  patch.object(device, "wait_changed", wraps=device.wait_changed) as wait):
+                if cleared:
+                    runner._run_actions(session)
+                    wait.assert_called_once()
+                else:
+                    with self.assertRaisesRegex(SolutionError, "悬停"):
+                        runner._run_actions(session)
+                    wait.assert_not_called()
+                    self.assertEqual(session.played_counts, {})
+                clear.assert_called_once_with()
+                self.assertEqual(device.played, ["basic_follower"])
 
     def test_explicit_invalid_code_never_falls_back_to_the_battle_profile(self):
         with self.nightmare() as (runner, device, _session):

@@ -11,8 +11,7 @@ from battle_engine.repository import CardCatalogRepository
 from pipeline_nodes import (
     BATTLE_DEFEAT, BATTLE_END_CONFIRM, BATTLE_EXTRA_ENERGY, BATTLE_MULLIGAN, BATTLE_MULLIGAN_NAMES,
     BATTLE_OPPONENT_TURN, BATTLE_PLAYER_TURN, BATTLE_TURN_ORDER, BATTLE_VICTORY, DUNGEON_REPLAY,
-    DUNGEON_RETURN, EVOLVE_BUTTON, PUZZLE_OPERABLE, SUPER_EVOLVE_BUTTON, TUTORIAL_EVOLVE,
-    TUTORIAL_MULLIGAN_READY, TUTORIAL_SUPER_EVOLVE,
+    DUNGEON_RETURN, PUZZLE_OPERABLE, TUTORIAL_MULLIGAN_READY, evolution_buttons,
 )
 from routine.device import Cancelled, uses_pc_mouse
 from runtime import tutorial
@@ -297,9 +296,7 @@ class Battle:
             point = self._point(before, "ally_follower", step["index"])
             require(backend.open_card_details(*point), "打开进化详情失败")
             time.sleep(.4)
-            normal = step.get("evolution_type", "normal") == "normal"
-            node = (TUTORIAL_EVOLVE if normal else TUTORIAL_SUPER_EVOLVE) if uses_pc_mouse() else (
-                EVOLVE_BUTTON if normal else SUPER_EVOLVE_BUTTON)
+            node = evolution_buttons(both_sides=uses_pc_mouse())[step.get("evolution_type", "normal")]
             # The turn may expire while the card details are opening.
             deadline = time.monotonic() + 2
             while time.monotonic() < deadline:
