@@ -28,9 +28,11 @@ from pipeline_nodes import (
     TUTORIAL_ADVANCE,
 )
 from routine.device import check_pointer, current_platform, uses_pc_mouse
+from solution_engine.attack import AttackCheck, AttackState
 from solution_engine.layout import BoardLayout
 
 from .paths import find_resource_root
+from .puzzle_attack import wait_attack_ready, wait_attack_result
 
 
 LOGGER = logging.getLogger("maasvwb.solution")
@@ -244,6 +246,16 @@ class MaaBackend:
         LOGGER.info("实时能量点: %d/%d（OCR=%r）", current, maximum, text)
         return current, maximum
 
+    def leader_health_digit(self, region: str, frame) -> int | None:
+        detail = self.recognize(BATTLE_LEADER_HEALTH, {
+            BATTLE_LEADER_HEALTH: {"roi": list(self.layout.region(region))},
+        }, frame=frame)
+        results = detail.all_results if detail and detail.hit else ()
+        if len(results) != 1:
+            return None
+        text = str(getattr(results[0], "text", "")).strip()
+        return int(text) if re.fullmatch(r"[1-9][0-9]?", text) else None
+
     def read_leader_health(self, *, hand_expanded: bool = False) -> LeaderHealth | None:
         """Require two complete, identical observations; never reuse old HP after actions."""
         samples: list[LeaderHealth] = []
@@ -259,16 +271,10 @@ class MaaBackend:
                 return None
             values: list[int] = []
             for region in regions:
-                detail = self.recognize(BATTLE_LEADER_HEALTH, {
-                    BATTLE_LEADER_HEALTH: {"roi": list(self.layout.region(region))},
-                }, frame=frame)
-                results = detail.all_results if detail and detail.hit else ()
-                if len(results) != 1:
+                value = self.leader_health_digit(region, frame)
+                if value is None:
                     return None
-                text = str(getattr(results[0], "text", "")).strip()
-                if re.fullmatch(r"[1-9][0-9]?", text) is None:
-                    return None
-                values.append(int(text))
+                values.append(value)
             samples.append(LeaderHealth(*values))
         return samples[0] if samples[0] == samples[1] else None
 
@@ -535,6 +541,12 @@ class MaaBackend:
             if not self._sleep_interruptible(150):
                 break
         return False
+
+    def wait_attack_ready(self, check: AttackCheck, retry_of: AttackState | None = None) -> AttackState:
+        return wait_attack_ready(self, check, retry_of)
+
+    def wait_attack_result(self, check: AttackCheck, before: AttackState, timeout_ms: int) -> bool:
+        return wait_attack_result(self, check, before, timeout_ms)
 
     def puzzle_play_unchanged(self, before, hand_count: int) -> bool:
         """Only diagnose a missed final play on a repeatedly confirmed playable board."""

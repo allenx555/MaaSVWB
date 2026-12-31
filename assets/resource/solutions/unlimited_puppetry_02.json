@@ -87,6 +87,7 @@
         },
         {
             "action": "attack",
+            "attack_result": {"enemy_followers": 0},
             "label": "奥契丝击飞切蕾塔",
             "attacker_index": 2,
             "ally_count": 5,

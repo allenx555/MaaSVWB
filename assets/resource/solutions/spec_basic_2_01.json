@@ -40,6 +40,7 @@
         },
         {
             "action": "attack",
+            "attack_result": {"enemy_followers": 0},
             "label": "魔狼首领用毁灭除去十血守护",
             "attacker_index": 4,
             "ally_count": 4,

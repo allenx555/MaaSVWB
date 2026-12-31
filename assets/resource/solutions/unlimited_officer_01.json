@@ -48,6 +48,7 @@
         },
         {
             "action": "attack",
+            "attack_result": {"enemy_followers": 0},
             "label": "用获得突进的铁甲骑士攻击叮当天使",
             "attacker_index": 3,
             "ally_count": 4,

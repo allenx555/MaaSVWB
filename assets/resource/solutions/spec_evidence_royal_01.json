@@ -48,6 +48,7 @@
         },
         {
             "action": "attack",
+            "attack_result": {"enemy_followers": 0},
             "label": "让右侧复制随从与奥莉薇交换",
             "attacker_index": 2,
             "ally_count": 2,

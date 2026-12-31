@@ -98,6 +98,7 @@
         },
         {
             "action": "attack",
+            "attack_result": {"enemy_followers": 0},
             "attacker_index": 1,
             "target": {
                 "type": "enemy_follower",

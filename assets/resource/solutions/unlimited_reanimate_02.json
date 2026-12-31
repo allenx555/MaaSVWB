@@ -112,6 +112,7 @@
         },
         {
             "action": "attack",
+            "attack_result": {"enemy_followers": 1},
             "label": "第二只米米与埃忒耳交换并触发谢幕曲",
             "attacker_index": 3,
             "ally_count": 3,

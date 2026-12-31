@@ -26,6 +26,7 @@ from pipeline_nodes import (
 )
 
 from .actions import SUPPORTED_ACTIONS
+from .attack import AttackCheck, AttackState
 from .layout import BoardLayout
 from .models import Solution, SolutionError
 
@@ -70,6 +71,10 @@ class ActionBackend(Protocol):
     def wait_hand_card_cost(self, count: int, index: int, cost: int) -> bool: ...
 
     def puzzle_play_unchanged(self, before: Any, hand_count: int) -> bool: ...
+
+    def wait_attack_ready(self, check: AttackCheck, retry_of: AttackState | None = None) -> AttackState: ...
+
+    def wait_attack_result(self, check: AttackCheck, before: AttackState, timeout_ms: int) -> bool: ...
 
     def read_energy_points(self) -> tuple[int, int] | None: ...
 
@@ -157,6 +162,10 @@ class SolutionExecutor:
                     play_card=step.get("action") == "play_card",
                 ), index, "等待教学指引"
             )
+        attack = AttackCheck.for_step(solution, step, index)
+        if attack:
+            self._execute_checked_attack(solution, step, attack)
+            return
         change_check = self._prepare_change_check(step, index)
         self._execute_step(solution, step, index)
         self._verify_postconditions(step, index, change_check)
@@ -174,8 +183,32 @@ class SolutionExecutor:
                 and self.backend.puzzle_play_unchanged(change_check[0], step["hand_count"])):
             raise SolutionError(f"第 {index} 步出牌未生效，手牌数和能量点均未变化。请检查出牌和目标选择。")
 
+    def _execute_checked_attack(self, solution: Solution, step: dict, check: AttackCheck) -> None:
+        index = check.index
+        after_ms = self._milliseconds(step.get("after_ms", 0), "after_ms", index)
+        timeout_ms = self._milliseconds(step.get("post_timeout_ms", 5_000), "post_timeout_ms", index)
+        before = None
+        for attempt in range(2):
+            before = self.backend.wait_attack_ready(check, before)
+            change_check = self._prepare_change_check(step, index, before)
+            # Both dynamic coordinates must come from the same confirmed frame.
+            action: dict = dict(step, ally_count=check.allies or len(before.allies))
+            if check.target is not None and check.enemies is None:
+                action["target"] = dict(step["target"], count=len(before.enemies))
+            self._handle_attack(solution, action, index)
+            if self._pc_mouse:
+                self._require_success(self.backend.clear_card_hover(), index, "移开攻击后的悬停指针")
+            self._verify_postconditions(step, index, change_check, checking_attack=True)
+            if after_ms:
+                time.sleep(after_ms / 1000)
+            if self.backend.wait_attack_result(check, before, timeout_ms):
+                return
+            if attempt or not check.retry_if_ready or self.step_boundary:
+                raise SolutionError(f"第 {index} 步攻击未生效，停止后续操作")
+            self.logger.warning("第 %d 步盘面未变且原随从仍可攻击，重新确认后补攻一次", index)
+
     def _prepare_change_check(
-        self, step: dict, index: int
+        self, step: dict, index: int, before: AttackState | None = None
     ) -> tuple[Any, tuple[int, int, int, int]] | None:
         region_name = step.get("change_roi")
         if region_name is None:
@@ -183,7 +216,7 @@ class SolutionExecutor:
         if not isinstance(region_name, str) or not region_name:
             raise SolutionError(f"第 {index} 步 change_roi 必须是非空字符串")
         layout = self._require_layout(index)
-        reference = self.backend.capture_frame()
+        reference = before.frame if before else self.backend.capture_frame()
         if reference is None:
             raise SolutionError(f"第 {index} 步无法取得动作前截图")
         return reference, layout.region(region_name)
@@ -193,6 +226,8 @@ class SolutionExecutor:
         step: dict,
         index: int,
         change_check: tuple[Any, tuple[int, int, int, int]] | None,
+        *,
+        checking_attack: bool = False,
     ) -> None:
         timeout_ms = self._milliseconds(
             step.get("post_timeout_ms", 5_000), "post_timeout_ms", index
@@ -209,10 +244,10 @@ class SolutionExecutor:
             settle_ms = self._milliseconds(
                 step.get("change_settle_ms", 350), "change_settle_ms", index
             )
-            if not self.backend.wait_changed(
-                reference, roi, timeout_ms, float(threshold), settle_ms
-            ):
-                raise SolutionError(f"第 {index} 步执行后盘面没有发生预期变化")
+            if not self.backend.wait_changed(reference, roi, timeout_ms, float(threshold), settle_ms):
+                if not checking_attack:
+                    raise SolutionError(f"第 {index} 步执行后盘面没有发生预期变化")
+                self.logger.info("第 %d 步画面变化不足，继续核对本次攻击的结算结果", index)
 
         wait_for = step.get("wait_for")
         if wait_for is not None:

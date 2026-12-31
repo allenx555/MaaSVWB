@@ -92,6 +92,7 @@
         },
         {
             "action": "attack",
+            "attack_result": {"enemy_followers": 2, "ally_followers": 3},
             "label": "分身与剩下的三个守护中最右侧的一个交换",
             "duration_ms": 450,
             "change_roi": "hand_and_board",

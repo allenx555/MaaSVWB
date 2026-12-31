@@ -66,6 +66,24 @@ class Solution:
                     raise SolutionError(f"第 {index} 步 mulligan 需要不重复的起手序号 1 到 4")
             if action not in SUPPORTED_ACTIONS:
                 raise SolutionError(f"第 {index} 步包含未知动作: {action!r}")
+            if "attack_result" in step:
+                result = step["attack_result"]
+                target = step.get("target")
+                limits = {"enemy_followers": (0, 5), "ally_followers": (0, 5), "enemy_health": (1, 99)}
+                if (action != "attack" or not isinstance(target, dict) or target.get("type") != "enemy_follower"
+                        or not isinstance(result, dict) or not result.keys() & limits.keys()
+                        or "tutorial_prompt" in step or result.keys() - limits.keys() - {"retry_if_ready"}
+                        or any(type(result[k]) is not int or not lo <= result[k] <= hi
+                               for k, (lo, hi) in limits.items() if k in result)):
+                    raise SolutionError(f"第 {index} 步 attack_result 需要有效的随从攻击结算条件")
+                if "retry_if_ready" in result and (
+                    data["category"] != "puzzle" or result["retry_if_ready"] is not True
+                    or type(step.get("ally_count")) is not int or type(target.get("count")) is not int
+                    or result.get("ally_followers") != step["ally_count"] or "enemy_health" not in result
+                    or not 1 <= step["ally_count"] <= 5
+                    or not result.get("enemy_followers", 5) < target["count"] <= 5
+                ):
+                    raise SolutionError(f"第 {index} 步补攻需要明确的敌方减员、主战者血量和不变的己方随从数")
             if "hand_cost" in step:
                 cost = step["hand_cost"]
                 if (action != "play_card" or type(cost) is not int or not 0 <= cost <= 20

@@ -83,6 +83,7 @@
         },
         {
             "action": "attack",
+            "attack_result": {"enemy_followers": 0},
             "label": "原有超进化随从清最后机械，获得双击",
             "change_roi": "hand_and_board",
             "post_timeout_ms": 10000,

@@ -98,6 +98,7 @@
         },
         {
             "action": "attack",
+            "attack_result": {"enemy_followers": 0},
             "label": "九攻超进化剑王清除最后守护并造成一点超进化伤害",
             "change_roi": "battle_board",
             "post_timeout_ms": 10000,

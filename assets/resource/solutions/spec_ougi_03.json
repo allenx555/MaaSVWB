@@ -39,6 +39,7 @@
         },
         {
             "action": "attack",
+            "attack_result": {"enemy_followers": 4, "ally_followers": 4},
             "label": "杰诺第一次攻击莎拉，召唤第二个骑士",
             "attacker_index": 1,
             "ally_count": 3,
@@ -56,13 +57,15 @@
             "label": "使用希耶提，通过解放奥义让五个随从自动超进化",
             "hand_index": 1,
             "hand_count": 1,
-            "after_ms": 14500,
+            "after_ms": 18000,
             "change_roi": "hand_and_board",
             "post_timeout_ms": 8000,
             "expand_delay_ms": 700
         },
         {
             "action": "attack",
+            "attack_result": {"enemy_followers": 3, "ally_followers": 5, "enemy_health": 13, "retry_if_ready": true},
+            "duration_ms": 500,
             "label": "希耶提击飞埃忒耳",
             "attacker_index": 5,
             "ally_count": 5,
@@ -77,6 +80,8 @@
         },
         {
             "action": "attack",
+            "attack_result": {"enemy_followers": 2, "ally_followers": 5, "enemy_health": 12, "retry_if_ready": true},
+            "duration_ms": 500,
             "label": "枪士击飞圣骑士团员",
             "attacker_index": 2,
             "ally_count": 5,
@@ -91,6 +96,8 @@
         },
         {
             "action": "attack",
+            "attack_result": {"enemy_followers": 1, "ally_followers": 5, "enemy_health": 11, "retry_if_ready": true},
+            "duration_ms": 500,
             "label": "第一个骑士击飞切蕾塔",
             "attacker_index": 3,
             "ally_count": 5,
@@ -105,6 +112,8 @@
         },
         {
             "action": "attack",
+            "attack_result": {"enemy_followers": 0, "ally_followers": 5, "enemy_health": 10, "retry_if_ready": true},
+            "duration_ms": 500,
             "label": "第二个骑士击飞叮当天使",
             "attacker_index": 4,
             "ally_count": 5,

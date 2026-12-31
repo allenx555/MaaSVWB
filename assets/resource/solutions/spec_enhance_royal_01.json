@@ -80,6 +80,7 @@
         },
         {
             "action": "attack",
+            "attack_result": {"enemy_followers": 0},
             "label": "五攻古旧天剑清除剩余五血守护",
             "change_roi": "battle_board",
             "post_timeout_ms": 10000,

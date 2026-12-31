@@ -112,6 +112,7 @@
         },
         {
             "action": "attack",
+            "attack_result": {"enemy_followers": 1},
             "label": "暴鬼打倒剩余铁甲骑士",
             "attacker_index": 3,
             "ally_count": 3,

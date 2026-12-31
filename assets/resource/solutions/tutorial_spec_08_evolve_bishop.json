@@ -44,7 +44,7 @@
         {"action": "wait_free_play"},
         {"action": "play_card", "hand_count": 6, "hand_index": 6, "after_ms": 5800},
         {"action": "evolve", "target": {"type": "ally_follower", "count": 1, "index": 1}, "evolution_type": "super", "after_ms": 12500},
-        {"action": "attack", "ally_count": 1, "attacker_index": 1, "target": {"type": "enemy_follower", "count": 2, "index": 2}, "after_ms": 5500},
+        {"action": "attack", "attack_result": {"enemy_followers": 1}, "ally_count": 1, "attacker_index": 1, "target": {"type": "enemy_follower", "count": 2, "index": 2}, "after_ms": 5500},
         {"action": "attack", "ally_count": 1, "attacker_index": 1, "target": {"type": "enemy_follower", "count": 1, "index": 1}, "after_ms": 5800},
         {"action": "play_card", "hand_count": 5, "hand_index": 2}
     ]

@@ -15,6 +15,7 @@ from unittest.mock import patch
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "agent"))
 
+from solution_engine.attack import AttackCheck, AttackState  # noqa: E402
 from solution_engine.executor import SolutionExecutor  # noqa: E402
 from solution_engine.layout import BoardLayout  # noqa: E402
 from solution_engine.models import Solution, SolutionError  # noqa: E402
@@ -92,6 +93,12 @@ class FakeBackend:
 
     def puzzle_play_unchanged(self, before, hand_count: int) -> bool:
         return False
+
+    def wait_attack_ready(self, check: AttackCheck, retry_of: AttackState | None = None) -> AttackState:
+        return AttackState(self.capture_frame(), 7, (688,), (535, 688, 838))
+
+    def wait_attack_result(self, check: AttackCheck, before: AttackState, timeout_ms: int) -> bool:
+        return True
 
     def read_energy_points(self) -> tuple[int, int] | None:
         return self.energy_points.pop(0) if self.energy_points else None

@@ -42,6 +42,7 @@
         },
         {
             "action": "attack",
+            "attack_result": {"enemy_followers": 0},
             "label": "伊兰翠击飞四血守护",
             "attacker_index": 2,
             "ally_count": 2,

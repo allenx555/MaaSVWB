@@ -162,6 +162,7 @@
         },
         {
             "action": "attack",
+            "attack_result": {"enemy_followers": 0},
             "label": "超进化古旧天刀以毁灭清除七血随从并造成一点超进化主战者伤害",
             "change_roi": "battle_board",
             "post_timeout_ms": 10000,
