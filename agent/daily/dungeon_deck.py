@@ -30,6 +30,19 @@ def _name(word: Word, *, detected: bool) -> str:
     return ""
 
 
+def deck_dialog_text(words: list[Word], labels: tuple[tuple[str, Point], ...]) -> str:
+    """Disambiguate 水晶教 and 阶位法 only in verified name boxes, never across the whole page."""
+    parts = []
+    for word in words:
+        text = word.text
+        if (("水晶" in text or "阶位" in text) and (_name(word, detected=True), word.center) in labels
+                and not re.search(r"^(水晶|阶位)$|对战|是否|需要|使用|花费|扣除|充值|兑换|\d+水晶|水晶[×xX\d]", text)):
+            # Keep every other warning in the box, including payment and matchmaking.
+            text = text.replace("水晶", "").replace("阶位", "")
+        parts.append(text)
+    return "".join(parts)
+
+
 def deck_label(words: list[Word], roi: Rect, read_line: LineReader | None) -> tuple[str, Point] | None:
     x, y, width, height = roi
     cx, cy = x + width // 2, y + height // 2

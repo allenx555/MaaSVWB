@@ -99,10 +99,10 @@ def deck_grid(series: str, *tiles, action="select_deck", point=None):
     return frame
 
 
-def deck_dialog(name, action="play_dungeon"):
+def deck_dialog(name, action="play_dungeon", *, extra=()):
     return step("home", action, [
         word(640, 66, "确认牌组"), word(632, 163, "使用以下牌组进行对战。"),
-        word(531, 336, name), word(510, 629, "取消"), word(766, 629, "决定")
+        word(531, 336, name), word(510, 629, "取消"), word(766, 629, "决定"), *extra
     ], lit=False)
 
 
@@ -1348,6 +1348,28 @@ class DailyTests(DailyReplayCase):
                 self.assertFalse(read(*tiles).options)
         self.assertFalse(read(wizard, lit=True).options)
 
+    def test_dungeon_only_treats_verified_deck_labels_as_names(self):
+        for name in ("水晶教", "阶位法"):
+            with self.subTest(name=name):
+                grid = deck_grid("指定系列1", word(274, 358, "巫师(2)"), word(640, 494, name))
+                self.assertEqual(Replay(self.reader, [grid]).read().options,
+                                 (("巫师(2)", (274, 358)), (name, (640, 494))))
+                dialog = Replay(self.reader, [deck_dialog(name)]).read()
+                self.assertEqual((dialog.deck_name, dialog.button), (name, (766, 629)))
+
+        for warning in ("消耗水晶", "支 付水晶", "水晶不足", "水晶×100", "阶位对战", "匹配"):
+            with self.subTest(warning=warning):
+                grid = deck_grid("无限制1", word(274, 358, "快梦"), word(640, 358, warning))
+                self.assertFalse(Replay(self.reader, [grid]).read().options)
+                self.assertIsNone(Replay(self.reader, [deck_dialog(warning)]).read().button)
+        for warning in (word(640, 430, "水晶"), word(640, 430, "阶位"), word(610, 450, "消耗钻石"),
+                        word(640, 358, "水晶教", .70)):
+            for frame in (deck_grid("无限制1", word(274, 358, "阶位法"), warning),
+                          deck_dialog("水晶教", extra=[warning])):
+                with self.subTest(warning=warning, page=frame["expect"]):
+                    page = Replay(self.reader, [frame]).read()
+                    self.assertNotIn(page.page, {"deck_choice", "deck_confirm"})
+
     def test_dungeon_deck_priority_through_steam_cli_and_verified_switches(self):
         wizard = word(274, 358, "巫师(2)")
         fast = word(640, 358, "快梦")
@@ -1365,6 +1387,8 @@ class DailyTests(DailyReplayCase):
              [deck_grid("无限制1", wizard, fast, point=[274, 358])], "巫师(2)"),
             (["--deck-format", "ranked", "--deck-name=--A 法"],
              [unlimited, deck_grid("指定系列1", wizard, word(640, 358, "--A法"), point=[640, 358])], "--A法"),
+            (["--deck-format", "ranked", "--deck-name=阶位法"],
+             [deck_grid("指定系列1", word(274, 358, "水晶教"), word(640, 358, "阶位法"), point=[640, 358])], "阶位法"),
             (["--deck-format", "ranked", "--deck-name=巫师"],
              [ranked, deck_grid("无限制1", word(274, 358, "巫师"), fast, point=[640, 358])], "快梦"),
             (["--deck-format", "ranked", "--deck-name=   "],
