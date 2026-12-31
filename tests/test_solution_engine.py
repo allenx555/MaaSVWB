@@ -34,6 +34,9 @@ class FakeBackend:
         }
         self.energy_points: list[tuple[int, int] | None] = []
 
+    def is_stopping(self) -> bool:
+        return False
+
     def tap(self, x: int, y: int) -> bool:
         self.calls.append(("tap", x, y))
         return True

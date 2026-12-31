@@ -9,6 +9,7 @@ from pipeline_nodes import (
     ACTIVATION_CONFIRM,
     BATTLE_END_CONFIRM,
     BATTLE_MULLIGAN,
+    END_TURN_CARD_INFO,
     FUSE_BUTTON,
     HAND_MULTI_PROMPT,
     HAND_SELECTION_CONFIRM,
@@ -29,7 +30,12 @@ from .layout import BoardLayout
 from .models import Solution, SolutionError
 
 
+_CARD_HOVER_HINT = "请在游戏的「设置 → 操作 → 键盘按键设置 → 对战」中检查「显示卡牌信息窗口」是否已设为「鼠标悬停」。"
+
+
 class ActionBackend(Protocol):
+    def is_stopping(self) -> bool: ...
+
     def tap(self, x: int, y: int) -> bool: ...
 
     def open_card_details(self, x: int, y: int) -> bool: ...
@@ -593,8 +599,7 @@ class SolutionExecutor:
         def missing_button() -> None:
             button = "超进化" if evolution_type == "super" else "进化"
             raise SolutionError(
-                f"第 {index} 步 evolve 执行失败，未识别到「{button}」按钮。"
-                "请在游戏的「设置 → 操作 → 键盘按键设置 → 对战」中检查「显示卡牌信息窗口」是否已设为「鼠标悬停」。"
+                f"第 {index} 步 evolve 执行失败，未识别到「{button}」按钮。{_CARD_HOVER_HINT}"
             )
 
         detail_delay = self._milliseconds(
@@ -677,6 +682,14 @@ class SolutionExecutor:
         self, _solution: Solution, _step: dict, index: int
     ) -> None:
         layout = self._require_layout(index)
+        # 等短暂的卡牌说明自行收起。仅在超时后仍能确认遮挡时提示检查设置。
+        if self._pc_mouse and not self.backend.wait_recognition_gone(END_TURN_CARD_INFO, 1_500, 200):
+            if not self.backend.is_stopping() and self.backend.verify(END_TURN_CARD_INFO):
+                raise SolutionError(
+                    f"第 {index} 步卡牌信息窗口挡住了「结束回合」按钮，已停止执行。{_CARD_HOVER_HINT}"
+                    "请将鼠标移到战场空白处，确认窗口收起后重新进入关卡。"
+                )
+            raise SolutionError(f"第 {index} 步未能确认「结束回合」按钮是否可见。")
         self._require_success(
             self.backend.tap(*layout.fixed_point("end_turn")), index, "end_turn"
         )

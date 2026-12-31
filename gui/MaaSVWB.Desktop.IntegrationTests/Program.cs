@@ -821,7 +821,8 @@ internal static partial class Program
             Check(model.SelectedSolutionTask.IsBatchModeSelected, "Tutorial lost its batch selection");
 
             const string activationHint = "请在游戏的「设置 → 对战」中取消勾选「启动前确认」。启动护符时若弹出「是否启动？」，助手会停止执行。";
-            const string hoverHint = "请在游戏的「设置 → 操作 → 键盘按键设置 → 对战」中将「显示卡牌信息窗口」设为「鼠标悬停」，以便助手识别进化和超进化按钮。";
+            const string hoverHint = "请在游戏的「设置 → 操作 → 键盘按键设置 → 对战」中将「显示卡牌信息窗口」设为「鼠标悬停」，以便助手识别进化和超进化按钮。"
+                + "若卡牌信息持续挡住「结束回合」，助手会在点击前停止。";
             foreach (var tab in new[] { model.Puzzle, model.Tutorial })
                 Check(tab.ExecutionHint == $"{tab.Definition.ExecutionHint}\n{activationHint}",
                       $"Android {tab.Title} should explain activation without mouse controls");

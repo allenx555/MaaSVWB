@@ -119,6 +119,26 @@
         "threshold": 0.7,
         "only_rec": true
     },
+    "识别_卡牌信息遮挡结束回合": {
+        "recognition": "And",
+        "all_of": [
+            {
+                "recognition": "ColorMatch",
+                "roi": [1110, 278, 100, 65],
+                "method": 4,
+                "lower": [0, 0, 0],
+                "upper": [110, 110, 110],
+                "count": 4000,
+                "connected": false
+            },
+            {
+                "recognition": "OCR",
+                "roi": [845, 84, 235, 40],
+                "expected": "^(中立|精灵|皇家护卫|巫师|龙族|梦魇|主教|超越者)",
+                "threshold": 0.8
+            }
+        ]
+    },
     "识别_盘面解密名称": {
         "recognition": "OCR",
         "roi": [55, 190, 490, 410],

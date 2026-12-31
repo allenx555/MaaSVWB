@@ -15,7 +15,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "agent"))
 
 from pipeline_nodes import (  # noqa: E402
-    BATTLE_HAND_COST, BATTLE_PLAYER_TURN, CURRENT_ENERGY, CURRENT_HAND_COUNT,
+    BATTLE_END_CONFIRM, BATTLE_HAND_COST, BATTLE_PLAYER_TURN, CURRENT_ENERGY, CURRENT_HAND_COUNT,
+    END_TURN_CARD_INFO,
     PUZZLE_DIALOG, PUZZLE_LIST, PUZZLE_OPERABLE, PUZZLE_TAB, PUZZLE_TIPS,
 )
 from routine import Platform  # noqa: E402
@@ -515,6 +516,65 @@ class SolutionRuntimeTests(unittest.TestCase):
                 self.assertEqual(backend.context.run_recognition.call_args.args[0], "识别_护符启动确认")
                 controller.post_click.assert_called_once_with(227, 262)
                 controller.post_swipe.assert_not_called()
+
+    @patch("runtime.backend.time.sleep")
+    def test_pc_end_turn_reports_persistent_card_info_before_input(self, _sleep):
+        repository = SolutionRepository.for_project(PROJECT_ROOT)
+        for name in ("unlimited_marwynn_01", "tutorial_unlimited_03_marwynn_bishop"):
+            with self.subTest(name=name):
+                solution = repository.load(name)
+                step = len(solution.steps)
+                backend, _, controller = self.make_backend([])
+                backend.context.run_recognition.side_effect = lambda node, *_: SimpleNamespace(
+                    hit=node == END_TURN_CARD_INFO
+                )
+                backend._sleep_interruptible = MagicMock(return_value=True)
+                with (
+                    patch("runtime.backend.time.monotonic", side_effect=(i / 4 for i in range(100))),
+                    self.assertRaisesRegex(
+                        SolutionError, f"第 {step} 步.*卡牌信息窗口.*结束回合.*显示卡牌信息窗口.*鼠标悬停"
+                    ),
+                ):
+                    SolutionExecutor(backend, layout=backend.layout, pc_mouse=True).execute(solution, start_step=step)
+                self.assertGreaterEqual(backend.context.run_recognition.call_count, 2)
+                controller.post_click.assert_not_called()
+                controller.post_swipe.assert_not_called()
+
+    @patch("runtime.backend.time.sleep")
+    def test_end_turn_waits_out_card_info_and_preserves_unused_attack_confirmation(self, _sleep):
+        puzzle = SolutionRepository.for_project(PROJECT_ROOT).load("unlimited_marwynn_01")
+        for pc_mouse in (True, False):
+            with self.subTest(pc_mouse=pc_mouse):
+                backend, _, controller = self.make_backend([])
+                backend._sleep_interruptible = MagicMock(return_value=True)
+                hit, miss = SimpleNamespace(hit=True), SimpleNamespace(hit=False)
+                confirm = SimpleNamespace(hit=True, box=SimpleNamespace(x=700, y=520, w=120, h=50))
+                backend.context.run_recognition.side_effect = ([hit, miss] if pc_mouse else []) + [hit, confirm, miss]
+                SolutionExecutor(backend, layout=backend.layout, pc_mouse=pc_mouse).execute(puzzle, start_step=5)
+                self.assertEqual([c.args[0] for c in backend.context.run_recognition.call_args_list],
+                                 [END_TURN_CARD_INFO] * (2 if pc_mouse else 0) + [BATTLE_END_CONFIRM] * 3)
+                self.assertEqual(controller.post_click.call_args_list, [
+                    call(*backend.layout.fixed_point("end_turn")), call(760, 545),
+                ])
+
+    @patch("runtime.backend.time.sleep")
+    def test_pc_end_turn_does_not_blame_card_settings_on_stop_or_failed_capture(self, _sleep):
+        puzzle = SolutionRepository.for_project(PROJECT_ROOT).load("unlimited_marwynn_01")
+        for stopped in (False, True):
+            with self.subTest(stopped=stopped):
+                backend, _, controller = self.make_backend([])
+                backend.context.tasker.stopping = stopped
+                backend.capture_frame = MagicMock(return_value=None)
+                backend._sleep_interruptible = MagicMock(return_value=True)
+                with (
+                    patch("runtime.backend.time.monotonic", side_effect=range(100)),
+                    self.assertRaisesRegex(SolutionError, "第 5 步") as error,
+                ):
+                    SolutionExecutor(backend, layout=backend.layout, pc_mouse=True).execute(puzzle, start_step=5)
+                self.assertNotIn("鼠标悬停", str(error.exception))
+                if stopped:
+                    backend.capture_frame.assert_not_called()
+                controller.post_click.assert_not_called()
 
     @patch("runtime.backend.time.sleep")
     def test_dialogue_uses_blank_area_for_mouse_and_default_for_touch(self, _sleep):
