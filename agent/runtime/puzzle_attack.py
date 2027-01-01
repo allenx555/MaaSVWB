@@ -1,13 +1,15 @@
 """Observe puzzle combat on fresh frames, independently of general scene changes."""
 from __future__ import annotations
 
+from collections.abc import Iterator
 import logging
 import time
 from typing import TYPE_CHECKING
 
 import numpy as np
 
-from pipeline_nodes import BATTLE_PLAYER_TURN, PUZZLE_OPERABLE
+from pipeline_nodes import BATTLE_PLAYER_TURN, LEFT_CARD_INFO, PUZZLE_OPERABLE, RIGHT_CARD_INFO
+from routine.device import uses_pc_mouse
 from solution_engine.attack import AttackCheck, AttackState
 from solution_engine.layout import Rect
 from solution_engine.models import SolutionError
@@ -45,6 +47,37 @@ def defence_badges(frame: np.ndarray, region: Rect) -> tuple[int, ...] | None:
     if len(badges) > 5 or any(b - a < _MIN_BADGE_SPACING for a, b in zip(badges, badges[1:])):
         return None
     return tuple(badges)
+
+
+def _attack_frames(backend: MaaBackend, check: AttackCheck, *, dismiss: bool) -> Iterator[np.ndarray | None]:
+    """Do not count obscured followers or mistake a covered turn button for the end of combat."""
+    previous = None
+    while not backend.is_stopping():
+        frame = backend.capture_frame()
+        if frame is None or not uses_pc_mouse():
+            previous = None
+            yield frame
+            continue
+        right = backend.probe(RIGHT_CARD_INFO, frame)
+        left = backend.probe(LEFT_CARD_INFO, frame)
+        if right is False and left is False:
+            previous = None
+            yield frame
+            continue
+        # The opposite side must be clear. Never click through an ambiguous
+        # overlay, a single transient frame, or a pending retry check.
+        blank = None
+        if right is True and left is False:
+            blank = "battle_blank_left"
+        elif left is True and right is False:
+            blank = "battle_blank_right"
+        if dismiss and blank and blank == previous:
+            if not backend.tap(*backend.layout.fixed_point(blank)):
+                raise SolutionError(f"第 {check.index} 步未能收起遮挡战场的卡牌信息")
+            LOGGER.info("第 %d 步已点击战场空白处，等待卡牌信息收起", check.index)
+            dismiss = False
+        previous = blank
+        yield None
 
 
 def _observe(backend: MaaBackend, check: AttackCheck, frame: np.ndarray | None) -> AttackState | None:
@@ -131,8 +164,8 @@ def wait_attack_ready(backend: MaaBackend, check: AttackCheck, retry_of: AttackS
     deadline = time.monotonic() + 6
     previous = None
     current = None
-    while not backend.is_stopping():
-        current = _observe(backend, check, backend.capture_frame())
+    for frame in _attack_frames(backend, check, dismiss=retry_of is None):
+        current = _observe(backend, check, frame)
         if retry_of is not None and (current is None or not _can_retry(backend, check, retry_of, current)):
             raise SolutionError(f"第 {check.index} 步无法再次确认原盘面，取消补攻")
         if current is not None and _ready(backend, check, current):
@@ -211,8 +244,7 @@ def wait_attack_result(backend: MaaBackend, check: AttackCheck, before: AttackSt
     previous = current = None
     retry = check.retry_if_ready
     unchanged = missing = 0
-    while not backend.is_stopping():
-        frame = backend.capture_frame()
+    for frame in _attack_frames(backend, check, dismiss=not check.final):
         current = _observe(backend, check, frame)
         if current is None:
             previous = None

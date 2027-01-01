@@ -13,7 +13,9 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "agent"))
 
-from pipeline_nodes import BATTLE_LEADER_HEALTH, BATTLE_PLAYER_TURN, PUZZLE_OPERABLE  # noqa: E402
+from pipeline_nodes import (  # noqa: E402
+    BATTLE_LEADER_HEALTH, BATTLE_PLAYER_TURN, LEFT_CARD_INFO, PUZZLE_OPERABLE, RIGHT_CARD_INFO,
+)
 from runtime.backend import MaaBackend  # noqa: E402
 from runtime.puzzle_attack import defence_badges  # noqa: E402
 from solution_engine.attack import AttackCheck  # noqa: E402
@@ -96,6 +98,32 @@ class PuzzleAttackTests(unittest.TestCase):
         self.assertIs(self.backend.wait_changed.call_args.args[0], lit)
         self.assertEqual(self.backend.capture_frame.call_count, 5)
         self.backend.swipe.assert_called_once()
+
+    @patch("runtime.puzzle_attack.uses_pc_mouse", return_value=True)
+    def test_pc_attack_discards_obscured_frames_until_the_panel_is_gone(self, _mouse):
+        ready, hidden, settled = board(2), board(1), board(1)
+        for panel, blank in ((LEFT_CARD_INFO, "battle_blank_right"), (RIGHT_CARD_INFO, "battle_blank_left")):
+            with self.subTest(panel=panel):
+                self.backend.tap = MagicMock(return_value=True)
+                self.backend.probe = lambda node, f: f is hidden and node == panel
+                self.run_step("tutorial_spec_08_evolve_bishop", 25, ready, ready, hidden, hidden, hidden,
+                              settled, settled)
+                self.backend.tap.assert_called_once_with(*self.layout.fixed_point(blank))
+                self.assertEqual(self.backend.capture_frame.call_count, 7)
+                self.backend.tap.reset_mock()
+                self.run_step("tutorial_spec_08_evolve_bishop", 25, ready, ready, hidden, settled, settled)
+                self.backend.tap.assert_not_called()
+
+    @patch("runtime.puzzle_attack.uses_pc_mouse", return_value=True)
+    def test_persistent_or_ambiguous_info_never_confirms_a_kill_or_repeats_input(self, _mouse):
+        ready, hidden = board(2), board(1)
+        for matches, count in (({LEFT_CARD_INFO}, 1), ({LEFT_CARD_INFO, RIGHT_CARD_INFO}, 0)):
+            with self.subTest(matches=matches):
+                self.backend.tap = MagicMock(return_value=True)
+                self.backend.probe = lambda node, f: f is hidden and node in matches
+                with self.assertRaisesRegex(SolutionError, "未确认生效"):
+                    self.run_step("tutorial_spec_08_evolve_bishop", 25, ready, ready, hidden)
+                self.assertEqual(self.backend.tap.call_count, count)
 
     def test_ougi_only_retries_an_unchanged_ready_board_once(self):
         ready = board(4)

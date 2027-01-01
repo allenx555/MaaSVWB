@@ -4,6 +4,8 @@
     "fixed": {
         "puzzle_goal_dismiss": [640, 370],
         "puzzle_prompt_blank": [210, 465],
+        "battle_blank_left": [140, 420],
+        "battle_blank_right": [1045, 150],
         "battle_record": [60, 359],
         "puzzle_tips_close": [1175, 72],
         "puzzle_attack_row": [640, 405],
