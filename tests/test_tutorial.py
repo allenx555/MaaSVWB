@@ -118,6 +118,36 @@ class TutorialCommandsTests(unittest.TestCase):
 
 class TutorialNavigationTests(unittest.TestCase):
     @patch("runtime.puzzle_navigator.time.sleep")
+    def test_scroll_inertia_keeps_title_and_edition_together(self, _sleep):
+        backend = MagicMock()
+        backend.capture_frame.return_value = np.zeros((720, 1280, 3), dtype=np.uint8)
+        nav = PuzzleNavigator(backend, ListNavigationNodes(name=TUTORIAL_NAME),
+                              tutorial_edition=tutorial_edition("tutorial_spec_11_enhance_royal"))
+        # A 310 px drag can move the title from below the list to y=170,
+        # leaving its edition badge above the viewport.
+        center = 635
+
+        def scroll(x1, y1, x2, y2, duration):
+            nonlocal center
+            center += round((y2 - y1) * 1.5)
+            return True
+
+        def recognize(node, overrides, *, frame):
+            params = overrides[node]
+            if "roi" in params:
+                return SimpleNamespace(hit=params["expected"] == "最新弹" and center - 38 >= 150)
+            if not 165 <= center <= 580:
+                return None
+            row = OCRResult(Rect(80, center - 11, 168, 22), 0.99, "爆能强化皇家护卫")
+            return SimpleNamespace(hit=True, box=row.box, filtered_results=[row])
+
+        backend.swipe.side_effect = scroll
+        backend.recognize.side_effect = recognize
+        match = nav.find_in_scroll_list(TUTORIAL_NAME, "^爆能强化皇家护卫$", (430, 260), (430, 570), 1)
+        self.assertIsNotNone(match)
+        backend.swipe.assert_called_once()
+
+    @patch("runtime.puzzle_navigator.time.sleep")
     def test_search_reverses_at_the_end_even_if_the_preview_animates(self, _sleep):
         backend = MagicMock()
         nav = PuzzleNavigator(backend, ListNavigationNodes(name=TUTORIAL_NAME))
@@ -130,7 +160,7 @@ class TutorialNavigationTests(unittest.TestCase):
         result = nav.find_in_scroll_list(TUTORIAL_NAME, "亡者梦[魇魔]", (430, 260), (430, 570), 25)
         self.assertIsNotNone(result)
         self.assertEqual(backend.swipe.call_count, 3)
-        backend.swipe.assert_called_with(430, 260, 430, 570, 900)
+        backend.swipe.assert_called_with(430, 260, 430, 480, 900)
 
     def test_same_name_needs_badge_on_the_same_row(self):
         self.assertEqual(tutorial_edition("tutorial_spec_11_midrange_nightmare"), "最新弹")

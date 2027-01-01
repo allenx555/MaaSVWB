@@ -29,6 +29,7 @@ from .puzzle_identity import PuzzleIdentity, puzzle_catalog
 LOGGER = logging.getLogger("maasvwb.solution")
 LIST_SWIPE_DURATION_MS = 900
 LIST_SWIPE_SETTLE_MS = 1400
+TUTORIAL_MAX_SWIPE_PX = 220
 LIST_OCR_STABLE_MS = 700
 LIST_CLICK_SETTLE_MS = 1200
 CATEGORY_SUFFIX_LEFT_OVERLAP = 5
@@ -277,6 +278,10 @@ class PuzzleNavigator:
                 previous = current
             return None
 
+        # Inertia can move the list about 1.5 times the drag distance. Keep
+        # enough overlap in both directions for a title and its edition badge.
+        if self.nodes.name == TUTORIAL_NAME:
+            list_bottom = (list_bottom[0], min(list_bottom[1], list_top[1] + TUTORIAL_MAX_SWIPE_PX))
         detail = find_visible()
         for start, end in ((list_bottom, list_top), (list_top, list_bottom)):
             if detail is not None:
