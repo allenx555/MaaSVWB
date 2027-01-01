@@ -38,7 +38,7 @@
 从 0 ms 起每步代表 500 ms，无真实等待。第 1～2 帧确认己方，第 3～7 帧依次为对手、缺帧、
 对手、己方、对手，均不能确认换边。第 8 帧对手才确认换边，第 9～11 帧己方只在第 10 帧增加一次回合。
 非空帧经过只读控制器、MaaBackend 截图和正式识别，再交给 TrackerRunner.tick。缺帧直接传入 None。
-测试禁止所有控制器输入，不读写账号记录，不验证真实动画时长、出牌或结算。
+测试禁止所有控制器输入，不验证真实动画时长、出牌或结算。
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p test_game_screens.py -k turn_sequence -v

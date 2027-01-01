@@ -109,21 +109,23 @@ class WindowsForegroundTests(unittest.TestCase):
         self.assertEqual(hwnd.value, self.game.hwnd)
         self.user.GetForegroundWindow.return_value = hwnd.value
 
-    def bind_steam(self, account):
+    def bind_steam(self, store_check):
         self.game = hd.GameWindow(self.game.hwnd, self.game.pid, platform=Platform.STEAM)
         self.choose.return_value = self.game
-        self.lease.client_account = account
+        self.lease.check_store = store_check
         return ready.bind_mouse(self.game, self.controller, self.lease, lambda: False)
 
-    def test_store_tutorial_checks_account_before_restore_but_read_only_tasks_do_not(self):
-        for platform, session in ((Platform.STEAM, runner.SteamSession), (Platform.EPIC, runner.EpicSession)):
+    def test_tutorial_checks_store_before_restore_but_read_only_tasks_do_not(self):
+        for platform in (Platform.STEAM, Platform.EPIC):
+            guard = "run_android.require_epic_game" if platform == Platform.EPIC else "run_android.SteamSession.check"
             game = hd.GameWindow(self.game.hwnd, self.game.pid, platform=platform)
             with (self.subTest(platform=platform), patch.object(runner, "restore_game") as restore,
+                  patch.object(hd, "integrity_level", return_value=8192),
                   patch.object(runner, "connect_windows", side_effect=Blocked("capture")) as connect,
-                  patch.object(session, "check", side_effect=Blocked("account")) as check):
+                  patch(guard, side_effect=Blocked("store")) as check):
                 for task, execute in (("tracker", True), ("tutorial", False), ("tutorial", True)):
                     args = Mock(task=task, execute=execute, platform=platform)
-                    expected = "account" if execute and task == "tutorial" else "capture"
+                    expected = "store" if execute and task == "tutorial" else "capture"
                     with self.subTest(task=task, execute=execute), self.assertRaisesRegex(Blocked, expected):
                         runner.run_device(args, game, None, threading.Event(), None, lease=DeviceLease(game.address))
                 if platform == Platform.EPIC:
@@ -149,8 +151,8 @@ class WindowsForegroundTests(unittest.TestCase):
               patch.object(runner, "connect_windows", return_value=self.controller),
               patch.object(runner, "input_allowed", return_value=True),
               patch.object(runner, "save_screenshot", return_value=(1280, 720)),
-              patch.object(runner.SteamSession, "check", return_value="session"),
-              patch.object(runner.EpicSession, "check", return_value="epic-session"),
+              patch.object(runner.SteamSession, "check"),
+              patch.object(runner, "require_epic_game"),
               patch.object(runner, "create_tasker", side_effect=Blocked("offline")) as register):
             for platform in (Platform.WINDOWS, Platform.STEAM, Platform.EPIC):
                 game = hd.GameWindow(self.game.hwnd, self.game.pid, platform)
@@ -167,30 +169,30 @@ class WindowsForegroundTests(unittest.TestCase):
                     self.assertIs(worker.submit(current_platform).result(), Platform.ANDROID)
 
     def test_steam_rechecks_session_and_drag_target_after_poll_restores_game(self):
-        account = Mock(return_value="one")
-        mouse = self.bind_steam(account)
+        store_check = Mock()
+        mouse = self.bind_steam(store_check)
         self.user.IsIconic.return_value = True
         self.user.ShowWindowAsync.side_effect = lambda *_: setattr(self.user.IsIconic, "return_value", False)
         mouse.check()
         self.choose.assert_called_with(self.game.hwnd, self.game.pid, platform=Platform.STEAM)
         self.user.ShowWindowAsync.assert_called_once()
         self.user.SetForegroundWindow.assert_called_once()
-        account.assert_called()
-        account.reset_mock()
+        store_check.assert_called()
+        store_check.reset_mock()
         self.capture.get.return_value[80:120, 380:420] = 255
         with self.lease.borrow(), self.assertRaisesRegex(InputBlocked, "目标已变化"):
             self.backend.swipe(100, 100, 400, 100, 200)
-        account.assert_called()
+        store_check.assert_called()
         self.controller.post_swipe.assert_not_called()
 
     def test_steam_focus_loss_recovers_once_but_never_reactivates_a_changed_session(self):
-        account = Mock(return_value="one")
-        self.bind_steam(account)
+        store_check = Mock()
+        self.bind_steam(store_check)
         with self.lease.borrow():
             self.assertTrue(self.backend.tap(100, 200))
             self.user.GetForegroundWindow.return_value = 789
-            account.side_effect = Blocked("Steam 登录账号或进程已变化")
-            with self.assertRaisesRegex(InputBlocked, "账号"):
+            store_check.side_effect = Blocked("Steam 进程已变化")
+            with self.assertRaisesRegex(InputBlocked, "进程"):
                 self.backend.tap(300, 200)
         self.user.SetForegroundWindow.assert_called_once()
         self.controller.post_screencap.assert_called_once()

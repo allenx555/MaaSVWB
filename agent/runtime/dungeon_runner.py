@@ -50,12 +50,11 @@ def _check_conflicts(backend: MaaBackend, frame) -> None:
 class _DeckNavigation:
     """Only handle the selector opened by this challenge, without daily login or reward actions."""
 
-    def __init__(self, backend: MaaBackend, deadline: float, client_account: Callable[[], str] | None):
+    def __init__(self, backend: MaaBackend, deadline: float):
         self.backend = backend
         self.reader = backend.menu_reader
-        self.io = LiveScreen(backend, self.reader, client_account=client_account)
+        self.io = LiveScreen(backend, self.reader)
         self.deadline = deadline
-        self.account = ""
         self.last_frame = 0
 
     def _check(self) -> None:
@@ -72,11 +71,9 @@ class _DeckNavigation:
             if image is not None:
                 _check_conflicts(self.backend, image)
                 page = self.io.read_frame(image, captured)
-                if page.page == "blocked" or (self.account and page.account and page.account != self.account):
-                    raise Blocked("选牌时检测到异常提示或账号变化，未开局")
-                if page.account:
-                    self.account = page.account
-                if (page.page in pages and page.account and page.status != "loading"
+                if page.page == "blocked":
+                    raise Blocked("选牌时检测到异常提示，未开局")
+                if (page.page in pages and page.status != "loading"
                         and (status is None or status == page.status)
                         and previous and previous.agrees_with(page)
                         and (page.page != "deck_confirm" or self.backend.verify(DUNGEON_DECK_CONFIRM, image))):
@@ -91,7 +88,7 @@ class _DeckNavigation:
     def input(self, screen: Screen, action: str, point: Point | None) -> None:
         self._check()
         if (not point or not self.last_frame or screen.frame != self.last_frame
-                or screen.account != self.account or time.monotonic() - screen.captured > 4):
+                or time.monotonic() - screen.captured > 4):
             raise Blocked("缺少有效的地城选牌画面或按钮，未点击")
         self.last_frame = 0
         if not self.io.tap(action, point):
@@ -272,7 +269,6 @@ def run_dungeon(
     battle_count: int,
     deck_code: str | None = None,
     *, deck: DungeonDeck | None = None,
-    client_account: Callable[[], str] | None = None,
     checkpoint: Callable[[], None] | None = None,
     before_first_input: Callable[[], None] | None = None,
 ) -> None:
@@ -284,7 +280,7 @@ def run_dungeon(
     session = DungeonSession(battle_count=battle_count)
     if deck is not None:
         def choose_deck(deadline: float) -> BattleRunner:
-            nav = _DeckNavigation(backend, deadline, client_account)
+            nav = _DeckNavigation(backend, deadline)
             confirmed, series = select_deck(nav, deck)
             policy = matched_policy(profiles, confirmed, series)
             battle = BattleRunner(backend, layout, catalog, policy)

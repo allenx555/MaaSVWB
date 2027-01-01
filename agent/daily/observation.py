@@ -13,7 +13,7 @@ from daily.reward_pages import pass_entry, read_rewards
 from daily.screen import DIALOG_DANGER, LineReader, Mission, Point, Screen, Word, unique_button
 from daily.session import ACCOUNT_LINK, DOWNLOAD, OPTIMIZE, RECONNECT, TITLE, boot_scene
 from routine import Platform, digest
-from solution_engine.layout import BoardLayout
+from solution_engine.layout import BoardLayout, Rect
 
 COMPUTER_LABELS = {"电脑对战", "电脑對战"}
 _PACK_CONFLICT = re.compile("取消|确认|确定|支付|消费|消耗|充值|钻石|水晶|金币|卢比|卡包券|收费|付费|扣除|花费|点券")
@@ -170,18 +170,18 @@ class Reader:
     def __init__(self, layout: Path, *, platform: Platform = Platform.ANDROID) -> None:
         self.platform = Platform(platform)
         self.layout = BoardLayout.load(layout)
-        if self.platform.pc:
-            # Keep the platform-specific identity and stage checks in code. Never
-            # fall back to an Android input region if a required PC crop is missing.
+        self.ocr_mask: Rect | None = None
+        if self.platform == Platform.ANDROID:
+            self.ocr_mask = self.layout.region("android_ocr_mask")
+        else:
+            # PC clients must never fall back to Android stage regions.
             pc = BoardLayout.load(layout.with_name("daily_pc.json"))
-            for key in ("account_badge", "floor", "shifted_stage_1", "shifted_stage_clear", "shifted_stage_3"):
+            if self.platform == Platform.WINDOWS:
+                self.ocr_mask = pc.region("hd_ocr_mask")
+            for key in ("floor", "shifted_stage_1", "shifted_stage_clear", "shifted_stage_3"):
                 self.layout.regions[key] = pc.region(key)
         self.regions = self.layout.regions
         self.points = self.layout.fixed
-
-    @property
-    def windows_hd(self) -> bool:
-        return self.platform.pc
 
     @property
     def international(self) -> bool:
@@ -203,12 +203,9 @@ class Reader:
         def reread(key: str) -> list[Word]:
             return read_line(self.regions[key]) if read_line else []
 
-        ids = [m[1] for w in region("account", 0.95) if (m := re.search(r"ID(\d{12})$", w.text))]
-        account = digest(ids[0]) if len(ids) == 1 else ""
-
         def screen(page: str, status: str = "", button: Point | None = None,
                    missions: tuple[Mission, ...] = (), *, deck_name: str = "") -> Screen:
-            return Screen(page, frame, captured, account, missions, status, button, deck_name=deck_name)
+            return Screen(page, frame, captured, missions=missions, status=status, button=button, deck_name=deck_name)
 
         session = boot_scene(all_words, platform=self.platform)
         if session:
@@ -325,7 +322,7 @@ class Reader:
                 status, point = "unknown", None
             board = read_board(region, self.regions, cues)
             options = [(card.key, card.point) for card in board.cards if card.point and board.find(card.key)]
-            return Screen("park_tasks", frame, captured, account, status=status, button=point,
+            return Screen("park_tasks", frame, captured, status=status, button=point,
                           options=tuple(options), park=board)
         if (nav_lit and has("title", "影之诗乐园") and has("nav_park", "乐园")
                 and has("nav_home", "主界面") and has("park_lobby_header", "广场一览")
@@ -386,7 +383,7 @@ class Reader:
             # Flashes from the book can illuminate all four navigation crops.
             # On a restart require the actual skip icon and an isolated hint.
             isolated = all(w.score < .7 or len(w.text) < 2 or re.fullmatch("心?点击心?", w.text)
-                           or re.search(r"ID\d{12}$", w.text) for w in all_words)
+                           for w in all_words)
             status = "skip_verified" if "pack_skip" in cues and isolated else "skip"
             return screen("pack_animation", status, self.points["skip_pack_animation"])
         if not nav_lit and has("deck_title", "获得卡牌"):
@@ -429,7 +426,7 @@ class Reader:
                     return screen("blocked")
                 tabs = (("unlimited", unique_button(region("deck_unlimited"), {"无限制", "無限制"})),
                         ("ranked", unique_button(region("deck_ranked"), {"指定系列"})))
-                return Screen("deck_choice", frame, captured, account, status=current,
+                return Screen("deck_choice", frame, captured, status=current,
                               deck_tabs=tuple((key, point) for key, point in tabs if point),
                               options=options)
             if (has("deck_title", "确认牌组") and has("dialog_text", "使用以下牌组进行对战。?")
@@ -460,11 +457,11 @@ class Reader:
             if nav_lit and len(first) == 1 and not has("first_stage", ".*解锁.*"):
                 # The tap point is fixed. Compare the actual label across frames
                 # so entering the crop during a drag does not look like a stop.
-                return Screen("dungeon", frame, captured, account, status="ready", button=self.points["dungeon_first"],
+                return Screen("dungeon", frame, captured, status="ready", button=self.points["dungeon_first"],
                               dungeon_row=(("关卡1", first[0].center),))
             # Closing the stage panel can leave the list scrolled. The old
             # centre point now lies on locked stage 2.
-            if (nav_lit and not self.windows_hd and not re.search("通关奖励|挑战", middle)
+            if (nav_lit and not self.platform.pc and not re.search("通关奖励|挑战", middle)
                     and len([w for w in all_words if re.fullmatch(r"关卡\d+", w.text)]) == 3
                     and unique_button(region("shifted_stage_lock"), {"完成上一关卡后解锁"})
                     and unique_button(region("shifted_stage_2"), {"关卡2"})
@@ -473,7 +470,7 @@ class Reader:
                 return screen("dungeon", "ready", left)
             # A cleared stage can scroll to the left, leaving stage 2 in
             # the normal stage-1 slot. Use only the verified first label.
-            if self.windows_hd and nav_lit and not re.search("解锁|通关奖励|挑战", middle):
+            if self.platform.pc and nav_lit and not re.search("解锁|通关奖励|挑战", middle):
                 stages = [word for word in all_words if re.fullmatch(r"关卡\d+", word.text)]
                 if (len(stages) == 3 and has("shifted_stage_clear", "完成")
                         and unique_button(region("first_stage"), {"关卡2"})
@@ -547,7 +544,7 @@ class Reader:
                 if point:
                     options.append((key, point))
             if options:
-                return Screen("solo", frame, captured, account, options=tuple(options))
+                return Screen("solo", frame, captured, options=tuple(options))
         if has("title", "电脑[对對]战") and has("nav_solo", "单人模式") and not danger:
             return screen("computer", "dungeon", unique_button(region("dungeon_option"), {"地城试炼"}))
         if has("title", "商店") and has("shop_packs", "购买卡包") and has("cosmetics", "装饰商店"):
@@ -578,5 +575,5 @@ class Reader:
                 options.append(("gift_box", self.points["open_gift_box"]))
             if point := pass_entry(region("pass", .45), read_line):
                 options.append(("free_pass", point))
-            return Screen("home", frame, captured, account, options=tuple(options))
+            return Screen("home", frame, captured, options=tuple(options))
         return screen("unknown")

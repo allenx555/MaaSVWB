@@ -12,6 +12,16 @@ if TYPE_CHECKING:
     from daily.observation import Reader
 
 
+def page_ocr_image(image: np.ndarray, reader: Reader) -> np.ndarray:
+    """Exclude the client's ID strip from full-frame OCR without changing the capture."""
+    if reader.ocr_mask:
+        x, y, w, h = reader.ocr_mask
+        if image[y:y+h, x:x+w].any():
+            image = image.copy()
+            image[y:y+h, x:x+w] = 0
+    return image
+
+
 def tab_lit(image: np.ndarray, reader: Reader, key: str, *, exclude: Rect | None = None) -> bool:
     # OCR can read the labels of a dimmed tab behind a dialog.
     x, y, w, h = reader.regions[key]

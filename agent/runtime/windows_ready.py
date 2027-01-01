@@ -15,7 +15,7 @@ import numpy as np
 
 from daily.menu import home_link
 from daily.observation import LineReader, Point, Reader, Word
-from daily.visual import navigation_lit, tab_lit, visual_cues
+from daily.visual import navigation_lit, page_ocr_image, tab_lit, visual_cues
 from daily.session import (
     ACCOUNT_LINK, BLOCKED, DOWNLOAD, LOGIN, OPTIMIZE, READY, RECONNECT, RESTART, TITLE, UNKNOWN, Scene, boot_scene,
 )
@@ -99,18 +99,16 @@ def classify(words: list[Word], image: np.ndarray, reader: Reader, login_platfor
         return Scene(BLOCKED)
     if page.page == "unknown":
         page = home_link(reader, page, words, lambda key: tab_lit(image, reader, key)) or page
-    if (page.page in {"park_receipt", "login_pack_result", "reward_receipt"}
-            or (page.page == "pack_animation" and page.status == "skip_verified")) and page.button:
-        # The daily queue re-reads the receipt and checks the reservation before
-        # any input. Startup has no authority to dismiss a reward dialog.
-        return Scene(READY, page=page.page, account=page.account)
+    if page.button and (page.is_reward_receipt or (page.page == "pack_animation" and page.status == "skip_verified")):
+        # Daily navigation rechecks the screen and requests manual review without dismissing it.
+        return Scene(READY, page=page.page)
     if page.page == "park_bingo" and page.button:
-        return Scene(READY, page=page.page, account=page.account)
+        return Scene(READY, page=page.page)
     if page.page in {"home", "menu", "missions", "shop", "packs", "solo", "computer", "park", "park_lobby",
                      "park_tasks", "login", "notice", "dungeon",
                      "legacy_progress", "beginner_mission", "beginner_preview", "special_login",
                      "pass_intro", "pass_notice", "park_setup"}:
-        return Scene(READY, page=page.page, account=page.account)
+        return Scene(READY, page=page.page)
     return Scene(UNKNOWN)
 
 
@@ -214,7 +212,7 @@ def bind_mouse(window: hd.GameWindow, controller, lease: DeviceLease, stopped: C
     if not lease.matches(window.address):
         raise Blocked("当前任务未持有目标设备锁")
     mouse = GameMouse(window, controller, lambda: lease.revoked or stopped())
-    mouse.client_account = lease.client_account
+    mouse.check_store = lease.check_store
     lease.pointer_guard = mouse.check
     return mouse
 
@@ -238,7 +236,7 @@ def scene_reader(root: Path, window: hd.GameWindow, controller, login_platform: 
             return Scene(UNKNOWN)
         if image.shape[:2] != (720, 1280):
             raise Blocked("游戏画面比例已变化，请将客户区设为 16:9。")
-        words = words_on_screen(tasker, image)
+        words = words_on_screen(tasker, page_ocr_image(image, reader))
         if hd.login_window(window):
             return Scene(NETEASE_LOGIN)
         return classify(words, image, reader, login_platform,

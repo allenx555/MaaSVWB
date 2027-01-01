@@ -130,8 +130,6 @@ def play_one(nav: Navigator, mode: str, before_start: Callable[[], str], *,
     else:
         enter()
         result = nav.io.read()
-        if result.account and result.account != nav.journal.account:
-            raise Blocked("结算画面账号已变化")
         if result.page in {"blocked", "reconnect"}:
             return BattleOutcome.UNKNOWN
         backend = _ReplaySettlement(nav.io, root)

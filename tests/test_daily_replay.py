@@ -18,21 +18,17 @@ import run_android
 
 
 class ReplayTests(DailyReplayCase):
-    def test_cli_replay_uses_hd_badge_or_steam_session_without_device_access(self):
+    def test_cli_replay_uses_only_the_supplied_screens_for_every_client(self):
         args = ["runner", "--task", "daily", "--daily-tasks", "scan_missions", "--plan-only"]
-        for platform in ("windows", "steam", "epic"):
+        for platform in ("android", "windows", "steam", "epic"):
             sample = json.loads(SAMPLE.read_text(encoding="utf-8"))
-            for scene in sample["steps"]:
-                scene["ocr"].pop(0)  # No Android account badge on PC.
-                if platform == "windows":
-                    scene["ocr"].append(word(1236, 4, "ID 000000000001"))
             if platform == "steam":
                 sample["steps"].insert(0, dict(nav_lit=False, expect="defer_account_link", point=[509, 556],
                                                ocr=[word(*w.center, w.text, w.score) for w in LINK_WORDS]))
             path = self.folder / f"{platform}.json"
             path.write_text(json.dumps(sample), encoding="utf-8")
             with (self.subTest(platform=platform), patch("run_android.configure_utf8_stdio"),
-                  patch("run_android.store_session", side_effect=AssertionError("live login")),
+                  patch("run_android.store_guard", side_effect=AssertionError("store access")),
                   patch("run_android.data_directory", side_effect=AssertionError("production data")),
                   patch.object(sys, "argv", [*args, str(path), "--platform", platform])):
                 self.assertEqual(run_android.main(), 0)
@@ -164,8 +160,9 @@ class ReplayTests(DailyReplayCase):
         self.assertEqual(io.actions.count("return_dungeon"), 2)
         self.assertEqual(run.results["dungeon_once"].reason, "dungeon_played")
 
-    def test_ambiguous_result_keeps_the_match_pending_across_restarts(self):
-        plan = self.catalog.queue({"tasks": ["dungeon_once"]})
+    def test_ambiguous_result_keeps_the_match_pending_only_for_this_run(self):
+        self.use_store()
+        plan = self.catalog.queue({"tasks": ["dungeon_once"]}, platform=Platform.STEAM)
         buttons = [word(1100, 400, "再战"), word(1150, 630, "返回乐园")]
         lost = word(530, 120, "失敗")
         won = word(780, 260, "勝利")
@@ -180,21 +177,20 @@ class ReplayTests(DailyReplayCase):
             [*buttons, lost, won], [lost], [won],
         )):
             with self.subTest(labels=labels):
-                for first in (True, False):
-                    steps = dungeon_route() + [dict(ocr=labels, nav_lit=False)] if first else [step("home")]
-                    io = Replay(self.reader, steps)
-                    with closing(Journal(self.folder / str(i), plan, "offline")) as journal:
-                        run = RoutineRunner(plan, journal, lambda: False, replay=True)
-                        nav = Navigator(io, self.reader, journal, plan, run.stopped)
-                        self.assertEqual(run.finish(execute_daily(run, nav)), 3)
-                        self.assertEqual(run.results["dungeon_once"].reason, "blocked")
-                        self.assertFalse(journal.dungeon_completed())
-                        self.assertIsNotNone(journal.pending_match())
-                        if first:
-                            self.assertEqual(run.matches[0]["outcome"], "unknown")
-                            self.assertEqual(io.actions[-1], "play_dungeon")
-                        else:
-                            self.assertFalse(io.actions)
+                steps = dungeon_route() + [dict(ocr=labels, nav_lit=False)]
+                io = Replay(self.reader, steps)
+                folder = self.store_folder / str(i)
+                with closing(Journal(folder, plan, "offline", platform=Platform.STEAM)) as journal:
+                    run = RoutineRunner(plan, journal, lambda: False, replay=True)
+                    nav = Navigator(io, self.reader, journal, plan, run.stopped)
+                    self.assertEqual(run.finish(execute_daily(run, nav)), 3)
+                    self.assertEqual(run.results["dungeon_once"].reason, "blocked")
+                    self.assertFalse(journal.dungeon_completed())
+                    self.assertIsNotNone(journal.pending_match())
+                    self.assertEqual(run.matches[0]["outcome"], "unknown")
+                    self.assertEqual(io.actions[-1], "play_dungeon")
+                with closing(Journal(folder, plan, "offline", platform=Platform.STEAM)) as new_run:
+                    self.assertIsNone(new_run.pending_match())
 
     def test_confirmed_result_is_saved_even_if_return_navigation_fails(self):
         plan = self.catalog.queue({"tasks": ["dungeon_once"]})

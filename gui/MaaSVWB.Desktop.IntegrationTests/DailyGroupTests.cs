@@ -135,6 +135,9 @@ internal static partial class Program
         Check(epic.International && epic.LaunchMode == epic.LaunchModes[3] && !epic.HasSelection
             && !epic.AutoStart && !epic.Startup.ShowLoginPlatform && !epic.Startup.UseMuMu,
             "Epic picked up another client's daily or launcher settings");
+        foreach (var client in new[] { again, hd, steam, epic })
+            Check(client.Items.Single(i => i.IsDungeon).Summary.StartsWith("本轮 1 胜", StringComparison.Ordinal),
+                "Dungeon wins count only in the current run");
         epic.AutoStart = true;
         Check(epic.Startup.ForDaily() == new WindowsStartup("epic"), "Epic picked up Steam close or restart");
         epic.Startup.WindowsRestart = true;

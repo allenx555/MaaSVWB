@@ -108,6 +108,7 @@ class HdrTests(unittest.TestCase):
             solution = "tutorial_spec_latest_sephie" if task == "tutorial" else "puzzle_047"
             log = io.StringIO()
             with (patch.object(sys, "platform", "win32"), patch.object(hd, "process_path", return_value=EXE),
+                  patch.object(hd, "integrity_level", return_value=8192),
                   patch.object(hdr, "_preferences", return_value=(True, "跟随系统")) as preference,
                   patch.object(hdr, "display_hdr", return_value=True), patch.object(runner, "connect_windows") as connect,
                   patch.object(runner, "restore_game") as restore, patch.object(runner, "create_tasker") as submit,
@@ -140,14 +141,14 @@ class HdrTests(unittest.TestCase):
                       patch.object(runner.windows_launcher, "acquire", return_value=(game, False)),
                       patch.object(hdr, "warning", return_value="检测到自动 HDR 已开启") as guard,
                       patch.object(runner.windows_login.SavedLogin, "enter") as login,
-                      patch.object(runner.SteamSession, "check") as account,
-                      patch.object(runner.EpicSession, "check") as epic_account,
+                      patch.object(runner.SteamSession, "check") as steam_check,
+                      patch.object(runner, "require_epic_game") as epic_check,
                       patch.object(runner, "DailyGameSession") as resize,
                       patch.object(runner.windows_ready, "connect_for_start") as connect,
                       redirect_stdout(output)):
                     self.assertNotEqual(runner.main(), 0)
                     guard.assert_called_once_with(game, report=True)
-                    for operation in (login, account, epic_account, resize, connect):
+                    for operation in (login, steam_check, epic_check, resize, connect):
                         operation.assert_not_called()
                     self.assertIn("[警告] 检测到自动 HDR 已开启", output.getvalue())
                     if task == "daily":

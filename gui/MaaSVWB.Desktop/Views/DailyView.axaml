@@ -214,7 +214,7 @@
                                      Text="本组未勾选。勾选任务名称前的方框后，所选子项才会加入日常。" />
                         </StackPanel>
                         <TextBlock Classes="hint" IsVisible="{Binding IsDungeon}"
-                                   Text="每个游戏日赢得一局地城。若「完成每日任务」时已确认地城胜利，则自动跳过。" />
+                                   Text="赢得一局地城。「完成每日任务」中取得的地城胜利也计入。" />
                         <Border IsVisible="{Binding IsMissions}">
                           <StackPanel Spacing="7" DataContext="{Binding Owner}">
                             <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding RefreshStrategies}" AutomationProperties.Name="任务刷新策略"

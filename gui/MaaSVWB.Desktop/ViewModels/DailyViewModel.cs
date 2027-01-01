@@ -358,7 +358,7 @@ public sealed partial class DailyViewModel : ViewModelBase
     private void Show(DailyEvent update)
     {
         if (update.Event == "run_started") Heading = "正在执行";
-        if (update.Event is "window_state" or "game_closed" or "match_started" or "match_finished" or "missions_rechecked" or "receipt_recovered")
+        if (update.Event is "window_state" or "game_closed" or "match_started" or "match_finished" or "missions_rechecked")
             Heading = update.Message;
         if (update.ItemId is { } itemId)
         {

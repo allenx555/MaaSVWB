@@ -78,7 +78,7 @@ class DeviceLease:
         self.device = device
         self.platform = Platform.ANDROID
         self.pointer_guard: PointerGuard | None = None
-        self.client_account: Callable[[], str] | None = None
+        self.check_store: Callable[[], None] | None = None
         self._active = True
         self._revocation = Lock()
         self._using = Lock()

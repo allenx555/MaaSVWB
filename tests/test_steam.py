@@ -1,11 +1,10 @@
 """Steam is a separate foreground client, with no NetEase or Android fallback."""
 from __future__ import annotations
 
-from contextlib import closing, redirect_stderr, redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import io
 from pathlib import Path
 import sys
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, Mock, patch
@@ -17,10 +16,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 import run_android as runner  # noqa: E402
 from daily.observation import Reader, Word  # noqa: E402
 from daily.session import ACCOUNT_LINK, BLOCKED, LOGIN, TITLE, Scene, boot_scene  # noqa: E402
-from routine import Platform, digest  # noqa: E402
-from routine.config import Plan  # noqa: E402
+from routine import Platform  # noqa: E402
 from routine.device import Blocked, DeviceLease  # noqa: E402
-from routine.journal import Journal  # noqa: E402
 from runtime import windows_hd as hd, windows_launcher as launcher, windows_steam as steam  # noqa: E402
 from runtime import windows_ready  # noqa: E402
 from runtime.backend import MaaBackend  # noqa: E402
@@ -156,41 +153,31 @@ class SteamTests(unittest.TestCase):
     def test_daily_requires_active_steam_process_and_running_game(self):
         registry = Mock(REG_DWORD=4)
         registry.OpenKey.return_value = MagicMock()
-        data = {"pid": 100, "ActiveUser": 123, "Running": 1, "RunningAppID": steam.APP_ID}
+        data = {"pid": 100, "Running": 1, "RunningAppID": steam.APP_ID}
         registry.QueryValueEx.side_effect = lambda key, name: (data[name], 4)
         with (patch.dict(sys.modules, {"winreg": registry}),
               patch.object(hd, "process_path", return_value=r"C:\Steam\steam.exe") as path):
-            self.assertEqual(steam.SteamSession().check(), digest("steam/123"))
+            self.assertIsNone(steam.SteamSession().check())
             for key in data:
                 with self.subTest(key=key), patch.dict(data, {key: 0}):
                     self.assertRaises(Blocked, steam.SteamSession().check)
             path.return_value = r"C:\Other.exe"
             self.assertRaises(Blocked, steam.SteamSession().check)
 
-    def test_daily_blocks_after_client_restart_or_account_switch(self):
-        for new in ((30, "one"), (20, "two")):
-            session = steam.SteamSession()
-            with patch.object(steam, "_active_session", side_effect=[(20, "one"), new]):
-                self.assertEqual(session.check(), "one")
-                self.assertRaises(Blocked, session.check)
+    def test_daily_blocks_after_steam_process_change(self):
+        session = steam.SteamSession()
+        with patch.object(steam, "_steam_pid", side_effect=[20, 20, 30]):
+            session.check()
+            session.check()
+            self.assertRaises(Blocked, session.check)
 
-    def test_frame_requires_session_and_never_uses_a_netease_badge(self):
+    def test_screen_reader_uses_no_store_identity_or_extra_badge_crop(self):
         backend = Mock()
         backend.capture_frame.return_value = np.zeros((720, 1280, 3), dtype=np.uint8)
         backend.recognize.return_value = None
-        reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=Platform.STEAM)
-        with patch.object(LiveScreen, "_windows_account") as badge:
-            self.assertRaises(Blocked, LiveScreen(backend, reader).read)
-            screen = LiveScreen(backend, reader, client_account=lambda: "active").read()
-            self.assertEqual(screen.account, "active")
-            badge.assert_not_called()
-
-    def test_daily_account_locks_and_records_are_separate_even_with_the_same_digest(self):
-        plan = Plan("queue", ("scan_missions",))
-        with (TemporaryDirectory() as tmp,
-              closing(Journal(Path(tmp) / "steam", plan, GAME.address)) as international,
-              closing(Journal(Path(tmp) / "windows", plan, "win32:12:22")) as netease):
-            for journal in (international, netease):
-                journal.bind_active("one")
-            self.assertEqual(international.scope, "global/one/" + international.day)
-            self.assertEqual(netease.scope, "cn/one/" + netease.day)
+        for platform in (Platform.STEAM, Platform.EPIC):
+            with self.subTest(platform=platform):
+                reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=platform)
+                backend.recognize.reset_mock()
+                self.assertEqual(LiveScreen(backend, reader).read().page, "unknown")
+                backend.recognize.assert_called_once()

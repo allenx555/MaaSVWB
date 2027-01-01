@@ -19,6 +19,35 @@ def load_json(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def daily_override(tasks: list[str], **settings: str) -> dict[str, Any]:
+    return {"执行计划": {"custom_action_param": {"tasks": tasks, **settings}}}
+
+
+def refresh_option(strategies: list[dict], tasks: list[str]) -> dict[str, Any]:
+    # Each leaf supplies the whole request even if the client replaces custom_action_param.
+    return {
+        "type": "select", "label": "刷新策略", "default_case": "random_only",
+        "cases": [{
+            "name": choice["id"], "label": choice["label"],
+            "pipeline_override": daily_override(tasks, refresh_strategy=choice["id"]),
+        } for choice in strategies],
+    }
+
+
+def daily_mode() -> dict[str, Any]:
+    return {
+        "type": "select", "label": "执行内容", "default_case": "missions",
+        "cases": [
+            {"name": "missions", "label": "只做每日任务", "option": ["daily_refresh"],
+             "description": "按任务需要挑战地城，任务完成后不再补打。"},
+            {"name": "missions_and_dungeon", "label": "完成每日任务并补足地城 1 胜",
+             "option": ["daily_refresh_with_dungeon"],
+             "description": "完成任务时赢过地城就跳过补打。两项共享 3 局、10 分钟。"},
+            {"name": "dungeon", "label": "只打地城试炼", "pipeline_override": daily_override(["dungeon_once"])},
+        ],
+    }
+
+
 def build_interface() -> dict[str, Any]:
     interface = load_json(BASE_PATH)
     solution_dir = PROJECT_ROOT / "assets" / "resource" / "solutions"
@@ -67,31 +96,31 @@ def build_interface() -> dict[str, Any]:
         }
 
     daily = load_json(PROJECT_ROOT / "assets" / "catalog" / "automation_tasks.json")
-    for item in daily["tasks"]:
-        if not item.get("available", True):
+    available = {item["id"]: item for item in daily["tasks"] if item.get("available", True)}
+    paired = "advance_solo_missions" in available and "dungeon_once" in available
+    for key, item in available.items():
+        # Each top-level task starts a new run. Keep shared win credit inside one submission.
+        if paired and key == "dungeon_once":
             continue
-        key = item["id"]
         mission = key == "advance_solo_missions"
         task = {
             "name": "run_daily" if mission else f"daily_{key}",
             "label": item["label"], "entry": "执行计划", "controller": ["安卓模拟器"],
             "resource": ["默认资源"],
-            "pipeline_override": {"执行计划": {"custom_action_param": {"tasks": [key]}}},
         }
+        if mission:
+            options["daily_refresh"] = refresh_option(daily["refresh_strategies"], [key])
+            task["option"] = ["daily_mode" if paired else "daily_refresh"]
+            if paired:
+                task["label"] = "每日任务与地城试炼"
+                options["daily_mode"] = daily_mode()
+                options["daily_refresh_with_dungeon"] = refresh_option(
+                    daily["refresh_strategies"], [key, "dungeon_once"])
+        else:
+            task["pipeline_override"] = daily_override([key])
         if item.get("default_check"):
             task["default_check"] = True
-        if mission:
-            task["option"] = ["daily_refresh"]
         tasks.append(task)
-    options["daily_refresh"] = {
-        "type": "select", "label": "刷新策略", "default_case": "random_only",
-        "cases": [{
-            "name": choice["id"], "label": choice["label"],
-            "pipeline_override": {"执行计划": {"custom_action_param": {
-                "tasks": ["advance_solo_missions"], "refresh_strategy": choice["id"],
-            }}},
-        } for choice in daily["refresh_strategies"]],
-    }
     interface["task"] = tasks
     interface["option"] = options
     return interface

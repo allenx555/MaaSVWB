@@ -14,7 +14,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "agent"))
 
 from runtime.backend import MaaBackend  # noqa: E402
-from pipeline_nodes import BATTLE_OPPONENT_TURN  # noqa: E402
+from pipeline_nodes import BATTLE_INTERRUPTION, BATTLE_OPPONENT_TURN  # noqa: E402
+from routine import Platform  # noqa: E402
 from solution_engine.layout import BoardLayout  # noqa: E402
 
 
@@ -23,6 +24,23 @@ class RuntimeBackendTests(unittest.TestCase):
         return MaaBackend(MagicMock(), BoardLayout.load(
             PROJECT_ROOT / "assets/resource/layouts/default.json",
         ))
+
+    def test_cn_interruption_check_masks_only_the_ocr_corner(self):
+        image = np.full((720, 1280, 3), 255, dtype=np.uint8)
+        for platform in (Platform.ANDROID, Platform.WINDOWS):
+            with self.subTest(platform=platform), patch("runtime.backend.current_platform", return_value=platform):
+                backend = self.backend()
+                with patch.object(backend.context, "run_recognition") as recognize:
+                    backend.recognize(BATTLE_INTERRUPTION, frame=image)
+                recognize.assert_called_once()
+                frame = recognize.call_args.args[1]
+                expected = image.copy()
+                if platform == Platform.ANDROID:
+                    expected[697:, :155] = 0
+                else:
+                    expected[:10, 1192:] = 0
+                np.testing.assert_array_equal(frame, expected)
+                self.assertTrue((image == 255).all())
 
     def test_turn_candidates_keep_opponent_threshold_and_fallback_on_roi_change(self):
         backend = self.backend()

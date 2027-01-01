@@ -56,12 +56,8 @@ def _run_slot(schedule: Schedule, run: RoutineRunner, attempt: Callable[[DeviceL
                     run.retryable = True
                     raise
                 finally:
-                    # Stop lending before dropping the account, then let the
-                    # outer context release the device for manual takeover.
-                    try:
-                        lease.close()
-                    finally:
-                        run.journal.release_account(retry=run.retryable and number < schedule.retry_count)
+                    # Drain callbacks before reporting the attempt or releasing the device.
+                    lease.close()
                 if code == 130 or run.stopped():
                     raise Cancelled()
                 if not run.retryable:

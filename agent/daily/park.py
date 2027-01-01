@@ -42,7 +42,7 @@ def collect_park_key(nav: Navigator) -> Outcome:
     ledger = nav.journal
     status = ledger.operations().get("park_key")
     if status == "confirmed":
-        return Outcome("succeeded", "今日乐园钥匙已有完成记录", "park_recorded", current.frame)
+        return Outcome("succeeded", "本轮已确认乐园钥匙领取完成", "park_recorded", current.frame)
     tasks = open_tasks(nav, current)
 
     if tasks.status == "done":
@@ -65,7 +65,7 @@ def collect_park_key(nav: Navigator) -> Outcome:
 def verify_key(nav: Navigator, result: Screen) -> Outcome:
     """Finish a reserved claim without ever touching the card again."""
     if nav.journal.operations().get("park_key") != "pending":
-        raise Blocked("没有本账号的乐园钥匙领取记录")
+        raise Blocked("没有待核对的乐园钥匙领取记录")
     if result.page == "park_receipt":
         nav.input(result, "close_key_receipt", result.button)
         result = nav.observe({"park_tasks"}, extra_reads=6)

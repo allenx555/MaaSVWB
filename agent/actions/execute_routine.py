@@ -38,7 +38,7 @@ def run_callback(root: Path, context: Context, argv: CustomAction.RunArg, run: R
             raise NotSubmitted()
 
     backend = MaaBackend(context, reader.layout, checkpoint=before_input)
-    screen = LiveScreen(backend, reader, client_account=lease.client_account if lease else None)
+    screen = LiveScreen(backend, reader)
     nav = Navigator(screen, reader, run.journal, run.plan, stopped)
     return execute_daily(run, nav)
 
@@ -54,7 +54,7 @@ class ExecuteRoutine(DeviceAction):
             if self.host:
                 with self.device(context):
                     return run_callback(root, context, argv, self.host, self.lease)
-            # Generic Maa clients order independent daily items in their own task list.
+            # One Project Interface submission can queue missions and a dungeon win together.
             catalog = Catalog(root, set(HANDLERS))
             request = json.loads(argv.custom_action_param or "{}")
             plan = catalog.queue(request)

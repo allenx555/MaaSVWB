@@ -1,7 +1,6 @@
 """Each selected weekly activity is authorised by its own current task card."""
 from __future__ import annotations
 
-import json
 
 from daily.park import open_tasks, visit
 from daily.screen import Screen
@@ -41,8 +40,7 @@ def _guild(nav: Navigator, tasks: Screen) -> Screen | Outcome:
     if chat.status != "picker" or not chat.button:
         message = "未加入公会或无法发言" if chat.status == "unavailable" else "未确认公会频道和问候表情"
         return _skip(nav, chat, message + "，未发送", "guild_unavailable")
-    nav.input(chat, "guild_greeting", chat.button, "park_guild_emote",
-              evidence={"weekly_days_left": tasks.park.weekly_days_left if tasks.park else None})
+    nav.input(chat, "guild_greeting", chat.button, "park_guild_emote")
     return _return(nav, nav.observe(_RETURNED | {"park_chat"}))
 
 
@@ -96,22 +94,19 @@ _ACTIVITIES = {
 def run_activity(nav: Navigator, key: str) -> Outcome:
     label, perform = _ACTIVITIES[key]
     tasks = open_tasks(nav)
-    guild = key == "park_guild_emote"
-    period = "本周" if guild else "今日"
     for attempt in range(2):
         card = tasks.park.find(key) if tasks.park else None
         if not card:
             return Outcome("partial", f"{label}任务卡未确认，已跳过", "park_card_unknown", tasks.frame)
-        days_left = tasks.park.weekly_days_left if tasks.park else None
-        previous = nav.journal.guild_emote_state(days_left) if guild else nav.journal.operations().get(key)
+        previous = nav.journal.operations().get(key)
         if card.done:
             if previous in {"pending", "attempted"}:
-                nav.journal.confirm(key, json.dumps({"rechecked": tasks.frame, "weekly_days_left": days_left}))
+                nav.journal.confirm(key, f"rechecked={tasks.frame}")
             return Outcome("succeeded", f"{label}任务已完成，已跳过", "park_already_done", tasks.frame)
         if previous == "pending":
             raise Blocked(f"上次{label}结果仍未确认，未重复操作")
         if previous:
-            return Outcome("partial", f"{period}已尝试{label}，未重复操作", "park_attempted", tasks.frame)
+            return Outcome("partial", f"本轮已尝试{label}，未重复操作", "park_attempted", tasks.frame)
         if card.current == 0 and card.total == 1 and key in dict(tasks.options):
             break
         if attempt or card.shortcut:
@@ -128,9 +123,9 @@ def run_activity(nav: Navigator, key: str) -> Outcome:
             result = nav.observe({"park_tasks"})
         after = result.park.find(key) if result.park else None
         if after and after.done:
-            nav.journal.confirm(key, json.dumps({"complete": result.frame, "weekly_days_left": days_left}))
+            nav.journal.confirm(key, f"complete={result.frame}")
             return Outcome("succeeded", f"已核对{label}任务完成", "park_verified", result.frame)
     if not after:
         raise Blocked(f"操作后未确认{label}任务卡，未重复操作")
     nav.journal.mark_attempted(key)
-    return Outcome("partial", f"{label}任务仍未完成，{period}不再尝试", "park_unchanged", result.frame)
+    return Outcome("partial", f"{label}任务仍未完成，本轮不再尝试", "park_unchanged", result.frame)

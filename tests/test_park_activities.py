@@ -5,7 +5,7 @@ from contextlib import closing
 import json
 from pathlib import Path
 import sys
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 import numpy as np
 from maa.define import OCRResult
@@ -111,7 +111,7 @@ def watch():
 
 class PcParkTests(daily.DailyReplayCase):
     def readers(self):
-        for platform in (Platform.WINDOWS, Platform.STEAM):
+        for platform in (Platform.WINDOWS, Platform.STEAM, Platform.EPIC):
             yield daily.Reader(daily.ROOT / "assets/resource/layouts/daily.json", platform=platform)
 
     @staticmethod
@@ -121,10 +121,7 @@ class PcParkTests(daily.DailyReplayCase):
     def run_park(self, reader: daily.Reader, frames: list[dict], *, code=0):
         tasks = ["park_key", "park_guild_emote", "park_spectate"]
         plan = self.catalog.queue({"tasks": tasks}, platform=reader.platform)
-        # Replay with the actual HD badge position or a Steam session and no badge.
-        badge = [] if reader.international else [word(1236, 5, "ID 000000000001")]
-        steps = [dict(f, ocr=badge + [w for w in f["ocr"] if not w[2].startswith("ID ")]) for f in frames]
-        io = Replay(reader, steps, client_account=daily.digest("test/steam") if reader.international else "")
+        io = Replay(reader, frames)
         with closing(daily.Journal(reader.platform.folder(self.folder), plan, "test", platform=reader.platform)) as journal:
             run = daily.RoutineRunner(plan, journal, lambda: False, replay=True)
             nav = daily.Navigator(io, reader, journal, plan, run.stopped)
@@ -189,13 +186,10 @@ class PcParkTests(daily.DailyReplayCase):
                 scene = windows_ready.classify(words, image, reader)
                 self.assertEqual((scene.name, scene.page, scene.button), (windows_ready.READY, "park_receipt", None))
                 backend = Mock()
-                backend.recognize.side_effect = [
-                    Mock(all_results=[OCRResult(*row) for row in rows]),
-                    Mock(hit=True, all_results=[OCRResult(*word(1236, 5, "ID 000000000001"))]),
-                ]
-                live = daily.LiveScreen(backend, reader, client_account=lambda: "test")
+                backend.recognize.return_value = Mock(all_results=[OCRResult(*row) for row in rows])
+                live = daily.LiveScreen(backend, reader)
                 receipt = live.read_frame(image, 0)
-                self.assertTrue(receipt.account)
+                backend.recognize.assert_called_once()
                 self.assertEqual((receipt.page, receipt.button), ("park_receipt", (639, 653)))
                 for key in ("nav_home", "nav_shop", "nav_solo", "nav_park"):
                     lit = image.copy()
@@ -268,7 +262,7 @@ class PcParkTests(daily.DailyReplayCase):
                 for key in ("park_guild_emote", "park_spectate"):
                     self.assertEqual(results[key].reason, "park_verified")
                 again = self.run_park(reader, [board(done=["guild", "watch"]), *finish()])
-                self.assertEqual(again["park_key"].reason, "park_recorded")
+                self.assertEqual(again["park_key"].reason, "park_already_done")
                 self.assertEqual(again["park_guild_emote"].reason, "park_already_done")
                 self.assertEqual(again["park_spectate"].reason, "park_already_done")
 
@@ -374,68 +368,18 @@ class ParkActivities(daily.DailyReplayCase):
             _, io = self.play("park_guild_emote", [board("open_park_messages"), bad, board(), *finish()], code=2)
             self.assertNotIn("guild_greeting", io.actions)
 
-    def test_disconnect_no_repeat_then_reconcile(self):
-        self.play("park_guild_emote", [*channel(), step("home", lit=False)], code=3)
-        _, again = self.play("park_guild_emote", [board()], code=3)
-        self.assertEqual(again.actions, [])
-        self.play("park_guild_emote", [board(done=["guild"]), *finish()])
-
-    def test_unchanged_card_no_repeat(self):
-        self.play("park_guild_emote", [*channel(), board(), *finish()], code=2)
-        _, again = self.play("park_guild_emote", [board(), *finish()], code=2)
-        self.assertEqual(again.actions, ["leave_park_tasks", "home"])
-
-    def test_guild_disconnect_and_unchanged_card_are_not_retried_next_day(self):
-        for disconnected in (True, False):
-            with self.subTest(disconnected=disconnected):
-                day = 7 if disconnected else 17
-                with patch("routine.journal.game_day", return_value=f"2026-12-{day:02}"):
-                    ending = [step("home", lit=False)] if disconnected else [board(), *finish()]
-                    self.play("park_guild_emote", [*channel(), *ending], code=3 if disconnected else 2)
-                with patch("routine.journal.game_day", return_value=f"2026-12-{day + 1:02}"):
-                    again = [board()] if disconnected else [board(), *finish()]
-                    _, io = self.play("park_guild_emote", again, code=3 if disconnected else 2)
-                    self.assertNotIn("open_park_messages", io.actions)
-                    self.assertNotIn("guild_greeting", io.actions)
-                    self.play("park_guild_emote", [board(done=["guild"]), *finish()])
-
-    def test_guild_reservation_is_atomic_across_devices_and_scoped_to_account_and_week(self):
-        plan = self.catalog.queue({"tasks": ["park_guild_emote"]})
-        with patch("routine.journal.game_day", return_value="2026-12-19"):
-            with closing(daily.Journal(self.folder, plan, "device-a")) as journal:
-                journal.bind("account-a")
-                journal.reserve("park_guild_emote", 1, evidence={"weekly_days_left": 1})
-        with patch("routine.journal.game_day", return_value="2026-12-20"):
-            with closing(daily.Journal(self.folder, plan, "device-b")) as journal:
-                journal.bind("account-a")
-                with self.assertRaisesRegex(daily.Blocked, "本周"):
-                    journal.reserve("park_guild_emote", 1, evidence={"weekly_days_left": 0})
-                journal.reserve("park_key", 2)
-            with closing(daily.Journal(self.folder, plan, "device-b")) as journal:
-                journal.bind("account-b")
-                journal.reserve("park_guild_emote", 1)
-        with patch("routine.journal.game_day", return_value="2026-12-21"):
-            with closing(daily.Journal(self.folder, plan, "device-c")) as journal:
-                journal.bind("account-a")
-                self.assertEqual(journal.guild_emote_state(None), "pending")
-                journal.reserve("park_guild_emote", 1, evidence={"weekly_days_left": 6})
-        with patch("routine.journal.game_day", return_value="2026-12-27"):
-            with closing(daily.Journal(self.folder, plan, "device-b")) as journal:
-                journal.bind("account-b")
-                journal.reserve("park_guild_emote", 1)
-
-    def test_guild_confirmation_blocks_replay_until_weekly_counter_resets(self):
-        with patch("routine.journal.game_day", return_value="2026-12-19"):
-            self.play("park_guild_emote", [*channel(), board(done=["guild"]), *finish()])
-        with patch("routine.journal.game_day", return_value="2026-12-20"):
-            _, io = self.play("park_guild_emote", [board(), *finish()], code=2)
-            self.assertNotIn("open_park_messages", io.actions)
-            steps = channel()
-            for row in steps[0]["ocr"]:
-                if row[2] == "剩余时间 3小时39分钟":
-                    row[2] = "剩余时间 6天3小时39分钟"
-            _, io = self.play("park_guild_emote", [*steps, board(done=["guild"]), *finish()])
-            self.assertEqual(io.actions.count("guild_greeting"), 1)
+    def test_each_run_checks_the_guild_card_after_disconnect_or_unchanged_progress(self):
+        for platform in Platform:
+            with self.subTest(platform=platform):
+                self.reader = daily.Reader(daily.ROOT / "assets/resource/layouts/daily.json", platform=platform)
+                _, io = self.play("park_guild_emote", [*channel(), step("home", lit=False)], code=3)
+                self.assertEqual(io.actions.count("guild_greeting"), 1)
+                for _ in range(2):
+                    _, io = self.play("park_guild_emote", [*channel(), board(), *finish()], code=2)
+                    self.assertEqual(io.actions.count("guild_greeting"), 1)
+                _, io = self.play("park_guild_emote", [board(done=["guild"]), *finish()])
+                self.assertNotIn("open_park_messages", io.actions)
+                self.assertNotIn("guild_greeting", io.actions)
 
     def test_public_watch_full_exit_only_credits_card(self):
         run, io = self.play("park_spectate", [*watch(), board(done=["watch"]), *finish()])
@@ -451,9 +395,9 @@ class ParkActivities(daily.DailyReplayCase):
         run, _ = self.play("park_spectate", [*watch(), board(), *finish()], code=2)
         self.assertEqual(run.results["park_spectate"].reason, "park_unchanged")
 
-    def test_account_change_and_ambiguous_watch_exit_stop(self):
+    def test_login_prompt_and_ambiguous_watch_exit_stop(self):
         changed = room(None)
-        changed["ocr"][0] = word(80, 708, "ID000000000002")
+        changed["ocr"].append(word(640, 330, "其他设备登录"))
         _, io = self.play("park_spectate", [*watch()[:3], changed], code=3)
         self.assertNotIn("prepare_spectator", io.actions)
         wrong = page(None, (638, 83, "对战菜单"), (639, 146, "弃权"), (638, 274, "返回对战"))

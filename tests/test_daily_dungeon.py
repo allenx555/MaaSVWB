@@ -11,10 +11,10 @@ from test_daily import card, dungeon_route, step, word
 from daily.dungeon_pages import moved_toward_start
 
 
-def scrolled(expect: str | None = "scroll_dungeon", *, stage=7, x=24, account="000000000001") -> dict:
+def scrolled(expect: str | None = "scroll_dungeon", *, stage=7, x=24) -> dict:
     # CN HD opens on the last cleared stage, with the floor at the left edge.
     other = "隐藏关卡" if stage == 7 else f"关卡{stage + 1}"
-    labels = [word(1236, 5, f"ID {account}"), word(149, 50, "地城试炼"),
+    labels = [word(149, 50, "地城试炼"),
               word(969, 157, "玩法"), word(1087, 158, "任务"), word(1205, 158, "商店"),
               word(171, 210, f"第{(stage + 1) // 2}层"), word(x, 434, f"关卡{stage}"),
               word(x + 487, 435, other), word(269, 678, "单人模式"), word(639, 681, "主界面"),
@@ -64,12 +64,11 @@ class DailyDungeon(daily.DailyReplayCase):
         self.assertIn("列表未继续", run.results["dungeon_once"].message)
         self.assertEqual(run.results["scan_missions"].state, "succeeded")
 
-    def test_no_second_drag_after_an_account_change(self):
-        run, io = self.play("dungeon_once", [*dungeon_route()[:3], scrolled(),
-                                             scrolled(account="000000000002")], code=3)
+    def test_verification_prompt_after_a_drag_stops_before_the_next_input(self):
+        prompt = step("home", extra=[word(640, 313, "账号验证")])
+        run, io = self.play("dungeon_once", [*dungeon_route()[:3], scrolled(), prompt], code=3)
         self.assertEqual(io.actions, ["solo", "computer", "dungeon", "scroll_dungeon"])
         self.assertFalse(run.matches)
-        self.assertIn("账号已变化", run.reason)
 
     def test_scroll_requires_progress_and_stops_at_the_drag_limit(self):
         previous = daily.Replay(self.reader, [scrolled()]).read()
@@ -85,7 +84,7 @@ class DailyDungeon(daily.DailyReplayCase):
         self.assertIn("已停止查找", run.reason)
 
     def test_dungeon_explanations_require_both_complete_pages_in_order_after_entry(self):
-        header = [word(1236, 5, "ID 000000000001"), word(637, 70, "地城试炼")]
+        header = [word(637, 70, "地城试炼")]
         welcome: dict = dict(expect="next_dungeon_intro", nav_lit=False, ocr=[
             *header, word(366, 498, "欢迎来到【地城试炼】"), word(443, 528, "在这里你可以与电脑进行特殊的挑战哦。"),
             word(412, 558, "不熟悉对战的玩家也请放心挑战。"), word(639, 634, "下一页")
@@ -125,7 +124,7 @@ class DailyDungeon(daily.DailyReplayCase):
         self.assertEqual(read(first).button, read(moving).button)
         self.assertFalse(read(first).agrees_with(read(moving)))
         for bad in (dict(frame, nav_lit=False), dict(frame, cues=[]),
-                    dict(frame, ocr=labels[:-2]), dict(frame, ocr=labels[:2] + labels[3:]),
+                    dict(frame, ocr=labels[:-2]), dict(frame, ocr=labels[:1] + labels[2:]),
                     dict(frame, ocr=labels + [word(420, 434, "关卡7")]),
                     dict(frame, ocr=labels + [word(931, 532, "挑战")]),
                     dict(frame, ocr=labels + [word(1032, 438, "通关奖励")]),

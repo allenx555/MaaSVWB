@@ -85,4 +85,4 @@ def home_link(reader: Reader, page: Screen, words: list[Word], lit: Callable[[st
             or not unique_button(region("nav_solo"), {"单人模式"})
             or not (unique_button(region("nav_shop"), {"商店"}) or unique_button(region("nav_park"), {"乐园"}))):
         return None
-    return Screen("menu", page.frame, page.captured, page.account, status=title, button=point)
+    return Screen("menu", page.frame, page.captured, status=title, button=point)
