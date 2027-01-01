@@ -68,17 +68,18 @@ class Screen:
     def is_reward_receipt(self) -> bool:
         return self.page in {"park_receipt", "reward_receipt", "login_pack_result", "pack_result"}
 
-    def signature(self):
+    def signature(self, *, leaving_missions: bool = False):
         # Scores and coordinates jitter. Compare intent, not exact OCR rectangles.
         return (self.page, self.status, self.button is not None, self.park, self.notice, self.deck_name,
                 self.park.weekly_days_left if self.park else None,
                 tuple(key for key, _ in self.options),
                 tuple(key for key, _ in self.deck_tabs),
                 tuple(key for key, _ in self.dungeon_row),
-                tuple((m.label, m.state, m.current, m.total, m.coins, m.confidence >= 0.95) for m in self.missions))
+                tuple((m.label, m.state, m.current, m.total, m.coins, None if leaving_missions else m.confidence >= .95)
+                      for m in self.missions))
 
-    def agrees_with(self, other: Screen) -> bool:
-        if self.signature() != other.signature():
+    def agrees_with(self, other: Screen, *, leaving_missions: bool = False) -> bool:
+        if self.signature(leaving_missions=leaving_missions) != other.signature(leaving_missions=leaving_missions):
             return False
         first = [self.button, *(m.button for m in self.missions), *(m.change for m in self.missions)]
         second = [other.button, *(m.button for m in other.missions), *(m.change for m in other.missions)]

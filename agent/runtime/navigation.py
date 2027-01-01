@@ -310,7 +310,8 @@ class Navigator:
             raise Blocked("登录或重连输入结果未确认")
         self.pause(3)
 
-    def observe(self, pages: set[str] | None = None, *, extra_reads: int = 0, status: str | None = None) -> Screen:
+    def observe(self, pages: set[str] | None = None, *, extra_reads: int = 0, status: str | None = None,
+                returning_home: bool = False) -> Screen:
         previous = None
         remaining = 2 + self.retries * 2 + extra_reads
         wait_until = time.monotonic() + 120 if self.starting else 0
@@ -335,7 +336,10 @@ class Navigator:
             remaining -= 1
             if current.page == "blocked":
                 raise Blocked(current.status or "检测到验证、消费或异常弹窗")
-            stable = previous and previous.agrees_with(current) and current.frame > previous.frame
+            # Progress OCR can fluctuate around .95 while all three missions
+            # agree. Only leaving via the fixed home tab is independent of it.
+            stable = (previous and current.frame > previous.frame and previous.agrees_with(
+                current, leaving_missions=returning_home and current.page == "missions"))
             if stable and self._first_page and (current.is_reward_receipt or current.page == "pack_animation"):
                 raise Blocked("检测到本轮开始前的奖励画面，请先手动核对结果并返回主页")
             if stable and current.page == "park_setup":
@@ -480,7 +484,7 @@ class Navigator:
         return confirm
 
     def goto(self, target: str) -> Screen:
-        current = self.observe()
+        current = self.observe(returning_home=target == "home")
         for _ in range(7):
             if current.page == target:
                 return current

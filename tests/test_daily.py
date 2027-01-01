@@ -277,6 +277,27 @@ class EpicDailyTests(AndroidDailyTests):
 
 
 class DailyTests(DailyReplayCase):
+    def test_mission_confidence_jitter_only_allowed_when_returning_home(self):
+        plan = self.catalog.queue({"tasks": ["scan_missions"], "recovery_attempts": 0})
+        rows = card(471, "使用20次随从", "0/20") + card(1088, "进化或超进化10次", "7/10", .94)
+        clean = rows + card(779, "使用10次法术", "1/10", .954)
+        noisy = rows + [word(779, 462, ".挑战", .86) if w[2] == "挑战" else w
+                        for w in card(779, "使用10次法术", "1/10", .944)]
+        with closing(Journal(self.folder, plan, "one")) as journal:
+            io = Replay(self.reader, [step("missions", "home", clean), step("home")])
+            nav = Navigator(io, self.reader, journal, plan, lambda: False)
+            first = io.read()
+            second = replace(Replay(self.reader, [step("missions", "home", noisy)]).read(), frame=2)
+            self.assertEqual(second.missions[1].label, "使用10次法术")
+            self.assertLess(second.missions[1].confidence, .95)
+            self.assertFalse(first.agrees_with(second))
+            changed = replace(second, missions=(replace(second.missions[0], current=1), *second.missions[1:]))
+            self.assertFalse(first.agrees_with(changed, leaving_missions=True))
+            home = Replay(self.reader, [step("home")]).read()
+            with patch.object(io, "read", side_effect=[first, second, replace(home, frame=3), replace(home, frame=4)]):
+                self.assertEqual(nav.goto("home").page, "home")
+            self.assertEqual(io.actions, ["home"])
+
     def test_pc_layout_excludes_android_account_regions_and_requires_pc_stage_regions(self):
         with tempfile.TemporaryDirectory() as directory:
             layout = Path(directory) / "daily.json"

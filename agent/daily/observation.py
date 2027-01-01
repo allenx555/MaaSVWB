@@ -68,7 +68,9 @@ def read_mission(words: list[Word]) -> Mission:
             or w in amounts or w in vials
         )]
     confidence = min((w.score for w in words), default=0)
-    text = [w.text for w in words]
+    # The glow of the challenge button sometimes adds a leading dot. Keep
+    # the original score and never strip punctuation from a mission title.
+    text = ["挑战" if w.text == ".挑战" and 445 <= w.center[1] <= 480 else w.text for w in words]
     if text == ["完成"]:
         return Mission("完成", "complete", confidence=confidence)
     if text in (["已领取"], ["已领取奖励"]):
