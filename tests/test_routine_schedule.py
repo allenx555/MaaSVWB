@@ -299,7 +299,7 @@ class ScheduleTests(unittest.TestCase):
         self.assertIn("窗口", self._execute()["reason"])
         self.choose.assert_called_once()
 
-    def test_retry_keeps_account_and_skips_completed_items(self):
+    def test_retry_keeps_one_run_and_skips_completed_items_without_an_account(self):
         self._prepare_retry()
         first, second, third = self.plan.tasks
         success = Outcome("succeeded", "完成", "ok")
@@ -308,41 +308,36 @@ class ScheduleTests(unittest.TestCase):
         observed = []
 
         def simulate(_args, _device, _solution, _stop, run, *, lease):
-            observed.append((run.journal.run_id, run.journal.account))
-            run.journal.bind_active("digest")
+            observed.append(run.journal.run_id)
             return 0 if run.execute({first: done, second: resume, third: lambda: success},
                                     lambda: None, lambda: None) else 1
 
         self.device.side_effect = simulate
         result = self._execute(0)
         self.assertEqual(result["retry_count"], 1)
-        self.assertEqual(observed, [(result["run_id"], "")] * 2)
+        self.assertEqual(observed, [result["run_id"]] * 2)
         done.assert_called_once()
         self.assertEqual(resume.call_count, 2)
 
     @staticmethod
-    def _transient_after_binding(_args, _device, _solution, _stop, run, *, lease):
+    def _transient_during_capture(_args, _device, _solution, _stop, run, *, lease):
         with lease.borrow():
-            run.journal.bind_active("digest")
             raise Transient("截图中断")
 
-    def test_manual_takeover_gets_both_locks_and_preserves_interrupted_schedule(self):
+    def test_manual_takeover_gets_device_lock_and_preserves_interrupted_schedule(self):
         self._prepare_retry()
-        self.device.side_effect = self._transient_after_binding
+        self.device.side_effect = self._transient_during_capture
         acquired = []
 
         def manual(schedule, _run):
             with (device_lock(self.folder, schedule.serial),
                   closing(Journal(self.folder, self.plan, schedule.serial)) as other):
                 other.recover_interrupted()
-                other.bind_active("digest")
                 other.finish("succeeded", {})
                 acquired.append("manual")
 
         def notify(_summary):
-            with (device_lock(self.folder, self.schedule.serial),
-                  closing(Journal(self.folder / "windows", self.plan, "win32")) as other):
-                other.bind_active("digest")
+            with device_lock(self.folder, self.schedule.serial):
                 acquired.append("report")
 
         self.wait.side_effect = manual
@@ -357,64 +352,45 @@ class ScheduleTests(unittest.TestCase):
             self.assertEqual(states, [("interrupted", "interrupted")] * len(self.plan.tasks))
             self.assertEqual(db.execute("SELECT run_id FROM triggers").fetchall(), [(result["run_id"],)])
 
-    def test_windows_progress_during_delay_stops_retry_before_device_lookup(self):
+    def test_other_device_progress_during_delay_is_not_part_of_the_retry(self):
         self._prepare_retry()
-        self.device.side_effect = self._transient_after_binding
+        success = Outcome("succeeded", "完成", "ok")
+
+        def simulate(_args, _device, _solution, _stop, run, *, lease):
+            if not run.retries:
+                raise Transient("日常截图中断")
+            self.assertFalse(run.journal.dungeon_completed())
+            self.assertFalse(run.journal.operations())
+            actions = {name: lambda: success for name in self.plan.tasks}
+            return 0 if run.execute(actions, lambda: None, lambda: None) else 1
 
         def play_elsewhere(_schedule, _run):
-            with closing(Journal(self.folder / "windows", self.plan, "win32")) as other:
-                other.bind_active("digest")
+            with closing(Journal(self.folder, self.plan, "adb2")) as other:
                 match = other.begin_match("dungeon", {"spell": 3})
                 other.end_match(match, "victory", {})
+                other.reserve("park_key", 1)
 
+        self.device.side_effect = simulate
         self.wait.side_effect = play_elsewhere
-        result = self._execute()
-        self.assertIn("进度", result["reason"])
-        self.choose.assert_called_once()
-        self.device.assert_called_once()
+        self.assertEqual(self._execute(0)["retry_count"], 1)
+        self.assertEqual(self.device.call_count, 2)
+        self.assertFalse((self.folder / "accounts.sqlite3").exists())
 
-    def test_retry_rechecks_account_day_and_ledger_at_rebinding(self):
+    def test_retry_rechecks_game_day_after_waiting(self):
         self._prepare_retry()
-        for change, reason in (("account", "账号"), ("day", "游戏日"), ("claim", "待核对"),
-                               ("match", "待核对"), ("confirmed", "进度"), ("settled", "进度")):
-            with self.subTest(change=change):
-                self.slot.return_value = replace(self.trigger, scheduled_for=change)
-                resumed = Mock()
+        self.device.side_effect = self._transient_during_capture
 
-                def simulate(_args, _device, _solution, _stop, run, *, lease):
-                    if not run.retries:
-                        run.journal.bind_active(change)
-                        raise Transient("截图中断")
-                    # A different client can finish between the host's checks
-                    # and the first stable account observation on this attempt.
-                    if change not in ("account", "day"):
-                        with closing(Journal(self.folder / "windows", self.plan, "win32")) as other:
-                            other.bind_active(change)
-                            if change in ("claim", "confirmed"):
-                                other.reserve("park_key", 1)
-                                if change == "confirmed":
-                                    other.confirm("park_key", "receipt")
-                            else:
-                                match = other.begin_match("dungeon", {"spell": 3})
-                                if change == "settled":
-                                    other.end_match(match, "victory", {})
-                    day = "tomorrow" if change == "day" else run.journal.day
-                    with patch("routine.journal.game_day", return_value=day):
-                        run.journal.bind_active("changed" if change == "account" else change)
-                    resumed()
-                    raise Blocked("未拦截")
+        def next_day(_schedule, run):
+            run.journal.day = "2000-01-01"
 
-                self.device.side_effect = simulate
-                result = self._execute()
-                self.assertEqual(result["retry_count"], 1)
-                self.assertIn(reason, result["reason"])
-                resumed.assert_not_called()
+        self.wait.side_effect = next_day
+        self.assertIn("跨游戏日", self._execute()["reason"])
+        self.device.assert_called_once()
 
     def test_no_retry_after_a_claim_even_if_transport_fails(self):
         self._prepare_retry()
 
         def simulate(_args, _device, _solution, _stop, run, *, lease):
-            run.journal.bind("digest")
             run.journal.reserve("free_pack", 1)
             raise Transient("截图中断")
 
@@ -423,7 +399,7 @@ class ScheduleTests(unittest.TestCase):
         self.wait.assert_not_called()
         self.device.assert_called_once()
 
-    def test_check_wait_window_day_stop_and_handling_of_pending_operations(self):
+    def test_check_wait_window_day_stop_and_current_run_operations(self):
         trigger = Trigger(self.schedule.id, "slot")
         stopped = False
         with (closing(Journal(self.folder, self.plan, "device", trigger)) as journal,
@@ -431,7 +407,6 @@ class ScheduleTests(unittest.TestCase):
               patch.object(Schedule, "trigger", return_value=trigger) as slot,
               patch("routine.scheduled.time.sleep") as sleep):
             run = RoutineRunner(self.plan, journal, lambda: stopped)
-            journal.bind("digest")
             with patch("routine.journal.game_day", return_value="next day"):
                 self.assertRaisesRegex(Blocked, "跨游戏日", _wait, self.schedule, run)
             slot.return_value = replace(trigger, reason="计划窗口已结束")
@@ -447,11 +422,6 @@ class ScheduleTests(unittest.TestCase):
             self.assertRaises(Cancelled, _wait, self.schedule, run)
             sleep.assert_called_once()
             stopped = False
-            with closing(Journal(self.folder, self.plan, "another")) as other:
-                other.bind("digest")
-                other.reserve("park_key", 1)
-                self.assertRaisesRegex(Blocked, "待核对", _wait, self.schedule, run)
-                other.confirm("park_key", "seen")
             attempt = journal.begin_match("dungeon", {"goal": 1})
             journal.end_match(attempt, "defeat", {})
             self.assertRaisesRegex(Blocked, "操作记录", journal.check_retry)

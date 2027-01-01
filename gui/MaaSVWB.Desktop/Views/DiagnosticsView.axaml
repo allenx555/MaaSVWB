@@ -17,7 +17,7 @@
         <Grid ColumnDefinitions="*,140" ColumnSpacing="14" IsEnabled="{Binding !Working}">
           <StackPanel Spacing="3" VerticalAlignment="Center">
             <TextBlock FontWeight="SemiBold" Text="调试文件保留天数" />
-            <TextBlock Classes="hint" Text="仅清理已过期的日志备份、启动日志和调试图。保留当前日志、账号记录和任务历史。" />
+            <TextBlock Classes="hint" Text="仅清理已过期的日志备份、启动日志和调试图。保留当前日志和任务历史。" />
           </StackPanel>
           <NumericUpDown Grid.Column="1" Minimum="1" Maximum="365" Increment="1" FormatString="0"
                          Value="{Binding RetentionDays, Mode=TwoWay}" AutomationProperties.Name="调试文件保留天数" />

@@ -14,12 +14,11 @@ class Scene:
     name: str
     button: Point | None = None
     page: str = ""
-    account: str = ""
 
     def matches(self, other: Scene | None) -> bool:
         return bool(other and self.name == other.name and self.page == other.page
-                    and self.account == other.account and (self.button == other.button
-                    or self.button and other.button and dist(self.button, other.button) <= 6))
+                    and (self.button == other.button
+                         or self.button and other.button and dist(self.button, other.button) <= 6))
 
 
 TITLE = "标题页"

@@ -111,23 +111,21 @@ class Rewards(daily.DailyReplayCase):
         live = daily.LiveScreen(backend, self.reader)
 
         def recognize(node, override=None, *, frame):
-            self.assertIs(frame, image)
             if not override:
+                self.assertFalse(frame[697:, :155].any())
+                self.assertTrue((image[697:, :155] == 60).all())
                 return Mock(all_results=[OCRResult(*row) for row in full])
+            self.assertIs(frame, image)
             self.assertTrue(override[node]["only_rec"])
             roi = tuple(override[node]["roi"])
-            if roi == self.reader.regions["account_badge"]:
-                return Mock(all_results=[OCRResult(*badge)])
             self.assertEqual(roi, (385, 111, 104, 38))
             return Mock(all_results=[OCRResult(Rect(*roi), .9851, "第19赛季")])
 
-        badge = word(100, 708, "ID 000000000001")
         backend.recognize.side_effect = recognize
-        for score, account in ((.9327, [badge]), (.9355, [])):
+        for score in (.9327, .9355):
             with self.subTest(score=score):
-                full = [*rows, *account, word(436, 130, "第19赛季", score)]
+                full = [*rows, word(436, 130, "第19赛季", score)]
                 screen = live.read_frame(image, 0)
-                self.assertTrue(screen.account)
                 self.assertEqual((screen.page, screen.status, screen.button), ("free_pass", "empty", None))
                 self.assertEqual(dict(screen.options), {"back": (640, 681)})
         backend.tap.assert_not_called()
@@ -160,15 +158,18 @@ class Rewards(daily.DailyReplayCase):
         _, io = self.play("gift_box", [step("home")], code=2)
         self.assertEqual(io.actions, [])
 
-    def test_direct_gift_then_verify_and_no_repeat(self):
+    def test_every_client_rechecks_the_gift_box_each_run(self):
         available = gifts("claim_gift_box", (1000, 310, "领取"), (352, 312, "领取期限2天"))
-        run, io = self.play("gift_box", [
-            available, receipt("close_reward_receipt"), gifts("leave_rewards", (540, 400, "已经领取所有礼物。")),
-            step("home")])
-        self.assertEqual(run.results["gift_box"].reason, "reward_received")
-        self.assertEqual(io.actions.count("claim_gift_box"), 1)
-        _, again = self.play("gift_box", [dict(available, expect="leave_rewards"), step("home")], code=2)
-        self.assertEqual(again.actions, ["leave_rewards"])
+        empty = gifts("leave_rewards", (540, 400, "已经领取所有礼物。"))
+        for platform in daily.Platform:
+            with self.subTest(platform=platform):
+                self.reader = daily.Reader(daily.ROOT / "assets/resource/layouts/daily.json", platform=platform)
+                for _ in range(2):
+                    run, io = self.play("gift_box", [available, receipt("close_reward_receipt"), empty, step("home")])
+                    self.assertEqual(run.results["gift_box"].reason, "reward_received")
+                    self.assertEqual(io.actions.count("claim_gift_box"), 1)
+                _, io = self.play("gift_box", [empty, step("home")])
+                self.assertEqual(io.actions, ["leave_rewards"])
 
     def test_explicit_free_only_with_paid_upgrade_present(self):
         run, io = self.play("free_pass", [
@@ -198,15 +199,13 @@ class Rewards(daily.DailyReplayCase):
         _, io = self.play("gift_box", [gifts("leave_rewards", (355, 305, "可领取")), step("home")], code=2)
         self.assertEqual(io.actions, ["leave_rewards"])
 
-    def test_pending_wrong_receipt_recovered_only_from_matching_source(self):
+    def test_wrong_receipt_and_previous_run_receipt_are_left_untouched(self):
+        self.use_store()
         _, io = self.play("gift_box", [gifts("claim_gift_box", (826, 384, "直接领取")),
                                        receipt(None, "通行证免费奖励")], code=3)
         self.assertEqual(io.actions, ["claim_gift_box"])
-        _, io = self.play("gift_box", [gifts(None, (826, 384, "领取"))], code=3)
+        _, io = self.play("gift_box", [receipt(None)], code=3)
         self.assertEqual(io.actions, [])
-        _, io = self.play("gift_box", [receipt("close_reward_receipt"),
-                                       gifts("leave_rewards", (640, 397, "已经领取所有礼物。")), step("home")])
-        self.assertEqual(io.actions, ["close_reward_receipt", "leave_rewards"])
 
     def test_payment_and_confirmation_stop_before_claim(self):
         for label in ["确认购买", "是否付费", "消耗钻石", "确认领取"]:

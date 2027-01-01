@@ -129,7 +129,7 @@ class RoutineRunner:
         return self.state == "succeeded"
 
     def begin_retry(self) -> None:
-        """Reuse the slot and account, retaining evidence for completed items."""
+        """Retry within the same scheduled run, retaining completed items."""
         if self.finished or not self.retryable or any(r.state == "partial" for r in self.results.values()):
             raise Blocked("执行结果需要人工核对，未补跑")
         self.journal.check_retry()

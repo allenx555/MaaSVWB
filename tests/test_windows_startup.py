@@ -643,7 +643,7 @@ class WindowsStartupTests(unittest.TestCase):
             tap = Mock()
             self.assertTrue(ready.wait_for_daily(Mock(side_effect=frames), tap, running, Mock(), True))
             self.assertEqual([c.args[0] for c in tap.call_args_list], [(639, 643), (637, 533)])
-            home = ready.Scene(ready.READY, page="home", account="same")
+            home = ready.Scene(ready.READY, page="home")
             self.assertFalse(ready.wait_for_daily(Mock(side_effect=[home, home]), tap, running, Mock(), False))
             self.assertEqual(tap.call_count, 2)
 

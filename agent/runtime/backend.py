@@ -14,9 +14,11 @@ from maa.define import OCRResult
 from maa.pipeline import JWaitFreezes
 
 from daily.observation import Reader
+from daily.visual import page_ocr_image
 from pipeline_nodes import (
     BATTLE_FOLLOWER_ATTACK,
     BATTLE_HAND_COST,
+    BATTLE_INTERRUPTION,
     BATTLE_LEADER_HEALTH,
     BATTLE_OPPONENT_TURN,
     BATTLE_PLAYER_TURN,
@@ -824,16 +826,19 @@ class MaaBackend:
     ):
         # 显式传入 None 表示本次截图失败，不再偷偷截第二次；省略 frame
         # 才由 recognize 自己获取截图。
-        image = self.capture_frame() if frame is _FRAME_UNSET else frame
+        image = self.capture_frame() if frame is _FRAME_UNSET else cast(np.ndarray | None, frame)
         if image is None:
             LOGGER.debug("截图失败，跳过识别 %s", pipeline_node)
             return None
+        if pipeline_node == BATTLE_INTERRUPTION and not current_platform().international:
+            # This guard also scans the entire frame while choosing a deck.
+            image = page_ocr_image(image, self.menu_reader)
         if pipeline_node == DUNGEON_LIST and current_platform().pc:
             # Apply to the floor subnode on every list probe, including wait_recognition.
             override = {DUNGEON_FLOOR: {"roi": list(self.menu_reader.regions["floor"])}, **(override or {})}
         detail = self.context.run_recognition(
             pipeline_node,
-            cast(np.ndarray, image),
+            image,
             override or {},
         )
         if detail is None:

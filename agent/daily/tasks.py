@@ -9,9 +9,9 @@ from daily.planner import (
     MatchChoice, advanced, choose_match, choose_refresh, mission_keys, mission_summary,
     progress_details, refresh_result, unique_target,
 )
-from daily.park import collect_park_key, verify_key
+from daily.park import collect_park_key
 from daily.park_activities import run_activity
-from daily.rewards import collect_reward, verify_reward
+from daily.rewards import collect_reward
 from runtime.battle_runner import BattleOutcome
 from runtime.solo import available_modes, play_one
 from routine.device import Blocked, ItemBlocked
@@ -28,26 +28,6 @@ class DailyTasks:
 
     def _reward(self, screen: Screen, operation: str, button: Point | None) -> None:
         self.nav.input(screen, operation.split("/")[0], button, operation)
-
-    def recover_receipt(self) -> None:
-        """On restart, close only a matching receipt for an item in this queue."""
-        if not self.journal.has_pending_receipt():
-            return
-        screen = self.nav.observe()
-        if (screen.page == "park_receipt" and "park_key" in self.run.plan.tasks
-                and self.journal.operations().get("park_key") == "pending"):
-            verify_key(self.nav, screen)
-            self.run.event("receipt_recovered", "已核对上次乐园钥匙领取结果")
-        elif (screen.page == "reward_receipt" and screen.status in self.run.plan.tasks
-              and self.journal.operations().get(screen.status) == "pending"):
-            verify_reward(self.nav, screen.status, screen)
-            self.run.event("receipt_recovered", "已核对上次直接领取的奖励")
-        elif ((screen.page == "login_pack_result" or
-               (screen.page == "pack_animation" and screen.status == "skip_verified"))
-              and "daily_free_pack" in self.run.plan.tasks
-              and self.journal.pending_evidence("free_pack").get("offer") == "login_pack"):
-            self._finish_login_pack(screen)
-            self.run.event("receipt_recovered", "已核对上次登录卡包结果")
 
     def login_rewards(self) -> Outcome:
         screen = self.nav.observe()
@@ -83,7 +63,7 @@ class DailyTasks:
             raise Blocked("上次登录领奖结果待核对")
         home = screen if screen.page == "home" else self.nav.goto("home")
         if ledger.get("login") == "confirmed":
-            return Outcome("succeeded", "今日登录奖励已有确认记录", "already_received", home.frame)
+            return Outcome("succeeded", "本轮已确认登录奖励", "already_received", home.frame)
         return Outcome("partial", "未看到登录奖励结果，无法确认是否已领", "login_unknown", home.frame)
 
     def _observe_missions(self, screen: Screen | None = None) -> Screen:
@@ -104,8 +84,9 @@ class DailyTasks:
         return Outcome("succeeded", "已读取三个常规任务格", "scanned", screen.frame)
 
     def daily_free_pack(self) -> Outcome:
-        if self.run.plan.open_login_pack and self.journal.account and self.journal.operations().get("free_pack") == "confirmed":
-            return Outcome("succeeded", "今日免费包已有确认记录", "already_opened")
+        if (self.run.plan.open_login_pack and self.nav.session_confirmed
+                and self.journal.operations().get("free_pack") == "confirmed"):
+            return Outcome("succeeded", "本轮已确认免费包开启", "already_opened")
         screen = self.nav.goto("packs")
         status = self.journal.operations().get("free_pack")
         if screen.status == "used":
@@ -114,7 +95,7 @@ class DailyTasks:
         if status == "pending":
             raise Blocked("上次免费包结果待核对，未重复点击")
         if status == "confirmed":
-            return Outcome("succeeded", "今日免费包已有确认记录", "already_opened", screen.frame)
+            return Outcome("succeeded", "本轮已确认免费包开启", "already_opened", screen.frame)
         if screen.status == "login_pack" and self.run.plan.open_login_pack:
             return self._open_login_pack(screen)
         if screen.status == "login_pack":
@@ -137,7 +118,7 @@ class DailyTasks:
     def _open_login_pack(self, offer: Screen) -> Outcome:
         self.nav.input(offer, "login_pack_offer", offer.button)
         confirm = self.nav.observe({"login_pack_confirm"})
-        self.nav.input(confirm, "open_login_pack", confirm.button, "free_pack", evidence={"offer": "login_pack"})
+        self.nav.input(confirm, "open_login_pack", confirm.button, "free_pack")
         # On a fast PC the initial animation can outlast twelve OCR frames.
         result = self.nav.observe({"pack_animation", "login_pack_result"}, extra_reads=18)
         return self._finish_login_pack(result)
@@ -175,7 +156,7 @@ class DailyTasks:
         raise Blocked("上一局结果未确认，未重新开局")
 
     def _refresh_mission(self, screen: Screen) -> Screen:
-        # One daily change for the account, across all slots and repeated runs.
+        # One attempt across all slots in this run.
         operation = "change_random"
         status = self.journal.operations().get(operation)
         if status == "pending":
@@ -207,7 +188,7 @@ class DailyTasks:
         outcome = refresh_result(evidence, screen.missions)
         if outcome == "unchanged":
             self.journal.mark_attempted(operation)
-            self.run.event("missions_rechecked", "任务未变，今日不再变更")
+            self.run.event("missions_rechecked", "任务未变，本轮不再变更")
         elif outcome == "changed":
             self.journal.confirm(operation, f"replaced frame={screen.frame}")
             self.run.event("missions_rechecked", f"已确认替换「{goal.label}」")
@@ -245,7 +226,7 @@ class DailyTasks:
             self.run.event("match_started", f"地城试炼 · 第 {number} 局 · {title}", **entry)
 
         def on_settled(outcome: BattleOutcome) -> None:
-            # Persist before any return click, navigation or mission recheck can fail.
+            # Credit the result before any return click, navigation or mission recheck can fail.
             entry["outcome"] = outcome.value
             entry["duration_seconds"] = round(time.monotonic() - started, 1)
             self.journal.end_match(attempt, outcome.value, entry)
@@ -264,7 +245,7 @@ class DailyTasks:
     def dungeon_once(self) -> Outcome:
         screen = self.nav.observe()
         if self.journal.dungeon_completed():
-            return Outcome("succeeded", "今日已有地城胜场，无需再战", "dungeon_credited", screen.frame)
+            return Outcome("succeeded", "本轮已有地城胜场，无需再战", "dungeon_credited", screen.frame)
         if self.journal.pending_match():
             raise Blocked("上一局结果未确认，未重新开局")
         while True:
@@ -277,7 +258,8 @@ class DailyTasks:
             result = {BattleOutcome.VICTORY: "胜利", BattleOutcome.DEFEAT: "失败"}.get(entry["outcome"], "胜负未确认")
             self.run.event("match_finished", f"地城第 {entry['number']} 局 · {result}", **entry)
             if entry["outcome"] == BattleOutcome.VICTORY:
-                return Outcome("succeeded", "今日地城已取得 1 场胜利", "dungeon_played", self.nav.last_frame)
+                return Outcome("succeeded", "本轮地城已取得 1 场胜利",
+                               "dungeon_played", self.nav.last_frame)
             screen = self.nav.observe()
 
     def park_key(self) -> Outcome:
@@ -303,7 +285,7 @@ class DailyTasks:
                     return Outcome("partial", message, "no_progress" if excluded else "no_verified_mode", screen.frame)
                 skipped = sum(g.state == "manual" and g.mode == "pvp" for g in screen.missions)
                 if self.journal.operations().get("change_random") == "attempted":
-                    return Outcome("partial", f"变更未确认，跳过 {skipped} 项多人目标，今日不再变更",
+                    return Outcome("partial", f"变更未确认，跳过 {skipped} 项多人目标，本轮不再变更",
                                    "refresh_unconfirmed", screen.frame)
                 return Outcome("succeeded", f"已复查单人目标，执行 {played} 局，跳过 {skipped} 项多人目标",
                                "solo_checked", screen.frame)
@@ -332,10 +314,10 @@ class DailyTasks:
 
     def recover_item(self) -> bool:
         # Never start another task while an action or match still needs a receipt.
-        if (not self.journal.account or self.journal.pending_match()
+        if (not self.nav.session_confirmed or self.journal.pending_match()
                 or "pending" in self.journal.operations().values()):
             return False
-        self.run.event("window_state", "当前任务未完成，正在核对账号并返回主页")
+        self.run.event("window_state", "当前任务未完成，正在返回主页")
         self.nav.goto("home")
         self.run.event("window_state", "已确认返回主页，继续下一项")
         return True
@@ -363,8 +345,6 @@ def execute_daily(run: RoutineRunner, nav: Navigator) -> bool:
         nonlocal park_skip
         if park_skip and name.startswith("park_"):
             return park_skip
-        if not run.results:
-            tasks.recover_receipt()
         try:
             return method(tasks)
         except ParkSetupRequired as error:

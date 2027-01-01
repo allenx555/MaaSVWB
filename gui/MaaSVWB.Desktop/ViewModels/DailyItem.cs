@@ -33,7 +33,7 @@ public sealed class DailyItem : ViewModelBase
     public bool Available => Options.Any(o => o.Task.Available);
     public bool HasOptions => Options.Any(o => o.Selected);
     public string Summary => IsMissions ? Owner.MissionOptions
-        : IsDungeon ? $"每天 1 胜 · {Owner.DeckSummary}"
+        : IsDungeon ? $"本轮 1 胜 · {Owner.DeckSummary}"
         : !IsGroup ? Options[0].Task.Description
         : !HasOptions ? "请展开选择子项"
         : Weekly ? string.Join(" · ", Options.Where(o => o.Selected).Select(o => o.Task.Label))

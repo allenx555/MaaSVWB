@@ -17,8 +17,7 @@ sys.path[:0] = [str(PROJECT_ROOT / "agent"), str(PROJECT_ROOT / "tools")]
 
 import run_android as runner  # noqa: E402
 from run_android import start_stop_monitor  # noqa: E402
-from routine import digest  # noqa: E402
-from routine.device import Blocked, DeviceLease  # noqa: E402
+from routine.device import DeviceLease, Transient, device_lock  # noqa: E402
 from routine.journal import Journal  # noqa: E402
 from test_daily import park_card  # noqa: E402
 from runtime.backend import MaaBackend  # noqa: E402
@@ -37,7 +36,7 @@ class _Job:
 
 
 class StopIntegrationTests(unittest.TestCase):
-    def test_stop_timeout_drains_hosted_callback_before_reporting_and_releasing_account(self):
+    def test_stop_timeout_drains_hosted_callback_before_reporting_and_releasing_device(self):
         for error, exit_code in ((KeyboardInterrupt, 130), (RuntimeError, 1)):
             with self.subTest(error=error):
                 self._interrupt_during_recheck(error, exit_code)
@@ -64,13 +63,11 @@ class StopIntegrationTests(unittest.TestCase):
                     reading.set()
                     if not draining.wait(3):
                         raise TimeoutError("host did not drain")
-                    with closing(Journal(folder / "windows", host.plan, "other")) as other:
-                        try:
-                            other.bind_active(digest("000000000001"))
-                        except Blocked:
-                            borrowed.append((host.finished, "exclusive"))
-                        else:
+                    try:
+                        with device_lock(folder, "test"):
                             borrowed.append((host.finished, "unlocked"))
+                    except Transient:
+                        borrowed.append((host.finished, "exclusive"))
                 return super().read()
 
             def tap(self, action, point):
@@ -101,7 +98,7 @@ class StopIntegrationTests(unittest.TestCase):
               patch("routine.runner.emit_event", side_effect=lambda name, *a, **kw: events.append(name)),
               patch.object(DeviceLease, "close", drain),
               patch("actions.execute_routine.LiveScreen",
-                    side_effect=lambda _, reader, *, client_account=None: PausedReplay(
+                    side_effect=lambda _, reader: PausedReplay(
                         reader, [park_card("park_key", "领取")]))):
             folder = Path(root)
             self.assertEqual(runner.main(), exit_code)
@@ -111,7 +108,7 @@ class StopIntegrationTests(unittest.TestCase):
             self.assertEqual(events[-1], "run_finished")
             self.assertTrue(any("未确认" in call.args[1] for call in control.call_args_list))
             with closing(Journal(folder, host.plan, "test")) as recovered:
-                recovered.bind_active(digest("000000000001"))
+                self.assertFalse(list(folder.glob("account*")))
                 self.assertEqual(recovered.operations(), {})
 
     def test_running_solution_stops_posting_inputs_after_monitor_accepts_stop(self):

@@ -25,7 +25,7 @@ _Z_ORDER_ONLY = 0x0001 | 0x0002 | 0x0010 | 0x0200
 
 @contextmanager
 def foreground_lock():
-    """One mouse per Windows session. Take before startup/device/account locks."""
+    """One mouse per Windows session. Take before startup and device locks."""
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.CreateMutexW.argtypes = (ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR)
     kernel.CreateMutexW.restype = wintypes.HANDLE
@@ -100,7 +100,7 @@ class GameMouse:
         self.window = window
         self.stopped = stopped
         self.controller = controller
-        self.client_account: Callable[[], str] | None = None
+        self.check_store: Callable[[], None] | None = None
         self._lock = Lock()
         self._needs_review = False
         self.size = controller.resolution
@@ -110,8 +110,8 @@ class GameMouse:
 
     def _verify_target(self) -> None:
         check_stop(self.stopped)
-        if self.client_account:
-            self.client_account()
+        if self.check_store:
+            self.check_store()
         if (hd.choose_window(self.window.hwnd, self.window.pid, platform=self.window.platform) != self.window
                 or not hd.input_allowed(self.window)):
             raise Blocked("无法确认游戏窗口或操作权限。")
@@ -220,8 +220,8 @@ class GameMouse:
             self._check_active()
             if not points:
                 return
-            if self.client_account:
-                self.client_account()
+            if self.check_store:
+                self.check_store()
             windows_hdr.require_sdr(self.window)
             check_client_size(self.window, self.size)
             blocked = self._blocked_point(points)

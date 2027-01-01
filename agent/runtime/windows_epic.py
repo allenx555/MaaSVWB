@@ -3,10 +3,8 @@ from __future__ import annotations
 
 import ctypes
 from ctypes import wintypes
-from dataclasses import dataclass
 import re
 
-from routine import digest
 from routine.device import Blocked
 
 
@@ -21,8 +19,8 @@ class _UnicodeString(ctypes.Structure):
     _fields_ = [("length", wintypes.USHORT), ("maximum", wintypes.USHORT), ("buffer", ctypes.c_void_p)]
 
 
-def _identity(command: str) -> str:
-    """Keep only an account digest for a unique, matching Epic launch."""
+def _matches_game(command: str) -> bool:
+    """Check the game identifiers and Epic launch flag only."""
     def field(key: str) -> str:
         values = re.findall(rf"(?i)(?<!\S)-{key}=(\S*)", command)
         if len(values) != 1:
@@ -30,16 +28,11 @@ def _identity(command: str) -> str:
         match = re.fullmatch(r'("?)([a-fA-F0-9]{32})\1', values[0])
         return match[2].lower() if match else ""
 
-    if (field("epicapp") != ARTIFACT or field("epicsandboxid") != NAMESPACE
-            or not re.search(r"(?i)(?<!\S)-EpicPortal(?!\S)", command)):
-        return ""
-    account = field("epicuserid")
-    if not account or account == "0" * 32:
-        return ""
-    return digest(f"epic/{account}")
+    return (field("epicapp") == ARTIFACT and field("epicsandboxid") == NAMESPACE
+            and re.search(r"(?i)(?<!\S)-EpicPortal(?!\S)", command) is not None)
 
 
-def _active_account(pid: int) -> str:
+def _is_epic_game(pid: int) -> bool:
     # Query only the selected game's launch metadata with limited query rights.
     # It also contains transient auth parameters. Never pass it to a subprocess,
     # exception, trace or journal. Do not read the launcher's login files.
@@ -47,35 +40,25 @@ def _active_account(pid: int) -> str:
     kernel.OpenProcess.restype = wintypes.HANDLE
     handle = kernel.OpenProcess(0x1000, False, pid)
     if not handle:
-        return ""
+        return False
     data = ctypes.create_string_buffer(65536 + ctypes.sizeof(_UnicodeString))
     try:
         used = wintypes.ULONG()
         status = ctypes.windll.ntdll.NtQueryInformationProcess(
             wintypes.HANDLE(handle), 60, data, len(data), ctypes.byref(used))  # ProcessCommandLineInformation
         if status != 0 or not ctypes.sizeof(_UnicodeString) <= used.value <= len(data):
-            return ""
+            return False
         value = _UnicodeString.from_buffer(data)
         start = ctypes.addressof(data)
         if (not value.buffer or value.length % 2 or value.buffer < start + ctypes.sizeof(value)
                 or value.buffer + value.length > start + used.value):
-            return ""
-        return _identity(ctypes.wstring_at(value.buffer, value.length // 2))
+            return False
+        return _matches_game(ctypes.wstring_at(value.buffer, value.length // 2))
     finally:
         ctypes.memset(data, 0, len(data))
         kernel.CloseHandle(wintypes.HANDLE(handle))
 
 
-@dataclass
-class EpicSession:
-    """A game update can replace the process but must retain the same Epic account."""
-    _account: str = ""
-
-    def check(self, pid: int) -> str:
-        account = _active_account(pid)
-        if not account:
-            raise Blocked("无法核对 Epic 游戏和账号，请从 Epic 游戏启动器启动游戏。")
-        if self._account and account != self._account:
-            raise Blocked("Epic 登录账号已变化，已停止任务。")
-        self._account = account
-        return account
+def require_epic_game(pid: int) -> None:
+    if not _is_epic_game(pid):
+        raise Blocked("无法核对 Epic 游戏进程，请从 Epic 游戏启动器启动游戏。")

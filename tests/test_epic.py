@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import run_android as runner  # noqa: E402
 from daily.tasks import HANDLERS  # noqa: E402
-from routine import Platform, digest  # noqa: E402
+from routine import Platform  # noqa: E402
 from routine.config import Catalog, Plan  # noqa: E402
 from routine.device import Blocked  # noqa: E402
 from routine.journal import Journal  # noqa: E402
@@ -79,27 +79,22 @@ class EpicTests(unittest.TestCase):
             with self.subTest(argv=argv), patch.object(sys, "argv", argv), redirect_stderr(io.StringIO()):
                 self.assertRaises(SystemExit, runner.parse_args)
 
-    def test_identity_requires_matching_store_and_unique_account_even_after_update(self):
-        account = "ab12" * 8
-        command = (f'game.exe -epicapp={epic.ARTIFACT} -EpicPortal -epicsandboxid={epic.NAMESPACE} '
-                   f'-epicuserid="{account.upper()}" -epiclocale=zh-CN')
-        expected = digest(f"epic/{account}")
-        self.assertEqual(epic._identity(command), expected)
+    def test_store_guard_checks_only_game_markers_even_after_update(self):
+        command = f'game.exe -epicapp="{epic.ARTIFACT}" -EpicPortal -epicsandboxid={epic.NAMESPACE}'
+        self.assertTrue(epic._matches_game(command))
+        self.assertTrue(epic._matches_game(command + " -epicuserid=ignored -epiclocale=zh-CN"))
         for invalid in (command.replace(epic.ARTIFACT, "other"), command.replace(epic.NAMESPACE, "other"),
-                        command.replace("-EpicPortal", ""), command.replace(account.upper(), "0" * 32),
-                        command.replace(account.upper(), "bad"), command + f" -EpicUserId={account}",
-                        command + " -EpicUserId=", command.replace('" -epiclocale', ' -epiclocale'),
-                        command.replace('" -epiclocale', '"junk -epiclocale')):
-            self.assertEqual(epic._identity(invalid), "")
-        check = runner.store_session(Platform.EPIC)
-        with patch.object(epic, "_active_account", side_effect=[expected, expected, "", "another"]) as read:
-            self.assertEqual(check(21), expected)
-            self.assertEqual(check(22), expected)
+                        command.replace("-EpicPortal", ""), command + f" -epicapp={epic.ARTIFACT}",
+                        command + " -EpicSandboxId=", command.replace('" -EpicPortal', '"junk -EpicPortal')):
+            self.assertFalse(epic._matches_game(invalid))
+        check = runner.store_guard(Platform.EPIC)
+        with patch.object(epic, "_is_epic_game", side_effect=[True, True, False]) as read:
+            check(21)
+            check(22)
             read.assert_called_with(22)
-            self.assertRaises(Blocked, check, 22)
             self.assertRaises(Blocked, check, 23)
 
-    def test_global_region_uses_independent_queue_and_ledger(self):
+    def test_global_clients_use_independent_history_and_run_actions(self):
         catalog = Catalog(ROOT, set(HANDLERS))
         self.assertEqual(catalog.manual_defaults("epic"), ["scan_missions"])
         plan = Plan("queue", ("scan_missions",))
@@ -107,8 +102,9 @@ class EpicTests(unittest.TestCase):
               closing(Journal(Platform.EPIC.folder(Path(temp)), plan, GAME.address)) as record,
               closing(Journal(Platform.STEAM.folder(Path(temp)), plan, GAME.address)) as other):
             self.assertEqual(record.platform, Platform.EPIC)
-            for item in (record, other):
-                item.bind_active("same")
-            self.assertEqual(record.scope, f"global/same/{record.day}")
-            self.assertTrue((Path(temp) / "epic" / "accounts.sqlite3").exists())
-            self.assertTrue((Path(temp) / "steam" / "accounts.sqlite3").exists())
+            self.assertEqual(record.region, "global")
+            record.confirm("free_pack", "used")
+            self.assertEqual(other.operations(), {})
+            self.assertTrue((Path(temp) / "epic" / "daily.sqlite3").exists())
+            self.assertTrue((Path(temp) / "steam" / "daily.sqlite3").exists())
+            self.assertFalse(list(Path(temp).rglob("account*")))

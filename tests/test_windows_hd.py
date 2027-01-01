@@ -46,6 +46,15 @@ class WindowsHdTests(unittest.TestCase):
             self.assertEqual(runner.probe_windows_ocr(Mock(), WINDOW), (0, ready.NETEASE_LOGIN))
             create.assert_not_called()
 
+    def test_probe_masks_hd_corner_for_ocr_only(self):
+        image = np.full((720, 1280, 3), 255, dtype=np.uint8)
+        with (patch.object(runner, "login_window", return_value=None),
+              patch.object(runner, "create_tasker"), patch.object(ready, "words_on_screen", return_value=[]) as ocr):
+            self.assertEqual(runner.probe_windows_ocr(Mock(cached_image=image), WINDOW)[0], 0)
+        ocr.assert_called_once()
+        self.assertFalse(ocr.call_args.args[1][:10, 1192:].any())
+        self.assertTrue((image == 255).all())
+
     def test_login_prevents_automatic_close(self):
         with (patch.object(hd, "game_windows", return_value=[WINDOW]),
               patch.object(hd, "input_allowed", return_value=True),

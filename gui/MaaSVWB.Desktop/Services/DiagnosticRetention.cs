@@ -23,7 +23,7 @@ public static partial class DiagnosticRetention
     private static partial Regex ErrorImage();
 
     // Never enumerate the user data directory, follow links or remove directories.
-    // The live maafw.log, smoke.png, arbitrary files and account journals are never candidates.
+    // The live maafw.log, smoke.png, arbitrary files and task history are never candidates.
     public static CleanupResult Inspect(string root, int days, bool delete, CancellationToken token)
     {
         if (days is < 1 or > 365) throw new ArgumentOutOfRangeException(nameof(days));

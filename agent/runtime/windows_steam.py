@@ -1,18 +1,16 @@
-"""Steam-specific account evidence for the daily ledger. Never read login files."""
+"""Check the Steam process and game running markers before foreground input."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import PureWindowsPath
 
-from routine import digest
 from routine.device import Blocked
 from runtime import windows_hd as hd
 
 APP_ID = 2584990
 
 
-def _active_session() -> tuple[int, str]:
-    """Require a live signed-in Steam process and this game's running marker."""
+def _steam_pid() -> int:
     import winreg
 
     def number(subkey: str, name: str) -> int:
@@ -24,28 +22,22 @@ def _active_session() -> tuple[int, str]:
     process = root + r"\ActiveProcess"
     try:
         pid = number(process, "pid")
-        account = number(process, "ActiveUser")
-        if (pid and account and PureWindowsPath(hd.process_path(pid)).name.casefold() == "steam.exe"
+        if (pid and PureWindowsPath(hd.process_path(pid)).name.casefold() == "steam.exe"
                 and number(root + rf"\Apps\{APP_ID}", "Running") == 1
                 and number(root, "RunningAppID") == APP_ID):
-            return pid, digest(f"steam/{account}")
+            return pid
     except OSError:
         pass
-    raise Blocked("无法核对 Steam 登录状态和影之诗运行标记。请用当前账号从 Steam 启动游戏。")
+    raise Blocked("无法核对 Steam 进程和影之诗运行标记。请从 Steam 启动游戏。")
 
 
 @dataclass
 class SteamSession:
-    """The international client lacks NetEase's persistent ID badge.
+    """Keep the same Steam process across a game restart."""
+    _pid: int | None = None
 
-    The game account is tied to the Steam account. Re-read both process and
-    account before daily observations and foreground input, including after a restart.
-    """
-    _identity: tuple[int, str] | None = None
-
-    def check(self) -> str:
-        current = _active_session()
-        if self._identity is not None and self._identity != current:
-            raise Blocked("Steam 登录账号或进程已变化，已停止任务。")
-        self._identity = current
-        return current[1]
+    def check(self) -> None:
+        current = _steam_pid()
+        if self._pid is not None and self._pid != current:
+            raise Blocked("Steam 进程已变化，已停止任务。")
+        self._pid = current

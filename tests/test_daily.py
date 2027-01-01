@@ -4,7 +4,6 @@ from contextlib import closing
 from dataclasses import replace
 import json
 from pathlib import Path
-import sqlite3
 import sys
 import tempfile
 import unittest
@@ -21,7 +20,7 @@ from daily.observation import Reader
 from daily.planner import candidates, choose_refresh, forced_random
 from daily.tasks import DailyTasks, HANDLERS, execute_daily
 from routine.config import Catalog
-from routine import Platform, digest
+from routine import Platform
 from routine.device import Blocked, Transient, device_lock
 from routine.journal import Journal
 from routine.runner import RoutineRunner
@@ -40,8 +39,8 @@ def word(x, y, text, score=1.0):
     return [[x-10, y-10, 20, 20], score, text]
 
 
-def step(page, expect=None, extra=(), *, account="000000000001", lit=True):
-    words = [word(80, 708, f"ID {account}"), word(640, 680, "主界面"), word(887, 680, "商店")]
+def step(page, expect=None, extra=(), *, lit=True) -> dict:
+    words = [word(640, 680, "主界面"), word(887, 680, "商店")]
     pages = {
         "home": [word(134, 72, "收藏等级"), word(170, 216, "对战通行证 第2赛季")],
         "missions": [word(120, 51, "任务"), word(550, 100, "常规"),
@@ -163,6 +162,10 @@ class DailyReplayCase(unittest.TestCase):
     def capture(self, name, message, **data):
         self.events.append(dict(event=name, message=message, **data))
 
+    def use_store(self, platform=Platform.STEAM):
+        self.reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=platform)
+        self.store_folder = platform.folder(self.folder)
+
     def simulate(self, selection, steps, **options):
         io = Simulation(self.reader, steps)
         with patch("daily.tasks.play_one", io.play_one):
@@ -172,8 +175,9 @@ class DailyReplayCase(unittest.TestCase):
         return self._run_queue(selection, Replay(self.reader, steps), **options)
 
     def _run_queue(self, selection, io, *, stop=None, code=0, **options):
-        plan = self.catalog.queue({"tasks": selection.split(","), **options})
-        with closing(Journal(self.folder, plan, "test")) as journal:
+        platform = self.reader.platform
+        plan = self.catalog.queue({"tasks": selection.split(","), **options}, platform=platform)
+        with closing(Journal(platform.folder(self.folder), plan, "test", platform=platform)) as journal:
             run = RoutineRunner(plan, journal, stop or (lambda: self.stop), replay=True)
             nav = Navigator(io, self.reader, journal, plan, run.stopped)
             ok = execute_daily(run, nav)
@@ -185,44 +189,139 @@ class DailyReplayCase(unittest.TestCase):
             return run, io
 
 
+class AndroidDailyTests(DailyReplayCase):
+    def test_login_receipt_covers_this_queue_only_then_the_shop_is_checked_again(self):
+        receipt = [word(600, 210, "今日登录奖励已领取"), word(635, 300, "今日免费卡包已开启"),
+                   word(640, 552, "关闭")]
+        run, io = self.play("login_rewards,daily_free_pack", [
+            step("login", "close_login", receipt, lit=False), step("home")])
+        self.assertEqual(run.results["daily_free_pack"].reason, "already_opened")
+        self.assertEqual(io.actions, ["close_login"])
+        for offer, reason, code in (
+                ([word(1130, 547, "今日免费次数已用完")], "pack_used", 0),
+                ([word(721, 546, "用卡包券购买"), word(938, 546, "购买")], "paid_offer", 2)):
+            run, io = self.play("daily_free_pack", [
+                step("home", "shop", [word(1236, 5, "TD 000000000002", .904)]),
+                step("shop", "packs"), step("packs", "home", offer), step("home")], code=code)
+            self.assertEqual(run.results["daily_free_pack"].reason, reason)
+            self.assertEqual(io.actions, ["shop", "packs", "home"])
+
+    def test_fresh_queue_uses_visible_change_button_and_credits_only_its_own_victory(self):
+        done = [word(779, 325, "完成"), word(1088, 325, "完成")]
+        random = card(471, "在随机对战中胜利2次", "0/2")
+        run, io = self.simulate("advance_solo_missions,dungeon_once", [
+            step("missions", "change_random", random + done),
+            step("home", "confirm_free_change", [word(650, 130, "变更任务"), word(760, 545, "免费变更")], lit=False),
+            battle(card(471, "使用10次法术", "9/10") + done, "victory"),
+            step("missions", "home", [word(471, 325, "完成")] + done), step("home")])
+        self.assertEqual(io.actions, ["change_random", "confirm_free_change", "play_dungeon", "home"])
+        self.assertEqual(run.results["dungeon_once"].reason, "dungeon_credited")
+        no_change = [w for w in random if w[2] != "变更"]
+        again, io = self.simulate("advance_solo_missions,dungeon_once", [
+            battle(no_change + done, "victory"), step("home")])
+        self.assertEqual(io.actions, ["play_dungeon"])
+        self.assertEqual(again.results["dungeon_once"].reason, "dungeon_played")
+
+    def test_unknown_page_cannot_authorize_input_or_item_recovery(self):
+        run, io = self.play("daily_free_pack,scan_missions", [dict(ocr=[], nav_lit=False)], code=3)
+        self.assertEqual(run.results["daily_free_pack"].state, "blocked")
+        self.assertEqual(run.results["scan_missions"].state, "skipped")
+        self.assertEqual(io.actions, [])
+
+    def test_unattributed_card_receipt_cannot_confirm_the_free_pack(self):
+        cards = [word(640, 70, "获得卡牌"), word(637, 635, "好的")]
+        run, io = self.play("daily_free_pack", [step("home", extra=cards, lit=False)], code=3)
+        self.assertIn("手动核对", run.reason)
+        self.assertEqual(io.actions, [])
+
+    def test_recoverable_item_failure_returns_home_and_continues_without_account(self):
+        done = [word(x, 325, "完成") for x in (471, 779, 1088)]
+        run, io = self.play("daily_free_pack,scan_missions", [
+            step("home", "shop"), step("home", "missions"), step("missions", "home", done), step("home")
+        ], code=3)
+        self.assertEqual(run.results["daily_free_pack"].state, "blocked")
+        self.assertEqual(run.results["scan_missions"].state, "succeeded")
+        self.assertEqual(io.actions, ["shop", "missions", "home"])
+
+    def test_page_change_during_dispatch_cancels_the_in_memory_reservation(self):
+        platform = self.reader.platform
+        plan = self.catalog.queue({"tasks": ["park_key"]}, platform=platform)
+        with closing(Journal(platform.folder(self.folder), plan, "test", platform=platform)) as journal:
+            io = Replay(self.reader, [park_card("park_key", "领取")])
+            nav = Navigator(io, self.reader, journal, plan, lambda: False)
+            screen = nav.observe()
+            io.steps = [step("home")]
+            with self.assertRaisesRegex(Blocked, "登记后画面"):
+                nav.input(screen, "park_key", screen.button, "park_key")
+            self.assertFalse(journal.action_started)
+            self.assertEqual(journal.operations(), {})
+            self.assertEqual(io.actions, [])
+
+
+class HdDailyTests(AndroidDailyTests):
+    def setUp(self):
+        super().setUp()
+        self.reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=Platform.WINDOWS)
+
+
+class SteamDailyTests(AndroidDailyTests):
+    def setUp(self):
+        super().setUp()
+        self.use_store()
+
+
+class EpicDailyTests(AndroidDailyTests):
+    def setUp(self):
+        super().setUp()
+        self.use_store(Platform.EPIC)
+
+
 class DailyTests(DailyReplayCase):
-    def test_pc_layout_cannot_inherit_android_account_badge_when_override_is_missing(self):
+    def test_pc_layout_excludes_android_account_regions_and_requires_pc_stage_regions(self):
         with tempfile.TemporaryDirectory() as directory:
             layout = Path(directory) / "daily.json"
             source = ROOT / "assets/resource/layouts"
             layout.write_bytes((source / layout.name).read_bytes())
             pc = json.loads((source / "daily_pc.json").read_text(encoding="utf-8"))
-            pc["regions"].pop("account_badge")
-            layout.with_name("daily_pc.json").write_text(json.dumps(pc), encoding="utf-8")
-            self.assertIn("account_badge", Reader(layout).regions)
-            for platform in (Platform.WINDOWS, Platform.STEAM):
-                with self.subTest(platform=platform), self.assertRaisesRegex(SolutionError, "account_badge"):
+            pc_layout = layout.with_name("daily_pc.json")
+            pc_layout.write_text(json.dumps(pc), encoding="utf-8")
+            self.assertEqual(Reader(layout).ocr_mask, (0, 697, 155, 23))
+            for platform in (Platform.WINDOWS, Platform.STEAM, Platform.EPIC):
+                with self.subTest(platform=platform):
+                    reader = Reader(layout, platform=platform)
+                    self.assertNotIn("account", reader.regions)
+                    self.assertNotIn("account_badge", reader.regions)
+                    self.assertEqual(reader.ocr_mask, (1192, 0, 88, 10) if platform == Platform.WINDOWS else None)
+            pc["regions"].pop("floor")
+            pc_layout.write_text(json.dumps(pc), encoding="utf-8")
+            for platform in (Platform.WINDOWS, Platform.STEAM, Platform.EPIC):
+                with self.subTest(platform=platform), self.assertRaisesRegex(SolutionError, "floor"):
                     Reader(layout, platform=platform)
 
-    def test_hd_account_requires_a_labelled_same_frame_badge(self):
-        reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=Platform.WINDOWS)
+    def test_cn_daily_and_solo_only_mask_the_ocr_copy_and_ignore_id_labels(self):
+        rows = step("home", extra=[
+            word(270, 680, "单人模式"), word(70, 707, "ID 000000000001"), word(1236, 5, "TD 000000000002", .904),
+        ])["ocr"]
         image = np.full((720, 1280, 3), 255, dtype=np.uint8)
-        labels = [word(640, 680, "主界面"), word(887, 680, "商店"), word(134, 72, "收藏等级"),
-                  word(170, 216, "对战通行证 第2赛季"), word(1236, 4, "000000000001")]
-        badge = word(1236, 4, "ID 000000000001")
-        for rows, valid in (([badge], True), ([], False), ([badge, badge], False),
-                            ([word(1236, 4, "000000000001")], False),
-                            ([word(1236, 4, "ID 000000000002")], False),
-                            ([word(1236, 4, "ID 000000000001", .94)], False)):
-            with self.subTest(valid=valid, rows=rows):
-                backend = MagicMock()
-                backend.capture_frame.return_value = image
-                backend.recognize.side_effect = [
-                    MagicMock(hit=bool(items), all_results=[OCRResult(*r) for r in items])
-                    for items in (labels, rows)]
-                screen = LiveScreen(backend, reader).read()
-                self.assertEqual(screen.page, "home")
-                self.assertEqual(screen.account, digest("000000000001") if valid else "")
-                backend.capture_frame.assert_called_once()
-                self.assertIs(backend.recognize.call_args.kwargs["frame"], image)
-                self.assertEqual(backend.recognize.call_args.args[1]["识别_日常页面"],
-                                 {"roi": [1192, 0, 88, 10], "only_rec": True})
-                backend.tap.assert_not_called()
+        for platform in (Platform.ANDROID, Platform.WINDOWS):
+            reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=platform)
+            expected = image.copy()
+            if platform == Platform.ANDROID:
+                expected[697:, :155] = 0
+            else:
+                expected[:10, 1192:] = 0
+            for mode in ("daily", "puzzle", "tutorial", "dungeon"):
+                with self.subTest(platform=platform, mode=mode):
+                    backend = MagicMock()
+                    backend.capture_frame.return_value = image
+                    backend.recognize.return_value = MagicMock(all_results=[OCRResult(*w) for w in rows])
+                    live = LiveScreen(backend, reader)
+                    screen = live.read() if mode == "daily" else live.read_solo_menu(image, mode)
+                    self.assertEqual(screen and screen.page, "home")
+                    backend.recognize.assert_called_once()
+                    np.testing.assert_array_equal(backend.recognize.call_args.kwargs["frame"], expected)
+                    self.assertTrue((image == 255).all())
+                    backend.tap.assert_not_called()
 
     def test_catalog_order_options_and_legacy_user_ids(self):
         self.assertEqual(self.catalog.defaults,
@@ -300,19 +399,19 @@ class DailyTests(DailyReplayCase):
             self.assertEqual(io.actions, ["shop", "packs", "home"])
             self.assertEqual(run.results["daily_free_pack"].reason, "paid_offer")
 
-    def test_unknown_dimmed_verification_and_account_changes_are_blocked(self):
+    def test_unknown_dimmed_and_verification_screens_are_blocked(self):
         for bad in (step("home", lit=False), step("home", extra=[word(640, 313, "账号验证")]),
                     step("home", extra=[word(640, 221, "未知弹窗")]),
-                    step("home", extra=[word(640, 413, "取消")]), step("home", account="")):
+                    step("home", extra=[word(640, 413, "取消")]), step("home", extra=[word(640, 320, "切换账号")])):
             _, io = self.play("scan_missions", [bad], code=3)
             self.assertEqual(io.actions, [])
         _, io = self.play("scan_missions", [
-            step("home", "missions"), step("missions", account="000000000002")
+            step("home", "missions"), step("missions", extra=[word(640, 320, "验证码")])
         ], code=3)
         self.assertEqual(io.actions, ["missions"])
 
-    def test_daily_can_start_on_a_puzzle_list_but_must_confirm_home_and_the_same_account(self):
-        labels = [word(80, 708, "ID 000000000001"), word(149, 50, "盘面解谜"), word(270, 681, "单人模式"),
+    def test_daily_can_start_on_a_puzzle_list_but_must_confirm_home(self):
+        labels = [word(149, 50, "盘面解谜"), word(270, 681, "单人模式"),
                   word(638, 681, "主界面"), word(1010, 681, "乐园")]
         entry = dict(nav_lit=True, active_tab="nav_solo", expect="home", point=[640, 681], ocr=labels)
         done = [word(x, 325, "完成") for x in (470, 780, 1088)]
@@ -322,7 +421,7 @@ class DailyTests(DailyReplayCase):
             ], finish="stay")
             self.assertEqual(io.actions, ["home", "missions"])
             event.assert_called_once_with("navigation", "盘面解密 → 游戏主页")
-            for after in (entry, step("missions", extra=done), step("home", account="000000000002")):
+            for after in (entry, step("missions", extra=done), step("home", lit=False)):
                 _, io = self.play("scan_missions", [entry, after], code=3)
                 self.assertEqual(io.actions, ["home"])
             run, io = self.play("scan_missions,daily_free_pack", [entry, step("shop")], code=3)
@@ -333,7 +432,8 @@ class DailyTests(DailyReplayCase):
                 _, io = self.play("scan_missions", [bad], code=3)
                 self.assertEqual(io.actions, [])
 
-    def test_login_and_pack_evidence_and_same_day_deduplication(self):
+    def test_login_and_pack_are_rechecked_on_the_next_run(self):
+        self.use_store()
         free = [word(1140, 547, "每日免费1包")]
         used = [word(1130, 547, "今日免费次数已用完")]
         _, io = self.simulate("login_rewards,daily_free_pack", [
@@ -343,8 +443,12 @@ class DailyTests(DailyReplayCase):
             step("pack_result", "close_pack_result", lit=False), step("packs", "home", used), step("home")
         ])
         self.assertEqual(io.actions.count("free_pack"), 1)
-        _, again = self.play("login_rewards,daily_free_pack", [step("home")])
-        self.assertEqual(again.actions, [])
+        run, again = self.play("login_rewards,daily_free_pack", [
+            step("home", "shop"), step("shop", "packs"), step("packs", "home", used), step("home")
+        ], code=2)
+        self.assertEqual(run.results["login_rewards"].reason, "login_unknown")
+        self.assertEqual(run.results["daily_free_pack"].reason, "pack_used")
+        self.assertEqual(again.actions, ["shop", "packs", "home"])
 
     def test_notice_login_receipt_and_pack_share_daily_eligibility(self):
         receipt = [word(600, 210, "今日登录奖励已领取"), word(635, 300, "今日免费卡包已开启"),
@@ -367,7 +471,7 @@ class DailyTests(DailyReplayCase):
             with (patch("runtime.navigation.time.monotonic", return_value=screen.captured + 5),
                   patch.object(journal, "reserve", wraps=journal.reserve) as reserve,
                   patch.object(io, "tap", wraps=io.tap) as tap,
-                  self.assertRaisesRegex(Blocked, "缺少有效的新画面或账号已变化")):
+                  self.assertRaisesRegex(Blocked, "缺少有效的新画面")):
                 nav.input(screen, "park_key", screen.button, "park_key")
             reserve.assert_not_called()
             tap.assert_not_called()
@@ -385,7 +489,7 @@ class DailyTests(DailyReplayCase):
             self.assertEqual((screen.button, moved.button), ((1060, 362), (1100, 362)))
             self.assertEqual(screen.signature(), moved.signature())
             with (patch.object(io, "tap", wraps=io.tap) as tap,
-                  self.assertRaisesRegex(Blocked, "登记后画面、按钮或账号已变化")):
+                  self.assertRaisesRegex(Blocked, "登记后画面或按钮已变化")):
                 nav.input(screen, "park_key", screen.button, "park_key")
             tap.assert_not_called()
             self.assertEqual(journal.operations(), {})
@@ -393,24 +497,26 @@ class DailyTests(DailyReplayCase):
 
     def test_pending_operation_prevents_other_reward(self):
         with closing(Journal(self.folder, self.catalog.resolve("quick"), "one")) as journal:
-            journal.bind(digest("account"))
             journal.reserve("login", 2)
             with self.assertRaises(Blocked):
                 journal.reserve("free_pack", 3)
             self.assertEqual(journal.operations(), {"login": "pending"})
 
-    def test_pending_survives_disconnect_recheck_does_not_redraw(self):
+    def test_fresh_run_checks_free_pack_again_after_disconnect(self):
+        self.use_store()
         free = [word(1140, 547, "每日免费1包")]
         self.simulate("daily_free_pack", [
             step("packs", "free_pack", free), step("home", lit=False)
         ], code=3)
-        _, io = self.play("daily_free_pack", [step("packs", extra=free)], code=3)
-        self.assertEqual(io.actions, [])
-        self.play("daily_free_pack", [
+        _, io = self.simulate("daily_free_pack", [
+            step("packs", "free_pack", free), step("pack_result", "close_pack_result", lit=False),
             step("packs", "home", [word(1130, 547, "今日已免费开启")]), step("home")
         ])
-        with closing(sqlite3.connect(self.folder / "accounts.sqlite3")) as db:
-            self.assertEqual(db.execute("SELECT name,state FROM operations").fetchall(), [("free_pack", "confirmed")])
+        self.assertEqual(io.actions.count("free_pack"), 1)
+        _, io = self.play("daily_free_pack", [
+            step("packs", "home", [word(1130, 547, "今日已免费开启")]), step("home")
+        ])
+        self.assertEqual(io.actions, ["home"])
 
     def test_combined_missions_read_targets_without_claim_or_extra_review(self):
         other = goal(780, "进行阶位对战", "", "1/2")
@@ -467,7 +573,8 @@ class DailyTests(DailyReplayCase):
         choice = pick(no_amount + card(779, "进化或超进化6次", "0/6") + [word(1087, 325, "完成")])
         self.assertEqual(choice and choice.change, (779, 531))
 
-    def test_low_coin_refresh_rechecks_target_and_shares_daily_limit_with_ranked(self):
+    def test_low_coin_refresh_rechecks_target_and_skips_a_missing_change_button(self):
+        self.use_store()
         ranked = card(471, "在阶位对战中胜利1次", "0/1", coins=100)
         other = ranked + [word(1087, 325, "完成")]
         before = other + card(779, "使用10次法术", "1/10")
@@ -478,6 +585,7 @@ class DailyTests(DailyReplayCase):
             step("missions", "home", done), step("home")
         ], refresh_strategy="low_coins")
         self.assertEqual(io.actions, ["change_random", "play_dungeon", "home"])
+        done = [w for w in done if w[2] != "变更"]
         _, again = self.play("advance_solo_missions", [step("missions", "home", done), step("home")])
         self.assertEqual(again.actions, ["home"])
 
@@ -508,6 +616,7 @@ class DailyTests(DailyReplayCase):
         self.assertEqual(io.actions, ["change_random", "home"])
 
     def test_daily_dungeon_requires_victory_even_when_defeat_completes_a_mission(self):
+        self.use_store()
         done = [word(779, 325, "完成"), word(1088, 325, "完成")]
         run, io = self.simulate("advance_solo_missions,dungeon_once", [
             battle(card(471, "使用10次法术", "9/10") + done, "defeat"),
@@ -516,8 +625,8 @@ class DailyTests(DailyReplayCase):
         self.assertEqual(io.actions, ["play_dungeon", "play_dungeon"])
         self.assertEqual(run.results["advance_solo_missions"].state, "succeeded")
         self.assertEqual(run.results["dungeon_once"].reason, "dungeon_played")
-        _, again = self.play("dungeon_once", [step("home")])
-        self.assertEqual(again.actions, [])
+        _, again = self.simulate("dungeon_once", [battle(done, "victory"), step("home")])
+        self.assertEqual(again.actions, ["play_dungeon"])
 
     def test_daily_dungeon_retries_defeat_within_shared_limits_and_stops_on_ambiguous_result(self):
         done = [word(x, 325, "完成") for x in (471, 779, 1088)]
@@ -601,18 +710,17 @@ class DailyTests(DailyReplayCase):
                 self.assertEqual(page.page, expected)
                 self.assertIsNone(page.button)
 
-    def test_manual_key_already_claimed_never_clicks_and_can_repeat(self):
-        run, io = self.play("park_key", [
-            step("home", "park_lobby"), lobby("park_tasks"), park_card("leave_park_tasks", "✓完成"),
-            lobby("home"), step("home")
-        ])
-        self.assertEqual(io.actions, ["park_lobby", "park_tasks", "leave_park_tasks", "home"])
-        self.assertEqual(run.results["park_key"].reason, "park_already_done")
-        run, io = self.play("park_key", [step("home")])
-        self.assertEqual(io.actions, [])
-        self.assertEqual(run.results["park_key"].reason, "park_recorded")
+    def test_manual_key_is_rechecked_each_run_without_claiming_it_again(self):
+        for _ in range(2):
+            run, io = self.play("park_key", [
+                step("home", "park_lobby"), lobby("park_tasks"), park_card("leave_park_tasks", "✓完成"),
+                lobby("home"), step("home")
+            ])
+            self.assertEqual(io.actions, ["park_lobby", "park_tasks", "leave_park_tasks", "home"])
+            self.assertEqual(run.results["park_key"].reason, "park_already_done")
 
-    def test_entire_new_queue_then_rerun_same_day_keeps_rewards_and_dungeon_once(self):
+    def test_full_queue_rechecks_completed_rewards_and_repeats_selected_dungeon(self):
+        self.use_store()
         done = [word(779, 325, "完成"), word(1088, 325, "完成")]
         finished = [word(471, 325, "完成")] + done
         selected = ",".join([*self.catalog.defaults, "dungeon_once"])
@@ -633,9 +741,17 @@ class DailyTests(DailyReplayCase):
         self.assertEqual(run.results["dungeon_once"].reason, "dungeon_credited")
         for action in ("open_login_pack", "park_key", "play_dungeon"):
             self.assertEqual(io.actions.count(action), 1)
-        _, again = self.play(selected, [*pass_check, step("home", "missions"), step("missions", "home", finished),
-                                        step("home")])
-        self.assertEqual(again.actions, ["open_free_pass", "leave_rewards", "missions", "home"])
+        _, again = self.simulate(selected, [
+            step("home", "shop"), step("shop", "packs"),
+            step("packs", "home", [word(1130, 547, "今日已免费开启")]),
+            step("home", "park_lobby"), lobby("park_tasks"), park_card("leave_park_tasks"),
+            lobby("home"), *pass_check, step("home", "missions"), battle(finished, "victory"), step("home"),
+        ], code=2)
+        self.assertEqual(again.actions.count("play_dungeon"), 1)
+        self.assertIn("packs", again.actions)
+        self.assertIn("park_tasks", again.actions)
+        self.assertNotIn("open_login_pack", again.actions)
+        self.assertNotIn("park_key", again.actions)
 
     def test_park_visit_claim_only_top_card_receipt_and_safe_exit(self):
         menu = [word(908, 663, "主界面菜单"), word(1050, 672, "其他菜单"), word(1207, 672, "返回主界面")]
@@ -673,20 +789,19 @@ class DailyTests(DailyReplayCase):
         self.assertEqual(io.actions.count("play_dungeon"), 1)
         self.assertEqual(io.actions.count("park_key"), 0)
 
-    def test_live_adapter_persists_settlement_before_return_and_lobby_check(self):
+    def test_live_adapter_credits_settlement_before_return_but_only_in_this_run(self):
+        self.use_store()
         plan = self.catalog.queue({"tasks": ["dungeon_once"]})
         for returned in (False, True):
-            account = digest(str(returned))
             nav = MagicMock()
             nav.io = LiveScreen(MagicMock(), self.reader)
             home = Replay(self.reader, [step("home")]).read()
             deck = Replay(self.reader, dungeon_route()[-1:]).read()
             nav.input.side_effect = lambda *args, before_start: before_start()
             nav.observe.side_effect = [home, Blocked("未确认返回页面")]
-            with (self.subTest(returned=returned), closing(Journal(self.folder, plan, "test")) as journal,
+            with (self.subTest(returned=returned), closing(Journal(self.store_folder, plan, "test")) as journal,
                   patch("runtime.solo.prepare_dungeon", return_value=(deck, "unlimited")), patch("runtime.dungeon_selection.emit_event"),
                   patch("runtime.solo.MaaBackend") as backend, patch("runtime.solo.BattleRunner") as battle):
-                journal.bind(account)
                 battle.return_value.run.return_value = BattleOutcome.VICTORY
                 backend.return_value.tap_recognition.return_value = returned
                 run = RoutineRunner(plan, journal, lambda: False, replay=True)
@@ -695,21 +810,20 @@ class DailyTests(DailyReplayCase):
                 self.assertEqual(run.matches[0]["outcome"], "victory")
                 self.assertIsNone(journal.pending_match())
                 self.assertTrue(journal.dungeon_completed())
-            with closing(Journal(self.folder, plan, "new-device")) as journal:
-                journal.bind(account)
-                with self.assertRaisesRegex(Blocked, "地城已由其他任务完成"):
-                    journal.begin_match("dungeon", {})
-                journal.reserve("park_key", 9)
+            with closing(Journal(self.store_folder, plan, "new-device")) as journal:
+                self.assertFalse(journal.dungeon_completed())
+                journal.begin_match("dungeon", {})
 
     def test_mission_victory_counts_even_when_post_match_scan_is_interrupted(self):
+        self.use_store()
         before = card(471, "使用10次法术", "1/10") + [word(779, 325, "完成"), word(1088, 325, "完成")]
         interrupted, _ = self.simulate("advance_solo_missions,dungeon_once",
                                         [battle(before, "victory"), step("home", lit=False)], code=3)
         self.assertEqual(interrupted.results["dungeon_once"].reason, "dungeon_credited")
         self.assertEqual(interrupted.results["advance_solo_missions"].state, "blocked")
-        run, io = self.play("dungeon_once", [step("home")])
-        self.assertEqual(run.results["dungeon_once"].reason, "dungeon_credited")
-        self.assertEqual(io.actions, [])
+        run, io = self.simulate("dungeon_once", [battle(before, "victory"), step("home")])
+        self.assertEqual(run.results["dungeon_once"].reason, "dungeon_played")
+        self.assertEqual(io.actions, ["play_dungeon"])
 
     def test_park_key_never_guesses_from_dim_missing_or_unsafe_cards(self):
         for state, extra in [("", []), ("领取", [word(1040, 300, "消耗")]),
@@ -772,14 +886,13 @@ class DailyTests(DailyReplayCase):
 
         for stopping, code in ((False, 1), (True, 130)):
             with self.subTest(stopping=stopping), patch("daily.tasks.play_one", fail):
-                account = "000000000002" if stopping else "000000000001"
-                run, io = self.play("dungeon_once,scan_missions", [step("home", "missions", account=account)], code=code)
+                run, io = self.play("dungeon_once,scan_missions", [step("home", "missions")], code=code)
                 self.assertEqual(run.results["dungeon_once"].state, "cancelled" if stopping else "failed")
                 self.assertEqual(run.results["scan_missions"].state, "skipped")
                 self.assertEqual(io.actions, [])
 
-    def test_dungeon_failure_cannot_continue_from_unknown_page_or_changed_account(self):
-        for page in (step("home", lit=False), step("home", account="000000000002")):
+    def test_dungeon_failure_cannot_continue_from_unknown_page_or_login_prompt(self):
+        for page in (step("home", lit=False), step("home", extra=[word(640, 320, "其他设备登录")])):
             with self.subTest(lit=page["nav_lit"]):
                 run, io = self.play("dungeon_once,scan_missions", [*dungeon_route()[:3], page], code=3)
                 self.assertEqual(io.actions, ["solo", "computer", "dungeon"])
@@ -821,7 +934,7 @@ class DailyTests(DailyReplayCase):
             self.assertEqual(journal.operations(), {})
             backend.tap.assert_not_called()
 
-    def test_lock_interruption_account_and_day_guards(self):
+    def test_lock_interruption_run_scope_and_day_guards(self):
         plan = self.catalog.resolve("scan")
         with device_lock(self.folder, "one"):
             with self.assertRaises(Blocked), device_lock(self.folder, "one"):
@@ -834,11 +947,8 @@ class DailyTests(DailyReplayCase):
             fresh.recover_interrupted()
             self.assertEqual(fresh.db.execute("SELECT state FROM runs WHERE id=?", (prior,)).fetchone(),
                              ("interrupted",))
-            fresh.bind(digest("account"))
             with patch("routine.journal.game_day", return_value="2099-01-01"), self.assertRaises(Blocked):
                 fresh.reserve("login", 1)
-            with self.assertRaises(Blocked):
-                fresh.bind(digest("another"))
             self.assertEqual(fresh.operations(), {})
 
     def test_scoped_display_rejects_other_apps_and_ambiguous_selection(self):
@@ -910,7 +1020,8 @@ class DailyTests(DailyReplayCase):
         self.assertGreaterEqual(run.matches[0]["duration_seconds"], 0)
         self.assertEqual(run.results["advance_solo_missions"].reason, "no_progress")
 
-    def test_only_random_is_changed_once_per_day_then_skipped_even_if_reordered(self):
+    def test_only_random_is_changed_once_in_one_run_even_if_reordered(self):
+        self.use_store()
         done = [word(1088, 325, "完成")]
         first = card(471, "在随机对战中胜利2次", "0/2") + card(779, "使用10次法术", "9/10") + done
         new = card(779, "进行1次随机对战", "0/1")
@@ -923,6 +1034,7 @@ class DailyTests(DailyReplayCase):
         self.assertEqual(io.actions, ["change_random", "play_dungeon", "home"])
         self.assertEqual(run.matches[0]["outcome"], "defeat")
         self.assertEqual(len(run.matches[0]["progressed"]), 1)
+        final = [w for w in final if w[2] != "变更"]
         _, again = self.play("advance_solo_missions", [step("missions", "home", final), step("home")])
         self.assertEqual(again.actions, ["home"])
 
@@ -965,7 +1077,8 @@ class DailyTests(DailyReplayCase):
         _, io = self.play("advance_solo_missions", [step("missions", extra=screen)], code=3)
         self.assertEqual(io.actions, [])
 
-    def test_limit_counts_all_matches_and_interrupted_match_requires_progress(self):
+    def test_match_limit_and_interruption_only_affect_the_current_run(self):
+        self.use_store()
         def observed(i):
             return card(471, "使用10次法术", f"{i}/10") + [word(779, 325, "完成"), word(1087, 325, "完成")]
         run, io = self.simulate("advance_solo_missions", [
@@ -976,10 +1089,12 @@ class DailyTests(DailyReplayCase):
         self.simulate("advance_solo_missions", [
             battle(observed(3), "unknown"), step("missions", extra=observed(3))
         ], code=3)
-        _, io = self.play("advance_solo_missions", [step("missions", extra=observed(3))], code=3)
-        self.assertEqual(io.actions, [])
+        _, io = self.simulate("advance_solo_missions", [
+            battle(observed(3)), step("missions", "home", observed(10)), step("home")])
+        self.assertEqual(io.actions, ["play_dungeon", "home"])
 
     def test_unchanged_refresh_is_not_reported_as_success_and_can_continue_solo(self):
+        self.use_store()
         other = card(471, "进行1次随机对战", "0/1") + [word(1088, 325, "完成")]
         old = other + card(779, "使用法术10次", "9/10")
         done = other + [word(779, 325, "完成")]
@@ -988,26 +1103,24 @@ class DailyTests(DailyReplayCase):
         ], code=2)
         self.assertEqual(io.actions, ["change_random", "play_dungeon", "home"])
         self.assertEqual(run.results["advance_solo_missions"].reason, "refresh_unconfirmed")
-        with closing(sqlite3.connect(self.folder / "accounts.sqlite3")) as db:
-            self.assertEqual(db.execute("SELECT state FROM operations").fetchall(), [("attempted",)])
-        _, again = self.play("advance_solo_missions", [step("missions", "home", done), step("home")], code=2)
+        no_change = [w for w in done if w[2] != "变更"]
+        _, again = self.play("advance_solo_missions", [step("missions", "home", no_change), step("home")])
         self.assertEqual(again.actions, ["home"])
 
-    def test_refresh_after_restart_requires_single_matching_replacement(self):
+    def test_refresh_after_interruption_relies_on_current_change_button(self):
+        self.use_store(Platform.EPIC)
         old = card(471, "进行1次随机对战", "0/1") + card(779, "进行阶位对战", "0/1") + [word(1088, 325, "完成")]
         _, io = self.play("advance_solo_missions", [
             step("missions", "change_random", old), step("home", lit=False)
         ], code=3)
         self.assertEqual(io.actions, ["change_random"])
-        ambiguous = card(471, "使用法术10次", "0/10") + [word(779, 325, "完成"), word(1088, 325, "完成")]
-        for bad in (old, ambiguous):
-            _, io = self.play("advance_solo_missions", [step("missions", extra=bad)], code=3)
-            self.assertEqual(io.actions, [])
-        resolved = card(471, "进行阶位对战", "0/1") + [word(779, 325, "完成")] + card(1088, "进行2次随机对战", "0/2")
-        _, io = self.play("advance_solo_missions", [step("missions", "home", resolved), step("home")])
+        no_change = [w for w in old if w[2] != "变更"]
+        _, io = self.play("advance_solo_missions", [step("missions", "home", no_change), step("home")])
         self.assertEqual(io.actions, ["home"])
-        with closing(sqlite3.connect(self.folder / "accounts.sqlite3")) as db:
-            self.assertEqual(db.execute("SELECT state FROM operations").fetchall(), [("confirmed",)])
+        _, io = self.play("advance_solo_missions", [
+            step("missions", "change_random", old), step("home", lit=False)
+        ], code=3)
+        self.assertEqual(io.actions, ["change_random"])
 
     def test_remaining_budget_stops_before_next_match(self):
         done = [word(779, 325, "完成"), word(1087, 325, "完成")]
@@ -1019,40 +1132,19 @@ class DailyTests(DailyReplayCase):
         self.assertEqual(run.results["advance_solo_missions"].reason, "match_time_limit")
         self.assertEqual(io.actions, ["play_dungeon", "home"])
 
-    def test_windows_receipt_recovery_survives_window_change_and_requires_selected_task(self):
-        plan = self.catalog.queue({"tasks": ["park_key"]})
-        receipt = [word(640, 120, "获得奖励"), word(640, 307, "宝箱钥匙1把"), word(640, 556, "好的")]
-        with closing(Journal(self.folder, plan, "win32:123:456")) as journal:
-            journal.bind(digest("000000000001"))
-            journal.reserve("park_key", 2)
-        with closing(Journal(self.folder, self.catalog.queue({"tasks": ["scan_missions"]}), "win32:startup")) as journal:
-            self.assertFalse(journal.has_pending_receipt())
-        with closing(Journal(self.folder, plan, "win32:startup")) as journal:
-            run = RoutineRunner(plan, journal, lambda: False, replay=True)
-            io = Replay(self.reader, [step("home", "close_key_receipt", receipt, lit=False), park_card()])
-            DailyTasks(run, Navigator(io, self.reader, journal, plan, run.stopped)).recover_receipt()
-            self.assertEqual(io.actions, ["close_key_receipt"])
-            self.assertEqual(journal.operations()["park_key"], "confirmed")
-
-    def test_recover_key_receipt_only_for_reserved_account(self):
+    def test_new_run_will_not_close_a_previous_key_receipt(self):
+        self.use_store()
         receipt = [word(640, 120, "获得奖励"), word(640, 307, "宝箱钥匙1把"), word(640, 556, "好的")]
         _, io = self.play("park_key", [park_card("park_key", "领取"), step("home", lit=False)], code=3)
         self.assertEqual(io.actions, ["park_key"])
-        _, io = self.play("park_key", [
-            step("home", extra=receipt, lit=False, account="000000000002")
-        ], code=3)
+        _, io = self.play("park_key", [step("home", extra=receipt, lit=False)], code=3)
         self.assertEqual(io.actions, [])
-        run, io = self.play("park_key", [
-            step("home", "close_key_receipt", receipt, lit=False), park_card("leave_park_tasks"),
-            lobby("home"), step("home")])
-        self.assertEqual(io.actions, ["close_key_receipt", "leave_park_tasks", "home"])
-        self.assertEqual(run.results["park_key"].reason, "park_recorded")
 
     def test_full_screen_park_key_receipt_requires_park_source_and_pending_claim(self):
         labels = [word(120, 32, "任务"), word(102, 137, "乐园任务"), word(450, 140, "宾果任务"),
                   word(640, 82, "领取结果"), word(640, 145, "已领取以下奖励。"),
                   word(605, 675, "60"), word(640, 468, "宝箱钥匙"), word(640, 651, "点击")]
-        receipt = dict(ocr=[word(80, 708, "ID 000000000001"), *labels], nav_lit=False,
+        receipt = dict(ocr=labels, nav_lit=False,
                        expect="close_key_receipt", point=(640, 651))
         self.assertEqual(Replay(self.reader, [receipt]).read().page, "park_receipt")
         for sample in (labels[2:], labels[:-2] + [labels[-1]], labels[:-1], labels + [labels[-1]],
@@ -1061,14 +1153,17 @@ class DailyTests(DailyReplayCase):
                        labels + [word(610, 430, "开启宝箱")], labels + [word(680, 510, "消耗")]):
             with self.subTest(sample=sample):
                 self.assertIsNone(Replay(self.reader, [dict(receipt, ocr=sample)]).read().button)
+        self.use_store()
         _, io = self.play("park_key", [receipt], code=3)
         self.assertEqual(io.actions, [])
         _, io = self.play("park_key", [park_card("park_key", "领取"), step("home", lit=False)], code=3)
         self.assertEqual(io.actions, ["park_key"])
-        _, io = self.play("park_key", [receipt, park_card("leave_park_tasks"), lobby("home"), step("home")])
-        self.assertEqual(io.actions, ["close_key_receipt", "leave_park_tasks", "home"])
+        _, io = self.play("park_key", [park_card("park_key", "领取"), receipt, park_card("leave_park_tasks"),
+                                       lobby("home"), step("home")])
+        self.assertEqual(io.actions, ["park_key", "close_key_receipt", "leave_park_tasks", "home"])
 
     def test_login_only_checks_the_link_without_opening_or_recording_a_pack(self):
+        self.use_store()
         link = step("login", "visit_pack", [word(631, 220, "获取今天的免费卡包吧！"),
                                              word(640, 548, "立刻前往")], lit=False)
         offer = step("packs", "home", [word(655, 543, "登录奖励"), word(655, 572, "免费购买")])
@@ -1078,16 +1173,8 @@ class DailyTests(DailyReplayCase):
         direct, io = self.play("login_rewards", [offer, step("home")])
         self.assertEqual(direct.results["login_rewards"].reason, "login_pack_link")
         self.assertEqual(io.actions, ["home"])
-        with closing(Journal(self.folder, run.plan, "test")) as journal:
-            journal.bind(digest("000000000001"))
-            self.assertEqual(journal.operations(), {})
         again, io = self.play("login_rewards", [step("home")], code=2)
         self.assertEqual(again.results["login_rewards"].reason, "login_unknown")
-        self.assertEqual(io.actions, [])
-        with closing(Journal(self.folder, run.plan, "test")) as journal:
-            journal.bind(digest("000000000001"))
-            journal.reserve("free_pack", 1, evidence={"offer": "login_pack"})
-        _, io = self.play("login_rewards", [link], code=3)
         self.assertEqual(io.actions, [])
 
     def test_used_free_pack_does_not_prove_a_login_reward(self):
@@ -1100,6 +1187,7 @@ class DailyTests(DailyReplayCase):
         self.assertEqual(run.results["daily_free_pack"].reason, "pack_used")
 
     def test_login_from_home_needs_a_verified_pack_before_updating_both_results(self):
+        self.use_store()
         selection = "login_rewards,daily_free_pack"
         start = [step("home", "shop"), step("shop", "packs")]
         end = [step("packs", "home", [word(721, 546, "用卡包券购买"), word(938, 546, "购买")]), step("home")]
@@ -1119,10 +1207,13 @@ class DailyTests(DailyReplayCase):
         self.assertEqual(io.actions.count("open_login_pack"), 1)
         self.assertEqual(run.results["login_rewards"].reason, "login_pack_verified")
         self.assertEqual(self.events[-1]["items"]["login_rewards"]["state"], "succeeded")
-        again, io = self.play(selection, [step("home")])
-        self.assertEqual(again.results["login_rewards"].reason, "already_received")
-        self.assertEqual(again.results["daily_free_pack"].reason, "already_opened")
-        self.assertEqual(io.actions, [])
+        again, io = self.play(selection, [
+            step("home", "shop"), step("shop", "packs"),
+            step("packs", "home", [word(1130, 547, "今日已免费开启")]), step("home"),
+        ], code=2)
+        self.assertEqual(again.results["login_rewards"].reason, "login_unknown")
+        self.assertEqual(again.results["daily_free_pack"].reason, "pack_used")
+        self.assertNotIn("open_login_pack", io.actions)
 
     def test_login_pack_never_uses_ambiguous_controls(self):
         link = [word(631, 220, "获取今天的免费卡包吧！"), word(640, 548, "立刻前往")]
@@ -1145,10 +1236,12 @@ class DailyTests(DailyReplayCase):
                 self.assertNotIn(observed.page, {"login", "login_pack_confirm", "login_pack_result"})
 
     def test_partial_login_pack_offer_does_not_confirm_a_purchase(self):
+        self.use_store()
         for extra in ([word(655, 572, "免费购买")], [word(655, 572, "购买")],
                       [word(938, 546, "购买", 0.8)], [word(938, 546, "购买"), word(655, 572, "免费", 0.6)],
                       [word(655, 572, "免费购买"), word(938, 546, "今日免费已用")]):
-            self.assertNotIn(Replay(self.reader, [step("packs", extra=extra)]).read().status, {"used", "regular_purchase"})
+            page = Replay(self.reader, [step("packs", extra=extra)]).read()
+            self.assertNotIn(page.status, {"used", "regular_purchase"})
         run, io = self.play("daily_free_pack", [
             step("packs", "login_pack_offer", [word(655, 543, "登录奖励"), word(655, 572, "免费购买")]),
             step("packs", "open_login_pack", [word(638, 148, "购买卡包"), word(633, 255, "可以免费购买1包星光冰雪节卡包。"),
@@ -1157,9 +1250,7 @@ class DailyTests(DailyReplayCase):
             step("packs", extra=[word(655, 572, "免费购买")])
         ], code=3)
         self.assertEqual(io.actions.count("open_login_pack"), 1)
-        with closing(Journal(self.folder, run.plan, "test")) as journal:
-            journal.bind(digest("000000000001"))
-            self.assertEqual(journal.operations(), {"free_pack": "pending"})
+        self.assertEqual(run.state, "blocked")
 
     def test_login_pack_fade_and_three_purchase_options_after_receipt(self):
         fade = step("home", extra=[word(640, 70, "获得卡牌"), word(637, 635, "好的"),
@@ -1187,7 +1278,8 @@ class DailyTests(DailyReplayCase):
                        [word(920, 546, "用卡包券购买"), *options[1:]]):
             self.assertNotIn(read(sample).status, {"used", "regular_purchase"})
 
-    def test_recover_login_pack_receipt_never_reopens_offer(self):
+    def test_new_run_leaves_interrupted_login_pack_receipt_untouched(self):
+        self.use_store()
         offer = [word(655, 543, "登录奖励"), word(655, 572, "免费购买")]
         confirm = [word(638, 148, "购买卡包"), word(633, 255, "可以免费购买1包星光冰雪节卡包。"),
                    word(640, 557, "免费购买")]
@@ -1196,15 +1288,14 @@ class DailyTests(DailyReplayCase):
             step("home", lit=False)
         ], code=3)
         self.assertEqual(io.actions, ["login_pack_offer", "open_login_pack"])
-        run, again = self.play("login_rewards,daily_free_pack", [
-            step("home", "close_login_pack", [word(640, 70, "获得卡牌"), word(637, 635, "好的")], lit=False),
-            step("packs", "home", [word(938, 546, "购买")]), step("home")
-        ])
-        self.assertEqual(again.actions, ["close_login_pack", "home"])
-        self.assertEqual(run.results["daily_free_pack"].reason, "already_opened")
+        _, again = self.play("login_rewards,daily_free_pack", [
+            step("home", extra=[word(640, 70, "获得卡牌"), word(637, 635, "好的")], lit=False)
+        ], code=3)
+        self.assertEqual(again.actions, [])
 
-    def test_interrupted_pack_animation_requires_pending_login_offer_and_skip_icon(self):
-        prompt = dict(nav_lit=False, ocr=[word(70, 707, "ID000000000001"), word(639, 652, "点击")],
+    def test_new_run_does_not_skip_an_interrupted_pack_animation(self):
+        self.use_store()
+        prompt = dict(nav_lit=False, ocr=[word(639, 652, "点击")],
                       expect="skip_pack_animation")
         animation = dict(prompt, cues=["pack_skip"])
         _, io = self.play("daily_free_pack", [animation], code=3)
@@ -1219,19 +1310,14 @@ class DailyTests(DailyReplayCase):
         self.assertEqual(io.actions, ["login_pack_offer", "open_login_pack"])
         _, io = self.play("daily_free_pack", [prompt], code=3)
         self.assertEqual(io.actions, [])
-        run, io = self.play("login_rewards,daily_free_pack", [
-            animation, step("home", "close_login_pack", [word(640, 70, "获得卡牌"), word(637, 635, "好的")], lit=False),
-            step("packs", "home", [word(938, 546, "购买")]), step("home")
-        ])
-        self.assertEqual(io.actions, ["skip_pack_animation", "close_login_pack", "home"])
-        self.assertEqual(run.results["daily_free_pack"].reason, "already_opened")
+        _, io = self.play("login_rewards,daily_free_pack", [animation], code=3)
+        self.assertEqual(io.actions, [])
 
-    def test_waits_for_lobby_loading_and_account_badge_without_tapping(self):
+    def test_waits_for_lobby_loading_without_tapping(self):
         plan = self.catalog.queue({"tasks": ["park_key"]})
         io = Replay(self.reader, [lobby("park_tasks")])
         page = io.read()
-        frames = [replace(page, frame=i, account=page.account if i > 2 else "",
-                          status="loading" if i < 7 else "ready") for i in range(1, 9)]
+        frames = [replace(page, frame=i, status="loading" if i < 7 else "ready") for i in range(1, 9)]
         with closing(Journal(self.folder, plan, "test")) as journal, patch.object(io, "read", side_effect=frames):
             nav = Navigator(io, self.reader, journal, plan, lambda: False)
             self.assertEqual(nav.observe({"park_lobby"}, extra_reads=8).frame, 8)
@@ -1246,7 +1332,7 @@ class DailyTests(DailyReplayCase):
             step("login", "visit_pack", [word(631, 220, "获取今天的免费卡包吧！"), word(640, 548, "立刻前往")], lit=False),
             step("packs", "login_pack_offer", offer),
             step("packs", "open_login_pack", confirm, lit=False),
-            dict(nav_lit=False, ocr=[word(70, 707, "ID000000000001"), word(639, 652, "点击")], expect="skip_pack_animation"),
+            dict(nav_lit=False, ocr=[word(639, 652, "点击")], expect="skip_pack_animation"),
             step("home", "close_login_pack", [word(640, 70, "获得卡牌"), word(637, 635, "好的")], lit=False),
             step("packs", extra=[word(721, 546, "用卡包券购买"), word(938, 546, "购买")])
         ]
@@ -1263,7 +1349,7 @@ class DailyTests(DailyReplayCase):
             self.assertNotEqual(Replay(self.reader, [bad]).read().page, "login_pack_confirm")
 
     def test_solo_requires_a_unique_confirmed_computer_button_on_the_same_frame(self):
-        anchors = [word(80, 708, "ID000000000001"), word(640, 680, "主界面"), word(887, 680, "商店"),
+        anchors = [word(640, 680, "主界面"), word(887, 680, "商店"),
                    word(270, 680, "单人模式"), word(95, 52, "单人模式")]
         button = word(251, 490, "电脑對战", 0.86)
         verified = word(247, 490, "电脑对战", 0.99)
@@ -1325,7 +1411,7 @@ class DailyTests(DailyReplayCase):
             return MagicMock(hit=True, all_results=[OCRResult(*row) for row in rows])
 
         backend.recognize.side_effect = recognize
-        page = LiveScreen(backend, reader, client_account=lambda: "steam-test").read()
+        page = LiveScreen(backend, reader).read()
         self.assertEqual((page.page, page.status), ("deck_choice", "ranked"))
         self.assertEqual(page.options, (("巫师(2)", (274, 358)),))
         self.assertEqual(dict(page.deck_tabs)["unlimited"], (657, 185))
@@ -1365,7 +1451,7 @@ class DailyTests(DailyReplayCase):
         backend.capture_frame.return_value = image
         backend.recognize.return_value.all_results = [OCRResult(*r) for r in labels]
         reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=Platform.STEAM)
-        live = LiveScreen(backend, reader, client_account=lambda: "steam-test")
+        live = LiveScreen(backend, reader)
         self.assertEqual(live.read().options, (("龙族", (640, 358)),))
         image[334:342, 213:215] = 0
         self.assertEqual(live.read().options[0], ("快梦", (274, 358)))
@@ -1560,7 +1646,7 @@ class DailyTests(DailyReplayCase):
         self.assertIsNone(observe(row, lit=False).button)
         self.assertIsNone(observe(row, layout=self.reader).button)
 
-    def test_hd_solo_verifies_badge_before_rereading_computer_label(self):
+    def test_hd_daily_rereads_computer_label_without_a_badge(self):
         reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=Platform.WINDOWS)
         backend = MagicMock()
         backend.capture_frame.return_value = np.full((720, 1280, 3), 255, dtype=np.uint8)
@@ -1568,9 +1654,10 @@ class DailyTests(DailyReplayCase):
             MagicMock(hit=True, all_results=[OCRResult(*r) for r in items]) for items in (
                 [word(95, 52, "单人模式"), word(270, 680, "单人模式"), word(639, 680, "主界面"),
                  word(886, 680, "商店"), word(251, 495, "电脑對战", .87)],
-                [word(1236, 5, "ID 000000000001")], [word(247, 495, "电脑对战")])]
+                [word(247, 495, "电脑对战")])]
         screen = LiveScreen(backend, reader).read()
-        self.assertEqual((screen.page, screen.account, screen.button), ("solo", digest("000000000001"), (251, 495)))
+        self.assertEqual((screen.page, screen.button), ("solo", (251, 495)))
+        self.assertEqual(backend.recognize.call_count, 2)
         backend.capture_frame.assert_called_once()
 
     def test_host_keeps_partial_when_framework_signals_failure(self):

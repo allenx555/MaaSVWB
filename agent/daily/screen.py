@@ -53,7 +53,6 @@ class Screen:
     page: str
     frame: int
     captured: float
-    account: str = ""
     missions: tuple[Mission, ...] = ()
     status: str = ""
     button: Point | None = None
@@ -67,7 +66,7 @@ class Screen:
 
     def signature(self):
         # Scores and coordinates jitter. Compare intent, not exact OCR rectangles.
-        return (self.page, self.account, self.status, self.button is not None, self.park, self.notice, self.deck_name,
+        return (self.page, self.status, self.button is not None, self.park, self.notice, self.deck_name,
                 self.park.weekly_days_left if self.park else None,
                 tuple(key for key, _ in self.options),
                 tuple(key for key, _ in self.deck_tabs),
