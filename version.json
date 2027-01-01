@@ -2,22 +2,22 @@
   "schema_version": 1,
   "releases": [
     {
-      "tag_name": "v0.26.2",
+      "tag_name": "v0.27.0",
       "draft": false,
       "prerelease": false,
-      "body": "## v0.26.2 · 修复日常地城卡住和对战教程文字识别问题 (2027-01-01)\n\n### 本次更新\n\n- 执行日常任务时，若地城列表停在后面的关卡，助手会尝试滑回第 1 层关卡 1。列表没有继续移动时，助手会停止并提示手动调整。\n- 首次进入地城时，助手会依次处理地城试炼和地城商店的说明。\n- 改进国服高清版对「商店」「对战通行证」入口和日常任务乙太奖励数量的识别。\n- 对战教程中，遇到文字识别框重叠时会重新读取整行，减少重复识别同一个字导致的卡关。\n\n### 注意事项\n\n已使用国服高清版截图离线验证地城界面识别，自动滑回首关尚未实机验证。\n\n## 详细变更\n\n### 🐛 Bug修复\n\n- Reread overlapping tutorial OCR boxes as a single line  @allenx555\n\n- Return to stage one from scrolled daily dungeon lists  @allenx555",
+      "body": "## v0.27.0 · 适配多种鼠标操作方式，改进日常和地城试炼 (2027-01-01)\n\n### 本次更新\n\n- 国服高清版、Steam 和 Epic 会读取游戏内的卡牌信息显示方式和选择方式，按现有设置查看卡牌、出牌和攻击，无需修改按键设置。\n- 盘面解密和对战教程支持处理护符的「是否启动？」确认框。教程切换系列后会先核对选中状态，再滚动选关。\n- 地城试炼能识别被文字识别拆开的两字职业牌组名。读取操作设置时会收起遮挡战场的卡牌详情，进化后会等战场稳定再行动。\n- 日常任务根据当前画面判断进度，不再核对账号或沿用上次运行的操作记录。「完成每日任务」中已确认的地城胜场可计入本轮「地城试炼」。\n- 改进日常启动时的宣传弹窗、Steam 账号关联提示和任务页返回主页的识别。\n- Windows 客户端测试连接时会先检查输入权限，权限不足时提示以管理员身份重启助手。\n\n### 注意事项\n\n- 开始任务前请核对游戏账号，运行中请勿切换账号或修改操作设置。\n- 使用通用 Maa 前端且原先单独勾选了「地城试炼」的用户，升级后请在「每日任务与地城试炼」中重新选择执行内容。\n- 若地城选牌页停在「预组牌组」，请先手动切换到「我的牌组」。\n- 本次地城修复已用 Steam 和安卓截图离线回放，尚未实机跑完全自动流程。Steam 实测了鼠标悬停和拖动，其他操作组合、护符确认弹窗、国服高清版和 Epic 本次未实测。\n\n## 详细变更\n\n### ✨ 新功能\n\n- Adapt battle actions to mouse settings and amulet confirmation (#19)  @allenx555\n\n\n### 🐛 Bug修复\n\n- Check input permissions before reporting Windows connection success  @allenx555\n\n- Run tasks from live screens without account checks (#21)  @allenx555\n\n- Wait for a stable board after dungeon evolution  @allenx555\n\n- Verify split dungeon deck names before selection  @allenx555\n\n- Clear verified card panels when reading battle controls  @allenx555\n\n- Verify the selected tutorial series before scrolling  @allenx555\n\n- Distinguish promotion captions from startup warnings  @allenx555\n\n- Recognize the Steam account link prompt over title artwork  @allenx555\n\n- Tolerate mission text jitter when returning home  @allenx555",
       "assets": [
         {
-          "name": "MaaSVWB-win-x86_64-v0.26.2.zip",
+          "name": "MaaSVWB-win-x86_64-v0.27.0.zip",
           "state": "uploaded",
-          "size": 137851041,
-          "digest": "sha256:b9325b82021e50fd87f52ff34bf4bde31bf4a65fe58af357609c5aa8e0675ead"
+          "size": 137869703,
+          "digest": "sha256:71c429f63ff06e7c93d7de9d3154c3b3106fd496906c2733834ab8ed7003aa70"
         },
         {
-          "name": "MaaSVWB-win-aarch64-v0.26.2.zip",
+          "name": "MaaSVWB-win-aarch64-v0.27.0.zip",
           "state": "uploaded",
-          "size": 131649277,
-          "digest": "sha256:701d446e5ed21db91d90a9980f2379533cdd87788c31493d566275ad4b9f5766"
+          "size": 131667504,
+          "digest": "sha256:79e32f4331cab8f07d2ea3381f8caf3c95085ac2c5dca90f6867c9453dd2c55e"
         }
       ]
     }
