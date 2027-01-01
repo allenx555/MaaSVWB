@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "releases": [
+    {
+      "tag_name": "v0.26.0",
+      "draft": false,
+      "prerelease": false,
+      "body": "## v0.26.0 · 新增关卡多选、解密失败重试和国际服牌组二维码 (2027-01-01)\n\n### 本次更新\n\n- 盘面解密和对战教程支持跨分类多选，可在开始前核对已选关卡，按目录顺序执行。\n- 盘面解密可设置每关失败后重试 0～3 次。自动完成和多选模式还可跳过失败关卡，确认返回列表后再继续。重试和跳过默认关闭。\n- 牌组广场和推荐牌组支持离线生成国际服二维码，可复制或保存图片。国服仍可复制牌组长码。\n- 改进连续攻击的目标和结算识别，减少随从移位、攻击高亮闪烁或 PC 卡牌详情遮挡造成的误判。\n- 「熟练运用【协作】吧！」会核对指定守护随从是否受伤，并在出牌前确认手牌已展开、费用正确。\n- 修复教程说明页反复点击「好的」和列表滚动漏关的问题。加强换牌、融合和弃牌前的状态检查。\n- 修复 MuMu 多屏模式下盘面解密可能选错游戏画面的问题。\n- 改进地城试炼的牌组选择和开战确认，减少登录奖励、免费卡包、乐园和对战通行证页面的误判。\n- 桌面端检查更新时优先读取版本清单，清单不可用时自动改查 GitHub API。\n\n## 详细变更\n\n### ✨ 新功能\n\n- Generate offline QR codes for international deck imports  @allenx555\n\n- Run selected puzzles and tutorials in catalog order  @allenx555\n\n- Retry failed puzzles and optionally skip them in batches  @allenx555\n\n\n### 🐛 Bug修复\n\n- Warn when card details cover the end turn button on PC  @allenx555\n\n- Verify puzzle attack outcomes before advancing the solution  @allenx555\n\n- Keep tutorial titles and edition badges visible while scrolling  @allenx555\n\n- Recheck clipped deck names and the dungeon start button  @allenx555\n\n- Ignore stray OCR text before quoted tutorial card names  @allenx555\n\n- Prevent puzzle list scrolling from skipping groups and rows  @allenx555\n\n- Verify fusion cards and confirmation buttons before clicking  @allenx555\n\n- Check GitHub Raw before the Releases API for desktop updates  @allenx555\n\n- Distinguish park key receipts and pass introductions from unsafe dialogs  @allenx555\n\n- Verify login rewards and free pack results across shop transitions  @allenx555\n\n- Recheck a leading dot on the dungeon start button  @allenx555\n\n- Verify uncertain battle pass seasons before leaving the rewards page  @allenx555\n\n- Verify the active mulligan button before confirming  @allenx555\n\n- Wait for the discard prompt before selecting a hand card  @allenx555\n\n- Use the game display for Android puzzles and catalog inspection  @allenx555\n\n- Reject dungeon deck confirmations outside the button  @allenx555\n\n- Block puzzle opening taps while the stage list is visible  @allenx555\n\n- Check the hand count on the discard prompt frame  @allenx555\n\n- Confirm tutorial explanations once and wait for dismissal  @allenx555\n\n- Verify puzzle attacks across badge movement and pulsing highlights  @allenx555\n\n- Dismiss persistent card details before reading PC battle outcomes  @allenx555\n\n- Verify guard damage and hand readiness in the Mars puzzle  @allenx555\n\n\n### 🧪 测试\n\n- Model attack settlement in offline MCP sessions  @allenx555",
+      "assets": [
+        {
+          "name": "MaaSVWB-win-x86_64-v0.26.0.zip",
+          "state": "uploaded",
+          "size": 137829100,
+          "digest": "sha256:2f3f965c0e5e393ee72626d647452b876624b19c91fc7fb17edc0f6a66906543"
+        },
+        {
+          "name": "MaaSVWB-win-aarch64-v0.26.0.zip",
+          "state": "uploaded",
+          "size": 131628414,
+          "digest": "sha256:2bd97f98531a10187309ee9f9b2df16ea35e56d66d2f054bccdf2a1de81729a3"
+        }
+      ]
+    }
+  ]
+}
