@@ -27,7 +27,7 @@ from battle_engine.policy import BattlePolicy
 from battle_engine.repository import BattleProfileRepository, CardCatalogRepository
 from pipeline_nodes import (
     BATTLE_DEFEAT, BATTLE_OPPONENT_TURN, BATTLE_PLAYER_TURN, BATTLE_VICTORY, DUNGEON_REPLAY, DUNGEON_RETURN,
-    HAND_SELECTION_ENABLED, PUZZLE_NAME, PUZZLE_OPERABLE, PUZZLE_REWARD,
+    HAND_SELECTION_ENABLED, PUZZLE_NAME, PUZZLE_OPERABLE, PUZZLE_REWARD, TUTORIAL_MULLIGAN_READY,
 )
 from runtime.backend import MaaBackend
 from runtime.hand_observer import CostHandObserver, HandObserver, hand_is_expanded
@@ -149,6 +149,10 @@ class GameScreenTests(unittest.TestCase):
         frame = np.zeros((720, 1280, 3), dtype=np.uint8)
         frame[618:649, 546:730] = (220, 165, 50)
         self.run_probe(lambda backend, _: self.assertIs(backend.probe(HAND_SELECTION_ENABLED, frame), False))
+
+    def test_end_turn_button_cannot_confirm_a_mulligan(self):
+        # The end-turn button alone exceeds the mulligan color threshold.
+        self.run_probe(lambda backend, _: self.assertIs(backend.probe(TUTORIAL_MULLIGAN_READY, screen("fight3")), False))
 
     def check_regions(self, backend: MaaBackend):
         mine, theirs = screen("fight3"), screen("fight6")

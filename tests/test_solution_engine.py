@@ -15,6 +15,7 @@ from unittest.mock import patch
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "agent"))
 
+from pipeline_nodes import TUTORIAL_MULLIGAN_READY  # noqa: E402
 from solution_engine.attack import AttackCheck, AttackState  # noqa: E402
 from solution_engine.executor import SolutionExecutor  # noqa: E402
 from solution_engine.layout import BoardLayout  # noqa: E402
@@ -208,11 +209,20 @@ class SolutionEngineTests(unittest.TestCase):
         self.assertEqual(
             backend.calls,
             [
-                ("tap", 1150, 360),
+                ("tap_recognition", TUTORIAL_MULLIGAN_READY, 3_000, 200),
                 ("tap", 1165, 515),
                 ("tap", 1170, 320),
             ],
         )
+
+    def test_resuming_at_mulligan_confirmation_rechecks_the_button(self) -> None:
+        solution = SolutionRepository.for_project(PROJECT_ROOT).load("tutorial_basic_battle_basics_mulligan")
+        backend = FakeBackend()
+        with patch.object(backend, "tap_recognition", return_value=False) as confirm:
+            with self.assertRaisesRegex(SolutionError, "第 2 步换牌确认失败"):
+                SolutionExecutor(backend, layout=self.layout).execute(solution, start_step=2)
+        confirm.assert_called_once_with(TUTORIAL_MULLIGAN_READY, 3_000, 200)
+        self.assertEqual(backend.calls, [])
 
     def test_mulligan_without_replacements_is_rejected_when_loading(self) -> None:
         with self.assertRaisesRegex(SolutionError, "mulligan 需要"):

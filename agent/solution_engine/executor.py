@@ -341,12 +341,9 @@ class SolutionExecutor:
     def _handle_confirm_mulligan(
         self, _solution: Solution, _step: dict, index: int
     ) -> None:
-        layout = self._require_layout(index)
-        self._require_success(
-            self.backend.tap(*layout.fixed_point("mulligan_confirm")),
-            index,
-            "confirm_mulligan",
-        )
+        # 支持从确认步骤单独执行，不能沿用拖动结束时的换牌画面。
+        if not self.backend.tap_recognition(TUTORIAL_MULLIGAN_READY, 3_000, 200):
+            raise SolutionError(f"第 {index} 步换牌确认失败，未能点击亮起的「决定」按钮。")
 
     def _handle_read_energy(
         self, _solution: Solution, step: dict, index: int

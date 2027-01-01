@@ -32,6 +32,7 @@ from pipeline_nodes import (
     BATTLE_VICTORY,
     DUNGEON_REPLAY,
     DUNGEON_RETURN,
+    TUTORIAL_MULLIGAN_READY,
     evolution_buttons,
 )
 from routine.device import uses_pc_mouse
@@ -226,8 +227,8 @@ class BattleRunner:
                     elif labels in ({"后手"}, {"後手"}):
                         self._going_second = True
                 self._apply_mulligan(frame)
-                if not self.backend.tap(*self.layout.fixed_point("mulligan_confirm")):
-                    raise SolutionError("换牌阶段点击决定失败")
+                if not self.backend.tap_recognition(TUTORIAL_MULLIGAN_READY, 3_000, 200):
+                    raise SolutionError("换牌确认失败，未能点击亮起的「决定」按钮。")
                 time.sleep(4.0)
                 continue
             time.sleep(0.5)

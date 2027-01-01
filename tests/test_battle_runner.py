@@ -19,7 +19,7 @@ from battle_engine.repository import (  # noqa: E402
     BattleProfileRepository,
     CardCatalogRepository,
 )
-from pipeline_nodes import TUTORIAL_EVOLVE, TUTORIAL_SUPER_EVOLVE  # noqa: E402
+from pipeline_nodes import TUTORIAL_EVOLVE, TUTORIAL_MULLIGAN_READY, TUTORIAL_SUPER_EVOLVE  # noqa: E402
 from routine import Platform  # noqa: E402
 from routine.device import DeviceLease  # noqa: E402
 from runtime.backend import MaaBackend, ObservedBoardState  # noqa: E402
@@ -605,6 +605,18 @@ class BattleRunnerTests(unittest.TestCase):
                 with patch.object(runner, "_apply_mulligan"), patch("runtime.battle_runner.time.sleep"):
                     runner._prepare_initial_hand()
                 self.assertIs(runner._going_second, expected)
+                backend.tap_recognition.assert_called_once_with(TUTORIAL_MULLIGAN_READY, 3_000, 200)
+
+    def test_mulligan_does_not_tap_a_fixed_point_when_the_button_disappears(self):
+        backend = MagicMock(spec=MaaBackend)
+        backend.is_stopping.return_value = False
+        backend.verify.side_effect = [False, True]
+        backend.tap_recognition.return_value = False
+        runner = self._runner_with_backend(backend)
+        with patch.object(runner, "_apply_mulligan"), self.assertRaisesRegex(SolutionError, "换牌确认失败"):
+            runner._prepare_initial_hand()
+        backend.tap_recognition.assert_called_once_with(TUTORIAL_MULLIGAN_READY, 3_000, 200)
+        backend.tap.assert_not_called()
 
     def test_turn_order_skips_locked_buttons_even_with_extra_pp(self):
         for second, maximum, expected in (

@@ -65,13 +65,25 @@
         "threshold": 0.6
     },
     "识别_教程换牌决定可用": {
-        "recognition": "ColorMatch",
-        "roi": [1095, 300, 110, 122],
-        "method": 4,
-        "lower": [0, 70, 130],
-        "upper": [120, 255, 255],
-        "count": 2200,
-        "connected": false
+        "recognition": "And",
+        "all_of": [
+            {
+                "recognition": "ColorMatch",
+                "roi": [1095, 300, 110, 122],
+                "method": 4,
+                "lower": [0, 70, 130],
+                "upper": [120, 255, 255],
+                "count": 2200,
+                "connected": false
+            },
+            {
+                "recognition": "OCR",
+                "roi": [1090, 295, 130, 125],
+                "expected": "^(决定|決定)$",
+                "threshold": 0.7
+            }
+        ],
+        "box_index": 1
     },
     "识别_教程进化按钮": {
         "recognition": "Or",
