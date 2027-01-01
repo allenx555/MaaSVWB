@@ -73,6 +73,35 @@ def _pack_skip(pixels: np.ndarray) -> bool:
                         and white[23:28, x+10:x+15].mean() < 0.1 for x in (3, 22)))
 
 
+def _promotion_panel(close: np.ndarray, banner: np.ndarray, footer: np.ndarray) -> bool:
+    """Check the frame around the artwork, independent of the advertised content."""
+    # OCR can miss the gold X. Check both diagonals and the gaps between them.
+    blue, green, red = close.transpose(2, 0, 1)
+    ink = (red > 200) & (green > 165) & (blue > 105)
+    rows, cols = np.nonzero(ink)
+    if not 130 <= len(rows) <= 270:
+        return False
+    x, y = round(float(cols.mean())), round(float(rows.mean()))
+    if abs(x - close.shape[1] // 2) > 3 or abs(y - close.shape[0] // 2) > 3:
+        return False
+    cross = ink[y-9:y+10, x-9:x+10]
+    if (cross.diagonal().mean() < .85 or np.fliplr(cross).diagonal().mean() < .85
+            or (np.abs(abs(rows - y) - abs(cols - x)) > 4).mean() > .06):
+        return False
+
+    # The banner has a wide gold border above and below. The single blue
+    # destination button is evidence only, never a click target.
+    for edge in (banner[:12], banner[-12:]):
+        blue, green, red = edge.astype(int).transpose(2, 0, 1)
+        if ((red > 95) & (green > 80) & (red - blue > 15)).mean(axis=1).max() < .8:
+            return False
+    blue, green, red = footer[15:-15].astype(int).transpose(2, 0, 1)
+    button = (blue > 160) & (green > 90) & (blue > green + 10) & (green > red + 55)
+    mid = button.shape[1] // 2
+    return bool(button[:, mid-100:mid+100].mean() > .6
+                and button[:, :mid-150].mean() < .08 and button[:, mid+150:].mean() < .08)
+
+
 def _greeting(pixels: np.ndarray) -> bool:
     # The vertical green greeting has two centred characters and punctuation
     # underneath. Do not send another pack's first sticker or a scrolled row.
@@ -126,6 +155,8 @@ def visual_cues(image: np.ndarray, reader: Reader, words: list[Word]) -> frozens
     labels = {word.text for word in words}
     if "地城试炼" in labels and tab_lit(image, reader, "nav_solo"):
         cues.add("dungeon_tab_lit")
+    if _promotion_panel(patch("promotion_close"), patch("promotion_banner"), patch("promotion_footer")):
+        cues.add("promotion")
     if any(label.startswith("选择牌组") and label.endswith("地城试炼") for label in labels):
         for slot in range(1, 10):
             if _deck_warning(image, reader.regions[f"deck_name_{slot}"]):

@@ -11,6 +11,7 @@ from test_daily import ROOT, DailyReplayCase, step, word
 from daily.observation import Reader
 from daily.screen import Word
 from daily.session import ACCOUNT_LINK, BLOCKED, READY, RECONNECT, TITLE, Scene, boot_scene
+from daily.visual import visual_cues
 from routine import Platform
 from routine.device import Blocked, Cancelled, Transient
 from routine.journal import Journal
@@ -76,7 +77,82 @@ def beginner_preview() -> dict:
     ], lit=False), point=(1174, 71))
 
 
+def promotion_image() -> np.ndarray:
+    image = np.zeros((720, 1280, 3), dtype=np.uint8)
+    for dy in range(-10, 11):
+        for x in (1175 - dy, 1175 + dy):
+            image[72 + dy, x-2:x+3] = (165, 218, 240)
+    image[127:129, 100:1180] = image[564:566, 100:1180] = (110, 135, 144)
+    image[617:654, 526:752] = (195, 145, 20)
+    return image
+
+
+def promotion_rows(name="限定卡背套装", link="装饰商店"):
+    return [word(638, 71, name), word(1174, 71, "X", .817), word(640, 165, "限时登场！"),
+            word(640, 532, "敬请期待！"), word(638, 634, link, .97)]
+
+
 class SessionTests(DailyReplayCase):
+    def test_promotion_handoff_and_dismissal_use_the_visual_cross_only(self):
+        image = promotion_image()
+        first = promotion_rows()
+        second = promotion_rows("共玩影之诗庆典", "共玩影之诗庆典")
+        del second[1]  # OCR missed the icon, but both strokes are visible.
+        frames = []
+        for rows in (first, second):
+            words = [Word.from_ocr(*row) for row in rows]
+            for platform in (Platform.WINDOWS, Platform.STEAM, Platform.EPIC):
+                reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=platform)
+                scene = windows_ready.classify(words, image, reader)
+                self.assertEqual((scene.name, scene.page, scene.button), (READY, "promotion", None))
+            frames.append(dict(ocr=rows, nav_lit=False, cues=visual_cues(image, self.reader, words),
+                               expect="close_promotion", point=(1174, 72)))
+        a, b = frames
+        self.assertFalse(Replay(self.reader, [a]).read().agrees_with(Replay(self.reader, [b]).read()))
+        full = [word(x, 325, "完成") for x in (471, 779, 1088)]
+        _, io = self.play("scan_missions", [title(), a, b, step("home", "missions"),
+                                            step("missions", "home", full), step("home")], auto_start=True)
+        self.assertEqual(io.actions, ["continue_session", "close_promotion", "close_promotion", "missions", "home"])
+        _, io = self.play("login_rewards", [a, a], code=3)
+        self.assertEqual(io.actions, ["close_promotion"])
+        other = [dict(a, ocr=promotion_rows(name)) for name in ("春日活动", "周末活动")]
+        _, io = self.play("login_rewards", [a, b, *other], code=3)
+        self.assertEqual(io.actions, ["close_promotion"] * 3)
+
+    def test_promotion_requires_intact_cross_banner_and_single_button(self):
+        rows = promotion_rows()
+        words = [Word.from_ocr(*row) for row in rows]
+        for part in ("cross", "one_stroke", "top", "bottom", "button", "second_button", "navigation"):
+            with self.subTest(part=part):
+                image = promotion_image()
+                if part in ("cross", "one_stroke"):
+                    image[46:98, 1148:1200] = 0
+                    if part == "one_stroke":
+                        for dy in range(-10, 11):
+                            image[72 + dy, 1171+dy:1179+dy] = 255
+                elif part == "top":
+                    image[127:129] = 0
+                elif part == "bottom":
+                    image[564:566] = 0
+                elif part == "button":
+                    image[617:654] = 0
+                elif part == "second_button":
+                    image[617:654, 250:460] = (195, 145, 20)
+                else:
+                    image[665:690, 590:690] = 255
+                self.assertNotEqual(windows_ready.classify(words, image, self.reader).name, READY)
+
+    def test_promotion_does_not_mask_other_dialogs_or_ambiguous_controls(self):
+        rows = promotion_rows()
+        samples = [rows[1:], rows[:-1], rows + [word(1175, 72, "×")], rows + [word(440, 636, "详情")],
+                   rows[:-1] + [word(760, 634, "前往活动")], rows[:-1] + [word(638, 634, "确定")]]
+        for text in ("确认购买", "消耗钻石", "退出", "取消", "是否领取奖励", "安全验证", "用户协议", "发生错误"):
+            samples.append(rows + [word(640, 315, text)])
+        for sample in samples:
+            with self.subTest(sample=sample):
+                popup = dict(ocr=sample, nav_lit=False, cues=["promotion"])
+                self.assertIsNone(Replay(self.reader, [popup]).read().button)
+
     def test_beginner_preview_after_login_uses_only_the_header_close(self):
         preview = beginner_preview()
         _, io = self.play("login_rewards", [special_login_popup(), preview, step("home")], code=2)
