@@ -30,6 +30,7 @@ from pipeline_nodes import (
     DUNGEON_FLOOR,
     DUNGEON_LIST,
     PUZZLE_LIST,
+    PUZZLE_MENU_BUTTON,
     PUZZLE_OPENING,
     PUZZLE_OPERABLE,
     TUTORIAL_ADVANCE,
@@ -143,6 +144,38 @@ class MaaBackend:
                 return False
         contact = {CardInfo.LEFT: 0, CardInfo.RIGHT: 1, CardInfo.MIDDLE: 2}[mode.info]
         return self.tap(x, y, contact=contact)
+
+    def expand_hand_by_click(self, point: Point) -> np.ndarray | None:
+        """Return the confirmed frame so a raised card cannot hide the other cost gems."""
+        if self.is_stopping():
+            return None
+        before = self.capture_frame()
+        if (before is None or before.shape != (720, 1280, 3)
+                or not self.verify(PUZZLE_MENU_BUTTON, before) or not self.tap(*point)):
+            return None
+        picked = None
+        raised = clear = 0
+        for sample in range(12):
+            if not self._sleep_interruptible(400 if sample == 0 else 120):
+                return None
+            frame = self.capture_frame()
+            if frame is None or frame.shape != before.shape:
+                return None
+            # The menu dims during selection. Require both the local gem and
+            # the menu state to agree before tapping the same hand slot once.
+            menu = self.probe(PUZZLE_MENU_BUTTON, frame)
+            held = selection_visible(before, frame, point[0], attack=False)
+            raised = raised + 1 if held and menu is False else 0
+            if picked is None and raised == 2:
+                if not self.tap(*point):
+                    return None
+                picked = frame
+                continue
+            released = picked is None or selection_visible(frame, picked, point[0], attack=False)
+            clear = clear + 1 if menu and not held and released else 0
+            if clear == 2:
+                return None if self.is_stopping() else frame
+        return None
 
     def click_selection(self, source: Point, target: Point, *, attack: bool) -> bool:
         if self.is_stopping():

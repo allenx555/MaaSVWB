@@ -38,10 +38,14 @@ class SelectionBackend(Protocol):
     def click_selection(self, source: Point, target: Point, *, attack: bool) -> bool: ...
 
 
+def uses_click_selection() -> bool:
+    mode = controls.get()
+    return mode is not None and mode.selection == Selection.CLICK
+
+
 def select_battle(backend: SelectionBackend, source: Point, target: Point, duration_ms: int,
                   *, attack: bool = False) -> bool:
     """Only card plays and attacks follow this setting. Other swipes stay literal."""
-    mode = controls.get()
-    if mode and mode.selection == Selection.CLICK:
+    if uses_click_selection():
         return backend.click_selection(source, target, attack=attack)
     return backend.swipe(*source, *target, duration_ms)

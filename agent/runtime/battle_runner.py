@@ -7,7 +7,9 @@ from enum import Enum
 from functools import cache
 from typing import Protocol
 
-from battle_controls import select_battle
+import numpy as np
+
+from battle_controls import select_battle, uses_click_selection
 from battle_engine.deck_tracker import DeckTracker
 from battle_engine.models import ActionPlan, BattleState, CardCatalog, CardRule, PlannedCardPlay, Target
 from battle_engine.objectives import BattleGoals
@@ -902,11 +904,17 @@ class BattleRunner:
     def _observe_hand(self, energy: int, *, extra: bool = False) -> tuple[ObservedHandCard, ...] | None:
         self._last_hand_frame = None
         for attempt in range(2):
-            expanded = self._expand_hand_for_observation()
-            if expanded is None:
-                return ()
-            time.sleep(0.4)
-            frame = self.backend.capture_frame()
+            frame = None
+            if not self._hand_expanded:
+                hand_count = self.backend.read_hand_count()
+                if hand_count == 0:
+                    LOGGER.info("[手牌] 当前没有手牌，无需展开")
+                    return ()
+                frame = self._expand_hand_for_observation(hand_count)
+                self._hand_expanded = True
+            if frame is None:
+                time.sleep(0.4)
+                frame = self.backend.capture_frame()
             if frame is None:
                 return None
             hand = self._play_observer.read_battle_hand(frame, energy, max_cost=energy + int(extra))
@@ -927,23 +935,22 @@ class BattleRunner:
         LOGGER.warning("[手牌] 连续两次未确认展开，本次按观测失败重试")
         return None
 
-    def _expand_hand_for_observation(self) -> bool | None:
-        if self._hand_expanded:
-            return True
-        hand_count = self.backend.read_hand_count()
-        if hand_count == 0:
-            LOGGER.info("[手牌] 当前没有手牌，无需展开")
-            return None
+    def _expand_hand_for_observation(self, hand_count: int | None) -> np.ndarray | None:
+        """Single-click mode already captures a settled frame while checking for a pickup."""
         point = self.layout.fixed_point("hand_expand")
         LOGGER.info(
             "[手牌] 点击实机校准位置展开手牌（数量=%s，坐标=%s）",
             hand_count if hand_count is not None else "未知",
             point,
         )
+        if uses_click_selection():
+            frame = self.backend.expand_hand_by_click(point)
+            if frame is None:
+                raise SolutionError("无法确认展开的手牌已取消选中，停止操作")
+            return frame
         if not self.backend.tap(*point):
             raise SolutionError("点击手牌展开失败")
-        self._hand_expanded = True
-        return True
+        return None
 
     def _attack_once(self, session: _TurnSession, *, face_index: int | None = None) -> bool:
         if session.remaining_actions <= 0 or session.outcome is not None:

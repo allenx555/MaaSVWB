@@ -13,15 +13,19 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "agent"))
 
 from battle_controls import BattleControls, CardInfo, Selection, controls, select_battle  # noqa: E402
+from battle_engine.policy import BattlePolicy  # noqa: E402
+from battle_engine.repository import BattleProfileRepository, CardCatalogRepository  # noqa: E402
 from daily.screen import Word  # noqa: E402
 from pipeline_nodes import LEFT_CARD_INFO, RIGHT_CARD_INFO, TUTORIAL_MULLIGAN_READY  # noqa: E402
 from routine import Platform  # noqa: E402
 from routine.device import Blocked, DeviceLease  # noqa: E402
 from runtime.backend import MaaBackend  # noqa: E402
+from runtime.battle_runner import BattleRunner  # noqa: E402
 from runtime.click_selection import selection_visible  # noqa: E402
 from runtime.control_settings import _Settings, prepare_controls  # noqa: E402
 from runtime.runner import _play_solution  # noqa: E402
 from solution_engine.layout import BoardLayout  # noqa: E402
+from solution_engine.models import SolutionError  # noqa: E402
 from solution_engine.repository import SolutionRepository  # noqa: E402
 
 
@@ -40,6 +44,11 @@ class BattleControlTests(unittest.TestCase):
         context.tasker.controller = self.controller
         context.tasker.stopping = False
         self.backend = MaaBackend(context, self.layout)
+
+    def _runner(self, profile):
+        catalog = CardCatalogRepository.for_project(ROOT).load()
+        strategy = BattleProfileRepository.for_project(ROOT, catalog).load(profile)
+        return BattleRunner(self.backend, self.layout, catalog, BattlePolicy(strategy, catalog))
 
     def test_mouse_buttons_and_gestures_are_guarded_and_scoped(self):
         expected = {
@@ -206,6 +215,72 @@ class BattleControlTests(unittest.TestCase):
                 controls.set(BattleControls(CardInfo.HOLD, Selection.BOTH))
                 self.assertTrue(self.backend.dismiss_card_details())
                 self.controller.post_click.assert_called_once_with(*point)
+
+    @patch("runtime.battle_runner.time.sleep")
+    def test_click_mode_restores_the_full_fan_before_reading_live_costs(self, _sleep):
+        folded = np.zeros((720, 1280, 3), dtype=np.uint8)
+        fan = folded.copy()
+        for x in (337, 479, 620, 762, 905):
+            fan[580:606, x-14:x+14] = [30, 215, 110]
+        picked = fan.copy()
+        picked[:, 730:] = 0
+        picked[531:557, 930:960] = [30, 215, 110]
+        self.assertEqual(len(self.backend.hand_cost_gems(picked)), 3)
+
+        for name, opened, released, clicks in (
+            ("normal", fan, None, 1),
+            ("picked", picked, fan, 2),
+            ("still held", picked, picked, 2),
+            ("lost frame", picked, None, 2),
+        ):
+            def capture():
+                return (folded, opened, released)[self.controller.post_click.call_count]
+
+            runner = self._runner("default_midrange")
+            self.controller.reset_mock()
+            with (
+                self.subTest(case=name),
+                self.lease.borrow(),
+                patch.object(self.backend, "capture_frame", side_effect=capture),
+                patch.object(self.backend, "read_hand_count", return_value=5),
+                patch.object(self.backend, "probe", side_effect=lambda node, frame: frame is not picked),
+                patch.object(self.backend, "_sleep_interruptible", return_value=True),
+                patch.object(runner._play_observer, "_cost_at", return_value=4) as cost,
+            ):
+                controls.set(BattleControls(CardInfo.MIDDLE, Selection.CLICK))
+                if opened is fan or released is fan:
+                    hand = runner._observe_hand(3)
+                    self.assertEqual(len(hand or ()), 5)
+                    self.assertIs(runner._last_hand_frame, fan)
+                    self.assertEqual(cost.call_count, 5)
+                else:
+                    with self.assertRaises(SolutionError):
+                        runner._observe_hand(3)
+                    cost.assert_not_called()
+                    self.assertFalse(runner._hand_expanded)
+                self.assertEqual(self.controller.post_click.call_args_list, [call(1025, 665)] * clicks)
+                self.controller.post_swipe.assert_not_called()
+
+    def test_expansion_requires_stable_evidence_before_and_after_releasing_a_card(self):
+        fan = np.zeros((720, 1280, 3), dtype=np.uint8)
+        picked = fan.copy()
+        picked[531:557, 930:960] = [30, 215, 110]
+        for name, frames, success, clicks in (
+            ("transient pickup", [fan, picked, fan, fan], True, 1),
+            ("transient release", [fan, picked, picked, fan] + [picked] * 9, False, 2),
+            ("missing baseline", [None], False, 0),
+            ("cancel before release", [fan, picked], False, 1),
+        ):
+            with (
+                self.subTest(case=name),
+                self.lease.borrow(),
+                patch.object(self.backend, "capture_frame", side_effect=frames),
+                patch.object(self.backend, "probe", side_effect=lambda node, frame: frame is fan),
+                patch.object(self.backend, "_sleep_interruptible", side_effect=[True] * (len(frames) - 1) + [False]),
+            ):
+                self.controller.reset_mock()
+                self.assertIs(self.backend.expand_hand_by_click((1025, 665)), fan if success else None)
+                self.assertEqual(self.controller.post_click.call_args_list, [call(1025, 665)] * clicks)
 
     def test_expanding_hand_picked_up_a_card_requires_stable_release_and_reselection(self):
         fan = np.zeros((720, 1280, 3), dtype=np.uint8)

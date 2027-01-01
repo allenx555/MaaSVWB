@@ -285,6 +285,7 @@ class BattleIntegrationTests(unittest.TestCase):
                 return True
 
             with (
+                patch.object(device, "expand_hand_by_click", create=True, side_effect=lambda point: device.capture_frame()),
                 patch.object(device, "click_selection", create=True, side_effect=select) as click,
                 patch.object(device, "clear_card_hover", create=True, return_value=True),
                 patch.object(device, "swipe") as swipe,
