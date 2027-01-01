@@ -73,6 +73,8 @@ public sealed class DeckHubViewModel : ViewModelBase
         set { if (value != null && Results.Contains(value)) Select(value); }
     }
     public DeckItem? Current { get; private set; }
+    // Quick actions on the selected row follow the revision shown in the details pane.
+    internal DeckItem? DeckForAction(DeckItem? row) => row != null && row != Selected ? row : Current;
     public PublishedDeck[] Revisions { get; private set; } = [];
     public bool HasDeck => Current != null;
     public string OpeningText => Current?.Entry?.Opening is { Length: > 0 } text ? text : "未提供留牌建议。";

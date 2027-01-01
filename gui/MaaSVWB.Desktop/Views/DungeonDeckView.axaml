@@ -22,10 +22,12 @@
       <TextBlock Classes="hint" TextWrapping="Wrap"
                  Text="只看各赛制当前页，跳过缺卡牌组。只有实际选中无限制「快梦」时才用快攻梦魇策略，其他牌组用通用中速策略。" />
     </StackPanel>
-    <WrapPanel>
-      <TextBlock FontSize="13" VerticalAlignment="Center" Margin="0,0,6,0" Text="推荐的无限制快梦卡组：" />
-      <Button Classes="secondary compact" Click="CopyDeck" Content="复制牌组码"
-              ToolTip.Tip="复制后在游戏内打开「卡牌」→「新牌组」→「使用牌组码」粘贴" />
+    <WrapPanel ItemSpacing="6" LineSpacing="5">
+      <TextBlock FontSize="13" VerticalAlignment="Center" Text="推荐牌组 · 无限制快梦" />
+      <Button Classes="secondary compact" Click="CopyDeck" Content="复制国服码" MinWidth="85"
+              ToolTip.Tip="在国服「卡牌 → 新牌组 → 使用牌组码」粘贴，保存时请保留名称「快梦」。" />
+      <Button Classes="secondary compact" Click="ShowQrCode" Content="国际服二维码"
+              ToolTip.Tip="查看或保存快梦二维码，导入国际服后请将牌组命名为「快梦」。" />
     </WrapPanel>
   </StackPanel>
 </UserControl>

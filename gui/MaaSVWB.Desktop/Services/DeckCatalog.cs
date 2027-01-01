@@ -33,6 +33,11 @@ public sealed record DeckCatalog(int Schema, long Version, PublishedDeck[] Decks
 
     public static string Format(string code) => Formats[code[0] - '1'];
     public static string Leader(string code) => Classes[code[2] - '1'];
+    internal static bool IsLongCode(string? code) =>
+        code != null && Regex.IsMatch(code, @"\A[12]\.[1-7](?:\.[A-Za-z0-9_-]{4,5}){40}\z");
+
+    internal static string PortalUrl(string code) =>
+        "https://shadowverse-wb.com/chs/deck/detail/?hash=" + Uri.EscapeDataString(code);
 
     public static string Fingerprint(DeckPreview preview) => preview.Code[..3] + ":" +
         string.Join(',', preview.Counts.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => $"{k.Key}x{k.Value}"));
@@ -84,7 +89,7 @@ public sealed record DeckCatalog(int Schema, long Version, PublishedDeck[] Decks
                 !Regions.Contains(deck.Region) || (deck.Style != "" && !Styles.Contains(deck.Style)) ||
                 (deck.SourceTag != "" && !SourceTags.Contains(deck.SourceTag)))
                 throw new InvalidDataException($"牌组 {deck?.Id} 的编号、版本或内容无效。");
-            if (!Regex.IsMatch(deck.Code, @"\A[12]\.[1-7](?:\.[A-Za-z0-9_-]{4,5}){40}\z"))
+            if (!IsLongCode(deck.Code))
                 throw new InvalidDataException($"{deck.Id} 需要一份完整的 40 张牌组长码。");
         }
         return data;

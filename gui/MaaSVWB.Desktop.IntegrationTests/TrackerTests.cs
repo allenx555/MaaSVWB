@@ -10,6 +10,7 @@ internal static partial class Program
     [
         ("tracker card index, alternate printings and opening matches", TrackerCards),
         ("deck hub tags, filters, sorting, local copies and tracker guards", DeckHubBrowsing),
+        ("deck QR images, alternate printings and dungeon recommendation", DeckQrCodes),
         ("deck hub submissions, preview privacy and public catalog checks", DeckHubSubmissions),
         ("deck hub online updates, revisions and offline recovery", DeckHubUpdates),
         ("deck hub shared cache across different card indexes", DeckHubSharedCache),

@@ -51,6 +51,9 @@ SOFTWARE.
 ## Desktop application
 
 - **Avalonia** — MIT — <https://github.com/AvaloniaUI/Avalonia>
+- **Net.Codecrete.QrCodeGenerator** — MIT — <https://github.com/manuelbl/QrCodeGenerator>
+  Copyright (c) 2018 Manuel Bleichenbacher. The MIT permission notice and disclaimer
+  reproduced above apply to this library.
 - **SkiaSharp** — MIT and bundled third-party licenses — <https://github.com/mono/SkiaSharp>
 - **HarfBuzzSharp** — MIT — <https://github.com/mono/SkiaSharp>
 - **Tmds.DBus.Protocol** — MIT — <https://github.com/tmds/Tmds.DBus>

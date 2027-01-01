@@ -70,8 +70,8 @@ public sealed class DeckItem
         (Entry.Game.Length > 0 ? $"  ·  游戏 {Entry.Game}" : "");
     public string FavoriteText => Favorite ? "★ 已收藏" : "☆ 收藏";
     public string Share => $"【MaaSVWB】{Name}  {Reference}\n{Tagline}\n" +
-        (Entry == null ? "" : $"{Entry.Author} · {Entry.Summary}\n") + "国服 / 国际服长码\n" + Code;
-    public string Portal => "https://shadowverse-wb.com/chs/deck/detail/?hash=" + Uri.EscapeDataString(Code);
+        (Entry == null ? "" : $"{Entry.Author} · {Entry.Summary}\n") + "国服长码\n" + Code;
+    public string Portal => DeckCatalog.PortalUrl(Code);
     public string Summary { get; }
     public DeckCard[] Cards { get; }
     public DeckCard[] FeaturedCards { get; }

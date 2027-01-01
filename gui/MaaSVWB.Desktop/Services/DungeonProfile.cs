@@ -7,11 +7,13 @@ public sealed record DungeonProfile(string Id, string Name, string Description, 
 {
     public const string DefaultId = "default_midrange";
     private const string NightmareId = "aggro_nightmare";
-    public bool CanCopyDeck => !string.IsNullOrWhiteSpace(RecommendedCode);
+    public bool CanCopyDeck => DeckCatalog.IsLongCode(RecommendedCode);
     public static bool SupportsAutomaticSelection(IReadOnlyList<DungeonProfile> profiles) =>
         profiles.Any(p => p.Id == DefaultId) && profiles.Any(p => p.Id == NightmareId);
+    internal static string? RecommendedDeckCode(IReadOnlyList<DungeonProfile> profiles) =>
+        profiles.FirstOrDefault(p => p.Id == NightmareId && p.CanCopyDeck)?.RecommendedCode;
     public static string? RecommendedDeckText(IReadOnlyList<DungeonProfile> profiles) =>
-        profiles.FirstOrDefault(p => p.Id == NightmareId && p.CanCopyDeck)?.RecommendedCode is { } code
+        RecommendedDeckCode(profiles) is { } code
             ? $"#快梦#\n#无限制#\n#梦魇#\n{code}\n#在游戏中点击【卡牌】-【新牌组】-【使用牌组码】进行粘贴 #"
             : null;
     private Dictionary<string, int>? InitialCards { get; init; }

@@ -91,12 +91,17 @@ public partial class DeckHubView : UserControl
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or NotSupportedException) { return false; }
     }
 
+    private DeckItem? ActionDeck(object? sender) => Hub?.DeckForAction((sender as Button)?.DataContext as DeckItem);
+
     private async void OnCopy(object? sender, RoutedEventArgs e)
     {
-        if (sender is not Button { Tag: string region } button || Hub is not { } hub) return;
-        var item = button.DataContext is DeckItem row && row != hub.Selected ? row : hub.Current;
-        // Both regions use the same long-code format. Preserve the exact printing IDs and card order.
-        if (item != null) await Copy(item.Code, $"已复制「{item.Name}」的{region}长码。");
+        if (ActionDeck(sender) is { } item) await Copy(item.Code, $"已复制「{item.Name}」的国服长码。");
+    }
+
+    private async void OnQrCode(object? sender, RoutedEventArgs e)
+    {
+        if (ActionDeck(sender) is { } item && TopLevel.GetTopLevel(this) is Window owner)
+            await DeckQrWindow.ShowAsync(owner, new DeckQrCode(item.Name, item.Code, item.Reference));
     }
 
     private async void OnShare(object? sender, RoutedEventArgs e)

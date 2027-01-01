@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using MaaSVWB.Desktop.Models;
 using MaaSVWB.Desktop.Services;
 using MaaSVWB.Desktop.ViewModels;
+using SkiaSharp;
 
 internal static partial class Program
 {
@@ -134,7 +135,7 @@ internal static partial class Program
         separate.Section = 1;
         Check(!separate.HasDeck && separate.Tracker.SavedDecks.Length == 0, "Profile leaked");
         separate.Query = main.Share;
-        Check(main.Share.Contains("国服 / 国际服长码") && separate.Current?.Code == main.Code,
+        Check(main.Share.Contains("国服长码") && separate.Current?.Code == main.Code,
             "Versioned share did not round trip");
         separate.Query = main.Portal;
         Check(separate.Current?.Code == main.Code && !separate.Current.IsPublic, "Portal preview failed");
@@ -143,6 +144,40 @@ internal static partial class Program
         separate.Query = Deck;
         Check(separate.Current?.Tags.SequenceEqual(["指定", "巫师"]) == true && separate.Current.Code == Deck,
             "Temporary deck lost its header or alternate printings");
+        return Task.CompletedTask;
+    }
+
+    private static Task DeckQrCodes()
+    {
+        using var fixture = new Fixture("tracker");
+        var hub = HubTracker(fixture.Root).Hub;
+        hub.Open(false);
+        var main = hub.Results.Single(d => d.Id == MainId);
+        var profiles = DungeonProfile.Load(_source);
+        var code = DungeonProfile.RecommendedDeckCode(profiles);
+        Check(code == main.Code && DungeonProfile.RecommendedDeckText(profiles)?.Split('\n')[3] == code,
+            "Dungeon QR and CN share do not use the same recommended deck");
+        Check(DungeonProfile.RecommendedDeckCode([]) == null &&
+            DungeonProfile.RecommendedDeckCode([new("aggro_nightmare", "", "", true, "2.5.e3ls")]) == null,
+            "Missing or truncated recommendation accepted");
+
+        var recommended = new DeckQrCode(DungeonDeck.DefaultName, code!);
+        using var bitmap = SKBitmap.Decode(recommended.Png);
+        Check(bitmap != null && bitmap.Width == bitmap.Height && bitmap.Width >= 320 &&
+            bitmap.GetPixel(0, 0) == SKColors.White && bitmap.GetPixel(32, 32) == SKColors.Black,
+            "QR PNG is unreadable or missing the surrounding white border");
+        Check(recommended.Details == "无限制 · 梦魇 · 40 张" && recommended.FileName == "MaaSVWB-快梦.png",
+            "Incorrect recommendation label");
+
+        hub.Query = Deck;
+        var preview = hub.Current!;
+        var qr = new DeckQrCode("测试/异画", preview.Code);
+        Check(preview.Portal == "https://shadowverse-wb.com/chs/deck/detail/?hash=" + Deck &&
+            qr.FileName == "MaaSVWB-测试_异画.png" && !qr.Png.SequenceEqual(recommended.Png),
+            "Temporary deck lost its original printing IDs, file name or image");
+        Check(qr.Png.SequenceEqual(new DeckQrCode("另一名称", Deck, main.Reference).Png) &&
+            !qr.Png.SequenceEqual(new DeckQrCode("换异画", Deck.Replace("fKNE", "cfTu")).Png),
+            "QR must encode only the exact long code in its portal URL");
         return Task.CompletedTask;
     }
 
@@ -244,6 +279,9 @@ internal static partial class Program
             "Refresh changed saved deck or title");
         hub.ShowRevision(old);
         Check(hub.Current!.Code == old.Code && hub.Current.Share.Contains($"{old.Id}@{old.Revision}"), "History reference moved");
+        var other = hub.Results.Single(d => d.Id == MainId);
+        Check(hub.DeckForAction(hub.Selected)?.Code == old.Code && hub.DeckForAction(null)?.Code == old.Code &&
+            hub.DeckForAction(other) == other, "Copy and QR actions must honor the clicked row and current revision");
         hub.ToggleDateOrder();
         Check(hub.Current.Code == old.Code && hub.Current.Tags.SequenceEqual(["无限制", "梦魇"]),
             "Reordering the list changed the selected historical version or its tags");

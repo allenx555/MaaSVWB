@@ -120,17 +120,18 @@
                       <TextBlock Grid.Column="3" Classes="accent" Text="有新版" IsVisible="{Binding Updated}" />
                     </Grid>
                     <ItemsControl Grid.Row="1" Classes="tags" ItemsSource="{Binding Tags}" />
-                    <Grid Grid.Row="2" ColumnDefinitions="*,Auto">
-                      <ItemsControl ItemsSource="{Binding FeaturedCards}" VerticalAlignment="Center">
-                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="4" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                          <DataTemplate><views:TrackerCardArt ToolTip.Tip="{Binding Hint}" /></DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                      </ItemsControl>
+                    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                      <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Center">
+                        <ItemsControl ItemsSource="{Binding FeaturedCards}">
+                          <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="4" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate><views:TrackerCardArt ToolTip.Tip="{Binding Hint}" /></DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </Viewbox>
                       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
-                        <TextBlock Classes="caption" Text="复制" VerticalAlignment="Center" />
-                        <Button Classes="secondary quickCopy" Content="国服码" Tag="国服" Click="OnCopy" ToolTip.Tip="复制国服长码" />
-                        <Button Classes="secondary quickCopy" Content="国际服码" Tag="国际服" Click="OnCopy" ToolTip.Tip="复制国际服长码" />
+                        <Button Classes="secondary quickCopy" Content="复制国服码" Click="OnCopy" ToolTip.Tip="复制国服长码" />
+                        <Button Classes="secondary quickCopy" Content="国际服二维码" Click="OnQrCode" ToolTip.Tip="查看、保存或复制国际服牌组二维码" />
                       </StackPanel>
                     </Grid>
                     <TextBlock Grid.Row="3" Classes="caption" Text="{Binding Byline}" TextTrimming="CharacterEllipsis" />
@@ -212,7 +213,7 @@
                     <TextBlock Classes="prose" Text="{Binding GuideText}" />
                     <TextBlock Classes="accent" Text="出处" />
                     <TextBlock Classes="prose" Text="{Binding CreditText}" />
-                    <TextBlock Classes="accent" Text="国服 / 国际服长码" />
+                    <TextBlock Classes="accent" Text="国服长码" />
                     <TextBox IsReadOnly="True" TextWrapping="Wrap" Text="{Binding Current.Code, Mode=OneWay}" />
                   </StackPanel>
                 </ScrollViewer>
@@ -220,7 +221,7 @@
               <TabItem Header="版本记录">
                 <ScrollViewer HorizontalScrollBarVisibility="Disabled">
                   <StackPanel Spacing="7" Margin="3">
-                    <TextBlock Classes="hint" Text="选择修订版后，牌表和复制按钮均使用对应版本。本地牌组无公开版本记录。" />
+                    <TextBlock Classes="hint" Text="选择修订版后，牌表、国服长码和国际服二维码都使用对应版本。本地牌组无公开版本记录。" />
                     <ItemsControl ItemsSource="{Binding Revisions}">
                       <ItemsControl.ItemTemplate>
                         <DataTemplate>
@@ -239,10 +240,10 @@
               </TabItem>
             </TabControl>
             <WrapPanel Grid.Row="2">
-              <Button Classes="primary compact" Content="复制国服码" Tag="国服" Click="OnCopy" Margin="0,3,6,0"
-                      ToolTip.Tip="复制国服长码。两服共用同一串长码，导入前请核对赛制。" />
-              <Button Classes="primary compact" Content="复制国际服码" Tag="国际服" Click="OnCopy" Margin="0,3,6,0"
-                      ToolTip.Tip="复制国际服长码。两服共用同一串长码，导入前请核对赛制。" />
+              <Button Classes="primary compact" Content="复制国服码" Click="OnCopy" Margin="0,3,6,0"
+                      ToolTip.Tip="复制国服长码，导入前请核对赛制。" />
+              <Button Classes="primary compact" Content="国际服二维码" Click="OnQrCode" Margin="0,3,6,0"
+                      ToolTip.Tip="查看、保存或复制国际服牌组二维码" />
               <Button Classes="secondary compact" Content="载入记牌器" Click="OnLoad" IsEnabled="{Binding Tracker.CanEdit}" Margin="0,3,6,0" />
               <Button x:Name="SaveButton" Classes="secondary compact" Content="保存到本地" IsEnabled="{Binding Tracker.CanEdit}" Margin="0,3,6,0">
                 <Button.Flyout>
@@ -258,7 +259,7 @@
                   </Flyout>
                 </Button.Flyout>
               </Button>
-              <Button Classes="secondary compact" Content="分享" Click="OnShare" Margin="0,3,6,0" ToolTip.Tip="复制牌组介绍、编号和双服长码" />
+              <Button Classes="secondary compact" Content="分享" Click="OnShare" Margin="0,3,6,0" ToolTip.Tip="复制牌组介绍、编号和国服长码" />
               <Button Classes="secondary compact" Content="官网" Click="OnPortal" Margin="0,3,0,0" IsVisible="{Binding Current.IsPublic, FallbackValue=False}"
                       ToolTip.Tip="在国际服官网查看这份公开牌表。" />
             </WrapPanel>
