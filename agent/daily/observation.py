@@ -27,6 +27,23 @@ BEGINNER_DISMISS_LABELS = {
 }
 
 
+def _promotion_text(words: list[Word], titles: list[Word], links: list[Word]) -> str:
+    # These captions are printed inside the artwork. Keep scanning everything
+    # else, including any separate claim button or maintenance notice.
+    captions = {
+        ("欧丝正在发放新年红包", "影之诗乐园"): ("去影之诗乐园领取新年红包吧！", 640, 463),
+        ("赠送牌组庆典", "庆典一览"): ("举办期间：第12弹维护前", 1061, 539),
+    }
+    panel = [w for w in words if w.score >= .45 and 45 <= w.center[1] < 665]
+    if len(titles) == len(links) == 1 and (caption := captions.get((titles[0].text, links[0].text))):
+        text, x, y = caption
+        matches = [w for w in panel if w.text == text and w.score >= .9
+                   and abs(w.center[0] - x) <= 16 and abs(w.center[1] - y) <= 10]
+        if len(matches) == 1:
+            panel.remove(matches[0])
+    return "".join(w.text for w in panel)
+
+
 def read_mission(words: list[Word]) -> Mission:
     words = sorted((w for w in words if not w.text.startswith("离下一个任务更新还有")),
                    key=lambda w: (w.center[1], w.center[0]))
@@ -224,7 +241,7 @@ class Reader:
             titles = region("promotion_title", .45)
             icons = region("promotion_close", .45)
             links = region("promotion_footer", .45)
-            text = "".join(w.text for w in all_words if w.score >= .45 and 45 <= w.center[1] < 665)
+            text = _promotion_text(all_words, titles, links)
             if (nav_lit or DIALOG_DANGER.search(text) or _PACK_CONFLICT.search(text)
                     or re.search("账号|登录|验证|是否|同意|退出|决定|领取|兑换|提示|重试|维护|关闭|错误|异常|失败", text)
                     or len(icons) > 1 or (icons and icons[0].text not in {"X", "x", "×", "✕"})

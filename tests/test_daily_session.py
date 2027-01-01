@@ -153,6 +153,24 @@ class SessionTests(DailyReplayCase):
                 popup = dict(ocr=sample, nav_lit=False, cues=["promotion"])
                 self.assertIsNone(Replay(self.reader, [popup]).read().button)
 
+    def test_known_promotion_captions_cannot_exempt_other_prompts(self):
+        for title, link, text, x, y in (
+            ("欧丝正在发放新年红包", "影之诗乐园", "去影之诗乐园领取新年红包吧！", 640, 463),
+            ("赠送牌组庆典", "庆典一览", "举办期间：第12弹维护前", 1061, 539),
+        ):
+            rows = promotion_rows(title, link)
+            caption = word(x, y, text)
+            popup = dict(nav_lit=False, cues=["promotion"], ocr=rows + [caption],
+                         expect="close_promotion", point=(1174, 72))
+            _, io = self.play("login_rewards", [popup, step("home")], code=2)
+            self.assertEqual(io.actions, ["close_promotion"])
+            for extra in ("领取", "是否领取奖励", "维护", "系统维护中", "购买", "确认"):
+                blocked = dict(popup, ocr=rows + [caption, word(640, 370, extra)])
+                self.assertEqual(Replay(self.reader, [blocked]).read().page, "blocked")
+            for other in (promotion_rows("其他活动", link) + [caption], promotion_rows(title, "详情") + [caption],
+                          rows + [word(640, 370, text)], rows + [caption, caption], rows + [word(x, y, text, .7)]):
+                self.assertEqual(Replay(self.reader, [dict(popup, ocr=other)]).read().page, "blocked")
+
     def test_beginner_preview_after_login_uses_only_the_header_close(self):
         preview = beginner_preview()
         _, io = self.play("login_rewards", [special_login_popup(), preview, step("home")], code=2)
