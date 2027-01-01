@@ -153,6 +153,15 @@ class PuzzleBatchTests(unittest.TestCase):
                 self.backend.capture_frame.assert_not_called()
                 self.backend.tap.assert_not_called()
 
+    def test_unexpected_item_error_keeps_the_cause_and_does_not_skip_ahead(self):
+        first, second = "puzzle_001", "spec_basic_1_01"
+        with self.assertLogs(level="ERROR"):
+            run = self.batch((first, second), RuntimeError("识别服务中断"), auto=False, skip_failed_puzzles=True)
+        self.assertEqual(run.state, "failed")
+        self.assertIn("识别服务中断", run.reason)
+        self.assertEqual(run.results[first].message, run.reason)
+        self.assertEqual(run.results[second].state, "skipped")
+
     def test_top_row_plays_before_catalog_first_and_list_is_read_again_after_each_return(self):
         self.current = page(word("基本能力①", 240), expanded=False)
         rows = page(word("基本能力①", 240), word("学习【超进化时】吧！", 451),

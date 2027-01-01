@@ -536,6 +536,12 @@ internal static partial class Program
             "Reordered queue or strategy lost");
         var fresh = new DailyProgress();
         Check(fresh.Status(0, false).Contains("未确认"), "Missing run_finished treated as success");
+        var failed = new DailyProgress();
+        var begin = new DailyEvent(1, "failed-run", 1, "run_started", "开始执行计划", null, null, null, null, DateTimeOffset.Now);
+        const string failure = "执行失败 · 资源加载失败";
+        Check(failed.Accept(begin) && failed.Accept(begin with { Seq = 2, Event = "run_finished", State = "failed", Message = failure })
+            && failed.Status(1, false) == failure && failed.Status(3, false).Contains("未确认")
+            && failed.Status(1, true) == "日常已停止", "Lost or misattributed a daily failure");
         var accepted = new List<long>();
         var code = await fixture.Service.RunAsync((fixture.Root, _python), new(Serial: "test"),
             new Execute("daily", DailyQueue: view.Snapshot(), DeckCode: "never-send"), fixture.Output.Enqueue,

@@ -63,6 +63,18 @@ def main() -> int:
         cwd_matches_project_root=project_root is not None and root.samefile(project_root),
     )
     (root / "arguments.json").write_text(json.dumps(data, default=str), encoding="utf-8")
+    if mode in ("batch-failure", "batch-mismatch"):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import run_android
+
+        run_android.PROJECT_ROOT = source
+        device = SimpleNamespace(name="fixture", address="offline")
+        with (patch("run_android.data_directory", return_value=root), patch("run_android.prepare_platform"),
+              patch("run_android.choose_device", return_value=device),
+              patch("run_android.connect_daily_controller", side_effect=RuntimeError("ADB 连接中断"))):
+            code = run_android._run(args)
+        return code if mode == "batch-failure" else 3
     if mode == "puzzle-partial":
         stream = dict(protocol=1, run_id="puzzle-run", timestamp="2026-01-01T01:02:03+00:00")
         emit_event("run_started", "开始执行计划", seq=1, **stream)

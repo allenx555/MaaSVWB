@@ -7,7 +7,7 @@ import time
 
 from routine.device import Blocked, Cancelled, DeviceLease, Transient, device_lock
 from routine.notifications import report
-from routine.runner import RoutineRunner
+from routine.runner import RoutineRunner, failure_reason
 from routine.schedule import Schedule
 
 
@@ -88,7 +88,7 @@ def execute_slot(schedule: Schedule, run: RoutineRunner, attempt: Callable[[Devi
     except Blocked as error:
         run.state, run.reason, run.retryable = "blocked", str(error), False
         code = run.finish(False)
-    except Exception:
-        code = run.finish(False, error="定时运行异常，请检查本地日志")
+    except Exception as error:
+        code = run.finish(False, error=failure_reason(error))
     report(schedule, run)
     return code

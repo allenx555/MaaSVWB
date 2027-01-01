@@ -15,7 +15,7 @@ from routine.batch import execute_batch
 from routine.config import Catalog, data_directory
 from routine.device import DeviceLease, NotSubmitted
 from routine.journal import Journal
-from routine.runner import RoutineRunner
+from routine.runner import RoutineRunner, failure_reason
 from runtime.backend import MaaBackend
 from runtime.navigation import LiveScreen, Navigator
 from runtime.paths import find_resource_root, resolve_project_root
@@ -68,6 +68,9 @@ class ExecuteRoutine(DeviceAction):
                     return run.finish(ok) == 0
                 finally:
                     journal.close()
-        except Exception:
+        except Exception as error:
             logging.exception("执行计划失败")
+            # The host finalizes the plan after Maa returns, even if setup failed before execute().
+            if self.host is not None and self.host.state is None:
+                self.host.state, self.host.reason = "failed", failure_reason(error)
             return False

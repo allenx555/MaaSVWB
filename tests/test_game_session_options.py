@@ -164,20 +164,38 @@ class GameSessionTests(unittest.TestCase):
             display.restore_resolution.assert_called_once()
             self.assertEqual(display.restore_resolution.call_args.args[:3], (self.device, (1600, 900), (1920, 1080)))
 
+    def test_windows_startup_exception_includes_its_reason(self):
+        args = Mock(platform="windows", windows_start="launcher")
+        plan = Plan("queue", ("login_rewards",))
+        with (tempfile.TemporaryDirectory() as root, patch("run_android.foreground_lock"),
+              patch("run_android.windows_launcher.acquire", side_effect=ValueError("启动配置无效")),
+              patch("routine.runner.emit_event") as events):
+            self.assertEqual(run_android.run_windows_daily(args, plan, Path(root), threading.Event(), lambda: False), 1)
+        self.assertIn("启动配置无效", events.call_args.kwargs["reason"])
+
     def test_partial_success_never_closes(self):
         self.run_info.results.clear()
         with self.session(close_game=True) as session:
             session.complete(0, close=True)
         self.api.close_game.assert_not_called()
 
-    def test_hd_restore_failure_preserves_login_blocker(self):
+    def test_hd_restore_failure_preserves_the_original_error_and_the_restore_error(self):
         self.run_info.plan = Plan("queue", ("login_rewards",), resolution="1920x1080", restore_resolution=True)
         with patch("runtime.daily_session.windows_resolution") as display:
             display.apply_resolution.return_value = (1920, 1080), (1600, 900)
             display.restore_resolution.side_effect = Blocked("窗口暂时不可用")
-            with self.assertRaisesRegex(Blocked, "网易登录.*未能恢复原分辨率"):
-                with DailyGameSession(self.run_info, self.device, windows=True):
-                    raise Blocked("等待网易登录超时")
+            for error in (Blocked("等待网易登录超时"), RuntimeError("游戏窗口截图无效")):
+                with self.subTest(error=error), self.assertRaisesRegex(Blocked, f"{error}.*未能恢复原分辨率.*窗口暂时不可用"):
+                    with DailyGameSession(self.run_info, self.device, windows=True):
+                        raise error
+            with self.assertRaises(Cancelled), DailyGameSession(self.run_info, self.device, windows=True):
+                raise Cancelled()
+            self.assertIn("窗口暂时不可用", self.run_info.event.call_args.args[1])
+            self.assertFalse(self.run_info.retryable)
+            self.run_info.state, self.run_info.reason = "failed", "领取奖励失败"
+            with self.assertRaisesRegex(Blocked, "领取奖励失败.*未能恢复原分辨率.*窗口暂时不可用"):
+                with DailyGameSession(self.run_info, self.device, windows=True) as session:
+                    session.complete(1, close=True)
 
     def test_unverified_exit_is_blocked(self):
         self.api.close_game.return_value = False

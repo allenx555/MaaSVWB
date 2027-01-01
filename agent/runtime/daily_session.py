@@ -6,7 +6,7 @@ from functools import partial
 import sqlite3
 
 from routine.device import Blocked, Cancelled
-from routine.runner import RoutineRunner
+from routine.runner import RoutineRunner, failure_reason
 from runtime import android_session, windows_ready, windows_resolution
 
 
@@ -80,9 +80,12 @@ class DailyGameSession:
         self.run.event("control", "正在核对并恢复显示尺寸", state="cleaning")
         try:
             undo()
-        except Blocked:
+        except Blocked as error:
             # The user or device changed during this run. Do not try again later.
             self.run.journal.forget_display(self.device.address)
+            # complete() can be restoring after an error already reported by the callback.
+            if self.run.state in ("failed", "blocked") and self.run.reason:
+                raise Blocked(f"{self.run.reason} · 未能恢复原分辨率，请手动核对。{failure_reason(error)}") from error
             raise
         self.run.journal.forget_display(self.device.address)
         self.run.event("window_state", "已恢复本轮调整前的分辨率")
@@ -124,8 +127,9 @@ class DailyGameSession:
         try:
             self._restore()
         except (Blocked, OSError, RuntimeError, sqlite3.Error) as error:
-            self.run.event("window_state", f"未能恢复原分辨率，请手动核对。{error}")
+            warning = f"未能恢复原分辨率，请手动核对。{failure_reason(error)}"
+            self.run.event("window_state", warning)
             self.run.retryable = False
             if not isinstance(exc, (Cancelled, KeyboardInterrupt)):
-                reason = f"{exc} · " if isinstance(exc, Blocked) else ""
-                raise Blocked(f"{reason}未能恢复原分辨率，请手动核对") from error
+                reason = f"{failure_reason(exc)} · " if isinstance(exc, Exception) else ""
+                raise Blocked(reason + warning) from error

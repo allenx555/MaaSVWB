@@ -4,6 +4,7 @@ from collections import Counter
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 import logging
+import subprocess
 from typing import Callable
 
 from routine.config import Plan
@@ -14,6 +15,21 @@ from runtime.events import emit_event
 CODES = {"succeeded": 0, "failed": 1, "partial": 2, "blocked": 3, "cancelled": 130}
 LABELS = {"succeeded": "所选项目已完成", "partial": "部分项目未确认", "blocked": "需要人工检查",
           "failed": "执行失败", "cancelled": "已停止"}
+
+
+def failure_reason(error: Exception) -> str:
+    """Keep the cause on one line. Subprocess arguments can contain ADB paths and serials."""
+    if isinstance(error, subprocess.CalledProcessError):
+        return f"外部命令执行失败（退出码 {error.returncode}）"
+    if isinstance(error, subprocess.TimeoutExpired):
+        return f"外部命令超时（{error.timeout} 秒）"
+    detail = error.strerror if isinstance(error, OSError) and error.strerror else error
+    detail = " ".join(str(detail).split())
+    if not detail:
+        return type(error).__name__
+    if isinstance(error, (RuntimeError, ValueError, Blocked)):
+        return detail
+    return f"{type(error).__name__}（{detail}）"
 
 
 @dataclass(frozen=True)
@@ -105,9 +121,9 @@ class RoutineRunner:
             self.retryable = isinstance(error, Transient) and failure is None
             self.state = "cancelled" if isinstance(error, Cancelled) else "blocked"
             self.reason = str(error) or LABELS[self.state]
-        except Exception:
-            logging.exception("日常执行异常")
-            self.state, self.reason = "failed", "执行异常，请检查日志"
+        except Exception as error:
+            logging.exception("执行计划异常")
+            self.state, self.reason = "failed", failure_reason(error)
         if active and self.state:
             self.record(active, Outcome(self.state, self.reason, self.state))
         return self.state == "succeeded"
@@ -130,8 +146,13 @@ class RoutineRunner:
         if self.state != "blocked":
             if cancelled or self.stopped():
                 self.state, self.reason = "cancelled", LABELS["cancelled"]
-            elif error or self.state is None or (self.state == "succeeded" and not framework_ok):
-                self.state, self.reason = "failed", error or "执行计划缺少业务结果或框架未成功"
+            elif error:
+                if self.state == "failed" and self.reason and self.reason != error:
+                    error = f"{self.reason} · {error}"
+                self.state, self.reason = "failed", error
+            elif self.state is None or (self.state == "succeeded" and not framework_ok):
+                self.state = "failed"
+                self.reason = "执行计划未返回任务结果" if framework_ok else "Maa 任务未成功，请检查本地日志"
         state = self.state
         for name in self.plan.tasks:
             if name not in self.results:

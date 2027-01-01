@@ -90,6 +90,15 @@ internal static partial class Program
             Check(Selection("tutorial").Deserialize<string[]>()!.SequenceEqual([tutorials[0], tutorials[2]]),
                 "Local control lost a group or included an unchecked tutorial");
             RunSelection(tutorial, [tutorials[0], tutorials[2]]);
+            File.WriteAllText(Path.Combine(fixture.Root, "mode.txt"), "batch-failure");
+            const string failure = "执行失败 · 未执行 2 · ADB 连接中断";
+            RunSelection(tutorial, [tutorials[0], tutorials[2]], status: failure);
+            Dispatcher.UIThread.RunJobs();
+            Check(model.LogText.Contains(failure) && model.Activity.LastRequest == ("tutorial", "failed"),
+                "Lost batch connection error in the task log");
+            File.WriteAllText(Path.Combine(fixture.Root, "mode.txt"), "batch-mismatch");
+            RunSelection(tutorial, [tutorials[0], tutorials[2]], status: "执行失败（退出码 3）");
+            File.WriteAllText(Path.Combine(fixture.Root, "mode.txt"), "normal");
             tutorial.ClearSelectionCommand.Execute(null);
             Check(!tutorial.RunCommand.CanExecute(null) && !tutorial.ClearSelectionCommand.CanExecute(null),
                 "Clearing the selection left the task runnable");

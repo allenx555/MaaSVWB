@@ -150,6 +150,56 @@ with device_lock(data_directory(), 'localhost:5555'):
             self.assertFalse(instances()["ExecuteSolution"].run(self.context, self.argv))
             solve.assert_not_called()
 
+    def test_tutorial_batch_reports_the_preflight_failure_before_any_lesson(self):
+        catalog = json.loads((ROOT / "assets/catalog/tutorial_catalog.json").read_text(encoding="utf-8"))
+        lessons = [item["id"] for item in catalog["items"][:17]]
+        args = ["runner", "--platform", "windows", "--execute", "--task", "tutorial", "--batch", ",".join(lessons)]
+        window = run_android.GameWindow(123, 456)
+        with (patch.object(sys, "argv", args), patch("run_android.configure_utf8_stdio"),
+              patch("run_android.prepare_platform"), patch("run_android.foreground_lock"),
+              patch("run_android.choose_window", return_value=window), patch("run_android.windows_hdr.require_sdr"),
+              patch("run_android.input_allowed", return_value=False), patch("run_android.connect_windows"),
+              patch("run_android.check_window"), patch("run_android.save_screenshot", return_value=(1280, 720)),
+              patch("run_android.create_tasker") as create, patch("routine.runner.emit_event") as events):
+            self.assertEqual(run_android.main(), 1)
+            create.assert_not_called()
+        final = events.call_args
+        self.assertEqual(final.args[0], "run_finished")
+        self.assertIn("执行失败 · 未执行 17", final.args[1])
+        self.assertIn("无法确认游戏窗口输入权限", final.args[1])
+        self.assertIn("无法确认游戏窗口输入权限", final.kwargs["reason"])
+        result = self.folder / "windows" / "results" / (final.kwargs["run_id"] + ".json")
+        saved = json.loads(result.read_text(encoding="utf-8"))
+        self.assertEqual(saved["reason"], final.kwargs["reason"])
+        self.assertEqual([item["state"] for item in saved["items"].values()], ["skipped"] * len(lessons))
+
+    def test_hosted_callback_setup_error_survives_framework_failure(self):
+        plan = Plan("queue", ("login_rewards",))
+        with (closing(Journal(self.folder, plan, "mock")) as journal, device_lock(self.folder, "mock") as lease,
+              patch("routine.runner.emit_event"), patch("actions.execute_routine.Reader", side_effect=ValueError("布局无效"))):
+            run = run_android.RoutineRunner(plan, journal, lambda: False)
+            action = instances(run, lease=lease)["ExecuteRoutine"]
+            with self.assertLogs(level="ERROR"):
+                self.assertFalse(action.run(self.context, self.argv))
+            self.assertEqual(run.finish(False), 1)
+            self.assertIn("布局无效", run.reason)
+            self.assertEqual(run.results["login_rewards"].state, "skipped")
+
+    def test_android_daily_keeps_startup_and_capture_details_without_command_arguments(self):
+        device = SimpleNamespace(name="fixture", address="offline")
+        args = ["runner", "--execute", "--task", "daily", "--daily-tasks", "login_rewards", "--auto-start"]
+        timeout = subprocess.TimeoutExpired(["adb", "-s", "private-device"], 8)
+        for startup, detail in ((timeout, "外部命令超时（8 秒）"), (None, "模拟器截图失败")):
+            with (self.subTest(detail=detail), patch.object(sys, "argv", args), patch("run_android.configure_utf8_stdio"),
+                  patch("run_android.prepare_platform"), patch("run_android.choose_device", return_value=device),
+                  patch("run_android.ensure_game", return_value=False, side_effect=startup),
+                  patch("run_android.connect_daily_controller"),
+                  patch("run_android.save_screenshot", side_effect=RuntimeError("模拟器截图失败")),
+                  patch("routine.runner.emit_event") as events):
+                self.assertEqual(run_android.main(), 3)
+                self.assertIn(detail, events.call_args.kwargs["reason"])
+                self.assertNotIn("private-device", str(events.call_args_list))
+
     def test_manual_first_input_interrupts_only_the_same_devices_scheduled_retry(self):
         plan = Plan("queue", ("login_rewards", "park_key"))
         self.context.tasker.stopping = False

@@ -764,7 +764,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                     : $"正在连接游戏窗口 {SelectedWindow}");
             }
             string? probe = null;
-            var batch = request is AutomationRequest.Execute { SkipFailedPuzzles: true } ? new DailyProgress() : null;
+            var batch = request is AutomationRequest.Execute { Batch: not null } ? new DailyProgress() : null;
             var target = WindowsHd ? new RunnerTarget(Platform: _platform, Window: SelectedWindow, Startup: startup)
                                    : new RunnerTarget(AdbPath, DeviceSerial);
             var exitCode = await _automation.RunAsync(Runtime, target, request, AppendLog, SaveDraw,
@@ -833,9 +833,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 AppendLog(ConnectionVerified ? ConnectionStatus : $"[错误] {StatusText}");
                 return;
             }
-            // Argument errors also exit with 2. Only a matching plan result can report skipped puzzles.
-            var skipped = batch?.Final?.Items?.Values.Count(item => item.State == "partial") ?? 0;
-            if (exitCode == 2 && skipped > 0 && batch?.MatchesExit(exitCode) == true)
+            // Use only this run's matching result. Argument errors also exit with 2.
+            var batchResult = batch?.MatchesExit(exitCode) == true ? batch.Final : null;
+            var skipped = request is AutomationRequest.Execute { SkipFailedPuzzles: true }
+                ? batchResult?.Items?.Values.Count(item => item?.State == "partial") ?? 0 : 0;
+            if (exitCode == 2 && skipped > 0)
             {
                 Activity.LastRequest = ("puzzle", "partial");
                 StatusText = $"执行结束，已跳过 {skipped} 个失败关卡";
@@ -843,7 +845,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 NotifyTask(category, false);
                 return;
             }
-            StatusText = exitCode == 0 ? "执行完成" : $"执行失败（退出码 {exitCode}）";
+            StatusText = batchResult is { State: "failed" or "blocked" } ? batchResult.Message
+                : exitCode == 0 ? "执行完成" : $"执行失败（退出码 {exitCode}）";
             NotifyTask(category, exitCode == 0);
             AppendLog(exitCode == 0 ? "任务正常结束。" : $"[错误] 进程退出码：{exitCode}");
         }

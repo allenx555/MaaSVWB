@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -475,6 +476,25 @@ class ScheduleTests(unittest.TestCase):
         self.device.side_effect = Blocked("需手动登录或验证")
         self.assertEqual(self._execute()["retry_count"], 0)
         self.wait.assert_not_called()
+
+    def test_schedule_retains_command_failure_without_exporting_the_command(self):
+        self._prepare_retry()
+        self.device.side_effect = subprocess.CalledProcessError(23, ["private-adb", "-s", "private-device"])
+        result = self._execute(1)
+        self.assertIn("退出码 23", result["reason"])
+        self.assertNotIn("private-", str(result))
+        self.assertNotIn("退出码", self.notify.call_args.args[0])
+        self.wait.assert_not_called()
+
+    def test_late_host_failure_keeps_the_original_item_failure(self):
+        plan = batch_plan(ROOT, "puzzle", "puzzle_001,puzzle_047")
+        with closing(Journal(self.folder, plan, "device")) as journal:
+            run = RoutineRunner(plan, journal, lambda: False)
+            handlers = {"puzzle_001": lambda: Outcome("failed", "未识别到题名", "solution_failed")}
+            self.assertFalse(run.execute(handlers, lambda: None, lambda: None))
+            self.assertEqual(run.finish(False, error="任务轮询中断"), 1)
+            self.assertEqual(run.reason, "未识别到题名 · 任务轮询中断")
+            self.assertEqual(run.results["puzzle_047"].state, "skipped")
 
     def test_standalone_batch_skip_does_not_report_a_reward(self):
         name = "puzzle_047"
