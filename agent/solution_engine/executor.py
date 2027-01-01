@@ -34,9 +34,6 @@ from .layout import BoardLayout
 from .models import Solution, SolutionError
 
 
-_CARD_INFO_HINT = "请核对日志中的「显示卡牌信息窗口」与游戏设置是否一致。也可尝试「鼠标悬停」后重新启动任务。"
-
-
 class ActionBackend(SelectionBackend, Protocol):
     def is_stopping(self) -> bool: ...
 
@@ -650,7 +647,8 @@ class SolutionExecutor:
         def missing_button() -> None:
             button = "超进化" if evolution_type == "super" else "进化"
             raise SolutionError(
-                f"第 {index} 步 evolve 执行失败，未识别到「{button}」按钮。{_CARD_INFO_HINT}"
+                f"第 {index} 步 evolve 执行失败，未识别到「{button}」按钮。"
+                "请检查随从能否进化，并核对日志中的「显示卡牌信息窗口」与游戏设置是否一致。"
             )
 
         detail_delay = self._milliseconds(
@@ -725,20 +723,19 @@ class SolutionExecutor:
         # 详情栏和确认框都有「启动」按钮。只检查弹窗，避免把后续选目标的点击发给它。
         if not self.backend.confirm_activation_if_shown():
             raise SolutionError(
-                f"第 {index} 步未能确认「是否启动？」弹窗状态，已停止操作。"
-                "可在游戏的「设置 → 对战」中取消勾选「启动前确认」，然后重新进入关卡。"
+                f"第 {index} 步未能确认护符的「是否启动？」弹窗状态，已停止操作。请检查游戏画面后重新进入关卡。"
             )
 
     def _handle_end_turn(
         self, _solution: Solution, _step: dict, index: int
     ) -> None:
         layout = self._require_layout(index)
-        # 等短暂的卡牌说明自行收起。仅在超时后仍能确认遮挡时提示检查设置。
+        # 等短暂的卡牌说明自行收起。仅在超时后仍能确认遮挡时提示用户。
         if self._pc_mouse and not self.backend.wait_recognition_gone(END_TURN_CARD_INFO, 1_500, 200):
             if not self.backend.is_stopping() and self.backend.verify(END_TURN_CARD_INFO):
                 raise SolutionError(
-                    f"第 {index} 步卡牌信息窗口挡住了「结束回合」按钮，已停止执行。{_CARD_INFO_HINT}"
-                    "请将鼠标移到战场空白处，确认窗口收起后重新进入关卡。"
+                    f"第 {index} 步卡牌信息窗口挡住了「结束回合」按钮，已停止执行。"
+                    "请收起卡牌信息窗口后重新进入关卡。"
                 )
             raise SolutionError(f"第 {index} 步未能确认「结束回合」按钮是否可见。")
         self._require_success(
