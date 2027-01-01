@@ -19,6 +19,11 @@ internal static partial class Program
 
     public static async Task<int> Main(string[] args)
     {
+        if (args is ["devices", "-l"])
+        {
+            Console.WriteLine("List of devices attached\n127.0.0.1:5555\tdevice product:fixture");
+            return 0;
+        }
         if (args is ["--test-desktop-instance", var id]) return DesktopInstanceChild(Guid.Parse(id));
         if (args.Length is 3 or 4 && args[0] == "--validate-decks")
             return ValidateDecks(args[1], args[2], args.ElementAtOrDefault(3));
@@ -44,6 +49,8 @@ internal static partial class Program
         };
         var android = new (string Name, Func<Task> Run)[]
         {
+            ("MuMu ADB installation and running player discovery", MuMuAdbDiscovery),
+            ("Android ADB refresh, override and saved settings", AdbRefresh),
             ("Android auto-run with a saved offline MuMu device", AndroidColdStart),
             ("Android MuMu startup and daily advanced options", AndroidDailyOptions),
             ("Android target selection and read-only probes", AndroidSelection),

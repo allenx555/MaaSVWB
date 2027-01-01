@@ -106,7 +106,7 @@
 
 | 游戏客户端 | 操作方式 | 连接前准备 |
 | --- | --- | --- |
-| [国服安卓模拟器](./docs/release/README.md#安卓模拟器) | 后台 | 在 MuMu 等模拟器中开启 ADB 调试。 |
+| [国服安卓模拟器](./docs/release/README.md#安卓模拟器) | 后台 | 开启 ADB 调试后刷新设备。助手会自动查找 MuMu 自带的 ADB，也可手动指定路径。 |
 | [国服高清客户端](./docs/zh_cn/windows-hd.md) | 前台 | 打开游戏或网易官方启动器，也可[通过 MuMu 启动高清版](./docs/zh_cn/windows-hd.md#通过-mumu-启动高清版)。 |
 | [国际服 Steam](./docs/zh_cn/windows-hd.md#国际服-steam前台) | 前台 | 登录 Steam，将游戏设为**简体中文**，手动完成首次登录和安全验证。 |
 | [国际服 Epic](./docs/zh_cn/windows-hd.md#国际服-epic前台) | 前台 | 登录 Epic 游戏启动器，将游戏设为**简体中文**，手动完成首次登录、账号关联和安全验证。之后可让助手通过 Epic 自动启动到标题页。 |

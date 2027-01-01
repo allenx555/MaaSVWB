@@ -22,7 +22,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private readonly string _catalogRoot;
     private string _projectRoot;
     private string _pythonPath;
-    private string _adbPath;
+    private string _configuredAdbPath;
+    private string? _detectedAdbPath;
     private string _deviceSerial;
     private bool _saveDraw;
     private int _dungeonBattleCount;
@@ -46,7 +47,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _projectRoot = settings.ProjectRoot;
         _pythonPath = settings.PythonPath;
         _catalogRoot = _projectRoot;
-        _adbPath = settings.AdbPath;
+        _configuredAdbPath = settings.AdbPath ?? "";
         _deviceSerial = settings.DeviceSerial;
         _saveDraw = settings.SaveDraw;
         _dungeonBattleCount = Math.Clamp(settings.DungeonBattleCount, 1, 99);
@@ -183,7 +184,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         new(_catalogRoot, RunDailyAsync, StopCommand, platform: _platform, target: () =>
         {
             var runtime = Runtime;
-            return new ScheduleTarget(runtime.Root, runtime.Runner, AdbPath, DeviceSerial);
+            return new ScheduleTarget(runtime.Root, runtime.Runner, ResolveAdbPath(), DeviceSerial);
         }, startup: Startup, switchPlatform: _windowsProfile ? null : SwitchDailyPlatform,
             saveStartup: SaveDailyStartup);
 
@@ -321,11 +322,26 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     public string AdbPath
     {
-        get => _adbPath;
+        get => _detectedAdbPath ?? _configuredAdbPath;
         set
         {
-            if (SetProperty(ref _adbPath, value) && !WindowsHd) ResetConnection();
+            if (value == AdbPath) return;
+            _detectedAdbPath = null;
+            _configuredAdbPath = value ?? "";
+            OnPropertyChanged();
+            if (!WindowsHd) ResetConnection();
         }
+    }
+
+    internal Func<string> LocateAdb { get; init; } = ProjectLocator.FindAdb;
+
+    // Refresh can discover a player started after the desktop. A cold daily launch
+    // and a new schedule also need the resolved path when discovery was skipped.
+    private string ResolveAdbPath(bool refresh = false)
+    {
+        if (MuMuAdbLocator.IsAutomatic(_configuredAdbPath) && (refresh || !File.Exists(_detectedAdbPath)))
+            SetProperty(ref _detectedAdbPath, LocateAdb(), nameof(AdbPath));
+        return AdbPath;
     }
 
     public string DeviceSerial
@@ -570,7 +586,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 return;
             }
             StatusText = "正在查找模拟器…";
-            var devices = await AdbService.FindDevicesAsync(AdbPath, discovery.Token);
+            var devices = await AdbService.FindDevicesAsync(ResolveAdbPath(refresh: true), discovery.Token);
             var selected = AdbService.SelectDevice(devices, DeviceSerial);
             Devices.Clear();
             foreach (var device in devices)
@@ -599,7 +615,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         catch (Exception exception)
         {
             _cancelStartup = true;
-            StatusText = "设备发现失败";
+            if (!WindowsHd)
+            {
+                Devices.Clear();
+                OnPropertyChanged(nameof(SelectedDevice));
+            }
+            StatusText = !WindowsHd && exception is System.ComponentModel.Win32Exception { NativeErrorCode: 2 or 3 }
+                ? "未找到 ADB，请检查 adb.exe 路径" : "设备发现失败";
             ResetConnection(StatusText);
             AppendLog($"[错误] {exception.Message}");
         }
@@ -766,7 +788,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             string? probe = null;
             var batch = request is AutomationRequest.Execute { Batch: not null } ? new DailyProgress() : null;
             var target = WindowsHd ? new RunnerTarget(Platform: _platform, Window: SelectedWindow, Startup: startup)
-                                   : new RunnerTarget(AdbPath, DeviceSerial);
+                                   : new RunnerTarget(ResolveAdbPath(), DeviceSerial);
             var exitCode = await _automation.RunAsync(Runtime, target, request, AppendLog, SaveDraw,
                 onDaily: update => Dispatcher.UIThread.Invoke(() => ApplyDailyEvent(update)),
                 onBatch: batch is null ? null : update => batch.Accept(update),
@@ -932,7 +954,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         if (!IsElevated)
             (settings.ProjectRoot, settings.PythonPath) =
                 ProjectLocator.RuntimeForSettings(ProjectRoot, PythonPath, _catalogRoot);
-        settings.AdbPath = AdbPath;
+        // Keep automatic detection enabled across emulator upgrades and moves.
+        settings.AdbPath = _detectedAdbPath is null ? _configuredAdbPath : "";
         settings.DeviceSerial = DeviceSerial;
         settings.SaveDraw = SaveDraw;
         settings.PuzzleRetries = Puzzle.PuzzleRetries;

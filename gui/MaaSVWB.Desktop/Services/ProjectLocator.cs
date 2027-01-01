@@ -110,15 +110,7 @@ public static class ProjectLocator
         return (projectRoot, pythonPath);
     }
 
-    public static string FindAdb()
-    {
-        var candidates = new[]
-        {
-            @"C:\Program Files\Netease\MuMuPlayer-12.0\nx_device\12.0\shell\adb.exe",
-            @"C:\Program Files\Netease\MuMuPlayer-12.0\nx_main\adb.exe",
-        };
-        return candidates.FirstOrDefault(File.Exists) ?? "adb";
-    }
+    public static string FindAdb() => MuMuAdbLocator.Find(WindowsHdAdmin.IsElevated());
 
     private static bool IsProjectRoot(string? path)
     {

@@ -46,10 +46,6 @@ public static class SettingsStore
         (settings.ProjectRoot, settings.PythonPath) = elevated
             ? WindowsHdAdmin.LocalRuntime()
             : ProjectLocator.ResolveRuntime(settings.ProjectRoot, settings.PythonPath);
-        if (!windowsProfile && string.IsNullOrWhiteSpace(settings.AdbPath))
-        {
-            settings.AdbPath = ProjectLocator.FindAdb();
-        }
         return settings;
     }
 

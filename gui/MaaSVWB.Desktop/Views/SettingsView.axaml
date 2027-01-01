@@ -64,7 +64,8 @@
             </Expander.Header>
             <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="14" RowSpacing="8" IsEnabled="{Binding !IsBusy}">
               <TextBlock FontSize="13" VerticalAlignment="Center" Text="ADB 可执行文件" />
-              <TextBox Grid.Column="1" Text="{Binding AdbPath, Mode=TwoWay}" AutomationProperties.Name="ADB 可执行文件" />
+              <TextBox Grid.Column="1" Text="{Binding AdbPath, Mode=TwoWay}" AutomationProperties.Name="ADB 可执行文件"
+                       Watermark="留空自动检测 MuMu 的 ADB" ToolTip.Tip="清空后点击“刷新设备”可重新检测，也可填写 adb.exe 完整路径。" />
               <TextBlock Grid.Row="1" FontSize="13" VerticalAlignment="Center" Text="设备序列号" />
               <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding DeviceSerial, Mode=TwoWay}" AutomationProperties.Name="设备序列号" />
               <views:AndroidStartupView Grid.Row="2" Grid.ColumnSpan="2" DataContext="{Binding Daily}" />
