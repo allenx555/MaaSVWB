@@ -197,6 +197,14 @@ internal static partial class Program
                     Environment.SetEnvironmentVariable(key, start.Environment[key]);
                     Check(UpdateNotice.Take(args, root) == notice && UpdateNotice.Take(args, root) == null,
                         "Missing or repeated announcement");
+                    foreach (var previous in new[] { "v0.26.2", "v0.27.0" })
+                    {
+                        Environment.SetEnvironmentVariable(key, JsonSerializer.Serialize(notice with { Previous = previous }));
+                        var message = UpdateNotice.Take(args, root)?.Notes;
+                        Check(message != null && message.StartsWith("「保存识别调试图」") && message.Contains("设置 → 调试")
+                            && message.Contains("关闭") && message.Contains("保存设置") && message.EndsWith(notes)
+                            && UpdateNotice.Take(args, root) == null, "Missing or repeated drawing notice on upgrade");
+                    }
                 }
                 Environment.SetEnvironmentVariable(key, start.Environment[key]);
                 Check(UpdateNotice.Take([], root) == null && Environment.GetEnvironmentVariable(key) == null,

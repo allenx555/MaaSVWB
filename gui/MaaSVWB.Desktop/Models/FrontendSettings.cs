@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace MaaSVWB.Desktop.Models;
 
 public sealed class FrontendSettings
@@ -38,7 +40,10 @@ public sealed class FrontendSettings
     public bool WindowsRestart { get; set; }
     public bool WindowsClose { get; set; }
 
-    public bool SaveDraw { get; set; }
+    // Older builds wrote SaveDraw=false even for untouched defaults. A new key
+    // enables drawings once for those profiles and keeps subsequent opt-outs.
+    [JsonPropertyName("SaveRecognitionImages")]
+    public bool SaveDraw { get; set; } = true;
 
     public int PuzzleRetries { get; set; }
     public bool SkipFailedPuzzles { get; set; }

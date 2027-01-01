@@ -39,9 +39,34 @@ internal static partial class Program
             }
         }
 
+        private static void CheckDrawingSettings(string root)
+        {
+            var previous = SettingsStore.SettingsPath;
+            try
+            {
+                SettingsStore.SettingsPath = Path.Combine(root, "settings.json");
+                Check(SettingsStore.ReadStored().SaveDraw, "New profiles must save recognition images");
+                foreach (var windows in new[] { false, true })
+                {
+                    var path = windows ? Path.Combine(root, "settings.windows.json") : SettingsStore.SettingsPath;
+                    foreach (var legacy in new[] { "{}", """{"SaveDraw":false}""", """{"SaveDraw":true}""" })
+                    {
+                        File.WriteAllText(path, legacy);
+                        var settings = SettingsStore.ReadStored(windows);
+                        Check(settings.SaveDraw, "Legacy profiles must start with recognition images enabled");
+                        settings.SaveDraw = false;
+                        SettingsStore.Save(settings, windows);
+                        Check(!SettingsStore.ReadStored(windows).SaveDraw, "A saved opt-out was reset");
+                    }
+                }
+            }
+            finally { SettingsStore.SettingsPath = previous; }
+        }
+
         public static async Task RunAsync()
         {
             using var fixture = new Fixture("normal");
+            CheckDrawingSettings(fixture.Root);
             var old = JsonSerializer.Deserialize<FrontendSettings>("{}")!.Maintenance;
             Check(old is { CheckOnStartup: true, IncludePrereleases: false, LogLimit: 2000, RetentionDays: 7, AutoClean: false },
                 "Old desktop settings lost their defaults or silently enabled deletion");

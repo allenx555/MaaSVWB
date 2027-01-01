@@ -157,7 +157,9 @@ Steam 和 Epic 分开保存设置和日常记录。如果两个客户端关联�
 
 安装、连接和配置问题可到[使用提问](https://github.com/allenx555/MaaSVWB/discussions/categories/使用提问-q-a)查找答案。想讨论新功能请到[功能建议](https://github.com/allenx555/MaaSVWB/discussions/categories/功能建议-ideas)。已明确的需求和可复现的故障请用[对应表单](https://github.com/allenx555/MaaSVWB/issues/new/choose)。
 
-反馈故障前，先在「设置 → 调试」运行「环境自检」，再[导出可分享诊断报告](./docs/release/README.md#问题反馈)。提交时请注明版本、客户端和复现步骤。原始日志和截图可能包含账号信息，分享前请脱敏。安全问题请[私下报告](./SECURITY.md)。
+反馈故障前，先在「设置 → 调试」运行「环境自检」，再[导出可分享诊断报告](./docs/release/README.md#问题反馈)。提交时请注明版本、客户端和复现步骤。安全问题请[私下报告](./SECURITY.md)。
+
+桌面端默认在本机保存识别调试图。如不需要，可在「设置 → 调试」中关闭「保存识别调试图」并点击「保存设置」。原始日志和截图可能包含账号信息，分享前请脱敏。
 
 ## 开发与贡献
 

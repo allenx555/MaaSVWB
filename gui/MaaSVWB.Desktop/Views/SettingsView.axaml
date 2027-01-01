@@ -282,6 +282,7 @@
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
               <StackPanel Spacing="2" VerticalAlignment="Center">
                 <TextBlock FontWeight="SemiBold" Text="保存识别调试图" />
+                <TextBlock Classes="hint" Text="默认开启。图片保存在本机，可能包含账号信息。长时间运行会占用较多磁盘空间。" />
                 <TextBlock Classes="hint" Text="安卓保存在 debug/vision，高清客户端保存在 debug/windows/debug/vision，Steam 和 Epic 分别保存在 debug/steam/debug/vision 和 debug/epic/debug/vision。" />
               </StackPanel>
               <ToggleSwitch Grid.Column="1" IsChecked="{Binding SaveDraw, Mode=TwoWay}" MinWidth="0"

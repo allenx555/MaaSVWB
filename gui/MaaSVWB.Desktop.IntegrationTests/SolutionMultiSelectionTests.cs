@@ -34,6 +34,7 @@ internal static partial class Program
             SynchronizationContext.SetSynchronizationContext(new AvaloniaSynchronizationContext());
             using var model = new MainWindowViewModel(launchOnOpen: true);
             Check(model.ProjectRoot == fixture.Root && model.PythonPath == _python, "Expected fixture Runner");
+            Check(model.SaveDraw, "Desktop tasks must save recognition images by default");
             JsonElement Selection(string key) => JsonSerializer.SerializeToElement(
                 model.HandleControl(new("status"), false), ControlRequest.Json).GetProperty("selection").GetProperty(key);
             void RunSelection(TaskTabViewModel tab, string[] ids, bool scan = false,
@@ -54,6 +55,7 @@ internal static partial class Program
                 var parsed = args.RootElement;
                 var single = tab.IsCatalogSolutionSelectorVisible;
                 Check(model.StatusText == status && parsed.GetProperty("task").GetString() == tab.Category
+                    && parsed.GetProperty("save_draw").GetBoolean() == model.SaveDraw
                     && parsed.GetProperty("batch").GetString() == (single ? null : string.Join(",", ids))
                     && parsed.GetProperty("puzzle_list_order").GetBoolean() == scan
                     && parsed.GetProperty("puzzle_retries").GetInt32() == retries
@@ -103,10 +105,11 @@ internal static partial class Program
             Check(!tutorial.RunCommand.CanExecute(null) && !tutorial.ClearSelectionCommand.CanExecute(null),
                 "Clearing the selection left the task runnable");
             model.TutorialSelected = false;
+            model.SaveDraw = false;
             RunSelection(puzzle, [puzzles[0], puzzles[2]], retries: 3, skip: true);
             using (var restored = new MainWindowViewModel(launchOnOpen: true))
-                Check(restored.Puzzle is { PuzzleRetries: 3, SkipFailedPuzzles: true },
-                    "Puzzle retry and skip preferences were not restored");
+                Check(!restored.SaveDraw && restored.Puzzle is { PuzzleRetries: 3, SkipFailedPuzzles: true },
+                    "Drawing, puzzle retry or skip preferences were not restored");
             puzzle.SelectedRunMode = puzzle.RunModes.Single(mode => mode.Id == "all_incomplete");
             Check(Selection("puzzle").GetString() == "all_incomplete" && puzzle.ShowSkipFailedPuzzles,
                 "Automatic mode leaked a manual selection or lost the skip option");
