@@ -90,6 +90,13 @@ class PuzzleAttackTests(unittest.TestCase):
                 self.run_step("spec_ougi_03", 8, blocked)
         self.backend.swipe.assert_not_called()
 
+    def test_pulsing_highlight_requires_a_stable_board_and_a_lit_current_frame(self):
+        dim, lit = board(2, hp=12, glow=False), board(2, hp=12)
+        self.run_step("spec_ougi_03", 6, lit, dim, lit, board(1, hp=11))
+        self.assertIs(self.backend.wait_changed.call_args.args[0], lit)
+        self.assertEqual(self.backend.capture_frame.call_count, 5)
+        self.backend.swipe.assert_called_once()
+
     def test_ougi_only_retries_an_unchanged_ready_board_once(self):
         ready = board(4)
         changed = ready.copy()
@@ -155,6 +162,39 @@ class PuzzleAttackTests(unittest.TestCase):
         barrier = board(1)
         barrier[180:205, 600:680] = [240, 100, 40]
         self.run_step("unlimited_mode_01", 9, barrier, barrier, board(1))
+
+    def test_moving_a_badge_does_not_damage_the_target(self):
+        first = board(3)
+        # A high-contrast numeral moves with the card, then settles in the new position.
+        first[269:295, 678:699:4] = 255
+        first[269:295, 679:700:4] = 255
+        moved = np.roll(first, 6, axis=1)
+        with self.assertRaisesRegex(SolutionError, "第 5 步攻击未确认生效"):
+            self.run_step("spec_basic_2_04", 5, first, first, moved)
+        self.backend.swipe.assert_called_once()
+        wounded = moved.copy()
+        wounded[268:296, 682:706] = [60, 100, 255]
+        self.run_step("spec_basic_2_04", 5, first, first, moved, moved, wounded, wounded)
+        self.assertEqual(self.backend.capture_frame.call_count, 6)
+
+    def test_fixed_target_uses_occupied_slot_not_follower_ordinal(self):
+        first = board(3)
+        # The first position is occupied by an amulet. Only slots 2 and 3 have badges.
+        first[265:299, :570] = 0
+        other = first.copy()
+        other[268:296, 826:850] = [60, 100, 255]
+        with self.assertRaisesRegex(SolutionError, "第 5 步攻击未确认生效"):
+            self.run_step("spec_basic_2_04", 5, first, first, other)
+        wounded = first.copy()
+        wounded[268:296, 676:700] = [60, 100, 255]
+        self.run_step("spec_basic_2_04", 5, first, first, wounded)
+        self.backend.swipe.reset_mock()
+        # If the missing follower is in slot 2, never drag to that slot.
+        missing = board(3)
+        missing[265:299, 570:711] = 0
+        with self.assertRaisesRegex(SolutionError, "第 5 步攻击前"):
+            self.run_step("spec_basic_2_04", 5, missing)
+        self.backend.swipe.assert_not_called()
 
     def test_leader_needs_two_consecutive_lower_readings_or_a_final_transition(self):
         old, lower = board(0, hp=7), board(0, hp=6)
