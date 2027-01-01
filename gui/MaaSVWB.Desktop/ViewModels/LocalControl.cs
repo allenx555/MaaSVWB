@@ -64,8 +64,8 @@ public sealed partial class MainWindowViewModel
                         daily = queue.Tasks, Daily.AutoStart, queue.CloseGame,
                         exitAssistant = queue.CloseGame && Daily.ExitAssistant,
                         windowsStart = WindowsHd ? Startup.ForDaily()?.Route : null,
-                        puzzle = Puzzle.IsBatchModeSelected ? "all_incomplete" : Puzzle.SelectedSolution?.Id,
-                        tutorial = Tutorial.IsBatchModeSelected ? "all_incomplete" : Tutorial.SelectedSolution?.Id,
+                        puzzle = SolutionSelection(Puzzle),
+                        tutorial = SolutionSelection(Tutorial),
                         dungeonBattleCount = DungeonBattleCount, trackerReady = Tracker.StartCommand.CanExecute(null)
                     }
                 };
@@ -124,6 +124,11 @@ public sealed partial class MainWindowViewModel
         else _ = ObserveControlAsync(run);
         return new { ok = true, pid, accepted = true, task = action, busy = IsBusy, status = StatusText };
     }
+
+    private static object? SolutionSelection(TaskTabViewModel tab) =>
+        tab.IsBatchModeSelected ? "all_incomplete" :
+        tab.IsMultipleModeSelected ? tab.CheckedChoices.Select(c => c.Solution.Id).ToArray() :
+        tab.SelectedSolution?.Id;
 
     private async Task ObserveControlAsync(Task run)
     {

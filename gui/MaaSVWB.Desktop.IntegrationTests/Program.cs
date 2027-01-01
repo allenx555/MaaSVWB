@@ -56,6 +56,7 @@ internal static partial class Program
             ("dungeon profile discovery and shared deck selection", DungeonProfiles),
             ("dungeon deck from desktop settings to Python", DungeonDeckArguments),
             ("shared solution tab keeps puzzle and tutorial selections", SolutionTabSelection),
+            ("checked puzzles and tutorials reach the Runner in catalog order", SolutionMultiSelection),
             ("task logs separate failure reasons from traceback lines", LogFailureReasons),
             ("task log TXT and screenshot ZIP stay separate from daily history", TaskLogExport),
             ("solution, dungeon and tracker CLI routing", CategoryRouting),

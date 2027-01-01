@@ -5,9 +5,24 @@ using MaaSVWB.Desktop.Models;
 
 namespace MaaSVWB.Desktop.ViewModels;
 
+public sealed class SolutionChoice(SolutionItem solution, Action changed) : ViewModelBase
+{
+    private bool _isChecked;
+    public SolutionItem Solution => solution;
+    public bool IsChecked
+    {
+        get => _isChecked;
+        set
+        {
+            if (SetProperty(ref _isChecked, value && Solution.HasScript)) changed();
+        }
+    }
+}
+
 public sealed class TaskTabViewModel : ViewModelBase
 {
     private readonly MainWindowViewModel _owner;
+    private readonly SolutionChoice[] _choices;
     private SolutionItem? _selectedSolution;
     private TaskRunMode? _selectedRunMode;
     private string? _selectedSolutionGroup;
@@ -19,19 +34,26 @@ public sealed class TaskTabViewModel : ViewModelBase
     {
         _owner = owner;
         Definition = definition;
-        Solutions = new ObservableCollection<SolutionItem>(solutions);
+        Solutions = solutions.ToList();
+        _choices = Solutions.Select(item => new SolutionChoice(item, SelectionChanged)).ToArray();
         ShowRunModeSelector = definition.RunModes.Count > 0;
         SolutionGroups = new ObservableCollection<string>(Solutions
             .Where(solution => !string.IsNullOrWhiteSpace(solution.GroupName))
             .Select(solution => solution.GroupName)
             .Distinct(StringComparer.OrdinalIgnoreCase));
         _selectedSolutionGroup = SolutionGroups.FirstOrDefault();
-        VisibleSolutions = new ObservableCollection<SolutionItem>(
-            SolutionsForGroup(_selectedSolutionGroup));
-        _selectedSolution = VisibleSolutions.FirstOrDefault(solution => solution.HasScript);
         RunModes = new ObservableCollection<TaskRunMode>(definition.RunModes);
         _selectedRunMode = RunModes.LastOrDefault();
         RunCommand = new AsyncCommand(RunAsync, CanRun);
+        SelectGroupCommand = new RelayCommand(() =>
+        {
+            foreach (var choice in VisibleChoices) choice.IsChecked = true;
+        }, () => !IsBusy && VisibleChoices.Any(c => c.Solution.HasScript && !c.IsChecked));
+        ClearSelectionCommand = new RelayCommand(() =>
+        {
+            foreach (var choice in _choices) choice.IsChecked = false;
+        }, () => !IsBusy && CheckedChoices.Length > 0);
+        RefreshVisibleSolutions();
         _owner.PropertyChanged += OwnerOnPropertyChanged;
     }
 
@@ -54,9 +76,17 @@ public sealed class TaskTabViewModel : ViewModelBase
 
     public string SpecificSelectorLabel => Definition.ItemSelectorLabel;
 
-    public ObservableCollection<SolutionItem> Solutions { get; }
+    public IReadOnlyList<SolutionItem> Solutions { get; }
 
-    public ObservableCollection<SolutionItem> VisibleSolutions { get; }
+    public IReadOnlyList<SolutionItem> VisibleSolutions { get; private set; } = [];
+
+    public IReadOnlyList<SolutionChoice> VisibleChoices { get; private set; } = [];
+
+    // Keep the selection in catalog order, independent of the visible group and click order.
+    public SolutionChoice[] CheckedChoices { get; private set; } = [];
+
+    public RelayCommand SelectGroupCommand { get; }
+    public RelayCommand ClearSelectionCommand { get; }
 
     public ObservableCollection<string> SolutionGroups { get; }
 
@@ -82,9 +112,10 @@ public sealed class TaskTabViewModel : ViewModelBase
         get => _selectedRunMode;
         set
         {
-            if (SetProperty(ref _selectedRunMode, value))
+            if (value is not null && SetProperty(ref _selectedRunMode, value))
             {
                 OnPropertyChanged(nameof(IsCatalogSolutionSelectorVisible));
+                OnPropertyChanged(nameof(IsMultipleModeSelected));
                 OnPropertyChanged(nameof(IsBatchModeSelected));
                 OnPropertyChanged(nameof(ShowBatchCaption));
                 OnPropertyChanged(nameof(ShowTaskDetails));
@@ -96,6 +127,12 @@ public sealed class TaskTabViewModel : ViewModelBase
 
     public bool IsBatchModeSelected =>
         ShowRunModeSelector && SelectedRunMode?.Id == "all_incomplete";
+
+    public bool IsMultipleModeSelected => SelectedRunMode?.Id == "multiple";
+
+    public string MultipleHint => Category == "puzzle"
+        ? "可跨分类勾选，按目录顺序执行。跳过已完成且已领奖的关卡，「解谜」页只看完成标记。"
+        : "可跨分类勾选，按目录顺序执行。已完成的教程也会重玩。";
 
     public bool ShowBatchCaption => IsBatchModeSelected && Category != "puzzle";
 
@@ -145,16 +182,21 @@ public sealed class TaskTabViewModel : ViewModelBase
 
     public ICommand StopCommand => _owner.StopCommand;
 
-    private bool CanRun() => !IsBusy
-        && (SelectedRunMode?.Id == "all_incomplete"
-            ? BatchSolutions().Any()
-            : SelectedSolution?.HasScript == true);
+    private bool CanRun() => !IsBusy && (SelectedRunMode?.Id switch
+    {
+        "all_incomplete" => BatchSolutions().Any(),
+        "multiple" => CheckedChoices.Length > 0,
+        "specific" => SelectedSolution?.HasScript == true,
+        _ => false
+    });
 
     private async Task RunAsync()
     {
-        if (SelectedRunMode?.Id == "all_incomplete")
+        if (IsBatchModeSelected || IsMultipleModeSelected)
         {
-            await _owner.RunBatchAsync(BatchSolutions(), Definition.BatchNoun);
+            var batch = IsMultipleModeSelected ? CheckedChoices.Select(c => c.Solution) : BatchSolutions();
+            await _owner.RunBatchAsync(batch, Definition.BatchNoun,
+                puzzleListOrder: IsBatchModeSelected && Category == "puzzle");
             return;
         }
         if (SelectedSolution is not null)
@@ -165,24 +207,33 @@ public sealed class TaskTabViewModel : ViewModelBase
 
     private void RefreshVisibleSolutions()
     {
-        VisibleSolutions.Clear();
-        foreach (var solution in SolutionsForGroup(SelectedSolutionGroup))
-        {
-            VisibleSolutions.Add(solution);
-        }
+        VisibleChoices = _choices
+            .Where(c => string.Equals(c.Solution.GroupName, SelectedSolutionGroup, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(c => c.Solution.Sequence == 0 ? int.MaxValue : c.Solution.Sequence)
+            .ToArray();
+        VisibleSolutions = VisibleChoices.Select(c => c.Solution).ToArray();
+        OnPropertyChanged(nameof(VisibleChoices));
+        OnPropertyChanged(nameof(VisibleSolutions));
         SelectedSolution = VisibleSolutions.FirstOrDefault(solution => solution.HasScript);
+        SelectGroupCommand.RaiseCanExecuteChanged();
     }
 
     private IEnumerable<SolutionItem> BatchSolutions() =>
         Solutions.Where(solution => solution.HasScript);
 
-    private IEnumerable<SolutionItem> SolutionsForGroup(string? groupName) =>
-        Solutions
-            .Where(solution => string.Equals(
-                solution.GroupName,
-                groupName,
-                StringComparison.OrdinalIgnoreCase))
-            .OrderBy(solution => solution.Sequence == 0 ? int.MaxValue : solution.Sequence);
+    private void SelectionChanged()
+    {
+        CheckedChoices = _choices.Where(choice => choice.IsChecked).ToArray();
+        OnPropertyChanged(nameof(CheckedChoices));
+        RefreshCommands();
+    }
+
+    private void RefreshCommands()
+    {
+        RunCommand.RaiseCanExecuteChanged();
+        SelectGroupCommand.RaiseCanExecuteChanged();
+        ClearSelectionCommand.RaiseCanExecuteChanged();
+    }
 
     private void OwnerOnPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
@@ -193,7 +244,7 @@ public sealed class TaskTabViewModel : ViewModelBase
         if (args.PropertyName == nameof(MainWindowViewModel.IsBusy))
         {
             OnPropertyChanged(nameof(IsBusy));
-            RunCommand.RaiseCanExecuteChanged();
+            RefreshCommands();
         }
     }
 }

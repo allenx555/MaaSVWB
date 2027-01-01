@@ -1,0 +1,99 @@
+using System.Diagnostics;
+using System.Text.Json;
+using Avalonia.Threading;
+using MaaSVWB.Desktop.Models;
+using MaaSVWB.Desktop.Services;
+using MaaSVWB.Desktop.ViewModels;
+
+internal static partial class Program
+{
+    private static Task SolutionMultiSelection()
+    {
+        using var fixture = new Fixture("normal");
+        var catalog = Directory.CreateDirectory(Path.Combine(fixture.Root, "catalog"));
+        foreach (var file in new[] { "automation_tasks.json", "puzzle_catalog.json", "tutorial_catalog.json" })
+            File.Copy(Path.Combine(_source, "assets", "catalog", file), Path.Combine(catalog.FullName, file));
+        // Leave some rows without a script, including one between two playable tutorials.
+        string[] puzzles = ["puzzle_001", "spec_basic_1_02", "puzzle_047"];
+        string[] tutorials = ["tutorial_basic_battle_basics_play_card", "tutorial_basic_battle_basics_play_spell",
+            "tutorial_spec_08_buff_elf"];
+        var scripts = Directory.CreateDirectory(Path.Combine(fixture.Root, "resource", "solutions"));
+        foreach (var id in puzzles.Concat(tutorials))
+            File.Copy(Path.Combine(_source, "assets", "resource", "solutions", id + ".json"),
+                Path.Combine(scripts.FullName, id + ".json"));
+
+        var previous = SettingsStore.SettingsPath;
+        var context = SynchronizationContext.Current;
+        try
+        {
+            SettingsStore.SettingsPath = Path.Combine(fixture.Root, "profile", "settings.json");
+            SettingsStore.Save(new FrontendSettings
+            {
+                ProjectRoot = fixture.Root, PythonPath = _python, DeviceSerial = "fixture-serial"
+            });
+            SynchronizationContext.SetSynchronizationContext(new AvaloniaSynchronizationContext());
+            using var model = new MainWindowViewModel(launchOnOpen: true);
+            Check(model.ProjectRoot == fixture.Root && model.PythonPath == _python, "Expected fixture Runner");
+            JsonElement Selection(string key) => JsonSerializer.SerializeToElement(
+                model.HandleControl(new("status"), false), ControlRequest.Json).GetProperty("selection").GetProperty(key);
+            void RunBatch(TaskTabViewModel tab, string[] ids, bool scan = false)
+            {
+                var run = tab.RunCommand.ExecuteAsync(null);
+                Check(model.IsBusy && !tab.ClearSelectionCommand.CanExecute(null)
+                    && !tab.SelectGroupCommand.CanExecute(null), "Selection commands active during execution");
+                var timer = Stopwatch.StartNew();
+                while (!run.IsCompleted)
+                {
+                    if (timer.ElapsedMilliseconds > 10000) throw new TimeoutException(model.StatusText);
+                    Dispatcher.UIThread.RunJobs();
+                    Thread.Sleep(10);
+                }
+                run.GetAwaiter().GetResult();
+                using var args = fixture.Arguments();
+                var parsed = args.RootElement;
+                Check(model.StatusText == "执行完成" && parsed.GetProperty("task").GetString() == tab.Category
+                    && parsed.GetProperty("batch").GetString() == string.Join(",", ids)
+                    && parsed.GetProperty("puzzle_list_order").GetBoolean() == scan
+                    && parsed.GetProperty("solution").ValueKind == JsonValueKind.Null, parsed.ToString());
+            }
+
+            var puzzle = model.Puzzle;
+            var tutorial = model.Tutorial;
+            foreach (var tab in new[] { puzzle, tutorial })
+            {
+                Check(Selection(tab.Category).GetString() == tab.SelectedSolution!.Id, "Single ID missing");
+                tab.SelectedRunMode = tab.RunModes.Single(mode => mode.Id == "multiple");
+                Check(!tab.RunCommand.CanExecute(null) && Selection(tab.Category).GetArrayLength() == 0,
+                    "Multi-select inherited the default single solution");
+            }
+            puzzle.SelectedSolutionGroup = puzzle.Solutions.Single(s => s.Id == puzzles[2]).GroupName;
+            puzzle.SelectGroupCommand.Execute(null);
+            puzzle.SelectedSolutionGroup = puzzle.SolutionGroups.First();
+            puzzle.VisibleChoices.First().IsChecked = true;
+            model.TutorialSelected = true;
+            tutorial.SelectGroupCommand.Execute(null);
+            Check(tutorial.CheckedChoices.Length == 2 && !tutorial.SelectGroupCommand.CanExecute(null),
+                "Group selection included unavailable scripts or other groups");
+            tutorial.SelectedSolutionGroup = tutorial.Solutions.Single(s => s.Id == tutorials[2]).GroupName;
+            tutorial.VisibleChoices.Single(c => c.Solution.Id == tutorials[2]).IsChecked = true;
+            tutorial.CheckedChoices[1].IsChecked = false;
+            Check(Selection("tutorial").Deserialize<string[]>()!.SequenceEqual([tutorials[0], tutorials[2]]),
+                "Local control lost a group or included an unchecked tutorial");
+            RunBatch(tutorial, [tutorials[0], tutorials[2]]);
+            tutorial.ClearSelectionCommand.Execute(null);
+            Check(!tutorial.RunCommand.CanExecute(null) && !tutorial.ClearSelectionCommand.CanExecute(null),
+                "Clearing the selection left the task runnable");
+            model.TutorialSelected = false;
+            RunBatch(puzzle, [puzzles[0], puzzles[2]]);
+            puzzle.SelectedRunMode = puzzle.RunModes.Single(mode => mode.Id == "all_incomplete");
+            Check(Selection("puzzle").GetString() == "all_incomplete", "Automatic mode leaked a manual selection");
+            RunBatch(puzzle, puzzles, scan: true);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(context);
+            SettingsStore.SettingsPath = previous;
+        }
+        return Task.CompletedTask;
+    }
+}

@@ -115,7 +115,7 @@ args = ["-X", "utf8", "-m", "tools.maasvwb_mcp", "--serial", "<已授权的序�
 | `task` | 窗口中将要执行的内容 |
 | --- | --- |
 | `daily` | `selection.daily` 中的任务和当前启动、退出选项。留意公会可见的表情和自动关闭游戏 |
-| `puzzle`、`tutorial` | 分别读取 `selection.puzzle`、`selection.tutorial`。单关显示 ID。批量都显示 `all_incomplete`，盘面解密跳过已完成关卡，对战教程会重玩全部关卡 |
+| `puzzle`、`tutorial` | 分别读取 `selection.puzzle`、`selection.tutorial`。单关显示 ID，多选显示按目录顺序排列的 ID 数组，空数组不能启动。自动完成剩余解密和运行全部教程均显示 `all_incomplete`。批量解密会检查完成和领奖状态，批量教程会重玩已完成的关卡 |
 | `dungeon`、`tracker` | `selection.dungeonBattleCount` 是目标胜场，`selection.trackerReady` 表示能否开始监听。策略和牌组码需在界面核对 |
 
 每次操作都用刚从 `get_status` 取得的 `snapshot`。启动、刷新（`refresh`）和测试连接（`probe`）要求助手空闲且本服务没有正在调试的 Runner。测试连接可能保存截图。要停止助手当前任务，先核对 `busy=true` 和 `task`，再调用 `control_desktop(pid, snapshot, operation="stop")`。只有 `start` 需要传 `task`。

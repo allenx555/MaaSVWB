@@ -123,6 +123,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 "解密",
                 [
                     new TaskRunMode("all_incomplete", "自动完成所有未完成的解密"),
+                    new TaskRunMode("multiple", "多选盘面解密"),
                     new TaskRunMode("specific", "选择盘面解密"),
                 ]),
             SolutionCatalog.Load(_catalogRoot, "puzzle"));
@@ -138,6 +139,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 "教程",
                 [
                     new TaskRunMode("all_incomplete", "依次执行已录入的教程"),
+                    new TaskRunMode("multiple", "多选对战教程"),
                     new TaskRunMode("specific", "选择对战教程"),
                 ]),
             SolutionCatalog.Load(_catalogRoot, "tutorial"));
@@ -451,7 +453,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     public async Task RunBatchAsync(
         IEnumerable<SolutionItem> solutions,
-        string batchNoun)
+        string batchNoun,
+        bool puzzleListOrder = false)
     {
         var configured = solutions.Where(solution => solution.HasScript).ToArray();
         if (configured.Length == 0)
@@ -467,12 +470,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             return;
         }
         SaveSettings();
-        var puzzle = configured[0].Category == "puzzle";
-        AppendLog(puzzle
+        AppendLog(puzzleListOrder
             ? $"按游戏列表从上到下查找未完成的解密，共 {configured.Length} 关。"
-            : $"从列表依次运行 {configured.Length} 个{batchNoun}，共用一次连接。");
+            : $"批量{batchNoun}共 {configured.Length} 关，按目录顺序执行，共用一次连接。");
         await RunAutomationAsync(new AutomationRequest.Execute(configured[0].Category,
-            Batch: configured.Select(item => item.Id).ToArray(), PuzzleListOrder: puzzle), $"批量{batchNoun}");
+            Batch: configured.Select(item => item.Id).ToArray(), PuzzleListOrder: puzzleListOrder), $"批量{batchNoun}");
     }
 
     private async Task RefreshWindowsAsync(CancellationToken cancellationToken = default)
