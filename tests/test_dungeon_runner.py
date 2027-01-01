@@ -290,6 +290,31 @@ class DungeonRunnerTests(unittest.TestCase):
         self.assertEqual(self._auto([grid, deck_dialog("梦")], name="梦"), "default_midrange")
         self.assertEqual(self.backend.tap.call_args_list[1].args, (274, 358))
 
+    def test_split_class_name_still_requires_an_agreeing_confirmation(self):
+        left, right = word(265, 356, "梦", .9999), word(279, 357, "魔", .9608)
+        roi = (228, 347, 92, 22)
+        grid = dict(deck_grid("无限制1", right, left, word(639, 319, "新牌组")),
+                    lines={roi: [word(274, 358, "梦魔", .7566)]})
+        for name in ("梦魔", "梦魇"):
+            self.assertEqual(self._auto([grid, deck_dialog(name)], name=""), "default_midrange")
+            self.assertEqual([c.args for c in self.backend.tap.call_args_list],
+                             [(930, 530), (274, 358), (766, 629)])
+        self._auto([grid, deck_dialog("精灵")], name="", error="不一致")
+        empty = deck_grid("指定系列1", word(274, 319, "新牌组"))
+        for bad in (
+            dict(grid, lines={roi: [word(274, 358, "梦 魔")]}),
+            deck_grid("无限制1", left, word(279, 366, "魔")),
+            deck_grid("无限制1", left, word(279, 357, "魔", .93)),
+            deck_grid("无限制1", left, word(269, 357, "魔")),
+            deck_grid("无限制1", left, word(289, 357, "魔")),
+            deck_grid("无限制1", left, right, word(308, 357, "(2)")),
+            deck_grid("无限制1", left, right, word(272, 320, "缺卡")),
+            deck_grid("无限制1", word(265, 356, "快"), word(279, 357, "梦")),
+        ):
+            with self.subTest(grid=bad):
+                self._auto([bad, empty], name="", error="均未识别到可用牌组")
+                self.assertEqual([c.args for c in self.backend.tap.call_args_list], [(930, 530), (294, 184)])
+
     def test_shared_deck_requires_a_clean_reread_for_a_leading_dot_on_decide(self):
         grid = deck_grid("无限制1", word(640, 358, "快梦"))
         # One Android frame read the button glow as punctuation at high confidence.

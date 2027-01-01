@@ -42,6 +42,21 @@ def deck_dialog_text(words: list[Word], labels: tuple[tuple[str, Point], ...]) -
     return "".join(w.text for w in words if (_name(w, detected=True), w.center) not in safe)
 
 
+def _split_class_name(row: list[Word], cx: int) -> str:
+    # Steam can detect a two-character class name in reverse order. Never
+    # concatenate arbitrary names or drop a suffix detected on the same row.
+    if len(row) != 2 or any(w.score < .95 or len(w.text) != 1 for w in row):
+        return ""
+    left, right = sorted(row, key=lambda w: w.center[0])
+    lx, ly = left.center
+    rx, ry = right.center
+    if (not lx < cx < rx or not 10 <= rx - lx <= 22
+            or abs(lx + rx - 2 * cx) > 8 or abs(ly - ry) > 4):
+        return ""
+    name = normalize_name(left.text + right.text)
+    return name if _CLASS_NAME.fullmatch(class_alias(name)) else ""
+
+
 def deck_label(words: list[Word], roi: Rect, read_line: LineReader | None) -> tuple[str, Point] | None:
     x, y, width, height = roi
     cx, cy = x + width // 2, y + height // 2
@@ -50,9 +65,18 @@ def deck_label(words: list[Word], roi: Rect, read_line: LineReader | None) -> tu
             and cy - 80 <= w.center[1] < y + height]
     if _UNAVAILABLE.search("".join(w.text for w in tile).translate(_VARIANTS)):
         return None
-    labels = [w for w in tile if abs(w.center[0] - cx) <= 16 and w.center[1] >= y]
+    row = [w for w in tile if w.center[1] >= y]
+    labels = [w for w in row if abs(w.center[0] - cx) <= 16]
     if len(labels) > 1:
-        return None
+        name = _split_class_name(row, cx)
+        if not name:
+            return None
+        # The crop often scores below the standalone threshold. It can veto
+        # conflicting text, but cannot turn two weak fragments into a name.
+        hits = read_line(roi) if read_line else []
+        if len(hits) > 1 or (hits and class_alias(normalize_name(hits[0].raw_text or hits[0].text)) != class_alias(name)):
+            return None
+        return name, (cx, cy)
     fragment = ""
     if labels and (name := _name(labels[0], detected=True)):
         # A centred single glyph can be a real name. A box to one side may
