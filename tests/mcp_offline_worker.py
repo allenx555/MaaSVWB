@@ -50,8 +50,7 @@ def main() -> int:
 
     def connected(device, stopped=None):
         assert device.address == "offline"
-        # Tutorials must use the game display, never the emulator's default display.
-        assert (stopped is not None) == (mode in ("tutorial", "mulligan", "battle", "battle_failure"))
+        assert stopped is not None  # All tasks use the game display with a cancellation check.
         assert controller.post_connection().wait().succeeded
         return controller
 
@@ -101,7 +100,6 @@ def main() -> int:
 
     with (
         patch.object(worker.runner, "choose_device", return_value=SimpleNamespace(address="offline", name="offline")),
-        patch.object(worker.runner, "connect_controller", connected),
         patch.object(worker.runner, "choose_window", side_effect=AssertionError("No desktop")),
         patch.object(worker.runner, "connect_daily_controller", connected),
     ):

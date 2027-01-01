@@ -108,7 +108,7 @@ with device_lock(data_directory(), 'localhost:5555'):
     def test_runner_rejects_missing_mismatched_or_expired_lease_before_connection(self):
         args = Namespace(execute=True, platform="android", task="puzzle")
         device = SimpleNamespace(name="fixture", address="B")
-        with patch("run_android.connect_controller") as connect:
+        with patch("run_android.connect_daily_controller") as connect:
             with device_lock(self.folder, "A") as lease:
                 for owner in (None, lease):
                     with self.subTest(owner=owner), self.assertRaises(Blocked):
@@ -123,7 +123,7 @@ with device_lock(data_directory(), 'localhost:5555'):
         tasker = MagicMock()
         with (patch.object(sys, "argv", ["runner", "--execute", "--serial", device.address, "--puzzle-retries", "3"]),
               patch("run_android.configure_utf8_stdio"), patch("run_android.Toolkit.init_option"),
-              patch("run_android.choose_device", return_value=device), patch("run_android.connect_controller"),
+              patch("run_android.choose_device", return_value=device), patch("run_android.connect_daily_controller"),
               patch("run_android.save_screenshot", return_value=(1280, 720)),
               patch("run_android.create_tasker", return_value=tasker) as create,
               patch("run_android.emit_event"), patch("actions.execute_solution.run_solution") as solve,

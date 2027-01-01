@@ -25,6 +25,7 @@ from pipeline_nodes import BATTLE_PLAYER_TURN
 from routine.device import Blocked, DeviceLease
 from runtime import game_display, windows_hd as hd, windows_launcher, windows_ready, windows_resolution as sizing
 from runtime.session import create_tasker
+import inspect_puzzle_catalog
 import run_android
 
 
@@ -105,11 +106,11 @@ class DisplayMappingTests(unittest.TestCase):
 
     def test_standalone_probes_use_the_game_display(self):
         self.set_frame(Image.new("RGB", self.size, "gray"))
-        for task in ("dungeon", "tracker", "tutorial"):
+        for task in ("dungeon", "tracker", "tutorial", "puzzle"):
             args = Namespace(task=task, platform="android", execute=False)
             stop = threading.Event()
             device = Mock(address="offline")
-            with (self.subTest(task=task), patch("run_android.connect_controller") as default,
+            with (self.subTest(task=task), patch.object(game_display, "connect_controller") as default,
                   patch("run_android.save_screenshot", return_value=self.size) as save):
                 self.assertEqual(run_android.run_device(args, device, None, stop, None), 0)
                 default.assert_not_called()
@@ -119,6 +120,22 @@ class DisplayMappingTests(unittest.TestCase):
                 stop.set()
                 self.assertFalse(controller.post_click(640, 360).wait().succeeded)
         self.assertFalse(self.inputs)
+
+    def test_catalog_inspection_checks_the_game_display_before_initial_click(self):
+        self.set_frame(Image.new("RGB", self.size, "gray"))
+        args = Namespace(click=["320,240"], reset_to_top=False, scroll_pages=0, scroll_distance=240,
+                         find_click=[], tutorial_titles=False, screenshot=None)
+        with (patch.object(game_display, "connect_controller") as default,
+              patch.object(inspect_puzzle_catalog, "create_tasker") as tasker,
+              patch.object(inspect_puzzle_catalog.DumpPuzzleText, "_recognize", return_value={}),
+              patch("inspect_puzzle_catalog.time.sleep"), patch("builtins.print")):
+            self.assertEqual(inspect_puzzle_catalog.inspect_catalog(args, Mock(address="offline")), 0)
+            default.assert_not_called()
+            _, controller, action = tasker.call_args.args
+            context = Mock()
+            context.tasker.controller = controller
+            self.assertTrue(action.run(context, Mock()))
+        self.assertEqual(self.inputs, [("shell", "input", "-d", "1", "tap", "320", "240")])
 
     def test_android_rejects_padded_and_non_widescreen_input_but_keeps_probe(self):
         controller = game_display.connect_daily_controller(Mock(address="offline"))

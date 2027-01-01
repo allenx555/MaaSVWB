@@ -20,8 +20,9 @@ from pipeline_nodes import PUZZLE_NAME, TUTORIAL_NAME  # noqa: E402
 from routine.config import data_directory  # noqa: E402
 from routine.device import device_lock  # noqa: E402
 from runtime.backend import MaaBackend  # noqa: E402
+from runtime.game_display import connect_daily_controller  # noqa: E402
 from runtime.puzzle_navigator import LIST_PAGE_SWIPE_PX, PuzzleNavigator  # noqa: E402
-from runtime.session import choose_device, connect_controller, create_tasker  # noqa: E402
+from runtime.session import choose_device, create_tasker  # noqa: E402
 from solution_engine.layout import BoardLayout  # noqa: E402
 
 
@@ -47,6 +48,9 @@ class DumpPuzzleText(CustomAction):
 
     def run(self, context: Context, argv: CustomAction.RunArg) -> bool:
         controller = context.tasker.controller
+        # A separate MuMu display needs its input size verified before the first gesture.
+        if (self.clicks or self.reset_to_top) and not controller.post_screencap().wait().succeeded:
+            raise RuntimeError("采集前未能确认游戏画面")
         for x, y in self.clicks:
             if not controller.post_click(x, y).wait().succeeded:
                 raise RuntimeError(f"点击失败：({x}, {y})")
@@ -216,7 +220,7 @@ def main() -> int:
 
 
 def inspect_catalog(args: argparse.Namespace, device) -> int:
-    controller = connect_controller(device)
+    controller = connect_daily_controller(device)
     clicks = []
     for value in args.click:
         try:

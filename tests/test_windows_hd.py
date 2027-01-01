@@ -107,7 +107,7 @@ class WindowsHdTests(unittest.TestCase):
             def stub(name, **kw):
                 return stack.enter_context(patch.object(runner, name, **kw))
             forbidden = [stub(name, side_effect=AssertionError("ADB must not run"))
-                         for name in ("choose_device", "connect_controller", "connect_daily_controller")]
+                         for name in ("choose_device", "connect_daily_controller")]
             folder = Path(stack.enter_context(tempfile.TemporaryDirectory()))
             stack.enter_context(patch.object(hd.Toolkit, "init_option"))
             stub("configure_utf8_stdio")

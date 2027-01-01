@@ -94,7 +94,7 @@ class SelfCheckTests(unittest.TestCase):
     def test_runner_self_check_never_discovers_or_connects_a_device(self):
         with patch("sys.argv", ["run_android", "--self-check"]), patch("run_android.configure_utf8_stdio"), \
                 patch("runtime.self_check.check_runtime") as check, patch("run_android.choose_device") as discover, \
-                patch("run_android.connect_controller") as connect, patch("run_android.create_tasker") as tasker:
+                patch("run_android.connect_daily_controller") as connect, patch("run_android.create_tasker") as tasker:
             self.assertEqual(runner_main(), 0)
             self.assertEqual(check.call_args.args[1], "runner")
             discover.assert_not_called()

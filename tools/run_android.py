@@ -54,7 +54,7 @@ from battle_engine.models import DEFAULT_DUNGEON_PROFILE, NIGHTMARE_PROFILE  # n
 from battle_engine.repository import BattleProfileRepository, CardCatalogRepository  # noqa: E402
 from runtime.events import JsonContextEventSink, JsonTaskEventSink, emit_event  # noqa: E402
 from runtime.session import (  # noqa: E402
-    TaskSession, bind_tasker, choose_device, connect_controller, create_tasker, matches_input_area, prepare_platform,
+    TaskSession, bind_tasker, choose_device, create_tasker, matches_input_area, prepare_platform,
 )
 from runtime.windows_resolution import check_client_size, verify_input_area  # noqa: E402
 from runtime.windows_foreground import foreground_lock, restore_game  # noqa: E402
@@ -665,12 +665,9 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
         except (RuntimeError, OSError, subprocess.SubprocessError) as error:
             raise Transient("模拟器连接或截图失败") from error
     else:
-        # A MuMu instance can have another game on its default display.
-        # Tutorials also need the game's display for both recognition and input.
-        if args.task in ("daily", "dungeon", "tracker", "tutorial"):
-            controller = connect_daily_controller(device, stop_event.is_set)
-        else:
-            controller = connect_controller(device)
+        # MuMu may run another app on the default display. Keep recognition
+        # and input on the game's display for every standalone task.
+        controller = connect_daily_controller(device, stop_event.is_set)
         screenshot_size = save_screenshot(controller, save=run is None and debug_action is None, for_input=for_input)
 
     if not args.execute:

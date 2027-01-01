@@ -115,7 +115,7 @@ class RunAndroidTests(unittest.TestCase):
                 stop_file = Path(temporary) / "run.stop"
                 tasker = MagicMock()
 
-                def connect(_device):
+                def connect(_device, _stopped):
                     if phase == "connection":
                         stop_file.write_text("stop", encoding="utf-8")
                     return MagicMock()
@@ -130,7 +130,7 @@ class RunAndroidTests(unittest.TestCase):
                     stack.enter_context(patch("run_android.configure_utf8_stdio"))
                     stack.enter_context(patch("run_android.Toolkit.init_option"))
                     stack.enter_context(patch("run_android.choose_device"))
-                    stack.enter_context(patch("run_android.connect_controller", side_effect=connect))
+                    stack.enter_context(patch("run_android.connect_daily_controller", side_effect=connect))
                     stack.enter_context(patch("run_android.save_screenshot", return_value=(1280, 720)))
                     stack.enter_context(patch("run_android.create_tasker", return_value=tasker))
                     stack.enter_context(patch("run_android.emit_event", side_effect=event))
@@ -145,7 +145,7 @@ class RunAndroidTests(unittest.TestCase):
               patch("sys.argv", ["runner", "--execute"]),
               patch("run_android.data_directory", return_value=Path(root)),
               patch("run_android.configure_utf8_stdio"), patch("run_android.Toolkit.init_option"),
-              patch("run_android.choose_device"), patch("run_android.connect_controller"),
+              patch("run_android.choose_device"), patch("run_android.connect_daily_controller"),
               patch("run_android.save_screenshot", return_value=(1280, 720)),
               patch("run_android.create_tasker", return_value=tasker), patch("run_android.emit_event"),
               patch("run_android.wait_task_interruptibly") as wait):
@@ -177,7 +177,8 @@ class RunAndroidTests(unittest.TestCase):
             with ExitStack() as stack:
                 stack.enter_context(patch("sys.argv", ["run_android", "--execute", "--stop-file", str(stop_file)]))
                 stack.enter_context(patch("run_android.data_directory", return_value=Path(temporary)))
-                for name in ("configure_utf8_stdio", "Toolkit.init_option", "choose_device", "connect_controller", "emit_event"):
+                for name in ("configure_utf8_stdio", "Toolkit.init_option", "choose_device",
+                             "connect_daily_controller", "emit_event"):
                     stack.enter_context(patch("run_android." + name))
                 stack.enter_context(patch("run_android.save_screenshot", return_value=(1280, 720)))
                 stack.enter_context(patch("run_android.create_tasker", return_value=tasker))
