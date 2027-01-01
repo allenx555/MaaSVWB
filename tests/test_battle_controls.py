@@ -14,13 +14,15 @@ sys.path.insert(0, str(ROOT / "agent"))
 
 from battle_controls import BattleControls, CardInfo, Selection, controls, select_battle  # noqa: E402
 from daily.screen import Word  # noqa: E402
-from pipeline_nodes import LEFT_CARD_INFO, RIGHT_CARD_INFO  # noqa: E402
+from pipeline_nodes import LEFT_CARD_INFO, RIGHT_CARD_INFO, TUTORIAL_MULLIGAN_READY  # noqa: E402
 from routine import Platform  # noqa: E402
 from routine.device import Blocked, DeviceLease  # noqa: E402
 from runtime.backend import MaaBackend  # noqa: E402
 from runtime.click_selection import selection_visible  # noqa: E402
 from runtime.control_settings import _Settings, prepare_controls  # noqa: E402
+from runtime.runner import _play_solution  # noqa: E402
 from solution_engine.layout import BoardLayout  # noqa: E402
+from solution_engine.repository import SolutionRepository  # noqa: E402
 
 
 class BattleControlTests(unittest.TestCase):
@@ -139,6 +141,28 @@ class BattleControlTests(unittest.TestCase):
                 backend.swipe.assert_called_once_with(477, 517, 476, 249, 350)
                 event.assert_called_once()
             self.assertIsNone(controls.get())
+
+    @patch("runtime.runner.emit_event")
+    @patch("runtime.runner.wait_prompt", return_value=True)
+    @patch("solution_engine.executor.time.sleep")
+    def test_mulligan_tutorial_defers_settings_until_the_next_lesson(self, _sleep, finish, _event):
+        lessons = SolutionRepository.for_project(ROOT)
+        redraw = lessons.load("tutorial_basic_battle_basics_mulligan")
+        play = lessons.load("tutorial_basic_battle_basics_play_card")
+        backend = MagicMock(spec=MaaBackend)
+        mode = BattleControls(CardInfo.LEFT, Selection.CLICK)
+        with self.lease.borrow(), patch.object(_Settings, "read", return_value=mode) as read:
+            _play_solution(backend, self.layout, redraw, None, 1, None)
+            read.assert_not_called()
+            self.assertIsNone(controls.get())
+            self.assertEqual(backend.swipe.call_args_list, [call(x, 520, x, 210, 450) for x in (273, 476, 884)])
+            backend.tap_recognition.assert_called_once_with(TUTORIAL_MULLIGAN_READY, 3000, 200)
+            finish.assert_called_once_with(backend, "", finish=True)
+
+            with patch("runtime.runner.SolutionExecutor.execute"), patch("runtime.control_settings.emit_event"):
+                _play_solution(backend, self.layout, play, None, 1, None)
+            read.assert_called_once()
+            self.assertEqual(controls.get(), mode)
 
     def test_unknown_board_or_stop_does_not_dispatch_any_settings_input(self):
         for stopped in (True, False):

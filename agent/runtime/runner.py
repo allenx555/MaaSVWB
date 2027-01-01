@@ -441,7 +441,9 @@ def _play_solution(
 ) -> None:
     if identity:
         prepare_controls(backend, "puzzle", check_identity=lambda frame: identity.require_title(backend, frame))
-    else:
+    # The redraw screen has no battle menu. Its swipes and confirmation
+    # are independent of the PC bindings, so leave the batch cache untouched.
+    elif any(step["action"] not in {"mulligan", "confirm_mulligan"} for step in solution.steps[start_step - 1:]):
         prepare_controls(backend, "tutorial")
     LOGGER.info("开始执行解法: %s (%s)", solution.id, solution.name)
     emit_event("solution", f"开始执行：{solution.name}", state="starting", name=solution.id)
