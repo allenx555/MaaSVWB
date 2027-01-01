@@ -47,6 +47,10 @@ class Rewards(daily.DailyReplayCase):
                                          free("leave_rewards", (651, 322, "免费奖励已全部领取")), step("home")])
         self.assertEqual(io.actions, ["open_free_pass", "close_pass_intro", "leave_rewards"])
         self.assertEqual(run.results["free_pass"].reason, "reward_empty")
+        for noisy in ((648, 634, "好的：", .84), (637, 634, ".好的", .86)):
+            frame = page(None, *explanation, noisy)
+            observed = daily.Replay(self.reader, [frame]).read()
+            self.assertEqual((observed.page, observed.button), ("unknown", None))
         for rows in (explanation[:-1] + [ok], [*explanation, ok, (420, 635, "取消")],
                      [*explanation, ok, (520, 430, "购买等级")], [*explanation, (835, 634, "好的")]):
             _, io = self.play("free_pass", [page(None, *rows)], code=3)

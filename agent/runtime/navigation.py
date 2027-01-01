@@ -13,7 +13,7 @@ from maa.define import OCRResult
 
 from daily.menu import home_link
 from daily.observation import COMPUTER_LABELS, Point, Reader, Screen, Word
-from daily.visual import visual_cues
+from daily.visual import navigation_lit, tab_lit, visual_cues
 from routine import digest
 from routine.config import Plan
 from routine.device import Blocked, Cancelled, InputBlocked, ItemBlocked, NotSubmitted, Transient
@@ -90,10 +90,7 @@ class LiveScreen(_DailyActions):
                 for r in result.all_results if isinstance(r, OCRResult)] if result else []
 
     def _lit(self, image: np.ndarray, key: str) -> bool:
-        # OCR can still read a page behind a modal. Check the undimmed tab too.
-        x, y, w, h = self.reader.regions[key]
-        pixels = image[y:y+h, x:x+w, :3]
-        return bool(np.percentile(pixels.min(axis=2), 99) >= 222)
+        return tab_lit(image, self.reader, key)
 
     def read_solo_menu(self, image: np.ndarray | None, target: str, *, allow_home: bool = False) -> Screen | None:
         """Inspect a standalone task's frame without running daily login or reward handling."""
@@ -141,7 +138,7 @@ class LiveScreen(_DailyActions):
         words = self._page_words(image)
         x, y, w, h = self.reader.regions["park_daily_entry"]
         active = bool(np.median(image[y:y+h, x:x+w, :3].min(axis=2)) >= 220)
-        nav_lit = any(self._lit(image, k) for k in ("nav_home", "nav_shop", "nav_solo", "nav_park"))
+        nav_lit = navigation_lit(image, self.reader)
         cues = visual_cues(image, self.reader, words)
         screen = self.reader.read(words, self.frame, captured, nav_lit, active, cues,
                                   read_line=lambda roi: self._page_words(image, roi))

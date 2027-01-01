@@ -5,9 +5,10 @@ from contextlib import closing
 import json
 from pathlib import Path
 import sys
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
+from maa.define import OCRResult
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_daily as daily
@@ -175,6 +176,39 @@ class PcParkTests(daily.DailyReplayCase):
             words = self.words(daily.park_card(state="领取"))
             page = reader.read(words, 2, 1, False, cues=visual_cues(image, reader, words))
             self.assertEqual((page.status, page.button), ("claimable", (1060, 362)))
+
+    def test_key_receipt_hint_overlaps_home_without_lighting_the_navigation_bar(self):
+        rows = [word(123, 32, "任务"), word(102, 135, "乐园任务"),
+                word(639, 80, "领取结果"), word(632, 142, "已领取以下奖励。"),
+                word(638, 466, "宝箱钥匙"), word(639, 653, "点击")]
+        words = [Word.from_ocr(*row) for row in rows]
+        image = np.zeros((720, 1280, 3), dtype=np.uint8)
+        image[651:656, 624:654] = 246  # White strokes of 点击 overlap the top of nav_home.
+        for reader in self.readers():
+            with self.subTest(client=reader.platform):
+                scene = windows_ready.classify(words, image, reader)
+                self.assertEqual((scene.name, scene.page, scene.button), (windows_ready.READY, "park_receipt", None))
+                backend = Mock()
+                backend.recognize.side_effect = [
+                    Mock(all_results=[OCRResult(*row) for row in rows]),
+                    Mock(hit=True, all_results=[OCRResult(*word(1236, 5, "ID 000000000001"))]),
+                ]
+                live = daily.LiveScreen(backend, reader, client_account=lambda: "test")
+                receipt = live.read_frame(image, 0)
+                self.assertTrue(receipt.account)
+                self.assertEqual((receipt.page, receipt.button), ("park_receipt", (639, 653)))
+                for key in ("nav_home", "nav_shop", "nav_solo", "nav_park"):
+                    lit = image.copy()
+                    x, y, w, h = reader.regions[key]
+                    lit[y+h-5:y+h, x:x+w] = 255
+                    self.assertEqual(windows_ready.classify(words, lit, reader).name, windows_ready.BLOCKED, key)
+                for extra in ("消耗", "开启宝箱", "确认购买"):
+                    unsafe = [*words, Word(extra, 1, (640, 510))]
+                    self.assertEqual(windows_ready.classify(unsafe, image, reader).name, windows_ready.BLOCKED)
+                clipped = [words[0], Word("园任务", .93, (112, 135)), *words[2:]]
+                self.assertEqual(windows_ready.classify(clipped, image, reader).name, windows_ready.UNKNOWN)
+                for partial in (words[2:], words[:4] + words[5:], [*words, words[-1]]):
+                    self.assertEqual(windows_ready.classify(partial, image, reader).name, windows_ready.BLOCKED)
 
     def test_dim_plaza_and_board_transitions_cannot_supply_actions(self):
         for reader in self.readers():

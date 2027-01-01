@@ -51,7 +51,12 @@ def read_rewards(base: Screen, region: Region, nav_lit: bool, cues: frozenset[st
         if (nav_lit or unsafe or re.search("领取|购买|取消|确认|解锁|升级|付费|钻石", text)
                 or "【对战通行证】是根据通行证等级获得相应奖励的功能。" not in labels
                 or "通过在线对战收集点数，提升等级获得奖励吧！" not in labels
-                or len(controls) != 1 or not ok or abs(ok[0] - 640) > 60):
+                or len(controls) != 1 or abs(controls[0].center[0] - 640) > 60):
+            return replace(base, page="blocked")
+        if not ok:
+            # Punctuation can appear during the fade. Wait for an exact button.
+            if re.fullmatch(r"[.。]?好的[：:]?", controls[0].text):
+                return replace(base, page="unknown", status="loading")
             return replace(base, page="blocked")
         return replace(base, page="pass_intro", status="dismiss", button=ok)
     # Full-screen receipts share the pack animation's bottom hint. Never
@@ -59,15 +64,18 @@ def read_rewards(base: Screen, region: Region, nav_lit: bool, cues: frozenset[st
     if (("领取结果" in titles or "已领取以下奖励。" in labels)
             and any(re.fullmatch("心?点击心?", w.text) for w in region("pack_animation", 0.45))):
         hint = region("park_receipt_hint", 0.45)
-        if (nav_lit or unsafe or re.search("购买|兑换|取消|确认|确定|开启宝箱|打开宝箱|钻石", text)
-                or len(hint) != 1):
+        if (unsafe or len(hint) != 1 or re.search("购买|兑换|取消|确认|确定|开启宝箱|打开宝箱|钻石", text)):
             return replace(base, page="blocked")
         point = unique_button(hint, {"点击"})
-        if (point and "任务" in main and "领取结果" in titles and "已领取以下奖励。" in labels
-                and unique_button(region("park_receipt_item", 0.95), {"宝箱钥匙"})
-                and unique_button(region("park_tasks_tab", 0.95), {"乐园任务"})):
-            return replace(base, page="park_receipt", status="received", button=point)
-        return replace(base, page="unknown")
+        if (point and (not nav_lit or "park_receipt_nav_dark" in cues)
+                and "任务" in main and "领取结果" in titles and "已领取以下奖励。" in labels
+                and unique_button(region("park_receipt_item", 0.95), {"宝箱钥匙"})):
+            tab = region("park_tasks_tab", 0.84)
+            if unique_button(tab, {"乐园任务"}):
+                return replace(base, page="park_receipt", status="received", button=point)
+            if len(tab) == 1 and tab[0].text in {"园任务", "乐园任务"}:
+                return replace(base, page="unknown", status="loading")
+        return replace(base, page="blocked" if nav_lit else "unknown")
     # Only navigate out if the run started on an event or bingo page.
     if ("庆典一览" in main and "前往" in labels and region("events_list", 0.95)
             and not labels & {"确认", "取消", "关闭", "确认购买", "确定"}):

@@ -12,6 +12,25 @@ if TYPE_CHECKING:
     from daily.observation import Reader
 
 
+def tab_lit(image: np.ndarray, reader: Reader, key: str, *, exclude: Rect | None = None) -> bool:
+    # OCR can read the labels of a dimmed tab behind a dialog.
+    x, y, w, h = reader.regions[key]
+    pixels = image[y:y+h, x:x+w, :3].min(axis=2)
+    if exclude:
+        left, top, width, height = exclude
+        rows, cols = np.ogrid[y:y+h, x:x+w]
+        pixels = pixels[(cols < left) | (cols >= left + width) | (rows < top) | (rows >= top + height)]
+        if not pixels.size:
+            return True  # Cannot verify a dim tab if the hint covers the entire crop.
+    return bool(np.percentile(pixels, 99) >= 222)
+
+
+def navigation_lit(image: np.ndarray, reader: Reader, *, ignore_park_hint: bool = False) -> bool:
+    hint = reader.regions["park_receipt_hint"] if ignore_park_hint else None
+    return tab_lit(image, reader, "nav_home", exclude=hint) or any(
+        tab_lit(image, reader, key) for key in ("nav_shop", "nav_solo", "nav_park"))
+
+
 def _checked(pixels: np.ndarray) -> bool:
     red, green, blue = pixels[:, :, 2], pixels[:, :, 1], pixels[:, :, 0]
     gold = (red > 210) & (green > 166) & (blue < 117)
@@ -113,6 +132,10 @@ def visual_cues(image: np.ndarray, reader: Reader, words: list[Word]) -> frozens
                         cues.add(key + "_dimmed")
     if any("点击" in label for label in labels) and _pack_skip(patch("pack_skip_icon")):
         cues.add("pack_skip")
+    # The receipt's white 点击 overlaps the top of Home. Only the park receipt
+    # reader may use this second measurement; other dialogs keep the full bar.
+    if {"领取结果", "点击"} <= labels and not navigation_lit(image, reader, ignore_park_hint=True):
+        cues.add("park_receipt_nav_dark")
     if {"每周任务", "本周获得点数"} <= labels:
         for slot in range(1, 6):
             key = f"park_tick_{slot}"

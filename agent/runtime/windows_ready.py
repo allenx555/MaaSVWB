@@ -15,7 +15,7 @@ import numpy as np
 
 from daily.menu import home_link
 from daily.observation import LineReader, Point, Reader, Word
-from daily.visual import visual_cues
+from daily.visual import navigation_lit, tab_lit, visual_cues
 from daily.session import (
     ACCOUNT_LINK, BLOCKED, DOWNLOAD, LOGIN, OPTIMIZE, READY, RECONNECT, RESTART, TITLE, UNKNOWN, Scene, boot_scene,
 )
@@ -92,17 +92,13 @@ def classify(words: list[Word], image: np.ndarray, reader: Reader, login_platfor
     if boot:
         return boot
 
-    def lit(key: str) -> bool:
-        x, y, width, height = reader.regions[key]
-        return bool(np.percentile(image[y:y + height, x:x + width, :3].min(axis=2), 99) >= 222)
-
-    nav_lit = any(lit(k) for k in ("nav_home", "nav_shop", "nav_solo", "nav_park"))
+    nav_lit = navigation_lit(image, reader)
     page = reader.read(words, 1, time.monotonic(), nav_lit, cues=visual_cues(image, reader, words),
                        read_line=read_line)
     if page.page == "blocked":
         return Scene(BLOCKED)
     if page.page == "unknown":
-        page = home_link(reader, page, words, lit) or page
+        page = home_link(reader, page, words, lambda key: tab_lit(image, reader, key)) or page
     if (page.page in {"park_receipt", "login_pack_result", "reward_receipt"}
             or (page.page == "pack_animation" and page.status == "skip_verified")) and page.button:
         # The daily queue re-reads the receipt and checks the reservation before
