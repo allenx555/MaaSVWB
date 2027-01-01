@@ -55,7 +55,11 @@ def boot_scene(words: list[Word], *, platform: Platform = Platform.ANDROID) -> S
         heading = unique("推荐进行账号关联", 500, 110, 780, 180)
         defer = unique("稍后设置", 420, 510, 580, 585)
         link = unique("进行账号关联", 660, 510, 880, 585)
+        # The title logo shows through the translucent sides of the Steam
+        # prompt. Ignore only its known fragments at their original positions.
+        logo = {"SHAD": (456, 306), "ERSE": (858, 305), "WOR": (347, 380), "OND": (928, 380)}
         body = [w for w in words if w.score >= .5 and 270 <= w.center[0] <= 1010 and 100 <= w.center[1] <= 600
+                and not (w.text in logo and dist(w.center, logo[w.text]) <= 20)
                 and w.text not in {"推荐进行账号关联", "稍后设置", "进行账号关联"}]
         text = "".join(w.text for w in sorted(body, key=lambda w: (w.center[1], w.center[0])))
         if (heading and defer and link and all(w.score >= .60 for w in body)

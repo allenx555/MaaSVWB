@@ -110,6 +110,15 @@ class SteamTests(unittest.TestCase):
         self.assertEqual(reader.read(WORDS + [Word("稍后设置", .99, (509, 556))], 1, 0, False).page,
                          "blocked")
 
+    def test_steam_link_prompt_allows_only_logo_fragments_at_the_sides(self):
+        words = LINK_WORDS + [Word("SHAD", .96, (456, 306)), Word("ERSE", .999, (858, 305)),
+                              Word("WOR", 1., (347, 380)), Word("OND", 1., (928, 380))]
+        self.assertEqual(boot_scene(words, platform=Platform.STEAM), Scene(ACCOUNT_LINK, (509, 556), "稍后设置"))
+        for extra in (Word("SHAD", .99, (641, 306)), Word("BUY", .99, (456, 306)),
+                      Word("确认", .99, (858, 305)), Word("进行账号关联", .99, (758, 557))):
+            self.assertEqual(boot_scene(words + [extra], platform=Platform.STEAM), Scene(LOGIN))
+        self.assertEqual(boot_scene(words, platform=Platform.EPIC), Scene(LOGIN))
+
     def test_only_steam_can_defer_and_conflicting_prompts_never_authorize_input(self):
         image = np.zeros((720, 1280, 3), dtype=np.uint8)
         for platform in (Platform.EPIC, Platform.STEAM):
