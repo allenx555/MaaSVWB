@@ -136,6 +136,11 @@ class MaaBackend:
             return self._hover((x, y))
         if mode.info == CardInfo.HOLD:
             return self.swipe(x, y, x, y, 350)
+        if mode.info == CardInfo.MIDDLE:
+            # Steam can ignore a middle click delivered with the pointer move.
+            # Let the card receive the move first, then press the button once.
+            if not self._hover((x, y)) or not self._sleep_interruptible(150):
+                return False
         contact = {CardInfo.LEFT: 0, CardInfo.RIGHT: 1, CardInfo.MIDDLE: 2}[mode.info]
         return self.tap(x, y, contact=contact)
 
@@ -148,14 +153,30 @@ class MaaBackend:
         if before is None or before.shape != (720, 1280, 3) or not self.tap(*source):
             return False
         seen = False
+        expand_x = self.layout.fixed_point("hand_expand")[0] if not attack else None
+        returned = False
         for _ in range(12):
             if not self._sleep_interruptible(120):
                 return False
             frame = self.capture_frame()
-            marked = frame is not None and selection_visible(before, frame, source[0], attack=attack)
+            if frame is None:
+                seen = returned = False
+                continue
+            marked = selection_visible(before, frame, source[0], attack=attack)
             if seen and marked:
                 return self.tap(*target)
             seen = marked
+            # In single-click mode opening the fan can pick up a card at the
+            # expand button. The source click then puts it back. Require two
+            # frames showing that gem gone before selecting the source once.
+            if expand_x is not None:
+                dropped = not marked and selection_visible(frame, before, expand_x, attack=False)
+                if returned and dropped:
+                    if not self.tap(*source):
+                        return False
+                    before = frame
+                    expand_x = None
+                returned = dropped
         LOGGER.warning("未确认%s已选中，取消第二次点击", "攻击随从" if attack else "手牌")
         return False
 

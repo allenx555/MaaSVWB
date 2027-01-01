@@ -18,6 +18,7 @@ from pipeline_nodes import LEFT_CARD_INFO, RIGHT_CARD_INFO  # noqa: E402
 from routine import Platform  # noqa: E402
 from routine.device import Blocked, DeviceLease  # noqa: E402
 from runtime.backend import MaaBackend  # noqa: E402
+from runtime.click_selection import selection_visible  # noqa: E402
 from runtime.control_settings import _Settings, prepare_controls  # noqa: E402
 from solution_engine.layout import BoardLayout  # noqa: E402
 
@@ -40,11 +41,11 @@ class BattleControlTests(unittest.TestCase):
 
     def test_mouse_buttons_and_gestures_are_guarded_and_scoped(self):
         expected = {
-            CardInfo.HOVER: call.post_touch_move(640, 405),
-            CardInfo.LEFT: call.post_click(640, 405),
-            CardInfo.RIGHT: call.post_click(640, 405, contact=1),
-            CardInfo.MIDDLE: call.post_click(640, 405, contact=2),
-            CardInfo.HOLD: call.post_swipe(640, 405, 640, 405, 350),
+            CardInfo.HOVER: [call.post_touch_move(640, 405)],
+            CardInfo.LEFT: [call.post_click(640, 405)],
+            CardInfo.RIGHT: [call.post_click(640, 405, contact=1)],
+            CardInfo.MIDDLE: [call.post_touch_move(640, 405), call.post_click(640, 405, contact=2)],
+            CardInfo.HOLD: [call.post_swipe(640, 405, 640, 405, 350)],
         }
         for info, selection in product(CardInfo, Selection):
             with self.subTest(info=info, selection=selection), self.lease.borrow():
@@ -53,7 +54,7 @@ class BattleControlTests(unittest.TestCase):
                 self.controller.reset_mock()
                 self.guard.reset_mock()
                 self.assertTrue(self.backend.open_card_details(640, 465))
-                self.assertEqual(self.controller.mock_calls, [expected[info]])
+                self.assertEqual(self.controller.mock_calls, expected[info])
                 self.assertEqual(self.guard.call_args.args[0], (640, 405))
                 # Settings must not reinterpret a list scroll or redraw.
                 self.assertTrue(self.backend.swipe(477, 517, 476, 249, 350))
@@ -63,6 +64,17 @@ class BattleControlTests(unittest.TestCase):
         self.assertTrue(self.backend.open_card_details(640, 465))
         self.controller.post_click.assert_called_with(640, 465)
         self.controller.post_screencap.assert_not_called()
+
+    def test_middle_click_does_not_press_after_failed_move_or_cancellation(self):
+        with self.lease.borrow(), patch.object(self.backend, "_sleep_interruptible", return_value=False) as pause:
+            controls.set(BattleControls(CardInfo.MIDDLE, Selection.BOTH))
+            self.controller.post_touch_move.return_value.succeeded = False
+            self.assertFalse(self.backend.open_card_details(640, 465))
+            pause.assert_not_called()
+            self.controller.post_touch_move.return_value.succeeded = True
+            self.assertFalse(self.backend.open_card_details(640, 465))
+            pause.assert_called_once()
+            self.controller.post_click.assert_not_called()
 
     def test_bindings_require_both_rows_and_no_shortcut_conflict(self):
         reader = _Settings(self.backend)
@@ -89,9 +101,10 @@ class BattleControlTests(unittest.TestCase):
         backend.layout = self.layout
         backend.is_stopping.return_value = False
         backend.verify.return_value = True
-        backend.capture_frame.side_effect = [
-            "board", "board", "menu", "options", "operation", "keyboard",
-            "moving", "bottom", "bottom", "keyboard", "options", "menu", "board", "board",
+        frames = [
+            "board", "board", "menu", "menu", "options", "options", "operation", "operation",
+            "keyboard", "keyboard", "moving", "bottom", "bottom", "keyboard", "keyboard",
+            "options", "options", "menu", "menu", "board", "board",
         ]
         info = BattleControls(CardInfo.LEFT, Selection.CLICK)
         labels = {"options": "设置", "operation": "设置", "keyboard": "键盘按键设置", "menu": "对战菜单"}
@@ -104,19 +117,28 @@ class BattleControlTests(unittest.TestCase):
                     206: "结束回合", 618: "取消"}[rect[1]]
             return [Word(text, .99, (640, 73))]
 
-        with self.lease.borrow(), patch.object(_Settings, "_words", side_effect=words), patch.object(
-            _Settings, "bindings", side_effect=[BattleControls(CardInfo.HOVER, Selection.DRAG), info, info],
-        ):
-            prepare_controls(backend, "puzzle")
-            self.assertEqual(controls.get(), info)
-            prepare_controls(backend, "battle")
-            self.assertEqual(backend.tap.call_args_list, [
-                call(60, 57), call(640, 219), call(910, 139), call(1040, 255),
-                call(511, 636), call(511, 636), call(640, 275),
-            ])
-            backend.swipe.assert_called_once_with(477, 517, 476, 249, 350)
-            event.assert_called_once()
-        self.assertIsNone(controls.get())
+        for platform, operation_x in ((Platform.WINDOWS, 910), (Platform.STEAM, 858), (Platform.EPIC, 858)):
+            self.lease.platform = platform
+            backend.reset_mock()
+            event.reset_mock()
+            backend.capture_frame.side_effect = frames
+            with (
+                self.subTest(platform=platform),
+                self.lease.borrow(),
+                patch.object(_Settings, "_words", side_effect=words) as read_words,
+                patch.object(_Settings, "bindings", side_effect=[BattleControls(CardInfo.HOVER, Selection.DRAG), info, info]),
+            ):
+                prepare_controls(backend, "puzzle")
+                self.assertEqual(controls.get(), info)
+                prepare_controls(backend, "battle")
+                read_words.assert_any_call("options", (operation_x - 42, 123, 84, 32), line=True)
+                self.assertEqual(backend.tap.call_args_list, [
+                    call(60, 57), call(640, 219), call(operation_x, 139), call(1040, 255),
+                    call(511, 636), call(511, 636), call(640, 275),
+                ])
+                backend.swipe.assert_called_once_with(477, 517, 476, 249, 350)
+                event.assert_called_once()
+            self.assertIsNone(controls.get())
 
     def test_unknown_board_or_stop_does_not_dispatch_any_settings_input(self):
         for stopped in (True, False):
@@ -160,6 +182,48 @@ class BattleControlTests(unittest.TestCase):
                 controls.set(BattleControls(CardInfo.HOLD, Selection.BOTH))
                 self.assertTrue(self.backend.dismiss_card_details())
                 self.controller.post_click.assert_called_once_with(*point)
+
+    def test_expanding_hand_picked_up_a_card_requires_stable_release_and_reselection(self):
+        fan = np.zeros((720, 1280, 3), dtype=np.uint8)
+        picked = fan.copy()
+        picked[531:557, 930:960] = [30, 215, 110]
+        selected = fan.copy()
+        selected[531:557, 865:895] = [30, 215, 110]
+        source = (960, 665)
+        target = (640, 430)
+        for name, frames, expected in (
+            ("released", [picked, fan, fan, selected, selected], [source, source, target]),
+            ("transient", [picked, fan] + [picked] * 11, [source]),
+            ("not selected again", [picked] + [fan] * 12, [source, source]),
+            ("other card stayed up", [picked] * 13, [source]),
+            ("selected directly", [picked, selected, selected], [source, target]),
+        ):
+            with (
+                self.subTest(case=name),
+                self.lease.borrow(),
+                patch.object(self.backend, "capture_frame", side_effect=frames),
+                patch.object(self.backend, "_sleep_interruptible", return_value=True),
+            ):
+                controls.set(BattleControls(CardInfo.MIDDLE, Selection.CLICK))
+                self.controller.reset_mock()
+                self.assertEqual(select_battle(self.backend, source, target, 350), target in expected)
+                self.assertEqual(self.controller.post_click.call_args_list, [call(*point) for point in expected])
+
+    def test_super_evolved_attacker_needs_two_new_borders_of_the_same_width(self):
+        before = np.zeros((720, 1280, 3), dtype=np.uint8)
+        for borders, expected in (
+            ((530, 734), True),
+            ((530,), False),
+            ((734,), False),
+            ((530, 685), False),
+            ((580, 734), False),
+        ):
+            frame = before.copy()
+            for left in borders:
+                frame[330:430, left:left+16] = [40, 175, 250]
+            with self.subTest(borders=borders):
+                self.assertEqual(selection_visible(before, frame, 640, attack=True), expected)
+                self.assertFalse(selection_visible(frame, frame, 640, attack=True))
 
     def test_click_needs_stable_selection_on_correct_slot_before_second_input(self):
         before = np.zeros((720, 1280, 3), dtype=np.uint8)

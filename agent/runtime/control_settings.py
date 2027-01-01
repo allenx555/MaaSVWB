@@ -11,7 +11,7 @@ from maa.define import OCRResult
 from battle_controls import BattleControls, CardInfo, Point, Selection, controls
 from daily.screen import Word
 from pipeline_nodes import BATTLE_PLAYER_TURN, PUZZLE_MENU_BUTTON, PUZZLE_OPERABLE, TUTORIAL_LEADER_OPERABLE
-from routine.device import Blocked, uses_pc_mouse
+from routine.device import Blocked, current_platform, uses_pc_mouse
 
 from .events import emit_event
 from .tutorial import panel
@@ -25,6 +25,7 @@ _OCR = "识别_日常页面"
 _TITLE = (545, 52, 190, 40)
 _CANCEL = (468, 618, 87, 37)
 _OPERATION = (868, 123, 84, 32)
+_OPERATION_INTERNATIONAL = (816, 123, 84, 32)
 _KEYS = (959, 238, 163, 34)
 _KEYBOARD = "键盘按键设置"
 _T = TypeVar("_T")
@@ -89,8 +90,8 @@ class _Settings:
                     return None
         return BattleControls(info, selection)
 
-    def _read(self, observe: Callable[[np.ndarray], _T | None], label: str, *,
-              timeout: float = 4, stable: bool = False) -> _T:
+    def _read(self, observe: Callable[[np.ndarray], _T | None], label: str, *, timeout: float = 4) -> _T:
+        # During a transition the next dialog can be legible before it accepts input.
         deadline = time.monotonic() + timeout
         previous = None
         while time.monotonic() < deadline:
@@ -98,7 +99,7 @@ class _Settings:
                 raise Blocked("已停止读取对战操作设置")
             frame = self.backend.capture_frame()
             value = observe(frame) if frame is not None else None
-            if value and (not stable or previous == value):
+            if value and previous == value:
                 return value
             previous = value
             time.sleep(.18)
@@ -109,11 +110,13 @@ class _Settings:
             raise Blocked("读取对战操作设置时点击失败")
 
     def read(self, board: Callable[[np.ndarray], bool]) -> BattleControls:
-        self._read(board, "对战菜单按钮", timeout=30, stable=True)
+        self._read(board, "对战菜单按钮", timeout=30)
         self._tap(self.backend.layout.fixed_point("puzzle_menu"))
         self._tap(self._read(self._menu, "对战菜单")[0])
-        self._read(lambda f: self._dialog(f, "设置") and self._line(f, _OPERATION) == "操作", "操作选项卡")
-        self._tap(_center(_OPERATION))
+        # The international settings page has five tabs instead of six.
+        operation = _OPERATION_INTERNATIONAL if current_platform().international else _OPERATION
+        self._read(lambda f: self._dialog(f, "设置") and self._line(f, operation) == "操作", "操作选项卡")
+        self._tap(_center(operation))
         self._read(lambda f: self._dialog(f, "设置") and self._line(f, _KEYS) == _KEYBOARD, _KEYBOARD)
         self._tap(_center(_KEYS))
         self._read(lambda f: self._dialog(f, _KEYBOARD)
@@ -122,7 +125,7 @@ class _Settings:
         if not self.backend.swipe(477, 517, 476, 249, 350):
             raise Blocked("未能滚动对战按键列表")
         try:
-            value = self._read(self.bindings, "对战按键", stable=True)
+            value = self._read(self.bindings, "对战按键")
         except _Unrecognized:
             value = None
 
@@ -132,7 +135,7 @@ class _Settings:
             self._read(lambda f: self._dialog(f, title), f"「{title}」的取消按钮")
             self._tap(_center(_CANCEL))
         self._tap(self._read(self._menu, "返回对战")[1])
-        self._read(board, "返回后的对战画面", stable=True)
+        self._read(board, "返回后的对战画面")
         if value is None:
             raise Blocked("未能读取「显示卡牌信息窗口」和「选择」，请检查设置和快捷键冲突")
         return value

@@ -13,13 +13,16 @@ def selection_visible(before: np.ndarray, frame: np.ndarray, x: int, *, attack: 
     if before.shape != (720, 1280, 3) or frame.shape != before.shape or not 130 <= x <= 1190:
         return False
     if attack:
-        # A ready attacker can already glow along its top. Selecting it adds
-        # an orange border down BOTH sides, including on an evolved follower.
-        for left in (x - 90, x + 41):
-            marked = _border(frame, left)
-            if marked < 850 or marked < _border(before, left) + 350:
-                return False
-        return True
+        # Super-evolved portraits are wider. Require the new orange border
+        # on BOTH sides of the same width, never a mix of the two sizes.
+        for radius in (90, 116):
+            for left in (x - radius, x + radius - 49):
+                marked = _border(frame, left)
+                if marked < 850 or marked < _border(before, left) + 350:
+                    break
+            else:
+                return True
+        return False
 
     # A selected hand card rises above the expanded fan. Look for the newly
     # raised cost gem to the left of THIS card, never a change elsewhere.
