@@ -1,18 +1,91 @@
 from __future__ import annotations
 
 from contextlib import closing
+import json
+import os
 import sqlite3
 from unittest.mock import Mock, patch
 
-from test_daily import DailyReplayCase, ROOT, park_card, step
+from test_daily import DailyReplayCase, ROOT, Simulation, battle, card, park_card, step, word
+from actions.execute_routine import ExecuteRoutine
 from daily.observation import Reader
 from daily.tasks import DailyTasks
 from routine import Platform
+from routine.config import REFRESH_OPTIONS
 from routine.device import Blocked, Cancelled, Transient
 from routine.journal import Journal
 from routine.runner import RoutineRunner
 from runtime.backend import MaaBackend
 from runtime.navigation import LiveScreen, Navigator, Replay
+
+
+class ProjectInterfaceTests(DailyReplayCase):
+    def setUp(self):
+        super().setUp()
+        interface = json.loads((ROOT / "assets/interface.json").read_text(encoding="utf-8"))
+        entries = {task["name"]: task for task in interface["task"]}
+        self.assertNotIn("daily_dungeon_once", entries)
+        self.assertEqual(entries["run_daily"]["entry"], "执行计划")
+        self.options = interface["option"]
+        mode, = entries["run_daily"]["option"]
+        self.mode = self.options[mode]
+        self.cases = {case["name"]: case for case in self.mode["cases"]}
+        self.enterContext(patch("os.environ", dict(os.environ, APPDATA=str(self.folder), MAASVWB_ROOT=str(ROOT))))
+        self.context = Mock()
+        self.context.tasker.controller.info = {"type": "adb", "adb_serial": "offline"}
+        self.context.tasker.stopping = False
+        self.agent = ExecuteRoutine()
+
+    def test_modes_submit_complete_queues_for_every_refresh_strategy(self):
+        self.assertEqual(self.mode["default_case"], "missions")
+        for mode, tasks in (("missions", ("advance_solo_missions",)),
+                            ("missions_and_dungeon", ("advance_solo_missions", "dungeon_once"))):
+            refresh, = self.cases[mode]["option"]
+            choices = self.options[refresh]
+            self.assertEqual(choices["default_case"], "random_only")
+            self.assertEqual(tuple(c["name"] for c in choices["cases"]), REFRESH_OPTIONS)
+            for choice in choices["cases"]:
+                with self.subTest(mode=mode, strategy=choice["name"]):
+                    plan = self.catalog.queue(choice["pipeline_override"]["执行计划"]["custom_action_param"])
+                    self.assertEqual((plan.tasks, plan.refresh_strategy), (tasks, choice["name"]))
+        dungeon = self.cases["dungeon"]
+        self.assertNotIn("option", dungeon)
+        payload = dungeon["pipeline_override"]["执行计划"]["custom_action_param"]
+        self.assertEqual(self.catalog.queue(payload).tasks, ("dungeon_once",))
+
+    def submit(self, mode, steps):
+        case = self.cases[mode]
+        if "option" in case:
+            refresh, = case["option"]
+            case = next(c for c in self.options[refresh]["cases"] if c["name"] == "never")
+        payload = case["pipeline_override"]["执行计划"]["custom_action_param"]
+        argv = Mock(custom_action_param=json.dumps(payload))
+        argv.task_detail.task_id = len(self.events) + 1
+        io = Simulation(self.reader, steps)
+        with (patch("actions.execute_routine.LiveScreen", return_value=io),
+              patch("daily.tasks.play_one", io.play_one)):
+            self.assertTrue(self.agent.run(self.context, argv))
+        self.assertEqual(self.events[-1]["event"], "run_finished")
+        return io.actions.count("play_dungeon"), self.events[-1]["items"]
+
+    def test_agent_credits_a_mission_win_only_in_the_combined_submission(self):
+        done = [word(x, 325, "完成") for x in (471, 779, 1088)]
+        spell = card(471, "使用10次法术", "9/10") + done[1:]
+        pvp = card(471, "进行1次随机对战", "0/1") + done[1:]
+        for mode, steps, expected, reason in (
+            ("missions", [step("missions", "home", done), step("home")], 0, None),
+            ("missions", [step("missions", "home", pvp), step("home")], 0, None),
+            ("missions_and_dungeon", [battle(spell, "victory"), step("missions", "home", done), step("home")],
+             1, "dungeon_credited"),
+            ("dungeon", [battle(done, "victory"), step("home")], 1, "dungeon_played"),
+            ("missions_and_dungeon", [battle(done, "victory"), step("home")], 1, "dungeon_played"),
+            ("missions_and_dungeon", [battle(spell, "defeat"), battle(done, "victory"), step("home")],
+             2, "dungeon_played"),
+        ):
+            with self.subTest(mode=mode, expected=expected, reason=reason):
+                played, items = self.submit(mode, steps)
+                self.assertEqual(played, expected)
+                self.assertEqual(items.get("dungeon_once", {}).get("reason"), reason)
 
 
 class RunHistoryTests(DailyReplayCase):

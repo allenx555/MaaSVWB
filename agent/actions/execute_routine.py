@@ -54,7 +54,7 @@ class ExecuteRoutine(DeviceAction):
             if self.host:
                 with self.device(context):
                     return run_callback(root, context, argv, self.host, self.lease)
-            # Generic Maa clients order independent daily items in their own task list.
+            # One Project Interface submission can queue missions and a dungeon win together.
             catalog = Catalog(root, set(HANDLERS))
             request = json.loads(argv.custom_action_param or "{}")
             plan = catalog.queue(request)
