@@ -4,9 +4,9 @@ import logging
 import time
 from typing import Any, Callable, Protocol
 
+from battle_controls import SelectionBackend, select_battle
 from pipeline_nodes import (
     ACTIVATE_BUTTON,
-    ACTIVATION_CONFIRM,
     BATTLE_END_CONFIRM,
     BATTLE_MULLIGAN,
     DISCARD_PROMPT,
@@ -34,10 +34,7 @@ from .layout import BoardLayout
 from .models import Solution, SolutionError
 
 
-_CARD_HOVER_HINT = "请在游戏的「设置 → 操作 → 键盘按键设置 → 对战」中检查「显示卡牌信息窗口」是否已设为「鼠标悬停」。"
-
-
-class ActionBackend(Protocol):
+class ActionBackend(SelectionBackend, Protocol):
     def is_stopping(self) -> bool: ...
 
     def tap(self, x: int, y: int) -> bool: ...
@@ -46,14 +43,14 @@ class ActionBackend(Protocol):
 
     def inspect_card(self, x: int, y: int) -> bool: ...
 
+    def confirm_activation_if_shown(self) -> bool: ...
+
     def clear_card_hover(self) -> bool: ...
 
     def tutorial_card_pending(self, prompt: str, source_x: int) -> bool: ...
 
     def wait_tutorial_prompt(self, prompt: str, *, free_play: bool = False,
                              advance_prompt: bool = False, play_card: bool = False) -> bool: ...
-
-    def swipe(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int) -> bool: ...
 
     def key(self, keycode: int) -> bool: ...
 
@@ -480,7 +477,7 @@ class SolutionExecutor:
         duration = self._milliseconds(step.get("duration_ms", 350), "duration_ms", index)
         for attempt in range(2):
             self._require_success(
-                self.backend.swipe(*source, *destination, duration), index, "play_card"
+                select_battle(self.backend, source, destination, duration), index, "play_card"
             )
             # 鼠标留在出牌落点会弹出新随从详情，遮住下一个要悬停的场位。
             if self._pc_mouse or solution.category == "tutorial":
@@ -519,7 +516,7 @@ class SolutionExecutor:
         target = self._target_point(layout, step.get("target"), index)
         duration = self._milliseconds(step.get("duration_ms", 300), "duration_ms", index)
         self.logger.info(
-            "攻击拖拽：当前己方随从 %d/%d，%s -> %s，目标=%s",
+            "攻击：当前己方随从 %d/%d，%s -> %s，目标=%s",
             attacker_index,
             ally_count,
             source,
@@ -527,7 +524,7 @@ class SolutionExecutor:
             step.get("target", {}).get("type"),
         )
         self._require_success(
-            self.backend.swipe(*source, *target, duration), index, "attack"
+            select_battle(self.backend, source, target, duration, attack=True), index, "attack"
         )
 
     def _handle_select_target(
@@ -650,7 +647,8 @@ class SolutionExecutor:
         def missing_button() -> None:
             button = "超进化" if evolution_type == "super" else "进化"
             raise SolutionError(
-                f"第 {index} 步 evolve 执行失败，未识别到「{button}」按钮。{_CARD_HOVER_HINT}"
+                f"第 {index} 步 evolve 执行失败，未识别到「{button}」按钮。"
+                "请检查随从能否进化，并核对日志中的「显示卡牌信息窗口」与游戏设置是否一致。"
             )
 
         detail_delay = self._milliseconds(
@@ -723,22 +721,21 @@ class SolutionExecutor:
         )
         self._hand_expanded = False
         # 详情栏和确认框都有「启动」按钮。只检查弹窗，避免把后续选目标的点击发给它。
-        if self.backend.wait_recognition(ACTIVATION_CONFIRM, 1_000, 200):
+        if not self.backend.confirm_activation_if_shown():
             raise SolutionError(
-                f"第 {index} 步启动护符时出现「是否启动？」确认框。"
-                "请在游戏的「设置 → 对战」中取消勾选「启动前确认」，然后重新进入关卡。"
+                f"第 {index} 步未能确认护符的「是否启动？」弹窗状态，已停止操作。请检查游戏画面后重新进入关卡。"
             )
 
     def _handle_end_turn(
         self, _solution: Solution, _step: dict, index: int
     ) -> None:
         layout = self._require_layout(index)
-        # 等短暂的卡牌说明自行收起。仅在超时后仍能确认遮挡时提示检查设置。
+        # 等短暂的卡牌说明自行收起。仅在超时后仍能确认遮挡时提示用户。
         if self._pc_mouse and not self.backend.wait_recognition_gone(END_TURN_CARD_INFO, 1_500, 200):
             if not self.backend.is_stopping() and self.backend.verify(END_TURN_CARD_INFO):
                 raise SolutionError(
-                    f"第 {index} 步卡牌信息窗口挡住了「结束回合」按钮，已停止执行。{_CARD_HOVER_HINT}"
-                    "请将鼠标移到战场空白处，确认窗口收起后重新进入关卡。"
+                    f"第 {index} 步卡牌信息窗口挡住了「结束回合」按钮，已停止执行。"
+                    "请收起卡牌信息窗口后重新进入关卡。"
                 )
             raise SolutionError(f"第 {index} 步未能确认「结束回合」按钮是否可见。")
         self._require_success(

@@ -44,7 +44,7 @@ class _DailyActions:
     VERIFIED_ACTIONS = frozenset({
         "continue_session", "reconnect", "close_notice", "close_login",
         "defer_legacy_progress", "close_beginner_mission", "defer_account_link",
-        "close_special_login", "close_beginner_preview", "close_pass_intro", "close_pass_notice",
+        "close_special_login", "close_beginner_preview", "close_promotion", "close_pass_intro", "close_pass_notice",
         "home", "missions", "shop", "packs", "solo", "computer", "dungeon",
         "next_dungeon_intro", "close_dungeon_intro",
         "dungeon_first", "challenge_stage", "open_deck_list", "switch_deck_format", "select_deck", "play_dungeon",
@@ -239,6 +239,7 @@ class Navigator:
         "pass_intro": ("close_pass_intro", 1),
         "pass_notice": ("close_pass_notice", 1),
         "beginner_preview": ("close_beginner_preview", 1),
+        "promotion": ("close_promotion", 3),
         "legacy_progress": ("defer_legacy_progress", 1),
         "beginner_mission": ("close_beginner_mission", 3),
         "account_link": ("defer_account_link", 1),
@@ -314,7 +315,7 @@ class Navigator:
         remaining = 2 + self.retries * 2 + extra_reads
         wait_until = time.monotonic() + 120 if self.starting else 0
         read_failures = 0
-        dismissed: dict[str, int] = {}
+        dismissed: dict[str, list[str]] = {}
         # Also cap the number of frames for offline replays with a virtual wait.
         while remaining > 0 or (remaining > -200 and time.monotonic() < wait_until):
             if previous:
@@ -343,9 +344,13 @@ class Navigator:
                 raise ParkSetupRequired(current.frame, restricted=current.status == "restricted")
             if stable and current.page in self.DISMISSIBLE:
                 action, limit = self.DISMISSIBLE[current.page]
-                used = dismissed.get(current.page, 0)
-                if used >= limit:
-                    raise Blocked("弹窗未关闭，未重复点击")
+                # Several promotions can appear in sequence. Never retry one
+                # whose title and destination we already closed.
+                seen = dismissed.setdefault(current.page, [])
+                if current.page == "promotion" and current.status in seen:
+                    raise Blocked("同一宣传弹窗再次出现，未重复点击")
+                if len(seen) >= limit:
+                    raise Blocked("已达到宣传弹窗关闭次数上限" if current.page == "promotion" else "弹窗未关闭，未重复点击")
                 if (not current.button or time.monotonic() - current.captured > 4
                         or not self.io.supports(action)):
                     raise Blocked("弹窗按钮不明确或已过期，未操作")
@@ -354,7 +359,7 @@ class Navigator:
                 if not self.io.tap(action, current.button):
                     self.check()
                     raise Blocked("弹窗关闭输入结果未确认")
-                dismissed[current.page] = used + 1
+                seen.append(current.status)
                 previous = None
                 remaining = 2 + self.retries * 2 + extra_reads
                 if self.starting:

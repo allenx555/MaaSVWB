@@ -218,6 +218,26 @@ class Reader:
             if session.name in (DOWNLOAD, OPTIMIZE):
                 return screen("startup", "loading")
             return screen("blocked", session.name)
+        if "promotion" in cues:
+            # The image verifies the X even when OCR misses it. Reject competing
+            # controls and any prompt layered over the promotional panel.
+            titles = region("promotion_title", .45)
+            icons = region("promotion_close", .45)
+            links = region("promotion_footer", .45)
+            text = "".join(w.text for w in all_words if w.score >= .45 and 45 <= w.center[1] < 665)
+            if (nav_lit or DIALOG_DANGER.search(text) or _PACK_CONFLICT.search(text)
+                    or re.search("账号|登录|验证|是否|同意|退出|决定|领取|兑换|提示|重试|维护|关闭|错误|异常|失败", text)
+                    or len(icons) > 1 or (icons and icons[0].text not in {"X", "x", "×", "✕"})
+                    or len(links) > 1 or (links and links[0].text in BEGINNER_DISMISS_LABELS)):
+                return screen("blocked", "无法确认宣传弹窗可安全关闭，请手动检查")
+            if any(len(row) != 1 or row[0].score < .9 or len(row[0].text) < 2
+                   or abs(row[0].center[0] - 640) > 45 for row in (titles, links)):
+                return screen("unknown", "loading")
+            x, y, width, height = self.regions["promotion_close"]
+            # Include the changing copy in the two-frame comparison without
+            # putting raw screen text into the observed state.
+            identity = digest(f"{titles[0].text}\n{links[0].text}")
+            return screen("promotion", identity, (x + width // 2, y + height // 2))
         dialog_words = region("dialog_text", 0.5) + region("dialog_action", 0.5)
         middle = "".join(w.text for w in dialog_words)
         danger = DIALOG_DANGER.search(middle)
@@ -250,7 +270,7 @@ class Reader:
         if has("dialog_title", "新手任务") and has("dialog_title", "完成任务[，,]获得虹卡吧[!！]"):
             # The blue footer opens the mission list. Only the X in the
             # same header as the title dismisses this promotional panel.
-            icons = region("beginner_preview_close", 0.45)
+            icons = region("promotion_close", 0.45)
             if (nav_lit or danger or re.search("取消|确认|确定|领取|退出|充值", middle)
                     or not has("panel_footer", "新手任务")
                     or not has("dialog_action", "完成所有任务可获得1套卡牌套装和价值5包卡包的奖励[!！]")

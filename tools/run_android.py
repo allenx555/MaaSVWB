@@ -743,9 +743,6 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
             if lease.pointer_guard:
                 lease.pointer_guard()
             input_size = verify_input_area(window, controller, stop_event.is_set)
-            print("PC 鼠标模式 · 悬停显示卡牌信息，拖动选择。请保持游戏内对应设置。", flush=True)
-        elif for_input:
-            print("安卓触屏模式 · 点按显示卡牌信息，滑动出牌。", flush=True)
         print(f"即将执行: {args.task} / {display_target}")
         emit_event("run", f"即将执行：{args.task} / {display_target}", state="starting")
         # Do not let a stop be consumed before submission and then start a new

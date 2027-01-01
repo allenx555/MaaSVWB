@@ -15,6 +15,7 @@ from unittest.mock import patch
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "agent"))
 
+from battle_controls import BattleControls, CardInfo, Selection, controls  # noqa: E402
 from pipeline_nodes import DISCARD_PROMPT, TUTORIAL_MULLIGAN_READY  # noqa: E402
 from solution_engine.attack import AttackCheck, AttackState  # noqa: E402
 from solution_engine.executor import SolutionExecutor  # noqa: E402
@@ -64,6 +65,10 @@ class FakeBackend:
         self.calls.append(("swipe", x1, y1, x2, y2, duration_ms))
         return True
 
+    def click_selection(self, source, target, *, attack: bool) -> bool:
+        self.calls.append(("click_selection", source, target, attack))
+        return True
+
     def key(self, keycode: int) -> bool:
         self.calls.append(("key", keycode))
         return True
@@ -75,7 +80,10 @@ class FakeBackend:
     def wait_recognition(
         self, pipeline_node: str, timeout_ms: int, interval_ms: int = 500
     ) -> bool:
-        return pipeline_node not in {"识别_基础战斗结束回合确认", "识别_护符启动确认"}
+        return pipeline_node != "识别_基础战斗结束回合确认"
+
+    def confirm_activation_if_shown(self) -> bool:
+        return True
 
     def wait_recognition_gone(
         self, pipeline_node: str, timeout_ms: int, interval_ms: int = 500
@@ -538,6 +546,36 @@ class SolutionEngineTests(unittest.TestCase):
                 ("swipe", 675, 665, 640, 430, 350),
             ],
         )
+
+    def test_puzzles_and_tutorials_share_selection_for_plays_and_attacks(self):
+        for category in ("puzzle", "tutorial"):
+            solution = Solution.from_dict({
+                "id": "selection", "name": "selection", "category": category,
+                "reference_resolution": [1280, 720],
+                "steps": [
+                    {"action": "play_card", "hand_count": 2, "hand_index": 1, "expand_hand": False},
+                    {"action": "attack", "ally_count": 1, "attacker_index": 1,
+                     "target": {"type": "enemy_leader"}},
+                ],
+            })
+            for mode in Selection:
+                with self.subTest(category=category, mode=mode):
+                    backend = FakeBackend()
+                    token = controls.set(BattleControls(CardInfo.HOVER, mode))
+                    try:
+                        SolutionExecutor(backend, layout=self.layout, pc_mouse=True).execute(solution)
+                    finally:
+                        controls.reset(token)
+                    if mode == Selection.CLICK:
+                        self.assertEqual(backend.calls, [
+                            ("click_selection", (600, 665), (640, 430), False),
+                            ("click_selection", (640, 405), (640, 70), True),
+                        ])
+                    else:
+                        self.assertEqual(backend.calls, [
+                            ("swipe", 600, 665, 640, 430, 350),
+                            ("swipe", 640, 405, 640, 70, 300),
+                        ])
 
     def test_rightmost_card_uses_leftmost_expansion_probe(self) -> None:
         solution = Solution.from_dict(

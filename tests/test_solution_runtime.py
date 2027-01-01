@@ -15,7 +15,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "agent"))
 
 from pipeline_nodes import (  # noqa: E402
-    BATTLE_END_CONFIRM, BATTLE_HAND_COST, BATTLE_PLAYER_TURN, CURRENT_ENERGY, CURRENT_HAND_COUNT,
+    ACTIVATION_CONFIRM, ACTIVATION_DIALOG, BATTLE_END_CONFIRM, BATTLE_HAND_COST, BATTLE_PLAYER_TURN,
+    CURRENT_ENERGY, CURRENT_HAND_COUNT,
     DISCARD_PROMPT, END_TURN_CARD_INFO, FUSION_CARD_NAME, NAMED_FUSE_BUTTON,
     PUZZLE_DIALOG, PUZZLE_LIST, PUZZLE_OPENING, PUZZLE_OPERABLE, PUZZLE_TAB, PUZZLE_TIPS, TUTORIAL_ADVANCE,
 )
@@ -499,7 +500,7 @@ class SolutionRuntimeTests(unittest.TestCase):
                 controller.post_swipe.assert_not_called()
 
     @patch("runtime.backend.time.sleep")
-    def test_pc_missing_evolve_button_suggests_hover_without_clicking(self, _sleep):
+    def test_pc_missing_evolve_button_refers_to_detected_binding_without_clicking(self, _sleep):
         repository = SolutionRepository.for_project(PROJECT_ROOT)
         for platform, name, step, x, button in (
             (Platform.WINDOWS, "spec_midrange_nightmare_2_02", 2, 550, "超进化"),
@@ -511,22 +512,23 @@ class SolutionRuntimeTests(unittest.TestCase):
                 lease = DeviceLease("win32:42:43")
                 lease.platform = platform
                 lease.pointer_guard = MagicMock()
-                message = f"第 {step} 步 evolve.*「{button}」按钮.*显示卡牌信息窗口.*鼠标悬停"
+                message = f"第 {step} 步 evolve.*「{button}」按钮.*日志.*显示卡牌信息窗口"
                 with (
                     lease.borrow(),
                     patch("runtime.backend.time.monotonic", side_effect=range(100)),
-                    self.assertRaisesRegex(SolutionError, message),
+                    self.assertRaisesRegex(SolutionError, message) as error,
                 ):
                     SolutionExecutor(backend, layout=backend.layout, pc_mouse=uses_pc_mouse()).execute(
                         repository.load(name), start_step=step
                     )
+                self.assertNotIn("鼠标悬停", str(error.exception))
                 controller.post_touch_move.assert_called_once_with(x, 405)
                 self.assertEqual(backend.context.run_recognition.call_args.args[0], f"识别_教程{button}按钮")
                 controller.post_click.assert_not_called()
                 controller.post_swipe.assert_not_called()
 
     @patch("runtime.backend.time.sleep")
-    def test_evolve_hover_hint_excludes_touch_stop_and_backend_failures(self, _sleep):
+    def test_evolve_binding_hint_excludes_touch_stop_and_backend_failures(self, _sleep):
         puzzle = SolutionRepository.for_project(PROJECT_ROOT).load("puzzle_047")
         for case in ("android", "stop", "no_frame", "click_failed"):
             with self.subTest(case=case):
@@ -558,7 +560,7 @@ class SolutionRuntimeTests(unittest.TestCase):
                     executor.execute(puzzle, start_step=2)
 
     @patch("runtime.backend.time.sleep")
-    def test_activation_dialog_stops_before_confirming_or_selecting_a_target(self, _sleep):
+    def test_partial_activation_dialog_stops_before_confirming_or_selecting_a_target(self, _sleep):
         repository = SolutionRepository.for_project(PROJECT_ROOT)
         for platform, name, step in (
             (Platform.WINDOWS, "spec_evidence_royal_01", 1),
@@ -569,24 +571,44 @@ class SolutionRuntimeTests(unittest.TestCase):
                 backend, _, controller = self.make_backend([])
                 controller.post_touch_move = MagicMock(return_value=_SuccessfulJob())
                 backend.wait_tutorial_prompt = MagicMock(return_value=True)
+                hit, miss = SimpleNamespace(hit=True), SimpleNamespace(hit=False)
                 backend.context.run_recognition.side_effect = [
                     SimpleNamespace(hit=True, box=SimpleNamespace(x=207, y=252, w=40, h=20)),
-                    SimpleNamespace(hit=False),  # 确认框尚未出现
-                    SimpleNamespace(hit=True),
+                    miss, hit, miss, *([miss] * 14),
                 ]
                 lease = DeviceLease("offline")
                 lease.platform = platform
                 if platform.pc:
                     lease.pointer_guard = MagicMock()
                 with lease.borrow(), self.assertRaisesRegex(
-                    SolutionError, f"第 {step} 步.*是否启动.*设置 → 对战.*取消勾选「启动前确认」"
-                ):
+                    SolutionError, f"第 {step} 步.*是否启动.*已停止操作"
+                ) as error:
                     SolutionExecutor(backend, layout=backend.layout, pc_mouse=uses_pc_mouse()).execute(
                         repository.load(name), start_step=step
                     )
-                self.assertEqual(backend.context.run_recognition.call_args.args[0], "识别_护符启动确认")
+                self.assertNotIn("启动前确认", str(error.exception))
+                self.assertIn(ACTIVATION_DIALOG, [c.args[0] for c in backend.context.run_recognition.call_args_list])
                 controller.post_click.assert_called_once_with(227, 262)
                 controller.post_swipe.assert_not_called()
+
+    @patch("runtime.backend.time.sleep")
+    def test_activation_confirmation_requires_two_full_frames_and_clearance(self, _sleep):
+        hit, miss = SimpleNamespace(hit=True), SimpleNamespace(hit=False)
+        button = SimpleNamespace(hit=True, box=SimpleNamespace(x=714, y=505, w=108, h=55))
+        for name, observations, expected, clicks in (
+            ("disabled", [miss] * 6, True, 0),
+            ("capture failed", [None] * 16, False, 0),
+            ("partial", [hit, button, hit, miss] + [miss] * 14, False, 0),
+            ("enabled", [miss] * 5 + [hit, button, hit, button, hit, miss, miss], True, 1),
+            ("stuck", [hit, button, hit, button] + [hit] * 14, False, 1),
+            ("lost after click", [hit, button, hit, button] + [None] * 14, False, 1),
+        ):
+            with self.subTest(case=name):
+                backend, _, controller = self.make_backend([])
+                backend.context.run_recognition.side_effect = observations
+                self.assertEqual(backend.confirm_activation_if_shown(), expected)
+                self.assertEqual(controller.post_click.call_args_list, [call(768, 532)] * clicks)
+                self.assertEqual(backend.context.run_recognition.call_args.args[0], ACTIVATION_CONFIRM)
 
     @patch("runtime.backend.time.sleep")
     def test_pc_end_turn_reports_persistent_card_info_before_input(self, _sleep):
@@ -603,10 +625,11 @@ class SolutionRuntimeTests(unittest.TestCase):
                 with (
                     patch("runtime.backend.time.monotonic", side_effect=(i / 4 for i in range(100))),
                     self.assertRaisesRegex(
-                        SolutionError, f"第 {step} 步.*卡牌信息窗口.*结束回合.*显示卡牌信息窗口.*鼠标悬停"
-                    ),
+                        SolutionError, f"第 {step} 步.*卡牌信息窗口.*结束回合.*收起卡牌信息窗口"
+                    ) as error,
                 ):
                     SolutionExecutor(backend, layout=backend.layout, pc_mouse=True).execute(solution, start_step=step)
+                self.assertNotIn("鼠标悬停", str(error.exception))
                 self.assertGreaterEqual(backend.context.run_recognition.call_count, 2)
                 controller.post_click.assert_not_called()
                 controller.post_swipe.assert_not_called()
@@ -642,7 +665,7 @@ class SolutionRuntimeTests(unittest.TestCase):
                     self.assertRaisesRegex(SolutionError, "第 5 步") as error,
                 ):
                     SolutionExecutor(backend, layout=backend.layout, pc_mouse=True).execute(puzzle, start_step=5)
-                self.assertNotIn("鼠标悬停", str(error.exception))
+                self.assertNotIn("卡牌信息窗口", str(error.exception))
                 if stopped:
                     backend.capture_frame.assert_not_called()
                 controller.post_click.assert_not_called()

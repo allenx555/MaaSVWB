@@ -13,9 +13,12 @@ from maa.context import Context
 from maa.define import OCRResult
 from maa.pipeline import JWaitFreezes
 
+from battle_controls import CardInfo, Point, controls
 from daily.observation import Reader
 from daily.visual import page_ocr_image
 from pipeline_nodes import (
+    ACTIVATION_CONFIRM,
+    ACTIVATION_DIALOG,
     BATTLE_FOLLOWER_ATTACK,
     BATTLE_HAND_COST,
     BATTLE_INTERRUPTION,
@@ -26,21 +29,30 @@ from pipeline_nodes import (
     CURRENT_HAND_COUNT,
     DUNGEON_FLOOR,
     DUNGEON_LIST,
+    LEFT_CARD_INFO,
     PUZZLE_LIST,
+    PUZZLE_MENU_BUTTON,
     PUZZLE_OPENING,
     PUZZLE_OPERABLE,
+    RIGHT_CARD_INFO,
     TUTORIAL_ADVANCE,
 )
 from routine.device import check_pointer, current_platform, uses_pc_mouse
 from solution_engine.attack import AttackCheck, AttackState
 from solution_engine.layout import BoardLayout
+from solution_engine.models import SolutionError
 
+from .click_selection import attack_border_unchanged, selection_visible
 from .paths import find_resource_root
-from .puzzle_attack import wait_attack_ready, wait_attack_result
+from .puzzle_attack import unobscured_frames, wait_attack_ready, wait_attack_result
 
 
 LOGGER = logging.getLogger("maasvwb.solution")
 _FRAME_UNSET = object()
+
+
+class AttackerNotSelected(SolutionError):
+    """The source click succeeded but the board remained idle throughout."""
 
 
 @dataclass(frozen=True)
@@ -103,12 +115,14 @@ class MaaBackend:
             return not self.is_stopping()
         return True
 
-    def tap(self, x: int, y: int, *, on_stopped: Callable[[], None] | None = None) -> bool:
+    def tap(self, x: int, y: int, *, on_stopped: Callable[[], None] | None = None, contact: int = 0) -> bool:
         if not self._ready_for_input():
             if on_stopped:
                 on_stopped()
             return False
         check_pointer((x, y))
+        if contact:
+            return self._wait_success(self.controller.post_click(x, y, contact=contact))
         return self._wait_success(self.controller.post_click(x, y))
 
     def _hover(self, point: tuple[int, int]) -> bool:
@@ -118,13 +132,118 @@ class MaaBackend:
         return self._wait_success(self.controller.post_touch_move(*point))
 
     def open_card_details(self, x: int, y: int) -> bool:
-        """A mouse click can dismiss the panel that just opened on hover."""
         if uses_pc_mouse():
-            return self._hover((x, self.layout.fixed_point("puzzle_attack_row")[1]))
-        return self.tap(x, y)
+            y = self.layout.fixed_point("puzzle_attack_row")[1]
+        return self.inspect_card(x, y)
 
     def inspect_card(self, x: int, y: int) -> bool:
-        return self._hover((x, y)) if uses_pc_mouse() else self.tap(x, y)
+        if not uses_pc_mouse():
+            return self.tap(x, y)
+        mode = controls.get()
+        if not mode or mode.info == CardInfo.HOVER:
+            return self._hover((x, y))
+        if mode.info == CardInfo.HOLD:
+            return self.swipe(x, y, x, y, 350)
+        if mode.info == CardInfo.MIDDLE:
+            # Steam can ignore a middle click delivered with the pointer move.
+            # Let the card receive the move first, then press the button once.
+            if not self._hover((x, y)) or not self._sleep_interruptible(150):
+                return False
+        contact = {CardInfo.LEFT: 0, CardInfo.RIGHT: 1, CardInfo.MIDDLE: 2}[mode.info]
+        return self.tap(x, y, contact=contact)
+
+    def expand_hand_by_click(self, point: Point) -> np.ndarray | None:
+        """Return the confirmed frame so a raised card cannot hide the other cost gems."""
+        if self.is_stopping():
+            return None
+        before = self.capture_frame()
+        if (before is None or before.shape != (720, 1280, 3)
+                or not self.verify(PUZZLE_MENU_BUTTON, before) or not self.tap(*point)):
+            return None
+        picked = None
+        raised = clear = 0
+        for sample in range(12):
+            if not self._sleep_interruptible(400 if sample == 0 else 120):
+                return None
+            frame = self.capture_frame()
+            if frame is None or frame.shape != before.shape:
+                return None
+            # The menu dims during selection. Require both the local gem and
+            # the menu state to agree before tapping the same hand slot once.
+            menu = self.probe(PUZZLE_MENU_BUTTON, frame)
+            held = selection_visible(before, frame, point[0], attack=False)
+            raised = raised + 1 if held and menu is False else 0
+            if picked is None and raised == 2:
+                if not self.tap(*point):
+                    return None
+                picked = frame
+                continue
+            released = picked is None or selection_visible(frame, picked, point[0], attack=False)
+            clear = clear + 1 if menu and not held and released else 0
+            if clear == 2:
+                return None if self.is_stopping() else frame
+        return None
+
+    def click_selection(self, source: Point, target: Point, *, attack: bool) -> bool:
+        if self.is_stopping():
+            return False
+        if attack:
+            source = source[0], self.layout.fixed_point("puzzle_attack_row")[1]
+        before = self.capture_frame()
+        if before is None or before.shape != (720, 1280, 3) or not self.tap(*source):
+            return False
+        seen = False
+        expand_x = self.layout.fixed_point("hand_expand")[0] if not attack else None
+        returned = False
+        idle = attack and self.verify(PUZZLE_MENU_BUTTON, before)
+        frame = None
+        for _ in range(12):
+            if not self._sleep_interruptible(120):
+                return False
+            frame = self.capture_frame()
+            if frame is None or frame.shape != before.shape:
+                seen = returned = idle = False
+                continue
+            marked = selection_visible(before, frame, source[0], attack=attack)
+            if seen and marked:
+                return self.tap(*target)
+            seen = marked
+            if idle:
+                idle = (not marked and self.verify(PUZZLE_MENU_BUTTON, frame)
+                        and attack_border_unchanged(before, frame, source[0]))
+            # In single-click mode opening the fan can pick up a card at the
+            # expand button. The source click then puts it back. Require two
+            # frames showing that gem gone before selecting the source once.
+            if expand_x is not None:
+                dropped = not marked and selection_visible(frame, before, expand_x, attack=False)
+                if returned and dropped:
+                    if not self.tap(*source):
+                        return False
+                    before = frame
+                    expand_x = None
+                returned = dropped
+        if (idle and frame is not None and self._same_attack_board(before, frame, source[0])
+                and not self.is_stopping()):
+            raise AttackerNotSelected("点击后随从未进入攻击选择状态")
+        LOGGER.warning("未确认%s已选中，取消第二次点击", "攻击随从" if attack else "手牌")
+        return False
+
+    def _same_attack_board(self, before: np.ndarray, frame: np.ndarray, x: int) -> bool:
+        if (not self.verify(BATTLE_PLAYER_TURN, frame)
+                or any(self.probe(node, frame) is not False
+                       for node in (BATTLE_INTERRUPTION, LEFT_CARD_INFO, RIGHT_CARD_INFO))):
+            return False
+        allies = self._follower_stat_peaks("ally", frame=before)
+        current = self._follower_stat_peaks("ally", frame=frame)
+        if (not allies or not current or len(allies) != len(current)
+                or not any(abs(peak + 46 - x) <= 40 for peak in allies)
+                or any(abs(a - b) > 10 for a, b in zip(allies, current))):
+            return False
+        old = self.observe_board_state(frame=before)
+        new = self.observe_board_state(frame=frame)
+        return (old is not None and new is not None and old.enemy_count == new.enemy_count
+                and old.enemy_ward_indexes == new.enemy_ward_indexes
+                and all(abs(a - b) <= 10 for a, b in zip(old.enemy_centers, new.enemy_centers)))
 
     def clear_card_hover(self) -> bool:
         """A newly played follower under the pointer can cover the next instruction."""
@@ -141,9 +260,21 @@ class MaaBackend:
                            advance_prompt=advance_prompt, play_card=play_card)
 
     def dismiss_card_details(self) -> bool:
-        if uses_pc_mouse():
-            return self._hover(self.layout.fixed_point("puzzle_prompt_blank"))
-        return self.tap(*self.layout.fixed_point("play_area"))
+        if not uses_pc_mouse():
+            return self.tap(*self.layout.fixed_point("play_area"))
+        if not self.clear_card_hover():
+            return False
+        if controls.get() is None:
+            return True
+        # An actionable panel can persist even after the pointer moves away.
+        # Reuse the attack guard to dismiss at most one verified side panel.
+        deadline = time.monotonic() + 5
+        for frame in unobscured_frames(self, dismiss=True):
+            if frame is not None:
+                return True
+            if time.monotonic() >= deadline or not self._sleep_interruptible(150):
+                break
+        return False
 
     def swipe(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int) -> bool:
         if not self._ready_for_input():
@@ -166,6 +297,35 @@ class MaaBackend:
 
     def verify(self, pipeline_node: str, frame=_FRAME_UNSET) -> bool:
         return self.probe(pipeline_node, frame) is True
+
+    def confirm_activation_if_shown(self) -> bool:
+        """Called only after tapping the amulet's own activation button."""
+        observed = submitted = False
+        complete = clear = 0
+        for sample in range(16):
+            if self.is_stopping():
+                return False
+            frame = self.capture_frame()
+            visible = self.probe(ACTIVATION_CONFIRM, frame)
+            clear = clear + 1 if visible is False else 0
+            # Allow for a late dialog. Once any part appears, only a confirmed
+            # submission followed by two unobstructed frames permits targeting.
+            if clear >= 2 and (submitted or (not observed and sample >= 5)):
+                return not self.is_stopping()
+            observed |= visible is True
+            dialog = self.recognize(ACTIVATION_DIALOG, frame=frame) if visible and not submitted else None
+            if dialog and dialog.hit and dialog.box is not None:
+                complete += 1
+                if complete == 2:
+                    box = dialog.box
+                    if not self.tap(box.x + box.w // 2, box.y + box.h // 2):
+                        return False
+                    submitted = True
+                    LOGGER.info("已确认护符「是否启动？」，等待弹窗关闭")
+            else:
+                complete = 0
+            time.sleep(.2)
+        return False
 
     def read_turn(self, frame) -> str | None:
         """Reuse this frame's unfiltered OCR candidates when the two turn nodes share a detector."""

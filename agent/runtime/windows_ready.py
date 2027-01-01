@@ -106,7 +106,7 @@ def classify(words: list[Word], image: np.ndarray, reader: Reader, login_platfor
         return Scene(READY, page=page.page)
     if page.page in {"home", "menu", "missions", "shop", "packs", "solo", "computer", "park", "park_lobby",
                      "park_tasks", "login", "notice", "dungeon",
-                     "legacy_progress", "beginner_mission", "beginner_preview", "special_login",
+                     "legacy_progress", "beginner_mission", "beginner_preview", "promotion", "special_login",
                      "pass_intro", "pass_notice", "park_setup"}:
         return Scene(READY, page=page.page)
     return Scene(UNKNOWN)

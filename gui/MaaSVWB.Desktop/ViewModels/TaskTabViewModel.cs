@@ -65,13 +65,7 @@ public sealed class TaskTabViewModel : ViewModelBase
 
     public string Description => Definition.Description;
 
-    public string ExecutionHint => Definition.ExecutionHint
-        + (_owner.WindowsHd
-            ? "\n请在游戏的「设置 → 操作 → 键盘按键设置 → 对战」中将「显示卡牌信息窗口」设为「鼠标悬停」，以便助手识别进化和超进化按钮。"
-              + "若卡牌信息持续挡住「结束回合」，助手会在点击前停止。"
-              + "\n请在同一页将「选择」设为「拖动」，以便助手出牌和攻击。"
-            : "")
-        + "\n请在游戏的「设置 → 对战」中取消勾选「启动前确认」。启动护符时若弹出「是否启动？」，助手会停止执行。";
+    public string ExecutionHint => Definition.ExecutionHint;
 
     public string Category => Definition.Category;
 
@@ -259,10 +253,6 @@ public sealed class TaskTabViewModel : ViewModelBase
 
     private void OwnerOnPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName == nameof(MainWindowViewModel.WindowsHd))
-        {
-            OnPropertyChanged(nameof(ExecutionHint));
-        }
         if (args.PropertyName == nameof(MainWindowViewModel.IsBusy))
         {
             OnPropertyChanged(nameof(IsBusy));

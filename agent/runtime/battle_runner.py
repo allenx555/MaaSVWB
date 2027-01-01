@@ -7,6 +7,9 @@ from enum import Enum
 from functools import cache
 from typing import Protocol
 
+import numpy as np
+
+from battle_controls import select_battle, uses_click_selection
 from battle_engine.deck_tracker import DeckTracker
 from battle_engine.models import ActionPlan, BattleState, CardCatalog, CardRule, PlannedCardPlay, Target
 from battle_engine.objectives import BattleGoals
@@ -39,7 +42,8 @@ from routine.device import uses_pc_mouse
 from solution_engine.layout import BoardLayout
 from solution_engine.models import SolutionError
 
-from .backend import LeaderHealth, MaaBackend
+from .backend import AttackerNotSelected, LeaderHealth, MaaBackend
+from .control_settings import prepare_controls
 from .hand_observer import CostHandObserver, HandObserver, unchanged_unselected_slot
 from .play_confirmation import PlayObservation
 from .tracker_session import DeckTrackingSession
@@ -209,6 +213,7 @@ class BattleRunner:
                 time.sleep(0.5)
                 continue
             if self.backend.verify(BATTLE_PLAYER_TURN, frame):
+                prepare_controls(self.backend, "battle")
                 if not saw_mulligan:
                     # A mid-battle attach cannot rule out an existing storm aura.
                     self._possible_storm_grants.update(
@@ -677,16 +682,14 @@ class BattleRunner:
 
     def _dispatch_play(self, session: _TurnSession, plan: ActionPlan, state: BattleState,
                        baseline: PlayObservation, before, sources: tuple[ObservedHandCard, ...]) -> None:
-        """Past preflight a swipe is never retried, even on a controller error."""
+        """Never retry a dispatched play, even on a controller error."""
         step = plan.steps[0]
         fresh = sources[step.hand_index - 1]
         LOGGER.info("[出牌] %s（手牌 %d，策略优先级 %d）",
                     fresh.name, fresh.card.hand_index, plan.priority)
         if self.backend.is_stopping():
             raise SolutionError("战斗已停止")
-        if not self.backend.swipe(
-            *fresh.source, *self.layout.fixed_point("play_area"), 350
-        ):
+        if not select_battle(self.backend, fresh.source, self.layout.fixed_point("play_area"), 350):
             raise SolutionError(f"使用卡牌失败: {fresh.name}")
         session.remaining_actions -= 1
         if uses_pc_mouse() and not self.backend.clear_card_hover():
@@ -865,7 +868,7 @@ class BattleRunner:
             types = self.policy.profile.evolution.type_order
         if not types:
             return False
-        for index, card_id in candidates:
+        for position, (index, card_id) in enumerate(candidates):
             point = self.layout.indexed_point("ally_followers", ally_count, index)
             if not self.backend.open_card_details(*point):
                 raise SolutionError("选择进化随从失败")
@@ -883,8 +886,9 @@ class BattleRunner:
                     time.sleep(1.0)
                     return True
 
-        if candidates and not self.backend.dismiss_card_details():
-            raise SolutionError("关闭随从详情失败")
+            # On PC a pinned panel can cover the next candidate.
+            if (uses_pc_mouse() or position == len(candidates) - 1) and not self.backend.dismiss_card_details():
+                raise SolutionError("关闭随从详情失败")
         return False
 
     def _read_mulligan(self, texts: tuple[HandText, ...], source_y: int) -> tuple[ObservedHandCard, ...]:
@@ -900,11 +904,17 @@ class BattleRunner:
     def _observe_hand(self, energy: int, *, extra: bool = False) -> tuple[ObservedHandCard, ...] | None:
         self._last_hand_frame = None
         for attempt in range(2):
-            expanded = self._expand_hand_for_observation()
-            if expanded is None:
-                return ()
-            time.sleep(0.4)
-            frame = self.backend.capture_frame()
+            frame = None
+            if not self._hand_expanded:
+                hand_count = self.backend.read_hand_count()
+                if hand_count == 0:
+                    LOGGER.info("[手牌] 当前没有手牌，无需展开")
+                    return ()
+                frame = self._expand_hand_for_observation(hand_count)
+                self._hand_expanded = True
+            if frame is None:
+                time.sleep(0.4)
+                frame = self.backend.capture_frame()
             if frame is None:
                 return None
             hand = self._play_observer.read_battle_hand(frame, energy, max_cost=energy + int(extra))
@@ -925,23 +935,22 @@ class BattleRunner:
         LOGGER.warning("[手牌] 连续两次未确认展开，本次按观测失败重试")
         return None
 
-    def _expand_hand_for_observation(self) -> bool | None:
-        if self._hand_expanded:
-            return True
-        hand_count = self.backend.read_hand_count()
-        if hand_count == 0:
-            LOGGER.info("[手牌] 当前没有手牌，无需展开")
-            return None
+    def _expand_hand_for_observation(self, hand_count: int | None) -> np.ndarray | None:
+        """Single-click mode already captures a settled frame while checking for a pickup."""
         point = self.layout.fixed_point("hand_expand")
         LOGGER.info(
             "[手牌] 点击实机校准位置展开手牌（数量=%s，坐标=%s）",
             hand_count if hand_count is not None else "未知",
             point,
         )
+        if uses_click_selection():
+            frame = self.backend.expand_hand_by_click(point)
+            if frame is None:
+                raise SolutionError("无法确认展开的手牌已取消选中，停止操作")
+            return frame
         if not self.backend.tap(*point):
             raise SolutionError("点击手牌展开失败")
-        self._hand_expanded = True
-        return True
+        return None
 
     def _attack_once(self, session: _TurnSession, *, face_index: int | None = None) -> bool:
         if session.remaining_actions <= 0 or session.outcome is not None:
@@ -1012,15 +1021,24 @@ class BattleRunner:
             "ally_followers", board.ally_count, index
         )
         LOGGER.info("[攻击] 我方随从 %d -> %s", index, target_name)
-        if not self.backend.swipe(*source, *target, 350):
-            raise SolutionError("随从攻击操作失败")
-        self._hand_expanded = False
+        try:
+            if not select_battle(self.backend, source, target, 350, attack=True):
+                raise SolutionError("随从攻击操作失败")
+        except AttackerNotSelected:
+            if bodies[index - 1].attack != Attack.UNCERTAIN:
+                raise
+            LOGGER.info("[攻击] 我方随从 %d 未能选中，本回合不再尝试", index)
+            after = board
+        else:
+            self._hand_expanded = False
+            time.sleep(0.8)
+            after = self.backend.observe_board_state()
+            if (target_index or after is None or after.ally_count != board.ally_count
+                    or after.enemy_count != board.enemy_count or after.enemy_ward_indexes != board.enemy_ward_indexes):
+                session.no_free_hand = None
+        # An attempted conditional attack consumes the same budget even if
+        # the follower did not gain Storm and no destination was clicked.
         session.remaining_actions -= 1
         session.can_play = policy.resume_play
-        time.sleep(0.8)
-        after = self.backend.observe_board_state()
-        if (target_index or after is None or after.ally_count != board.ally_count
-                or after.enemy_count != board.enemy_count or after.enemy_ward_indexes != board.enemy_ward_indexes):
-            session.no_free_hand = None
         session.board.after_attack(index, after.ally_count if after else None)
         return True

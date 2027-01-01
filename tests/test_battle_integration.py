@@ -16,6 +16,7 @@ import numpy as np
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "agent"))
 
+from battle_controls import BattleControls, CardInfo, Selection, controls  # noqa: E402
 from battle_engine.models import CardCatalog  # noqa: E402
 from battle_engine.objectives import BattleGoals  # noqa: E402
 from battle_engine.policy import BattlePolicy  # noqa: E402
@@ -269,6 +270,34 @@ class BattleIntegrationTests(unittest.TestCase):
                     runner._run_actions(session)
                 self.assertEqual(device.sources, [])
                 self.assertEqual(session.played_counts, {})
+
+    def test_pc_click_selection_preserves_play_confirmation_and_attack_dispatch(self):
+        lease = DeviceLease("win32:123:456")
+        lease.platform = Platform.WINDOWS
+        lease.pointer_guard = MagicMock()
+        with lease.borrow(), self.runner(["basic_follower"]) as (runner, device, session):
+            controls.set(BattleControls(CardInfo.MIDDLE, Selection.CLICK))
+
+            def select(source, target, *, attack):
+                if not attack:
+                    device.pending = device.hand[0]
+                    device._commit()
+                return True
+
+            with (
+                patch.object(device, "expand_hand_by_click", create=True, side_effect=lambda point: device.capture_frame()),
+                patch.object(device, "click_selection", create=True, side_effect=select) as click,
+                patch.object(device, "clear_card_hover", create=True, return_value=True),
+                patch.object(device, "swipe") as swipe,
+            ):
+                runner._run_actions(session)
+                self.assertEqual(device.played, ["basic_follower"])
+                self.assertEqual(session.played_counts, {"basic_follower": 1})
+                self.assertEqual(click.call_args_list[0].args[1], (640, 430))
+                self.assertFalse(click.call_args_list[0].kwargs["attack"])
+                self.assertTrue(runner._attack_once(_TurnSession(1)))
+                self.assertTrue(click.call_args_list[-1].kwargs["attack"])
+                swipe.assert_not_called()
 
     def test_pc_clears_hover_before_observation_and_never_replays_after_failure(self):
         lease = DeviceLease("win32:123:456")
