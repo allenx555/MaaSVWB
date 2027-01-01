@@ -62,7 +62,7 @@ def main() -> int:
             return node == BATTLE_MULLIGAN
         if mode == "tutorial":
             return node == TUTORIAL_LEADER_OPERABLE
-        return node == PUZZLE_OPERABLE or (node == PUZZLE_LIST and getattr(controller, "drags", 0) == 4)
+        return node in (PUZZLE_OPERABLE, BATTLE_PLAYER_TURN) or (node == PUZZLE_LIST and progress() == 4)
 
     capture = session.frame_from
     captures = 0
@@ -79,7 +79,13 @@ def main() -> int:
 
     def followers(side, **kwargs):
         counts = (0, 1, 2, 1, 0) if side == "ally" else (1, 1, 1, 0, 0)
-        return counts[progress()]
+        step = progress()
+        return counts[2 if mode == "failure" and step == 3 else step]
+
+    def badges(frame, region):
+        # puzzle_001 removes the enemy on swipe 3, then hits the leader on swipe 4.
+        side = "ally" if region[1] > frame.shape[0] // 2 else "enemy"
+        return ((), (688,), (608, 788))[followers(side)]
 
     def debug_frame(backend):
         nonlocal captures, paused_after_two
@@ -142,6 +148,8 @@ def main() -> int:
             patch.object(MaaBackend, "wait_recognition", return_value=True),
             patch.object(MaaBackend, "read_hand_count", side_effect=hand_count),
             patch.object(MaaBackend, "read_follower_count", side_effect=followers),
+            patch("runtime.puzzle_attack.defence_badges", side_effect=badges),
+            patch.object(MaaBackend, "leader_health_digit", side_effect=lambda *_: 1 if progress() < 4 else 0),
             patch.object(MaaBackend, "read_energy_points", return_value=(2, 2)),
             patch.object(MaaBackend, "read_turn", return_value=BATTLE_PLAYER_TURN),
             patch.object(MaaBackend, "hand_is_expanded", return_value=None),

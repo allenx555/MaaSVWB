@@ -239,8 +239,10 @@ class RunnerTests(unittest.IsolatedAsyncioTestCase):
         token = await self.wait_for(run, "paused")
         with self.assertRaisesRegex(ValueError, "局部画面变化"):
             await run.command("resume", token, until=3)
+        manual = dict(get_solution("puzzle_001")["steps"][2])
+        manual.pop("attack_result")  # Only authored steps may request automatic settlement checks.
         with self.assertRaisesRegex(ValueError, "局部画面变化"):
-            await run.command("manual", token, step=get_solution("puzzle_001")["steps"][2])
+            await run.command("manual", token, step=manual)
         self.assertEqual(run.state["completed_step"], 2)
         self.assertEqual(run.state["pause_id"], token)
         run.stop()
