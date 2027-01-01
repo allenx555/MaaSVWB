@@ -16,7 +16,7 @@ sys.path.insert(0, str(PROJECT_ROOT / "agent"))
 
 from pipeline_nodes import (  # noqa: E402
     BATTLE_END_CONFIRM, BATTLE_HAND_COST, BATTLE_PLAYER_TURN, CURRENT_ENERGY, CURRENT_HAND_COUNT,
-    END_TURN_CARD_INFO,
+    END_TURN_CARD_INFO, FUSION_CARD_NAME, NAMED_FUSE_BUTTON,
     PUZZLE_DIALOG, PUZZLE_LIST, PUZZLE_OPERABLE, PUZZLE_TAB, PUZZLE_TIPS,
 )
 from routine import Platform  # noqa: E402
@@ -81,6 +81,28 @@ class SolutionRuntimeTests(unittest.TestCase):
                     replay.assert_not_called()
 
     @patch("runtime.backend.time.sleep")
+    def test_artifact_fusion_requires_the_intended_card_before_selecting_materials(self, _sleep):
+        puzzle = SolutionRepository.for_project(PROJECT_ROOT).load("unlimited_artifact_02")
+        for index, name in enumerate(("未来核心", "攻击创造物"), 1):
+            backend, _, controller = self.make_backend([])
+            controller.post_touch_move = MagicMock(return_value=_SuccessfulJob())
+            backend.context.run_recognition.side_effect = None
+            backend.context.run_recognition.return_value = SimpleNamespace(hit=False)
+            with (
+                self.subTest(index=index),
+                patch.object(backend, "read_hand_count", return_value=8 - index),
+                patch.object(backend, "hand_is_expanded", return_value=True),
+                patch("runtime.backend.uses_pc_mouse", return_value=True),
+                patch("runtime.backend.time.monotonic", side_effect=(i / 5 for i in range(100))),
+                self.assertRaisesRegex(SolutionError, f"第 {index} 步.*{name}"),
+            ):
+                SolutionExecutor(backend, layout=backend.layout, pc_mouse=True).execute(puzzle, start_step=index)
+            backend.context.run_recognition.assert_called_with(
+                NAMED_FUSE_BUTTON, ANY, {FUSION_CARD_NAME: {"expected": name}},
+            )
+            controller.post_click.assert_not_called()
+
+    @patch("runtime.backend.time.sleep")
     def test_failed_selection_confirmation_blocks_the_next_step(self, _sleep):
         backend, _, controller = self.make_backend([])
         solution = Solution.from_dict(dict(
@@ -89,8 +111,8 @@ class SolutionRuntimeTests(unittest.TestCase):
                    dict(action="tap", point=[1, 1])],
         ))
         button = SimpleNamespace(hit=True, box=SimpleNamespace(x=200, y=300, w=100, h=50))
-        # 选牌窗口、可用状态和提交按钮都已识别，随后无法确认窗口消失。
-        backend.context.run_recognition.side_effect = [button, button, button] + [None] * 10
+        # 已识别选牌窗口和亮起的提交按钮，随后无法确认窗口消失。
+        backend.context.run_recognition.side_effect = [button, button] + [None] * 10
         with (
             patch.object(backend, "read_hand_count", return_value=3),
             patch("runtime.backend.time.monotonic", side_effect=range(100)),

@@ -154,6 +154,9 @@ class Solution:
                     card = step.get("hand_index")
                     if type(card) is not int or not 1 <= card <= hand:
                         raise SolutionError(f"第 {index} 步需要有效的融合主体 hand_index")
+                    name = step.get("card_name")
+                    if "card_name" in step and (not isinstance(name, str) or not name.strip()):
+                        raise SolutionError(f"第 {index} 步需要有效的融合主体 card_name")
                 if (type(count) is not int or not 1 <= count <= hand - int(action == "fuse_card")
                         or not isinstance(choices, list) or not choices
                         or any(type(i) is not int or not 1 <= i <= count for i in choices)

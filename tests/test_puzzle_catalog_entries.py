@@ -277,11 +277,9 @@ class PuzzleFusionTests(unittest.TestCase):
             call(*self.layout.indexed_point("hand_choices", 2, 2)),
         ])
         self.assertEqual(self.backend.tap_recognition.call_args_list, [
-            call(FUSE_BUTTON, 5_000), call(HAND_SELECTION_CONFIRM, 3_000)
+            call(FUSE_BUTTON, 5_000), call(HAND_SELECTION_ENABLED, 3_000, 200)
         ])
-        self.assertEqual(self.backend.wait_recognition.call_args_list, [
-            call(HAND_SELECTION_CONFIRM, 5_000), call(HAND_SELECTION_ENABLED, 3_000, 200)
-        ])
+        self.backend.wait_recognition.assert_called_once_with(HAND_SELECTION_CONFIRM, 5_000)
         self.backend.wait_recognition_gone.assert_called_once_with(HAND_SELECTION_CONFIRM, 5_000)
 
     @patch("solution_engine.executor.time.sleep")
@@ -289,15 +287,30 @@ class PuzzleFusionTests(unittest.TestCase):
         self.backend.read_hand_count.return_value = 7
         self.backend.tap.return_value = True
         self.backend.clear_card_hover.return_value = True
+        self.backend.wait_recognition_gone.return_value = True
         self.backend.inspect_card.return_value = True
         executor = SolutionExecutor(self.backend, layout=self.layout, pc_mouse=True)
         executor.execute(solution(dict(self.fusion, hand_count=7)))
         self.backend.assert_has_calls([
             call.tap(*self.layout.fixed_point("hand_expand")),
             call.clear_card_hover(),
+            call.wait_recognition_gone(TUTORIAL_FUSE, 1_500, 200),
             call.inspect_card(*self.layout.indexed_point("hand", 7, 1)),
             call.tap_recognition(TUTORIAL_FUSE, 5_000),
         ])
+
+    @patch("solution_engine.executor.time.sleep")
+    def test_pc_fusion_does_not_click_a_stale_fusion_button(self, _sleep):
+        puzzle = SolutionRepository.for_project(ROOT).load("unlimited_artifact_02")
+        self.backend.read_hand_count.return_value = 6
+        self.backend.hand_is_expanded.return_value = False
+        self.backend.wait_recognition_gone.return_value = False
+        executor = SolutionExecutor(self.backend, layout=self.layout, pc_mouse=True)
+        with self.assertRaisesRegex(SolutionError, "第 2 步.*融合"):
+            executor.execute(puzzle, start_step=2)
+        self.backend.tap.assert_called_once_with(*self.layout.fixed_point("hand_expand"))
+        self.backend.inspect_card.assert_not_called()
+        self.backend.tap_recognition.assert_not_called()
 
     @patch("solution_engine.executor.time.sleep")
     def test_auto_confirm_selection_checks_prompt_without_a_confirm_tap(self, _sleep):
@@ -316,10 +329,12 @@ class PuzzleFusionTests(unittest.TestCase):
 
     @patch("solution_engine.executor.time.sleep")
     def test_disabled_confirmation_is_never_submitted(self, _sleep):
-        self.backend.wait_recognition.side_effect = [True, False]
-        with self.assertRaisesRegex(SolutionError, "选牌决定按钮可用"):
+        self.backend.tap_recognition.side_effect = [True, False]
+        with self.assertRaisesRegex(SolutionError, "确认选牌"):
             self.executor.execute(solution(self.fusion))
-        self.backend.tap_recognition.assert_called_once_with(FUSE_BUTTON, 5_000)
+        self.assertEqual(self.backend.tap_recognition.call_args_list, [
+            call(FUSE_BUTTON, 5_000), call(HAND_SELECTION_ENABLED, 3_000, 200)
+        ])
         self.backend.wait_recognition_gone.assert_not_called()
 
     @patch("solution_engine.executor.time.sleep")
@@ -341,6 +356,7 @@ class PuzzleFusionTests(unittest.TestCase):
             dict(hand_index=0), dict(hand_index=4), dict(choice_count=3),
             dict(choice_indices=[]), dict(choice_indices=[1, 1]), dict(choice_indices=[3]),
             dict(choice_indices=[True]), dict(choice_count=0), dict(hand_count=True), dict(auto_confirm=True),
+            dict(card_name="  "), dict(card_name=3),
         ):
             with self.subTest(override=override), self.assertRaises(SolutionError):
                 solution({**self.fusion, **override})

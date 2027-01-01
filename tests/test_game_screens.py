@@ -27,7 +27,7 @@ from battle_engine.policy import BattlePolicy
 from battle_engine.repository import BattleProfileRepository, CardCatalogRepository
 from pipeline_nodes import (
     BATTLE_DEFEAT, BATTLE_OPPONENT_TURN, BATTLE_PLAYER_TURN, BATTLE_VICTORY, DUNGEON_REPLAY, DUNGEON_RETURN,
-    PUZZLE_NAME, PUZZLE_OPERABLE, PUZZLE_REWARD,
+    HAND_SELECTION_ENABLED, PUZZLE_NAME, PUZZLE_OPERABLE, PUZZLE_REWARD,
 )
 from runtime.backend import MaaBackend
 from runtime.hand_observer import CostHandObserver, HandObserver, hand_is_expanded
@@ -143,6 +143,12 @@ class GameScreenTests(unittest.TestCase):
 
     def test_maa_recognition_on_original_regions(self):
         self.run_probe(lambda backend, _: self.check_regions(backend))
+
+    def test_bright_leader_portrait_cannot_enable_material_confirmation(self):
+        # The uncovered leader portrait can satisfy the entire blue color check.
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        frame[618:649, 546:730] = (220, 165, 50)
+        self.run_probe(lambda backend, _: self.assertIs(backend.probe(HAND_SELECTION_ENABLED, frame), False))
 
     def check_regions(self, backend: MaaBackend):
         mine, theirs = screen("fight3"), screen("fight6")

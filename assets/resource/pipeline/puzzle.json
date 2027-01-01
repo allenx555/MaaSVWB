@@ -85,6 +85,17 @@
         "expected": "^融合$",
         "threshold": 0.3
     },
+    "识别_融合主体名称": {
+        "recognition": "OCR",
+        "roi": [68, 32, 1170, 48],
+        "expected": ".+",
+        "threshold": 0.8
+    },
+    "识别_指定卡牌融合按钮": {
+        "recognition": "And",
+        "all_of": ["识别_融合主体名称", "识别_教程融合按钮"],
+        "box_index": 1
+    },
     "识别_手牌多选提示": {
         "recognition": "OCR",
         "roi": [20, 350, 264, 108],
@@ -98,13 +109,20 @@
         "threshold": 0.3
     },
     "识别_选牌决定可用": {
-        "recognition": "ColorMatch",
-        "roi": [546, 618, 184, 31],
-        "method": 4,
-        "lower": [0, 120, 175],
-        "upper": [255, 255, 255],
-        "count": 3500,
-        "connected": false
+        "recognition": "And",
+        "all_of": [
+            "识别_选牌决定",
+            {
+                "recognition": "ColorMatch",
+                "roi": [546, 618, 184, 31],
+                "method": 4,
+                "lower": [0, 120, 175],
+                "upper": [255, 255, 255],
+                "count": 3500,
+                "connected": false
+            }
+        ],
+        "box_index": 0
     },
     "识别_启动按钮": {
         "recognition": "OCR",

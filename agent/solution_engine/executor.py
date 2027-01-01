@@ -11,9 +11,11 @@ from pipeline_nodes import (
     BATTLE_MULLIGAN,
     END_TURN_CARD_INFO,
     FUSE_BUTTON,
+    FUSION_CARD_NAME,
     HAND_MULTI_PROMPT,
     HAND_SELECTION_CONFIRM,
     HAND_SELECTION_ENABLED,
+    NAMED_FUSE_BUTTON,
     TUTORIAL_ACTIVATE,
     TUTORIAL_BATTLE_INFO,
     TUTORIAL_FUSE,
@@ -86,7 +88,8 @@ class ActionBackend(Protocol):
 
     def tap_recognition(
         self, pipeline_node: str, timeout_ms: int, interval_ms: int = 250,
-        *, expected_text: str | None = None, on_timeout: Callable[[], None] | None = None,
+        *, expected_text: str | None = None, text_node: str | None = None,
+        on_timeout: Callable[[], None] | None = None,
     ) -> bool: ...
 
     def wait_changed(
@@ -556,11 +559,20 @@ class SolutionExecutor:
         button = TUTORIAL_FUSE if guided or self._pc_mouse else FUSE_BUTTON
         if not guided or not self.backend.wait_recognition(button, 900):
             if self._pc_mouse and not guided:
-                # 展开手牌会悬停在右侧卡上，直接点另一张可能保留原详情。
+                # 展开时右侧卡也可能有“融合”。等旧按钮消失，避免点击上一张牌的详情。
                 self._require_success(self.backend.clear_card_hover(), index, "移开融合前的悬停指针")
+                if not self.backend.wait_recognition_gone(button, 1_500, 200):
+                    raise SolutionError(f"第 {index} 步未能确认上一张牌的「融合」按钮已消失。")
             inspect = self.backend.inspect_card if guided or self._pc_mouse else self.backend.tap
             self._require_success(inspect(*source), index, "fuse_card")
-        self._require_success(self.backend.tap_recognition(button, 5_000), index, "融合按钮")
+        if "card_name" in step:
+            name = step["card_name"]
+            if not self.backend.tap_recognition(
+                NAMED_FUSE_BUTTON, 5_000, expected_text=name, text_node=FUSION_CARD_NAME
+            ):
+                raise SolutionError(f"第 {index} 步未能点击「{name}」的融合按钮，已停止选择素材。")
+        else:
+            self._require_success(self.backend.tap_recognition(button, 5_000), index, "融合按钮")
         self._select_materials(step, index, guided=guided)
 
     def _handle_select_hand_cards(self, _solution: Solution, step: dict, index: int) -> None:
@@ -591,13 +603,9 @@ class SolutionExecutor:
         for point in points:
             self._require_success(self.backend.tap(*point), index, "选择卡牌")
             time.sleep(1.0 if guided else 0.4)
-        if not auto_confirm:
-            self._require_success(
-                self.backend.wait_recognition(HAND_SELECTION_ENABLED, 3_000, 200), index, "选牌决定按钮可用"
-            )
-            self._require_success(
-                self.backend.tap_recognition(HAND_SELECTION_CONFIRM, 3_000), index, "确认选牌"
-            )
+        # 弹窗关闭后，主战者立绘也可能满足颜色条件。只点击同一帧里亮起的“决定”。
+        if not auto_confirm and not self.backend.tap_recognition(HAND_SELECTION_ENABLED, 3_000, 200):
+            raise SolutionError(f"第 {index} 步确认选牌失败，未能点击亮起的「决定」按钮。")
         self._require_success(
             self.backend.wait_recognition_gone(prompt, 5_000), index, "等待选牌结算"
         )

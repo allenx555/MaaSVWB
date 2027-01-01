@@ -747,10 +747,14 @@ class MaaBackend:
         interval_ms: int = 250,
         *,
         expected_text: str | None = None,
+        text_node: str | None = None,
         on_timeout: Callable[[], None] | None = None,
     ) -> bool:
-        """等待识别框出现并点击其中心。只有正常识别过但未命中才通知超时。"""
-        override = {pipeline_node: {"expected": re.escape(expected_text)}} if expected_text else None
+        """等待识别框并点击中心。只有正常识别过但未命中才通知超时。
+
+        组合识别可用 text_node 指定要匹配文字的子节点，点击位置仍由组合节点决定。
+        """
+        override = {text_node or pipeline_node: {"expected": re.escape(expected_text)}} if expected_text else None
         deadline = time.monotonic() + timeout_ms / 1000
         saw_miss = False
         while time.monotonic() < deadline:

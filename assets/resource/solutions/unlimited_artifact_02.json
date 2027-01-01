@@ -30,6 +30,7 @@
         {
             "action": "fuse_card",
             "label": "用未来核心融合过往核心，得到攻击创造物",
+            "card_name": "未来核心",
             "hand_index": 4,
             "hand_count": 7,
             "choice_count": 3,
@@ -44,6 +45,7 @@
         {
             "action": "fuse_card",
             "label": "将剩余两张一费核心同时融合到攻击创造物，得到第二张β",
+            "card_name": "攻击创造物",
             "hand_index": 4,
             "hand_count": 6,
             "choice_count": 3,
