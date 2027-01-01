@@ -8,22 +8,22 @@
     ],
     "navigation": {
         "opening": { "hand_count": 2, "energy": 9 },
-        "display_name": "学习中速梦魇吧！",
-        "name_pattern": ".*学习中速梦(魇|魔).*",
+        "display_name": "$game.title",
+        "name_pattern": "$game.title_pattern",
         "categories": [
             {
-                "display_name": "盘面解谜",
-                "pattern": "盘面解(密|谜)|盤面解(密|謎)",
+                "display_name": "$game.category.1",
+                "pattern": "$game.category.1.pattern",
                 "scope": "tab"
             },
             {
-                "display_name": "无限制",
-                "pattern": "无限制|無限制",
+                "display_name": "$game.category.2",
+                "pattern": "$game.category.2.pattern",
                 "scope": "tab"
             },
             {
-                "display_name": "中速梦魇",
-                "pattern": "^中速梦(魇|魔)$",
+                "display_name": "$game.category.3",
+                "pattern": "$game.category.3.pattern",
                 "scope": "list"
             }
         ],

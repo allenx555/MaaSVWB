@@ -33,11 +33,11 @@ public sealed partial class TrackerViewModel
 
     internal string SaveFromHub(string name, string code)
     {
-        if (!CanEdit) return "任务运行中，暂不能保存牌组。";
-        if (!_library.Parse(code).Valid) return "请更新卡牌资源后再保存。";
-        if (SavedDecks.FirstOrDefault(d => d.Code == code) is { } existing) return $"本地已有「{existing.Name}」。";
+        if (!CanEdit) return Tr("hub.busy");
+        if (!_library.Parse(code).Valid) return Tr("hub.updateCards");
+        if (SavedDecks.FirstOrDefault(d => d.Code == code) is { } existing) return Tr("hub.exists", existing.Name);
         var copy = new SavedDeck(AvailableName(name), code);
-        return StoreDeck(copy) ? $"已保存「{copy.Name}」，可在本地牌组查看。" : Status;
+        return StoreDeck(copy) ? Tr("hub.savedLocal", copy.Name) : Status;
     }
 
     public SavedDeck[] SavedDecks { get; private set; }
@@ -69,7 +69,7 @@ public sealed partial class TrackerViewModel
         var saved = new SavedDeck(DeckName.Trim(), _preview.Code);
         if (!StoreDeck(saved)) return;
         SelectedDeck = saved;
-        Status = $"已保存「{saved.Name}」";
+        Status = Tr("tracker.saved2", saved.Name);
     }
 
     private bool StoreDeck(SavedDeck saved)
@@ -98,7 +98,7 @@ public sealed partial class TrackerViewModel
         SavedDecks = decks;
         OnPropertyChanged(nameof(SavedDecks));
         SelectedDeck = SavedDecks.FirstOrDefault();
-        Status = "已移除保存的牌组，当前牌组码仍可重新保存";
+        Status = Tr("tracker.deckRemovedYouCanSaveCode");
         UpdateMatches();
     }
 
@@ -108,11 +108,11 @@ public sealed partial class TrackerViewModel
         var candidates = hand == null || !_standalone ? [] : _library.Matches(SavedDecks, hand).ToArray();
         var mismatch = hand?.Any(c => _preview.Counts.GetValueOrDefault(c.Key) < c.Value) == true;
         MatchStatus = hand is not { Count: > 0 } || !_standalone ? ""
-            : (mismatch ? "初次识别与当前牌组不符 · " : "") + (candidates.Length switch
+            : (mismatch ? Tr("tracker.firstReadingDiffersFromDeck") : "") + (candidates.Length switch
             {
-                0 => SavedDecks.Length > 0 ? "没有匹配的已存牌组" : "尚未保存牌组",
-                1 => $"起手匹配「{candidates[0].Name}」",
-                _ => $"起手符合 {candidates.Length} 套，请核对牌组",
+                0 => SavedDecks.Length > 0 ? Tr("tracker.noSavedDeckMatches") : Tr("tracker.noDecksSaved"),
+                1 => Tr("tracker.openingHandMatches", candidates[0].Name),
+                _ => Tr("tracker.openingHandMatchesDecksCheckDeck", candidates.Length),
             });
         if (MatchDecks.SequenceEqual(candidates)) return;
         var previous = SelectedMatch;

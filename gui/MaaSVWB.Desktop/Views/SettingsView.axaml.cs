@@ -15,8 +15,8 @@ public partial class SettingsView : UserControl
             TopLevel.GetTopLevel(this) is not { } window) return;
         var files = await window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "选择记牌器资源包 cards.zip",
-            FileTypeFilter = [new FilePickerFileType("ZIP 资源包") { Patterns = ["*.zip"] }],
+            Title = Tr("settingsView.selectTrackerResourcePackCardsZip"),
+            FileTypeFilter = [new FilePickerFileType(Tr("settingsView.zipResourcePack")) { Patterns = ["*.zip"] }],
         });
         if (files.FirstOrDefault()?.TryGetLocalPath() is { } path) await tracker.ImportResourcesAsync(path);
     }

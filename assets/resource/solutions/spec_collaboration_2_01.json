@@ -8,22 +8,22 @@
     ],
     "navigation": {
         "opening": { "energy": 8 },
-        "display_name": "学习【协作】吧！",
-        "name_pattern": ".*学习.*协作.*.*",
+        "display_name": "$game.title",
+        "name_pattern": "$game.title_pattern",
         "categories": [
             {
-                "display_name": "盘面解谜",
-                "pattern": "盘面解(密|谜)|盤面解(密|謎)",
+                "display_name": "$game.category.1",
+                "pattern": "$game.category.1.pattern",
                 "scope": "tab"
             },
             {
-                "display_name": "指定系列",
-                "pattern": "指定系列",
+                "display_name": "$game.category.2",
+                "pattern": "$game.category.2.pattern",
                 "scope": "tab"
             },
             {
-                "display_name": "协作②",
-                "pattern": "^协作$",
+                "display_name": "$game.category.3",
+                "pattern": "$game.category.3.pattern",
                 "suffix_pattern": ".*(2|②)$",
                 "scope": "list"
             }

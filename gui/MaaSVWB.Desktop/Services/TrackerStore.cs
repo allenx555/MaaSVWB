@@ -37,17 +37,17 @@ public static class TrackerHistory
     public static string[] Group(TrackerEvent[] events, string kind) =>
         events.Where(e => e.Kind == kind)
             .GroupBy(e => (e.CardId, e.Name, Estimated: e.Source == "estimated"))
-            .Select(g => $"{(g.Key.Estimated ? "估计 · " : "")}{g.Key.Name} ×{g.Sum(e => e.Count)}").ToArray();
+            .Select(g => $"{(g.Key.Estimated ? Tr("trackerStore.estimated") : "")}{g.Key.Name} ×{g.Sum(e => e.Count)}").ToArray();
 
     public static string Describe(TrackerEvent e)
     {
         var verb = e.Kind switch
         {
-            "played" => "我方打出", "opponent" => "对手打出", "overdraw" => "爆牌", "generated" => "生成",
-            "returned" => "洗回", "left_hand" => "离手", "draw" => "抽到", "uncertain" => "待确认",
-            "minus" => "余量 −1", "plus" => "余量 +1", "next_turn" => "回合开始", _ => e.Kind,
+            "played" => Tr("trackerStore.youPlayed"), "opponent" => Tr("tracker.opponent"), "overdraw" => Tr("tracker.overdraw"), "generated" => Tr("tracker.generated"),
+            "returned" => Tr("tracker.shuffled"), "left_hand" => Tr("trackerStore.leftHand"), "draw" => Tr("trackerStore.drawn"), "uncertain" => Tr("trackerStore.pending"),
+            "minus" => Tr("trackerStore.count"), "plus" => Tr("trackerStore.count2"), "next_turn" => Tr("trackerStore.turnStarted"), _ => e.Kind,
         };
-        var source = e.Source switch { "estimated" => "估计", "manual" => "手记", _ => "确认" };
+        var source = e.Source switch { "estimated" => Tr("trackerStore.estimate"), "manual" => Tr("trackerStore.manual"), _ => Tr("trackerStore.confirm") };
         var name = e.Kind == "next_turn" ? "" : e.Name;
         var count = e.Count <= 1 || e.Kind == "next_turn" ? "" : $" ×{e.Count}";
         return $"T{e.Turn}  {source} · {verb}  {name}{count}".TrimEnd();

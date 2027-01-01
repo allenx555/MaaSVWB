@@ -112,8 +112,8 @@ public sealed partial class DailyViewModel
     }
     public bool UseResolution => AutoStart && SpecifyResolution;
     public string ResolutionHint =>
-        $"当前分辨率为 {string.Join("、", Resolutions).Replace('x', '×')} 时保持不变，其他尺寸才调整为所选分辨率。" +
-        (Android ? "仅调整模拟器内游戏所在的显示屏。" : "仅调整游戏窗口客户区，桌面分辨率不变。");
+        Tr("dailySettings.keepOtherSizesSwitchSelectedResolution", string.Join("、", Resolutions).Replace('x', '×')) +
+        (Android ? Tr("dailySettings.onlyEmulatorDisplayRunningGameAdjusted") : Tr("dailySettings.onlyGameWindowResizedDesktopResolution"));
     public bool CloseGame
     {
         get => _closeGame;
@@ -154,14 +154,14 @@ public sealed partial class DailyViewModel
         get => _exitAssistant;
         set { if (SetProperty(ref _exitAssistant, value)) EndOptionsChanged(); }
     }
-    public string CloseSummary => (!CloseGame ? "运行结束后保留游戏" :
-        OnlyNew ? "仅关闭新启动的游戏" : "全部成功后关闭游戏") +
-        (UseResolution && RestoreResolution ? " · 恢复分辨率" : "") +
-        (CloseEmulator ? " · 关闭新启动的模拟器" : "") +
-        (ExitAssistant ? " · 退出助手" : "");
+    public string CloseSummary => (!CloseGame ? Tr("dailySettings.keepGameOpen") :
+        OnlyNew ? Tr("dailySettings.onlyCloseGamesLaunchedByRun") : Tr("dailySettings.closeGameOnSuccess")) +
+        (UseResolution && RestoreResolution ? Tr("dailySettings.restoreResolution") : "") +
+        (CloseEmulator ? Tr("dailySettings.closeNewlyStartedEmulator") : "") +
+        (ExitAssistant ? Tr("dailySettings.exitApp") : "");
     public string CloseHint => Android
-        ? "全部成功后关闭所选设备上的影之诗。停止或任务未完成时保留游戏和模拟器。"
-        : "全部成功后请求所选游戏窗口正常退出。停止、任务未完成或需手动确认时保留游戏。";
+        ? Tr("dailySettings.closeGameOnSelectedDeviceAfter")
+        : Tr("dailySettings.requestNormalExitAfterAllTasks");
 
     private void EndOptionsChanged()
     {
@@ -212,13 +212,13 @@ public sealed partial class DailyViewModel
     }
 
     private string LaunchTarget => !StartEmulator ? LaunchMode.Title :
-        EmulatorIndex is null ? "自动检测 MuMu" : $"MuMu 实例 {EmulatorIndex}";
-    public string LaunchSummary => !AutoStart ? "手动登录游戏" :
+        EmulatorIndex is null ? Tr("dailySettings.detectMumu") : Tr("dailySettings.mumuInstance", EmulatorIndex);
+    public string LaunchSummary => !AutoStart ? Tr("dailySettings.openHomeScreenManually") :
         $"{LaunchTarget} · " +
-        (UseResolution ? $"不支持时改为 {Resolution}" : "继续当前账号登录");
-    public string LaunchHint => StartEmulator ? "先连接所选设备。连接失败时检查 MuMu，实例未运行才启动，正在启动时等待就绪。"
-        : !AutoStart ? "请先登录游戏。若停在其他关卡列表，助手会先返回主页。"
-        : !Android && Startup.Selected.Id == 1 ? "在已打开的高清版游戏中，从标题页继续登录。"
+        (UseResolution ? Tr("dailySettings.useUnsupported", Resolution) : Tr("dailySettings.continueWithCurrentAccount"));
+    public string LaunchHint => StartEmulator ? Tr("dailySettings.trySelectedDeviceFirstConnectionFails")
+        : !AutoStart ? Tr("dailySettings.connectOpenGameOnlyGoHome")
+        : !Android && Startup.Selected.Id == 1 ? Tr("dailySettings.continueLoginFromTitleScreenOpen")
         : Android ? LaunchMode.Description : Startup.TitleHint;
 
     internal void LaunchChanged()
@@ -235,7 +235,7 @@ public sealed partial class DailyViewModel
         try { _saveStartup?.Invoke(); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            Hint = "启动设置保存失败，请检查设置目录。";
+            Hint = Tr("dailySettings.couldNotSaveStartupSettingsCheck");
         }
     }
 }

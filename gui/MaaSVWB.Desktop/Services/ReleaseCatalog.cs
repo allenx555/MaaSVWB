@@ -63,7 +63,7 @@ public static class ReleaseCatalog
     {
         // The source interface is a template. Only a packaged interface has the release tag.
         var path = Path.Combine(installDirectory, "interface.json");
-        if (!File.Exists(path)) return "开发版";
+        if (!File.Exists(path)) return Tr("app.devBuild");
         try
         {
             using var stream = File.OpenRead(path);
@@ -72,15 +72,15 @@ public static class ReleaseCatalog
                 && version.GetString() is { Length: > 0 and <= 128 } tag) return tag;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { }
-        return "版本未知";
+        return Tr("releaseCatalog.unknownVersion");
     }
 
     public static string FrameworkVersion()
     {
         using var stream = typeof(ReleaseCatalog).Assembly.GetManifestResourceStream("MaaSVWB.project_versions.json");
-        if (stream is null) return "未知";
+        if (stream is null) return Tr("status.unknown");
         using var json = JsonDocument.Parse(stream);
-        return json.RootElement.GetProperty("maafw").GetString() ?? "未知";
+        return json.RootElement.GetProperty("maafw").GetString() ?? Tr("status.unknown");
     }
 
     public static async Task<PublishedRelease?> LatestAsync(bool includePrereleases, CancellationToken token,
@@ -167,7 +167,7 @@ public static class ReleaseCatalog
     // the update tab and the notice. Never render HTML or load remote content.
     internal static string DisplayNotes(string? notes)
     {
-        if (string.IsNullOrEmpty(notes)) return "此版本没有更新说明。";
+        if (string.IsNullOrEmpty(notes)) return Tr("releaseCatalog.noReleaseNotesVersion");
         if (notes.Length > 4000)
         {
             var length = char.IsHighSurrogate(notes[3999]) ? 3999 : 4000;

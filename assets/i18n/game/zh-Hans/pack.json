@@ -1,0 +1,11 @@
+{
+  "enabled": true,
+  "name": "简体中文",
+  "pipelines": [
+    "battle.json",
+    "dungeon.json",
+    "puzzle.json",
+    "tracker.json",
+    "tutorial.json"
+  ]
+}

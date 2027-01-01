@@ -31,6 +31,7 @@ from .battle_runner import BattleOutcome, BattleRunner
 from .dungeon_selection import matched_policy, select_deck
 from .dungeon_session import DungeonSession, DungeonSettlementAction
 from .events import emit_event
+from .i18n import tr
 from .navigation import LiveScreen
 from .paths import load_layout, resolve_project_root
 from .solo_menu import open_solo_list
@@ -134,14 +135,14 @@ class DungeonRunner:
                 action = self.session.record_victory()
                 emit_event(
                     "dungeon",
-                    f"胜利 {self.session.victories}/{self.session.battle_count}",
+                    tr("runner.winsDetail", self.session.victories, self.session.battle_count),
                     state="progress",
                 )
             elif outcome is BattleOutcome.DEFEAT:
                 action = self.session.record_defeat()
                 emit_event(
                     "dungeon",
-                    f"本局失败，连续失败 {self.session.consecutive_failures} 次",
+                    tr("runner.matchLostConsecutiveLosses", self.session.consecutive_failures),
                     state="progress",
                 )
             else:
@@ -298,7 +299,7 @@ def run_dungeon(
         runner = DungeonRunner(backend, layout, battle, session)
     emit_event(
         "dungeon",
-        f"开始地城试炼：目标 {battle_count} 场胜利",
+        tr("runner.startingDungeonTargetWins", battle_count),
         state="starting",
     )
     try:
@@ -306,4 +307,4 @@ def run_dungeon(
     except Blocked as error:
         emit_event("dungeon", str(error), state="failed")
         raise
-    emit_event("dungeon", "地城试炼目标完成", state="succeeded")
+    emit_event("dungeon", tr("runner.dungeonWinTargetReached"), state="succeeded")

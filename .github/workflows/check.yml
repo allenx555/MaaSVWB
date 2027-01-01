@@ -117,7 +117,7 @@ jobs:
 
       - name: Validate JSON Schema
         run: |
-          python tools/validate_schema.py --schema-dir deps/tools --resource-dirs assets/resource --exclude-dirs assets/resource/solutions assets/resource/layouts --interface-files assets/interface.json
+          python tools/validate_schema.py --schema-dir deps/tools --resource-dirs assets/resource --i18n-dir assets/i18n --exclude-dirs assets/resource/solutions assets/resource/layouts --interface-files assets/interface.json
 
   desktop-integration:
     needs: changes

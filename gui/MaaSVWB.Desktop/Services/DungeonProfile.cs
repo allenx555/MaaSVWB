@@ -66,7 +66,9 @@ public sealed record DungeonProfile(string Id, string Name, string Description, 
                     if (midrange == hasDeck) continue;
                     var description = root.TryGetProperty("description", out var text) ? text.GetString() : null;
                     var code = root.TryGetProperty("recommended_deck_code", out var value) ? value.GetString() : null;
-                    profiles.Add(new(id, name, string.IsNullOrWhiteSpace(description) ? "此策略未提供说明。" : description,
+                    profiles.Add(new(id, I18n.Catalog($"profile.{id}.name", name),
+                        string.IsNullOrWhiteSpace(description) ? Tr("dungeonProfile.noDescriptionStrategy")
+                            : I18n.Catalog($"profile.{id}.description", description),
                         hasDeck, code is { Length: <= 512 } ? code : null)
                     {
                         InitialCards = ReadCards(root.GetProperty("deck"))

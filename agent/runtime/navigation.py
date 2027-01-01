@@ -17,6 +17,7 @@ from routine.device import Blocked, Cancelled, InputBlocked, ItemBlocked, NotSub
 from routine.journal import Journal
 from runtime.backend import MaaBackend
 from runtime.events import emit_event
+from runtime.i18n import tr
 from solution_engine.layout import Rect
 
 
@@ -358,14 +359,14 @@ class Navigator:
                 first, self._first_page = self._first_page, False
                 if current.page == "menu":
                     if not first or self.journal.pending_match() or "pending" in self.journal.operations().values():
-                        raise Blocked("任务已开始或有待核对的操作，未自动返回主页")
-                    emit_event("navigation", f"{current.status} → 游戏主页")
+                        raise Blocked(tr("navigation.pending"))
+                    emit_event("navigation", tr("navigation.returnHome", current.status))
                     self.input(current, "home", current.button)
                     try:
                         return self.observe({"home"}, extra_reads=8)
                     except ItemBlocked as error:
                         # Do not let per-item recovery send the same input again.
-                        raise Blocked("点击主界面后未确认已返回游戏主页，已停止") from error
+                        raise Blocked(tr("navigation.unconfirmedHome")) from error
                 return current
             previous = current
         if pages == {"dungeon_shop_intro"}:

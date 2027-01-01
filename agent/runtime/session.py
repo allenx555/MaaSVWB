@@ -13,7 +13,8 @@ from maa.tasker import Tasker
 from maa.toolkit import Toolkit
 
 from routine import Platform
-from runtime.paths import find_resource_root
+from runtime.i18n import tr
+from runtime.paths import resource_bundles
 
 
 def prepare_platform(root: Path, platform: Platform, *, for_input: bool) -> None:
@@ -43,16 +44,14 @@ def choose_device(
     if serial is not None:
         devices = [device for device in devices if device.address == serial]
         if not serial.strip() or not devices:
-            raise RuntimeError("指定的 ADB 设备已离线或序列号无效，请重新选择设备。")
+            raise RuntimeError(tr("runner.adbOffline"))
     if not devices:
-        raise RuntimeError(
-            "未找到 ADB 设备。请启动模拟器、开启 ADB，并通过 --adb 指定 adb.exe。"
-        )
+        raise RuntimeError(tr("runner.noAdb"))
     if len(devices) > 1 and serial is None:
         if on_multiple is not None:
             for device in devices:
                 on_multiple(f"  {device.name}: {device.address}")
-        raise RuntimeError("发现多台 ADB 设备，请用 --serial 明确指定目标。")
+        raise RuntimeError(tr("runner.multipleAdb"))
     return devices[0]
 
 
@@ -65,9 +64,9 @@ def connect_controller(device, short_side: int = 720) -> AdbController:
         config=device.config,
     )
     if not controller.set_screenshot_target_short_side(short_side):
-        raise RuntimeError("无法设置安卓截图短边")
+        raise RuntimeError(tr("runner.adbShortSide"))
     if not controller.post_connection().wait().succeeded:
-        raise RuntimeError("ADB Controller 连接失败，请检查 debug 日志")
+        raise RuntimeError(tr("runner.adbFailed"))
     return controller
 
 
@@ -81,17 +80,18 @@ class TaskSession:
     def register(self, actions: Mapping[str, CustomAction]) -> Tasker:
         for name, action in actions.items():
             if not self.resource.register_custom_action(name, action):
-                raise RuntimeError(f"注册 {name} 自定义动作失败")
+                raise RuntimeError(tr("runner.actionFailed", name))
         return self.tasker
 
 
 def bind_tasker(project_root: Path, controller: Controller) -> TaskSession:
     resource = Resource()
-    if not resource.post_bundle(str(find_resource_root(project_root))).wait().succeeded:
-        raise RuntimeError("资源加载失败，请检查 Pipeline 和 debug 日志")
+    for folder in resource_bundles(project_root):
+        if not resource.post_bundle(str(folder)).wait().succeeded:
+            raise RuntimeError(tr("runner.resourceFailed"))
     tasker = Tasker()
     if not tasker.bind(resource, controller) or not tasker.inited:
-        raise RuntimeError("MaaFramework Tasker 初始化失败")
+        raise RuntimeError(tr("runner.taskerFailed"))
     return TaskSession(controller, resource, tasker)
 
 

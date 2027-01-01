@@ -25,23 +25,23 @@ public sealed class WindowsStartupViewModel : ViewModelBase
     // Both selectors use the same clients. A launch policy is local to one client.
     public static IReadOnlyList<ClientChoice> Clients { get; } =
     [
-        new(RunnerPlatform.Android, "安卓-后台", "通过 ADB 在所选的安卓设备上启动游戏。"),
-        new(RunnerPlatform.Windows, "高清版-前台", "优先复用高清版游戏或官方启动器。两者都未打开时，启动 MuMu 并打开高清版，点击「开始游戏」。"),
-        new(RunnerPlatform.Steam, "Steam-前台", "请登录 Steam 并将游戏设为简体中文。首次登录或账号关联请手动处理。"),
-        new(RunnerPlatform.Epic, "Epic-前台", "请登录 Epic 游戏启动器并将游戏设为简体中文。首次登录或账号关联请手动处理。"),
+        new(RunnerPlatform.Android, Tr("windowsStartup.androidBackground"), Tr("windowsStartup.startGameViaAdbOnSelected")),
+        new(RunnerPlatform.Windows, Tr("windowsStartup.hdForeground"), Tr("windowsStartup.reuseHdGameOfficialLauncherNeither")),
+        new(RunnerPlatform.Steam, Tr("windowsStartup.steamForeground"), Tr("windowsStartup.signSteamSetGameSimplifiedChinese")),
+        new(RunnerPlatform.Epic, Tr("windowsStartup.epicForeground"), Tr("windowsStartup.epicHint")),
     ];
 
-    private static readonly WindowsStartupChoice Manual = new(0, "只连接当前画面", "请先手动进入游戏");
-    private static readonly WindowsStartupChoice Launcher = new(2, "自动启动高清版", "通过网易官方启动器进入游戏");
-    private static readonly WindowsStartupChoice Running = new(1, "已打开的游戏", "从标题页进入日常");
+    private static readonly WindowsStartupChoice Manual = new(0, Tr("windowsStartup.connectOnly"), Tr("windowsStartup.openGameFirst"));
+    private static readonly WindowsStartupChoice Launcher = new(2, Tr("windowsStartup.autoStartHd"), Tr("windowsStartup.useOfficialNeteaseLauncher"));
+    private static readonly WindowsStartupChoice Running = new(1, Tr("windowsStartup.openGame"), Tr("windowsStartup.continueFromTitle"));
     public RunnerPlatform Platform { get; }
     public bool International => Platform.IsInternational();
     public IReadOnlyList<WindowsStartupChoice> Options { get; }
     public IReadOnlyList<WindowsLoginPlatformChoice> LoginPlatforms { get; } =
     [
-        new("current", "沿用本次登录平台"),
-        new("android", "官网安卓区"),
-        new("ios", "官网 iOS 区"),
+        new("current", Tr("windowsStartup.currentLoginPlatform")),
+        new("android", Tr("windowsStartup.officialAndroid")),
+        new("ios", Tr("windowsStartup.officialIos")),
     ];
 
     private WindowsLoginPlatformChoice _loginPlatform;
@@ -95,9 +95,9 @@ public sealed class WindowsStartupViewModel : ViewModelBase
         set { if (SetProperty(ref _muMuIndex, value ?? "")) MuMuChanged(); }
     }
     public bool HasMuMuOverride => !string.IsNullOrWhiteSpace(MuMuCli) || !string.IsNullOrWhiteSpace(MuMuIndex);
-    public string MuMuSummary => !HasMuMuOverride ? "自动检测 MuMu 程序和高清版实例"
+    public string MuMuSummary => !HasMuMuOverride ? Tr("windowsStartup.detectMumuHdInstanceAutomatically")
         : string.IsNullOrWhiteSpace(MuMuCli) || string.IsNullOrWhiteSpace(MuMuIndex)
-            ? "请同时填写程序路径和实例编号。" : $"手动指定 MuMu 实例 {MuMuIndex.Trim()}";
+            ? Tr("windowsStartup.provideBothProgramPathInstanceId") : Tr("windowsStartup.useMumuInstance", MuMuIndex.Trim());
     public RelayCommand UseAutomaticMuMu { get; }
     private void MuMuChanged()
     {
@@ -111,9 +111,9 @@ public sealed class WindowsStartupViewModel : ViewModelBase
     private bool _windowsClose;
     public bool WindowsClose { get => _windowsClose; set => SetProperty(ref _windowsClose, value); }
 
-    public string TitleButton => International ? $"通过 {Platform} 启动到标题页" : UseMuMu ? "通过 MuMu 启动到标题页" : "只启动到标题页";
+    public string TitleButton => International ? Tr("windowsStartup.storeTitle", Platform) : UseMuMu ? Tr("windowsStartup.launchTitleViaMumu") : Tr("windowsStartup.launchTitleOnly");
     public string TitleHint => International ? Clients[(int)Platform].Description : UseMuMu ? Clients[1].Description
-        : "请先打开高清版游戏或网易官方启动器。助手会复用游戏，或点击启动器的「开始游戏」。";
+        : Tr("windowsStartup.openHdOfficialNeteaseLauncherApp");
 
     public WindowsStartupViewModel(FrontendSettings settings, RunnerPlatform platform = RunnerPlatform.Windows)
     {
@@ -121,7 +121,7 @@ public sealed class WindowsStartupViewModel : ViewModelBase
         UseAutomaticMuMu = new RelayCommand(() => MuMuCli = MuMuIndex = "");
         if (International)
         {
-            _lastRoute = new(6, $"通过 {Platform} 启动", "只启动国际服简体中文客户端");
+            _lastRoute = new(6, Tr("windowsStartup.viaStore", Platform), Tr("windowsStartup.launchGlobalGameSimplifiedChinese"));
             Options = [Manual, _lastRoute];
             _loginPlatform = LoginPlatforms[0];
             var epic = platform == RunnerPlatform.Epic;

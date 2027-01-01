@@ -5,6 +5,7 @@ from collections import Counter
 from dataclasses import dataclass
 import re
 
+from runtime.game_text import game_pattern
 from battle_engine.objectives import BattleGoals
 from daily.observation import Mission, Screen
 
@@ -64,7 +65,7 @@ class MatchChoice:
         for goal in self.targets:
             if self.mode not in candidates(goal) or goal.current is None or goal.total is None:
                 continue
-            use = re.search(r"使用(?:\d+次)?(随从|法术|护符|卡牌)", goal.label)
+            use = game_pattern("planner.playTarget").search(goal.label)
             if use:
                 key = kinds[use[1]]
             elif "抽" in goal.label:
@@ -139,7 +140,7 @@ def choose_refresh(missions: tuple[Mission, ...], strategy: str) -> Mission | No
     for goal in eligible:
         if goal.current != 0 or "dungeon" not in candidates(goal):
             continue
-        if strategy == "random_then_win" and re.search("胜利|获胜|胜场|赢得", goal.label):
+        if strategy == "random_then_win" and game_pattern("planner.win").search(goal.label):
             return goal
         if strategy == "random_then_low" and goal.coins == _LOW_COINS:
             return goal

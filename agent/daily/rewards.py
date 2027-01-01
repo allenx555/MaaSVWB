@@ -4,16 +4,17 @@ from __future__ import annotations
 from daily.screen import Screen
 from routine.device import Blocked
 from routine.runner import Outcome
+from runtime.i18n import tr
 from runtime.navigation import Navigator
 
 
-_LABELS = {"gift_box": "礼物箱", "free_pass": "通行证奖励"}
+_LABEL_KEYS = {"gift_box": "catalog.gift_box.label", "free_pass": "catalog.free_pass.label"}
 
 
 def verify_reward(nav: Navigator, key: str, page: Screen) -> Outcome:
-    label = _LABELS[key]
+    label = tr(_LABEL_KEYS[key])
     if nav.journal.operations().get(key) != "pending":
-        raise Blocked(f"缺少{label}领取记录")
+        raise Blocked(tr("reward.missingRecord", label))
     receipt = page.page == "reward_receipt" and page.status == key
     if receipt:
         nav.input(page, "close_reward_receipt", page.button)
@@ -24,16 +25,16 @@ def verify_reward(nav: Navigator, key: str, page: Screen) -> Outcome:
         nav.pause(0.8)
         page = nav.observe({key})
         if page.status != "empty":
-            raise Blocked(f"{label}领取后未能核实结果，未重复点击")
+            raise Blocked(tr("reward.notConfirmed", label))
     nav.journal.confirm(key, f"receipt={receipt} frame={page.frame}")
     if page.status != "empty":
-        return Outcome("partial", f"{label}已收到回执，剩余奖励请手动核对" + page.notice,
+        return Outcome("partial", tr("runner.receiptFoundCheckRemainingRewards", label) + page.notice,
                        "reward_remaining", page.frame)
-    return Outcome("succeeded", f"{label}已领取并核对", "reward_received", page.frame)
+    return Outcome("succeeded", tr("runner.claimedVerified", label), "reward_received", page.frame)
 
 
 def collect_reward(nav: Navigator, key: str) -> Outcome:
-    label = _LABELS[key]
+    label = tr(_LABEL_KEYS[key])
     current = nav.observe()
     state = nav.journal.operations().get(key)
     if current.page == key:
@@ -42,16 +43,16 @@ def collect_reward(nav: Navigator, key: str) -> Outcome:
         home = current if current.page == "home" else nav.goto("home")
         point = dict(home.options).get(key)
         if not point:
-            return Outcome("partial", f"未确认{label}入口", "reward_entry_missing", home.frame)
+            return Outcome("partial", tr("runner.couldNotConfirmEntry", label), "reward_entry_missing", home.frame)
         nav.input(home, "open_" + key, point)
         page = nav.observe({key}, extra_reads=6)
     if state == "pending":
         if page.status != "empty":
-            raise Blocked(f"上次{label}领取结果未确认，未重复点击")
+            raise Blocked(tr("reward.lastPending", label))
         return verify_reward(nav, key, page)
     if page.status == "empty":
-        return Outcome("succeeded", f"{label}暂无可领项目", "reward_empty", page.frame)
+        return Outcome("succeeded", tr("runner.hasNothingClaim", label), "reward_empty", page.frame)
     if state or page.status != "available" or not page.button:
-        return Outcome("partial", f"{label}请手动核对，已跳过领取" + page.notice, "reward_manual", page.frame)
+        return Outcome("partial", tr("runner.checkManuallyClaimSkipped", label) + page.notice, "reward_manual", page.frame)
     nav.input(page, "claim_" + key, page.button, key)
     return verify_reward(nav, key, nav.observe({"reward_receipt", key}, extra_reads=6))

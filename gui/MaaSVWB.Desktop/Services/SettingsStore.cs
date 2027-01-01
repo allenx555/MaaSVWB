@@ -19,6 +19,26 @@ public static class SettingsStore
     private static string ProfilePath(bool windowsProfile) =>
         windowsProfile ? Path.ChangeExtension(SettingsPath, "windows.json") : SettingsPath;
 
+    // Shared by the regular desktop, the HD admin window and unattended notifications.
+    private static string LanguagePath => Path.Combine(Path.GetDirectoryName(SettingsPath)!, "languages.json");
+
+    public static Languages LoadLanguages()
+    {
+        try
+        {
+            return File.Exists(LanguagePath)
+                ? JsonSerializer.Deserialize<Languages>(File.ReadAllText(LanguagePath), JsonOptions) ?? new()
+                : new();
+        }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
+        {
+            return new();
+        }
+    }
+
+    public static void SaveLanguages(Languages languages) =>
+        Write(LanguagePath, JsonSerializer.Serialize(languages, JsonOptions));
+
     // Startup and settings writes must not resolve (or replace) a custom Runner.
     internal static FrontendSettings ReadStored(bool windowsProfile = false)
     {

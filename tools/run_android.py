@@ -38,6 +38,7 @@ from routine.batch import batch_plan  # noqa: E402
 from routine.schedule import Schedule  # noqa: E402
 from routine.scheduled import execute_slot  # noqa: E402
 from routine.config import Catalog, Plan, data_directory  # noqa: E402
+from runtime.i18n import tr  # noqa: E402
 from runtime.runner_cli import parse_args, requests_input, task_entry, windows_startup  # noqa: E402
 from routine.device import Blocked, Cancelled, DeviceLease, Transient, device_lock  # noqa: E402
 from routine.journal import Journal  # noqa: E402
@@ -85,16 +86,16 @@ def save_screenshot(controller, *, save: bool = True, platform: Platform = Platf
         # Reuse the same nonblank probe frame selected by connect_windows.
         image = controller.cached_image
         if not valid_frame(image):
-            raise RuntimeError("游戏窗口截图无效")
+            raise RuntimeError(tr("runner.invalidGameWindowCapture"))
     else:
         screenshot = controller.post_screencap().wait()
         if not screenshot.succeeded:
-            raise RuntimeError("模拟器截图失败")
+            raise RuntimeError(tr("runner.emulatorCaptureFailed"))
         image = screenshot.get()
     height, width = image.shape[:2]
     if for_input and not matches_input_area(image, controller.resolution):
-        raise Blocked("无法确认安卓输入区域，请检查显示比例和黑边。")
-    print(f"截图成功: {width} x {height}；设备原始分辨率: {controller.resolution}")
+        raise Blocked(tr("runner.cannotConfirmAndroidInputArea"))
+    print(tr("capture.success", width, height, controller.resolution))
     if not save:
         return width, height
     output_path = platform.folder(PROJECT_ROOT / "debug") / "smoke.png"
@@ -103,16 +104,16 @@ def save_screenshot(controller, *, save: bool = True, platform: Platform = Platf
         Image.fromarray(image[:, :, :3][:, :, ::-1]).save(output_path)
     else:
         Image.fromarray(image).save(output_path)
-    print(f"截图已保存: {output_path}")
+    print(tr("capture.saved", output_path))
     if height > width:
-        print("警告：当前是竖屏，请先把游戏切换为横屏。")
+        print(tr("runner.warningSwitchGameLandscapeFirst"))
     return width, height
 
 
 def probe_input_allowed(window: GameWindow) -> bool:
     """Check the same integrity levels as execution without attempting any input."""
     if restriction := input_restriction(window):
-        emit_event("window_probe", f"请以管理员身份重启助手{restriction}", state="blocked")
+        emit_event("window_probe", tr("runner.adminRestart", restriction), state="blocked")
         return False
     return True
 
@@ -157,7 +158,7 @@ def start_stop_monitor(
                         return
                     stop_event.set()
             if requested:
-                request_task_stop(tasker, "收到停止请求，正在停止 Maa 任务", STOP_WAIT_TIMEOUT_SECONDS)
+                request_task_stop(tasker, tr("runner.stopRequestedStoppingMaaTask"), STOP_WAIT_TIMEOUT_SECONDS)
                 return
             done_event.wait(0.2)
 
@@ -178,7 +179,7 @@ def request_task_stop(
         # A disconnected controller can receive the stop but reject its completion job.
         # Even reading .done on ID 0 triggers a native "runner id not found" error.
         if stop_job.job_id == MaaInvalidId.value:
-            emit_event("control", "Maa 未返回有效的停止任务编号，未确认停止，等待回调退出", state="failed")
+            emit_event("control", tr("runner.invalidStopJobIdWaiting"), state="failed")
             return False
         if timeout_seconds is None:
             stop_job.wait()
@@ -187,14 +188,14 @@ def request_task_stop(
             while not stop_job.done and time.monotonic() < deadline:
                 time.sleep(0.05)
             if not stop_job.done:
-                emit_event("control", "Maa 停止超时，未确认停止，等待回调退出", state="failed")
+                emit_event("control", tr("runner.stopTimedOutWaitingCallback"), state="failed")
                 return False
         if not stop_job.succeeded:
-            emit_event("control", "Maa 停止作业失败，未确认停止，等待回调退出", state="failed")
+            emit_event("control", tr("runner.stopJobFailedWaitingCallback"), state="failed")
             return False
         return True
     except Exception as error:
-        emit_event("control", f"Maa 停止请求失败，未确认停止：{error}", state="failed")
+        emit_event("control", tr("runner.maaStopRequestFailedStop", error), state="failed")
         return False
 
 
@@ -229,7 +230,7 @@ def wait_task_interruptibly(tasker: Tasker, task, poll_interval: float = 0.1,
                     confirmed = request_task_stop(tasker, str(error), STOP_WAIT_TIMEOUT_SECONDS)
                     if isinstance(error, Blocked) and confirmed:
                         raise
-                    reason = str(error) if confirmed else f"{error}，未确认 Maa 停止"
+                    reason = str(error) if confirmed else tr("runner.maaStopUnconfirmed", error)
                     raise Blocked(reason) from error
             time.sleep(poll_interval)
         return True
@@ -238,10 +239,10 @@ def wait_task_interruptibly(tasker: Tasker, task, poll_interval: float = 0.1,
             lease.revoke()
         if stop_event:
             stop_event.set()
-        print("\n[停止] 收到 Ctrl+C，正在停止 Maa 任务", flush=True)
+        print(tr("runner.stopCtrlCReceivedStopping"), flush=True)
         request_task_stop(
             tasker,
-            "收到 Ctrl+C，正在停止 Maa 任务",
+            tr("runner.ctrlCReceivedStoppingMaa"),
             STOP_WAIT_TIMEOUT_SECONDS,
         )
         return False
@@ -259,14 +260,14 @@ def replay_daily(plan: Plan, path: Path, platform: Platform = Platform.ANDROID) 
         nav = Navigator(io, reader, journal, plan, run.stopped)
         ok = execute_daily(run, nav)
         if run.state == "succeeded" and (len(io.steps) != 1 or io.steps[0].get("expect")):
-            run.state, run.reason = "failed", "离线回放未消费全部预期输入"
+            run.state, run.reason = "failed", tr("runner.incompleteReplay")
         return run.finish(ok)
 
 
 def launch_windows_game(config: windows_launcher.Startup, stop_file: Path | None = None) -> int:
     """Stop at the title screen without sending any input to the game."""
     if config.route not in windows_launcher.TITLE_ROUTES:
-        raise ValueError("只启动到标题页仅支持国服官方启动器、MuMu 高清版、Steam 或 Epic。")
+        raise ValueError(tr("runner.launchTitleRequiresCnLauncher"))
 
     def stopped() -> bool:
         return stop_requested(stop_file)
@@ -278,15 +279,15 @@ def launch_windows_game(config: windows_launcher.Startup, stop_file: Path | None
         with foreground_lock(), device_lock(folder, "win32:startup"):
             window, started = windows_launcher.acquire(PROJECT_ROOT, config, None, None, stopped)
             if config.invoke_only and not started:
-                raise Blocked("游戏已运行，未调用 Invoke，无法验证本次启动。")
-            print(f"{'新启动' if started else '已复用'} · {window.name}", flush=True)
+                raise Blocked(tr("runner.gameAlreadyOpenNoInvoke"))
+            print(tr("runner.windowStarted" if started else "runner.windowReused", window.name), flush=True)
             with device_lock(folder, window.address):
                 windows_hdr.require_sdr(window, report=True)
                 controller = windows_ready.connect_for_start(window, stopped)
                 observe = windows_ready.scene_reader(PROJECT_ROOT, window, controller)
                 scene = windows_ready.wait_for_title(observe, stopped)
                 check_window(window)
-                emit_event("window_probe", f"{window.name} · {scene.name} · 未向游戏发送输入", scene=scene.name)
+                emit_event("window_probe", tr("runner.noInputSentGame", window.name, windows_ready.scene_label(scene.name)), scene=scene.name)
                 return 0 if scene.name == windows_ready.TITLE else 3
     except Cancelled:
         return 130
@@ -300,13 +301,13 @@ def main() -> int:
     args = parse_args()
     code = _run(args)
     if args.execute and args.stop_file is not None:
-        emit_event("control", "运行清理已结束", state="cleaned")
+        emit_event("control", tr("runner.cleanupComplete"), state="cleaned")
     return code
 
 
 def _run(args: argparse.Namespace) -> int:
     if stop_requested(args.stop_file):
-        emit_event("run", "启动前已收到停止请求", state="stopped")
+        emit_event("run", tr("runner.stopRequestedBeforeStartup"), state="stopped")
         return 130
     if args.task == "launch":
         return launch_windows_game(windows_startup(args), args.stop_file)
@@ -316,12 +317,12 @@ def _run(args: argparse.Namespace) -> int:
         return 0
     solution_id = "puzzle_001" if args.solution is None and args.task == "puzzle" else args.solution
     if args.battle_count < 1 or args.battle_count > 99:
-        raise RuntimeError("战斗次数必须在 1 到 99 之间。")
+        raise RuntimeError(tr("runner.battleCountMustBeBetween"))
     if args.execute and args.task in ("puzzle", "tutorial") and args.batch is None:
         from solution_engine.repository import validate_solution
 
         if not solution_id:
-            raise RuntimeError("执行单关需要有效的 --solution 解法 ID。")
+            raise RuntimeError(tr("runner.singleStageRequiresValidSolution"))
         validate_solution(PROJECT_ROOT, solution_id, category=args.task, start_step=args.start_step,
                           skip_completed=args.skip_completed, reset_before_execute=args.reset_before_execute)
     if args.execute and args.task in ("dungeon", "tracker"):
@@ -357,7 +358,7 @@ def _run(args: argparse.Namespace) -> int:
             else:
                 plan = catalog.queue(schedule.queue) if schedule.queue is not None else catalog.resolve(schedule.preset)
             if plan.resolution and not plan.auto_start:
-                raise ValueError("安卓计划自动调整分辨率需要启用自动启动")
+                raise ValueError(tr("runner.androidSchedulesRequireAutoStart"))
             return run_scheduled(args, schedule, plan)
         if args.preset is not None:
             plan = catalog.resolve(args.preset)
@@ -377,16 +378,16 @@ def _run(args: argparse.Namespace) -> int:
     if args.probe_launcher:
         target = windows_launcher.find_launcher()
         if target is None:
-            raise RuntimeError("未找到官方启动器。若已打开游戏，请刷新窗口。")
+            raise RuntimeError(tr("runner.officialLauncherMissingRefreshWindows"))
         if not probe_input_allowed(target):
             return 3
         windows_launcher.start_once(PROJECT_ROOT, target, click=False, foreground=False, stopped=lambda: False)
-        emit_event("window_probe", "启动器 · 已识别开始游戏按钮", scene="启动器")
+        emit_event("window_probe", tr("runner.launcherReady"), scene="启动器")
         return 0
     if args.list_windows:
         matches = game_windows(platform=platform)
         if not matches:
-            print(f"未发现{platform.label} 游戏窗口。")
+            print(tr("runner.windowMissing", platform.label))
         for window in matches:
             emit_event("game_window", window.name, hwnd=window.hwnd, pid=window.pid)
         return 0
@@ -426,7 +427,7 @@ def _run(args: argparse.Namespace) -> int:
                     return run_device(args, device, solution_id, stop_event, None, lease=lease)
                 except Cancelled:
                     # Restoring the window can be cancelled before the monitor starts.
-                    emit_event("run", "任务已由用户停止", state="stopped")
+                    emit_event("run", tr("runner.taskStoppedUser"), state="stopped")
                     return 130
             with closing(Journal(folder, plan, address, platform=platform)) as journal:
                 journal.recover_interrupted()
@@ -460,7 +461,7 @@ def store_guard(platform: Platform) -> Callable[[int], None]:
     if platform == Platform.STEAM:
         session = SteamSession()
         return lambda _pid: session.check()
-    raise ValueError("仅国际服需要检查商店进程。")
+    raise ValueError(tr("runner.storeOnly"))
 
 
 def run_windows_daily(args: argparse.Namespace, plan: Plan, folder: Path, stop_event: threading.Event,
@@ -476,7 +477,7 @@ def run_windows_daily(args: argparse.Namespace, plan: Plan, folder: Path, stop_e
         try:
             with foreground_lock(), device_lock(folder, "win32:startup"):
                 journal.recover_interrupted()
-                status(f"正在查找{config.platform.label}游戏窗口")
+                status(tr("runner.findWindow", config.platform.label))
                 window, started = windows_launcher.acquire(PROJECT_ROOT, config, args.hwnd, args.window_pid, stopped)
                 login = None if config.platform.international else windows_login.SavedLogin(PROJECT_ROOT, stopped, status)
                 guard = store_guard(config.platform) if config.platform.international else None
@@ -485,14 +486,14 @@ def run_windows_daily(args: argparse.Namespace, plan: Plan, folder: Path, stop_e
                         windows_launcher.check_stop(stopped)
                         windows_hdr.require_sdr(window, report=True)
                         if window.platform != config.platform:
-                            raise Blocked("游戏窗口与启动方式不符，已停止任务。")
+                            raise Blocked(tr("runner.windowMismatch"))
                         if guard:
                             lease.check_store = partial(guard, window.pid)
                             lease.check_store()
                         if not input_allowed(window):
                             if window.platform.international:
-                                raise Blocked(f"无法确认{window.platform.label} 游戏的输入权限，请检查助手与游戏进程的权限级别。")
-                            raise Blocked("高清版输入权限不足或未知，未操作游戏。请在设置中选择“以管理员身份重启高清版助手”。")
+                                raise Blocked(tr("runner.storeAccess", window.platform.label))
+                            raise Blocked(tr("runner.hdInputAccessMissingUnknown"))
                         restore_game(window, stopped)
                         # The owned dialog can disable Unity and prevent a resize.
                         if login:
@@ -500,8 +501,8 @@ def run_windows_daily(args: argparse.Namespace, plan: Plan, folder: Path, stop_e
                         with DailyGameSession(run, window, windows=True) as session:
                             controller = windows_ready.connect_for_start(window, stopped, for_input=True)
                             if session.effective_size and controller.resolution != session.effective_size:
-                                raise Blocked("游戏截图与已确认的窗口尺寸不一致，未操作游戏。")
-                            run.event("window_state", f"已连接 {window.name}", state="connected",
+                                raise Blocked(tr("runner.screenshotWindowSizesDifferNo"))
+                            run.event("window_state", tr("runner.connected", window.name), state="connected",
                                       hwnd=window.hwnd, pid=window.pid)
                             mouse = windows_ready.bind_mouse(window, controller, lease, stopped)
                             # One binding per locked window attempt. No business actions during startup.
@@ -518,11 +519,11 @@ def run_windows_daily(args: argparse.Namespace, plan: Plan, folder: Path, stop_e
                                 return run.finish(code == 0, cancelled=code == 130)
                             del prepared
                             if attempt or not windows_ready.wait_closed(window, stopped):
-                                raise Blocked("无法确认已退出旧窗口，未再次启动。")
+                                raise Blocked(tr("runner.previousWindowExitUnconfirmedNo"))
                             session.restarting = True
-                    run.event("window_state", "更新后重新查找游戏窗口", state="restarting")
+                    run.event("window_state", tr("runner.lookingUpdatedGameWindow"), state="restarting")
                     window = windows_launcher.after_update(PROJECT_ROOT, config, stopped)
-                raise Blocked("游戏更新后仍未就绪。")
+                raise Blocked(tr("runner.gameStillUnavailableAfterUpdate"))
         except (Cancelled, KeyboardInterrupt):
             return run.finish(False, cancelled=True)
         except (Blocked, RuntimeError) as error:
@@ -550,7 +551,7 @@ def run_scheduled(args: argparse.Namespace, schedule: Schedule, plan: Plan) -> i
             try:
                 device = choose_device(Path(schedule.adb) if schedule.adb else None, schedule.serial)
             except RuntimeError as error:
-                raise Transient("找不到定时计划指定的设备") from error
+                raise Transient(tr("runner.scheduledDeviceNotFound")) from error
             return run_daily_device(args, device, None, stop_event, run, lease)
 
         return execute_slot(schedule, run, attempt)
@@ -560,7 +561,7 @@ def run_mumu_daily(args: argparse.Namespace, config: AndroidEmulator, adb: Path 
                    stop_event: threading.Event, run: RoutineRunner, lease: DeviceLease,
                    schedule: Schedule | None = None) -> int:
     if not lease.matches(serial):
-        raise Blocked("未持有 MuMu 所选设备锁")
+        raise Blocked(tr("runner.noLockOnSelectedMumu"))
 
     def stopped() -> bool:
         if run.stopped():
@@ -568,9 +569,9 @@ def run_mumu_daily(args: argparse.Namespace, config: AndroidEmulator, adb: Path 
         if schedule is not None:
             try:
                 if Schedule.load(run.journal.folder, schedule.id) != schedule:
-                    raise Blocked("定时计划已停用或修改，未继续操作模拟器")
+                    raise Blocked(tr("runner.scheduleDisabledChangedEmulatorLeft"))
             except (OSError, ValueError) as error:
-                raise Blocked("无法核对定时计划，未继续操作模拟器") from error
+                raise Blocked(tr("runner.cannotVerifyScheduleEmulatorLeft")) from error
         return False
 
     detected = config.auto_detect
@@ -581,11 +582,11 @@ def run_mumu_daily(args: argparse.Namespace, config: AndroidEmulator, adb: Path 
         if match is None:
             # The selected ADB may belong to a phone or a different emulator.
             # Preserve its normal online path, but never guess which VM to launch.
-            run.event("window_state", "未唯一匹配 MuMu 实例，仅连接已选 ADB 设备")
+            run.event("window_state", tr("runner.noUniqueMumuInstanceConnecting"))
             try:
                 device = choose_device(adb, serial)
             except RuntimeError as error:
-                raise Transient("设备离线，无法匹配 MuMu。请确认使用自带的 ADB，或填写程序路径和实例编号。") from error
+                raise Transient(tr("runner.deviceOfflineCannotMatchMumu")) from error
             return run_daily_device(args, device, None, stop_event, run, lease)
         cli, index = match
         config = AndroidEmulator(str(cli), index, config.timeout_seconds, config.close)
@@ -597,7 +598,7 @@ def run_mumu_daily(args: argparse.Namespace, config: AndroidEmulator, adb: Path 
         try:
             device = choose_device(emulator.adb, serial)
         except RuntimeError as error:
-            raise Transient("MuMu 已启动，仍未发现指定 ADB 设备") from error
+            raise Transient(tr("runner.mumuStartedButSelectedAdb")) from error
         emulator.verify()
         return run_daily_device(args, device, None, stop_event, run, lease, emulator)
 
@@ -609,15 +610,15 @@ def run_daily_device(args: argparse.Namespace, device, solution_id: str | None, 
                                     or run.journal.pending_display(lease.device)):
         return run_device(args, device, solution_id, stop_event, run, lease=lease)
     if not lease.matches(str(device.address)):
-        raise Blocked("当前任务未持有目标设备锁")
+        raise Blocked(tr("runner.taskDoesNotHoldTarget"))
     windows = run.journal.platform.pc
     if not windows and run.plan.auto_start:
-        run.event("window_state", "正在确认安卓游戏前台和登录状态")
+        run.event("window_state", tr("runner.checkingAndroidGameLogin"))
         try:
             if ensure_game(device, run.stopped):
-                run.event("window_state", "已请求启动影之诗，等待游戏就绪")
+                run.event("window_state", tr("runner.gameLaunchRequestedWaitingGame"))
         except (RuntimeError, OSError, subprocess.SubprocessError) as error:
-            raise Transient(f"模拟器连接或启动失败，{failure_reason(error)}") from error
+            raise Transient(tr("runner.emulatorStartError", failure_reason(error))) from error
     with DailyGameSession(run, device, windows=windows) as session:
         code = run_device(args, device, solution_id, stop_event, run, lease=lease, expected_size=session.effective_size)
         if emulator is not None and code == 0 and run.state == "succeeded" and run.plan.close_game:
@@ -637,14 +638,14 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
         or (args.task == "dungeon" and (observe_only or solution_id is not None))
         or run is not None or prepared is not None or args.batch is not None
     ):
-        raise ValueError("开发调试仅允许单关或单场对战回调")
+        raise ValueError(tr("runner.debugCallbackRequired"))
     if args.execute and (lease is None or not lease.matches(str(device.address))):
-        raise Blocked("当前任务未持有目标设备锁")
-    print(f"连接设备: {device.name} ({device.address})")
+        raise Blocked(tr("runner.taskDoesNotHoldTarget"))
+    print(tr("runner.connecting", device.name, device.address))
     platform = Platform(args.platform)
     window = device if platform.pc else None
     if platform.pc and (not isinstance(window, GameWindow) or window.platform != platform):
-        raise RuntimeError("游戏窗口与所选客户端不符，请重新连接。")
+        raise RuntimeError(tr("runner.gameWindowClientDifferReconnect"))
     for_input = requests_input(args) and not observe_only
     if window is not None:
         if not args.execute and not probe_input_allowed(window):
@@ -663,7 +664,7 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
             windows_ready.check_no_login(window)
         if for_input and prepared is not None:
             if lease is None or lease.pointer_guard is None:
-                raise Blocked("未绑定前台鼠标检查，已停止操作。")
+                raise Blocked(tr("runner.foregroundMouseGuardMissingStopped"))
             lease.pointer_guard()
         if for_input and prepared is None and input_allowed(window):
             restore_game(window, stopped)
@@ -676,7 +677,7 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
             controller = connect_daily_controller(device, run.stopped)
             screenshot_size = save_screenshot(controller, save=False, for_input=True)
         except (RuntimeError, OSError, subprocess.SubprocessError) as error:
-            raise Transient(f"模拟器连接或截图失败，{failure_reason(error)}") from error
+            raise Transient(tr("runner.emulatorCaptureError", failure_reason(error))) from error
     else:
         # MuMu may run another app on the default display. Keep recognition
         # and input on the game's display for every standalone task.
@@ -688,35 +689,32 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
             count, scene = probe_windows_ocr(controller, window)
             check_window(window)
             width, height = screenshot_size
-            hint = "，请调整为 16:9" if screenshot_size != REFERENCE_RESOLUTION else ""
-            detail = "" if scene == windows_ready.NETEASE_LOGIN else f" · OCR {count} 处文字"
-            emit_event("window_probe", f"{scene} · {width}×{height}{detail}{hint}",
+            hint = tr("runner.switch") if screenshot_size != REFERENCE_RESOLUTION else ""
+            detail = "" if scene == windows_ready.NETEASE_LOGIN else tr("runner.ocrRegions", count)
+            emit_event("window_probe", f"{windows_ready.scene_label(scene)} · {width}×{height}{detail}{hint}",
                        text_count=count, scene=scene)
-        print("只读连接测试完成。")
+        print(tr("runner.readOnlyConnectionTestComplete"))
         return 0
 
     if run and run.plan.resolution and (expected_size is None or controller.resolution != expected_size):
-        raise Blocked("游戏实际截图与已确认的显示尺寸不一致，请核对设备或窗口设置。")
+        raise Blocked(tr("runner.captureSizeDiffersFromVerified"))
     if screenshot_size != REFERENCE_RESOLUTION:
         if window is not None:
-            raise RuntimeError(f"游戏窗口截图缩放后为 {screenshot_size}，应为 1280×720。请将游戏客户区调整为 16:9。")
-        message = (
-            f"安卓截图缩放后为 {screenshot_size[0]}×{screenshot_size[1]}，应为 1280×720。"
-            "请检查游戏画面是否为 16:9 横屏且无黑边。"
-        )
+            raise RuntimeError(tr("runner.scaledGameCaptureExpectedSet", screenshot_size))
+        message = tr("runner.scaledAndroidCaptureExpectedUse", screenshot_size[0], screenshot_size[1])
         if run:
             raise Blocked(message)
         raise RuntimeError(message)
 
     if window is not None and for_input and not input_allowed(window):
-        raise RuntimeError("无法确认游戏窗口输入权限，请检查 Runner 和游戏进程的权限级别。")
+        raise RuntimeError(tr("runner.cannotVerifyInputPermissionsCheck"))
     if window is not None and for_input and prepared is None:
         assert lease is not None
         windows_ready.bind_mouse(window, controller, lease, stopped).focus()
     if window is not None and run and args.task == "daily" and prepared is None:
-        run.event("window_state", f"已连接 {window.name}", state="connected", hwnd=window.hwnd, pid=window.pid)
+        run.event("window_state", tr("runner.connected", window.name), state="connected", hwnd=window.hwnd, pid=window.pid)
     if window is None and run and args.task == "daily":
-        run.event("window_state", "已连接所选安卓设备并确认游戏画面", state="android_connected")
+        run.event("window_state", tr("runner.androidDeviceConnectedGameScreen"), state="android_connected")
     from actions.registry import instances
 
     assert lease is not None
@@ -733,7 +731,7 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
     tasker.add_context_sink(JsonContextEventSink())
     entry, display_target, override = task_entry(args, solution_id, run.plan if run else None)
     if debug_action is not None and args.task == "dungeon":
-        display_target = "MCP 单场对战"
+        display_target = tr("runner.mcpBattle")
     done_event = threading.Event()
     submission_lock = threading.Lock()
     task = None
@@ -744,14 +742,14 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
             if lease.pointer_guard:
                 lease.pointer_guard()
             input_size = verify_input_area(window, controller, stop_event.is_set)
-        print(f"即将执行: {args.task} / {display_target}")
-        emit_event("run", f"即将执行：{args.task} / {display_target}", state="starting")
+        print(tr("run.startingLine", args.task, display_target))
+        emit_event("run", tr("run.starting", args.task, display_target), state="starting")
         # Do not let a stop be consumed before submission and then start a new
         # task behind it. Requests arriving during post_task are handled next.
         with submission_lock:
             if stop_event.is_set() or stop_requested(args.stop_file):
                 stop_event.set()
-                emit_event("run", "任务已由用户停止", state="stopped")
+                emit_event("run", tr("runner.taskStoppedUser"), state="stopped")
                 return 130
             if window is not None:
                 if args.task == "daily":
@@ -766,7 +764,7 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
             if task.job_id == MaaInvalidId.value:
                 # Submission was rejected. There is no task to poll or stop.
                 lease.revoke()
-                raise RuntimeError("Maa 任务提交失败，未返回有效任务编号，请检查设备连接和日志。")
+                raise RuntimeError(tr("runner.maaReturnedInvalidTaskId"))
         completed = wait_task_interruptibly(tasker, task, 0.1, stop_event, window, lease, input_size)
     except Cancelled:
         # The foreground guard can observe the same stop file as the monitor.
@@ -776,27 +774,27 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
             lease.revoke()
             stop_event.set()
         if stop_needed:
-            request_task_stop(tasker, "收到停止请求，正在停止 Maa 任务", STOP_WAIT_TIMEOUT_SECONDS)
+            request_task_stop(tasker, tr("runner.stopRequestedStoppingMaaTask"), STOP_WAIT_TIMEOUT_SECONDS)
         completed = False
     except KeyboardInterrupt:
         # Ctrl+C can also arrive in post_task, before the polling loop starts.
         lease.revoke()
         stop_event.set()
-        request_task_stop(tasker, "提交期间收到 Ctrl+C，正在停止 Maa 任务", STOP_WAIT_TIMEOUT_SECONDS)
+        request_task_stop(tasker, tr("runner.ctrlCDuringSubmissionStopping"), STOP_WAIT_TIMEOUT_SECONDS)
         completed = False
     except Exception:
         # A broken submission or status poll can leave Maa executing. Abort the
         # loan without classifying a host failure as a user cancellation.
         if not lease.revoked:
             lease.revoke()
-            request_task_stop(tasker, "Maa 任务提交或轮询异常，正在停止", STOP_WAIT_TIMEOUT_SECONDS)
+            request_task_stop(tasker, tr("runner.submissionPollingFailedStopping"), STOP_WAIT_TIMEOUT_SECONDS)
         raise
     finally:
         done_event.set()
         # Even when the native stop timed out, no host may finish or close
         # its journal until the last admitted action has returned.
         if lease.revoked or stop_event.is_set():
-            emit_event("control", "正在等待已进入的任务回调退出", state="cleaning")
+            emit_event("control", tr("runner.waitingActiveCallbackExit"), state="cleaning")
         lease.close()
         if monitor is not None:
             monitor.join(timeout=STOP_WAIT_TIMEOUT_SECONDS + 1)
@@ -807,19 +805,19 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
                 args.stop_file.unlink(missing_ok=True)
             except OSError:
                 # The GUI also removes its unique marker. Preserve the task outcome.
-                emit_event("control", "未能移除停止标记，请检查文件权限", state="failed")
+                emit_event("control", tr("runner.couldNotRemoveStopMarker"), state="failed")
     if not completed or stop_event.is_set():
-        emit_event("run", "任务已取消", state="stopped")
+        emit_event("run", tr("runner.taskCancelled"), state="stopped")
         return 130
     assert task is not None
     if not task.succeeded:
         if run:
             return 1
-        raise RuntimeError("任务执行失败，请检查 debug/maafw.log")
+        raise RuntimeError(tr("runner.taskFailedCheckDebugMaafw"))
     detail = task.get()
     if detail is None:
-        raise RuntimeError("任务成功但未能读取任务详情，请检查 debug/maafw.log")
-    print(f"任务执行完成: task_id={detail.task_id}, entry={detail.entry}")
+        raise RuntimeError(tr("runner.taskSucceededButDetailsUnavailable"))
+    print(tr("runner.taskCompleteTaskIdEntry", detail.task_id, detail.entry))
     return 0
 
 

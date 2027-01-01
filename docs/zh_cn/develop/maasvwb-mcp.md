@@ -77,7 +77,7 @@ startup_timeout_sec = 45
 | `validate_solution(solution_id="puzzle_001")` | 检查目录、Schema、动作参数和执行选项。当前示例返回 `valid=true`、`steps=4`，依次为 `play_card`、`play_card`、`attack`、`attack` |
 | `get_solution(solution_id="puzzle_001")` | 查看[完整解法](../../../assets/resource/solutions/puzzle_001.json)的导航和动作。第 3 步由己方第 1 个随从攻击敌方第 1 个随从 |
 
-`get_solution` 和 `validate_solution` 按关卡 ID 读取 `assets/resource/solutions/<id>.json`。校验同名的[视频候选稿](./video-to-solution.md#工具准备与日常命令)要用 `tools/puzzle_video.py validate` 并传入草稿路径。离线检查通过后，按客户端单独记录[实机结果](../solution-status.md#实机验证范围)。
+`get_solution` 和 `validate_solution` 按关卡 ID 读取 `assets/resource/solutions/<id>.json`，并从[游戏语言包](../../../assets/i18n/game/zh-Hans/solutions.json)解析 `$game.` 引用。校验同名的[视频候选稿](./video-to-solution.md#工具准备与日常命令)要用 `tools/puzzle_video.py validate` 并传入草稿路径。离线检查通过后，按客户端单独记录[实机结果](../solution-status.md#实机验证范围)。
 
 ## 权限与目标
 

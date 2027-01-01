@@ -1,6 +1,7 @@
 <UserControl
     x:Class="MaaSVWB.Desktop.Views.TrackerView"
     xmlns="https://github.com/avaloniaui"
+    xmlns:loc="clr-namespace:MaaSVWB.Desktop"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:views="clr-namespace:MaaSVWB.Desktop.Views">
   <UserControl.Styles>
@@ -72,18 +73,18 @@
       <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10">
         <StackPanel Spacing="6">
           <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="9">
-            <TextBlock Classes="sectionTitle" VerticalAlignment="Center" Text="牌库" />
+            <TextBlock Classes="sectionTitle" VerticalAlignment="Center" Text="{loc:Tr tracker.deck}" />
             <Border Grid.Column="1" Background="{DynamicResource SvAccentLightBrush}" CornerRadius="6" Padding="8,3" VerticalAlignment="Center">
-              <TextBlock Classes="group" Text="{Binding Total, StringFormat='估计 {0} 张'}" />
+              <TextBlock Classes="group" Text="{Binding Total, StringFormat={loc:Tr trackerOverlayWindow.estCards}}" />
             </Border>
-            <CheckBox Grid.Column="3" IsChecked="{Binding ShowArt, Mode=TwoWay}" Content="卡图" />
+            <CheckBox Grid.Column="3" IsChecked="{Binding ShowArt, Mode=TwoWay}" Content="{loc:Tr tracker.cardArt}" />
             <ComboBox Grid.Column="4" Width="98" SelectedIndex="{Binding SortIndex, Mode=TwoWay}"
-                      AutomationProperties.Name="牌库排序">
-              <ComboBoxItem Content="按费用" />
-              <ComboBoxItem Content="按名称" />
-              <ComboBoxItem Content="按余量" />
+                      AutomationProperties.Name="{loc:Tr tracker.sortDeck}">
+              <ComboBoxItem Content="{loc:Tr tracker.byCost}" />
+              <ComboBoxItem Content="{loc:Tr tracker.byName}" />
+              <ComboBoxItem Content="{loc:Tr tracker.byCount}" />
             </ComboBox>
-            <Button Grid.Column="5" Classes="secondary compact" Command="{Binding UndoCommand}" Content="撤销" />
+            <Button Grid.Column="5" Classes="secondary compact" Command="{Binding UndoCommand}" Content="{loc:Tr tracker.undo}" />
           </Grid>
           <TextBlock Text="{Binding Status}" FontSize="13" TextWrapping="Wrap" MaxLines="2"
                      TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Status}" />
@@ -91,12 +92,12 @@
                      IsVisible="{Binding MatchStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding HasMatches}">
             <ComboBox ItemsSource="{Binding MatchDecks}" SelectedItem="{Binding SelectedMatch, Mode=TwoWay}"
-                      PlaceholderText="起手匹配的牌组">
+                      PlaceholderText="{loc:Tr tracker.matchingDeck}">
               <ComboBox.ItemTemplate>
                 <DataTemplate><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" /></DataTemplate>
               </ComboBox.ItemTemplate>
             </ComboBox>
-            <Button Grid.Column="1" Classes="secondary compact" Content="本局切换"
+            <Button Grid.Column="1" Classes="secondary compact" Content="{loc:Tr tracker.switchMatch}"
                     Command="{Binding ApplyMatchCommand}" IsEnabled="{Binding CanApplyMatch}" />
           </Grid>
           <Border Background="{DynamicResource SvWarningBackgroundBrush}" Padding="10,7" CornerRadius="7"
@@ -106,15 +107,15 @@
           </Border>
           <Button IsVisible="{Binding HasOpponentHint}" Classes="secondary compact" HorizontalAlignment="Stretch"
                   Command="{Binding ConfirmOpponentCommand}" ToolTip.Tip="{Binding OpponentHint}">
-            <TextBlock Text="{Binding OpponentHint, StringFormat='确认对手打出「{0}」'}" TextTrimming="CharacterEllipsis" />
+            <TextBlock Text="{Binding OpponentHint, StringFormat={loc:Tr tracker.confirmOpponentPlayed}}" TextTrimming="CharacterEllipsis" />
           </Button>
         </StackPanel>
 
         <Grid Grid.Row="1" RowDefinitions="Auto,*">
           <Border Background="{DynamicResource SvWindowBrush}" CornerRadius="7" Padding="9,6" IsVisible="{Binding !!#DeckRows.ItemCount}">
             <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Classes="hint" Text="费用　卡牌" />
-              <TextBlock Grid.Column="1" Classes="hint" Text="用 − / + 修正余量，灰色表示已抽完" />
+              <TextBlock Classes="hint" Text="{loc:Tr tracker.costCard}" />
+              <TextBlock Grid.Column="1" Classes="hint" Text="{loc:Tr tracker.useAdjustGrayMeansNoneLeft}" />
             </Grid>
           </Border>
           <StackPanel Grid.Row="1" IsVisible="{Binding !#DeckRows.ItemCount}" VerticalAlignment="Center" Spacing="7">
@@ -130,9 +131,9 @@
                 </StackPanel>
               </Border>
             </Grid>
-            <TextBlock Classes="panelTitle" HorizontalAlignment="Center" Text="尚未载入牌组" />
+            <TextBlock Classes="panelTitle" HorizontalAlignment="Center" Text="{loc:Tr tracker.noDeckLoaded}" />
             <TextBlock Classes="hint" HorizontalAlignment="Center" TextAlignment="Center"
-                       Text="在右侧选择已保存的牌组，或粘贴 40 张牌组长码。" />
+                       Text="{loc:Tr tracker.selectSavedDeckOnRightPaste}" />
           </StackPanel>
           <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
             <ItemsControl x:Name="DeckRows" ItemsSource="{Binding Entries}">
@@ -150,11 +151,11 @@
                                    TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" FontSize="13" />
                       </Grid>
                       <Button Grid.Column="1" Classes="adjust" Command="{Binding MinusCommand}" Content="−"
-                              ToolTip.Tip="从估计余量中减一张" />
+                              ToolTip.Tip="{loc:Tr tracker.subtractOneEstimatedCard}" />
                       <TextBlock Grid.Column="2" Text="{Binding Quantity}" FontWeight="SemiBold" FontSize="13"
                                  HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="{Binding RowOpacity}" />
                       <Button Grid.Column="3" Classes="adjust" Command="{Binding PlusCommand}" Content="+"
-                              ToolTip.Tip="向估计余量中加一张" />
+                              ToolTip.Tip="{loc:Tr tracker.addOneEstimatedCard}" />
                     </Grid>
                   </Border>
                 </DataTemplate>
@@ -165,14 +166,14 @@
 
         <Border Grid.Row="2" Padding="0,10,0,0" BorderBrush="{DynamicResource SvBorderBrush}" BorderThickness="0,1,0,0">
           <StackPanel Spacing="7">
-            <TextBlock Classes="hint" Text="独立监听只截图，不点击。从开局开始监听，己方回合展开手牌 1–2 秒。漏帧、生成和洗回可能造成误差。请遵守游戏及赛事规则。" />
+            <TextBlock Classes="hint" Text="{loc:Tr tracker.trackingOnlyCapturesScreenStartBeginning}" />
             <TextBlock x:Name="OverlayError" IsVisible="False" FontSize="12" Foreground="{DynamicResource SvErrorBrush}" TextWrapping="Wrap" />
             <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="9">
-              <Button Classes="secondary compact" x:Name="OverlayToggle" Click="ToggleOverlay" Content="打开悬浮窗" />
-              <CheckBox Grid.Column="1" Content="鼠标穿透" IsChecked="{Binding ClickThrough, Mode=TwoWay}"
-                        ToolTip.Tip="让鼠标操作穿过悬浮窗。取消勾选即可恢复拖动。" />
-              <Button Grid.Column="3" Classes="secondary compact" Command="{Binding StopCommand}" Content="停止" />
-              <Button Grid.Column="4" Classes="primary" Command="{Binding StartCommand}" Content="开始监听" />
+              <Button Classes="secondary compact" x:Name="OverlayToggle" Click="ToggleOverlay" Content="{loc:Tr tracker.showOverlay}" />
+              <CheckBox Grid.Column="1" Content="{loc:Tr trackerOverlayWindow.clickThrough}" IsChecked="{Binding ClickThrough, Mode=TwoWay}"
+                        ToolTip.Tip="{loc:Tr tracker.mouseInputPassesThroughOverlayClear}" />
+              <Button Grid.Column="3" Classes="secondary compact" Command="{Binding StopCommand}" Content="{loc:Tr tracker.stop}" />
+              <Button Grid.Column="4" Classes="primary" Command="{Binding StartCommand}" Content="{loc:Tr tracker.track}" />
             </Grid>
           </StackPanel>
         </Border>
@@ -185,9 +186,9 @@
           <StackPanel>
             <ToggleButton x:Name="DeckSettings" Classes="fold" IsChecked="True">
               <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-                <TextBlock Classes="panelTitle" Text="牌组管理" VerticalAlignment="Center" />
+                <TextBlock Classes="panelTitle" Text="{loc:Tr tracker.decks}" VerticalAlignment="Center" />
                 <TextBlock Grid.Column="1" Classes="hint" VerticalAlignment="Center"
-                           Text="{Binding SavedDecks.Length, StringFormat='已保存 {0} 套'}" />
+                           Text="{Binding SavedDecks.Length, StringFormat={loc:Tr tracker.saved}}" />
                 <PathIcon Grid.Column="2" Width="12" Height="12" IsVisible="{Binding !#DeckSettings.IsChecked}"
                           Data="M3,1 L5,1 10,6 5,11 3,11 8,6 Z" />
                 <PathIcon Grid.Column="2" Width="12" Height="12" IsVisible="{Binding #DeckSettings.IsChecked}"
@@ -197,26 +198,27 @@
             <StackPanel Spacing="7" Margin="12,10,12,12" IsVisible="{Binding #DeckSettings.IsChecked}" IsEnabled="{Binding CanEdit}">
               <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
                 <ComboBox ItemsSource="{Binding SavedDecks}" SelectedItem="{Binding SelectedDeck, Mode=TwoWay}"
-                          PlaceholderText="已保存的牌组">
+                          PlaceholderText="{loc:Tr tracker.savedDecks}">
                   <ComboBox.ItemTemplate>
                     <DataTemplate><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" /></DataTemplate>
                   </ComboBox.ItemTemplate>
                 </ComboBox>
-                <Button Grid.Column="1" Classes="secondary compact" Content="载入" Command="{Binding LoadDeckCommand}" />
-                <Button Grid.Column="2" Classes="secondary compact" Content="投稿" Click="OnSubmitDeck"
-                        IsEnabled="{Binding SelectedDeck, Converter={x:Static ObjectConverters.IsNotNull}}" ToolTip.Tip="使用选中的本地牌组准备投稿" />
-                <Button Grid.Column="3" Classes="secondary compact" Foreground="{DynamicResource SvErrorBrush}" Content="删除" Command="{Binding DeleteDeckCommand}" />
+                <Button Grid.Column="1" Classes="secondary compact" Content="{loc:Tr tracker.load}" Command="{Binding LoadDeckCommand}" />
+                <Button Grid.Column="2" Classes="secondary compact" Content="{loc:Tr hub.submitLocal}" Click="OnSubmitDeck"
+                        IsEnabled="{Binding SelectedDeck, Converter={x:Static ObjectConverters.IsNotNull}}" ToolTip.Tip="{loc:Tr hub.submitLocalHint}" />
+                <Button Grid.Column="3" Classes="secondary compact" Foreground="{DynamicResource SvErrorBrush}" Content="{loc:Tr daily.delete}" Command="{Binding DeleteDeckCommand}" />
               </Grid>
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                 <TextBox Text="{Binding DeckCode, Mode=TwoWay}" TextWrapping="Wrap" AcceptsReturn="True"
-                         Height="50" Watermark="粘贴 40 张牌组长码或分享文本" />
-                <Button Grid.Column="1" Classes="secondary compact" Command="{Binding ParseCommand}" Content="解析" />
+                         Height="50" Watermark="{loc:Tr tracker.pasteFullCardDeckCodeShare}" />
+                <Button Grid.Column="1" Classes="secondary compact" Command="{Binding ParseCommand}" Content="{loc:Tr tracker.parse}" />
               </Grid>
               <TextBlock Classes="hint" Text="{Binding ParseStatus}" />
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-                <TextBox Watermark="牌组名称 · 同名会覆盖" Text="{Binding DeckName, Mode=TwoWay}" />
-                <Button Grid.Column="1" Classes="secondary compact" Command="{Binding SaveDeckCommand}" Content="保存牌组"
-                        ToolTip.Tip="同名保存会更新已有牌组。另存时请先改名。" />
+                <TextBox Watermark="{loc:Tr tracker.deckNameReplacesExistingName}" ToolTip.Tip="{loc:Tr tracker.deckNameHelp}"
+                         Text="{Binding DeckName, Mode=TwoWay}" />
+                <Button Grid.Column="1" Classes="secondary compact" Command="{Binding SaveDeckCommand}" Content="{loc:Tr tracker.saveDeck}"
+                        ToolTip.Tip="{loc:Tr tracker.savingUnderExistingNameReplacesThat}" />
               </Grid>
             </StackPanel>
           </StackPanel>
@@ -226,8 +228,8 @@
           <StackPanel>
             <ToggleButton x:Name="ManualEntry" Classes="fold">
               <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-                <TextBlock Classes="panelTitle" Text="手动登记" VerticalAlignment="Center" />
-                <TextBlock Grid.Column="1" Classes="hint" VerticalAlignment="Center" Text="{Binding LiveTurn, StringFormat='第 {0} 回合'}" />
+                <TextBlock Classes="panelTitle" Text="{loc:Tr tracker.manualEntry}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Classes="hint" VerticalAlignment="Center" Text="{Binding LiveTurn, StringFormat={loc:Tr trackerOverlayWindow.turn}}" />
                 <PathIcon Grid.Column="2" Width="12" Height="12" IsVisible="{Binding !#ManualEntry.IsChecked}"
                           Data="M3,1 L5,1 10,6 5,11 3,11 8,6 Z" />
                 <PathIcon Grid.Column="2" Width="12" Height="12" IsVisible="{Binding #ManualEntry.IsChecked}"
@@ -235,10 +237,10 @@
               </Grid>
             </ToggleButton>
             <StackPanel IsVisible="{Binding #ManualEntry.IsChecked}" Spacing="8" Margin="12,10,12,12">
-              <TextBlock Classes="hint" Text="独立监听时选择「当前对局」可登记卡牌。只记录对手公开出牌。" />
+              <TextBlock Classes="hint" Text="{loc:Tr tracker.selectCurrentMatchWhileTrackingRecord}" />
               <Grid ColumnDefinitions="2*,3*" ColumnSpacing="6">
-                <TextBox Watermark="部分卡名" Text="{Binding CardQuery, Mode=TwoWay}" />
-                <ComboBox Grid.Column="1" ItemsSource="{Binding CardChoices}" PlaceholderText="选择卡牌"
+                <TextBox Watermark="{loc:Tr tracker.partCardName}" Text="{Binding CardQuery, Mode=TwoWay}" />
+                <ComboBox Grid.Column="1" ItemsSource="{Binding CardChoices}" PlaceholderText="{loc:Tr tracker.selectCard}"
                           SelectedItem="{Binding SelectedCard, Mode=TwoWay}">
                   <ComboBox.ItemTemplate>
                     <DataTemplate><TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" /></DataTemplate>
@@ -246,14 +248,14 @@
                 </ComboBox>
               </Grid>
               <UniformGrid Columns="4" Rows="1" Margin="-3,0">
-                <Button Classes="secondary compact" HorizontalAlignment="Stretch" Margin="3,0" Content="已使用" Command="{Binding PlayedCommand}" />
-                <Button Classes="secondary compact" HorizontalAlignment="Stretch" Margin="3,0" Content="爆牌" Command="{Binding OverdrawCommand}" />
-                <Button Classes="secondary compact" HorizontalAlignment="Stretch" Margin="3,0" Content="生成" Command="{Binding GeneratedCommand}" />
-                <Button Classes="secondary compact" HorizontalAlignment="Stretch" Margin="3,0" Content="洗回" Command="{Binding ReturnedCommand}" />
+                <Button Classes="secondary compact" HorizontalAlignment="Stretch" Margin="3,0" Content="{loc:Tr tracker.played}" Command="{Binding PlayedCommand}" />
+                <Button Classes="secondary compact" HorizontalAlignment="Stretch" Margin="3,0" Content="{loc:Tr tracker.overdraw}" Command="{Binding OverdrawCommand}" />
+                <Button Classes="secondary compact" HorizontalAlignment="Stretch" Margin="3,0" Content="{loc:Tr tracker.generated}" Command="{Binding GeneratedCommand}" />
+                <Button Classes="secondary compact" HorizontalAlignment="Stretch" Margin="3,0" Content="{loc:Tr tracker.shuffled}" Command="{Binding ReturnedCommand}" />
               </UniformGrid>
               <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
-                <Button Classes="secondary compact" HorizontalAlignment="Stretch" Command="{Binding NextTurnCommand}" Content="下一回合" />
-                <Button Classes="primary compact" Grid.Column="1" HorizontalAlignment="Stretch" Content="对手打出" Command="{Binding OpponentCommand}" />
+                <Button Classes="secondary compact" HorizontalAlignment="Stretch" Command="{Binding NextTurnCommand}" Content="{loc:Tr tracker.nextTurn}" />
+                <Button Classes="primary compact" Grid.Column="1" HorizontalAlignment="Stretch" Content="{loc:Tr tracker.opponent}" Command="{Binding OpponentCommand}" />
               </Grid>
             </StackPanel>
           </StackPanel>
@@ -263,9 +265,9 @@
           <StackPanel>
             <ToggleButton x:Name="DisplaySettings" Classes="fold">
               <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-                <TextBlock Classes="panelTitle" Text="显示设置" VerticalAlignment="Center" />
+                <TextBlock Classes="panelTitle" Text="{loc:Tr tracker.display}" VerticalAlignment="Center" />
                 <TextBlock Grid.Column="1" Classes="hint" VerticalAlignment="Center"
-                           Text="{Binding OverlayOpacity, StringFormat='悬浮窗不透明度 {0:P0}'}" />
+                           Text="{Binding OverlayOpacity, StringFormat={loc:Tr tracker.overlayOpacity}}" />
                 <PathIcon Grid.Column="2" Width="12" Height="12" IsVisible="{Binding !#DisplaySettings.IsChecked}"
                           Data="M3,1 L5,1 10,6 5,11 3,11 8,6 Z" />
                 <PathIcon Grid.Column="2" Width="12" Height="12" IsVisible="{Binding #DisplaySettings.IsChecked}"
@@ -274,13 +276,13 @@
             </ToggleButton>
             <StackPanel IsVisible="{Binding #DisplaySettings.IsChecked}" Spacing="7" Margin="12,8,12,12">
               <Slider Minimum="0.25" Maximum="1" TickFrequency="0.05" Value="{Binding OverlayOpacity, Mode=TwoWay}"
-                      AutomationProperties.Name="悬浮窗不透明度" />
-              <TextBlock Classes="hint" Text="拖动悬浮窗顶栏移动，拖动右下角调整大小。取消勾选「鼠标穿透」可恢复操作。" />
+                      AutomationProperties.Name="{loc:Tr tracker.overlayOpacity2}" />
+              <TextBlock Classes="hint" Text="{loc:Tr tracker.dragTitleBarMoveBottomRight}" />
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                <TextBox Text="{Binding ArtDirectory, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" Watermark="本地卡图文件夹" />
-                <Button Grid.Column="1" Classes="secondary compact" Content="选择目录" Click="ChooseArtDirectory" />
+                <TextBox Text="{Binding ArtDirectory, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" Watermark="{loc:Tr tracker.localCardArtFolder}" />
+                <Button Grid.Column="1" Classes="secondary compact" Content="{loc:Tr tracker.browseFolder}" Click="ChooseArtDirectory" />
               </Grid>
-              <TextBlock Classes="hint" Text="优先使用本地 PNG 或 WebP，缺图时读取资源包。可在「设置 → 更新」导入或更新。" TextWrapping="Wrap" />
+              <TextBlock Classes="hint" Text="{loc:Tr tracker.usesLocalPngWebpImagesFirst}" TextWrapping="Wrap" />
               <TextBlock Classes="hint" Text="{Binding ResourceInfo}" TextWrapping="Wrap" />
             </StackPanel>
           </StackPanel>
@@ -289,33 +291,33 @@
         <Border Classes="panel">
           <StackPanel Spacing="9">
             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-              <TextBlock Classes="panelTitle" Text="对局记录" VerticalAlignment="Center" />
+              <TextBlock Classes="panelTitle" Text="{loc:Tr tracker.matchHistory}" VerticalAlignment="Center" />
               <ComboBox x:Name="RecordPicker" Grid.Column="1" ItemsSource="{Binding Records}"
                         SelectedItem="{Binding SelectedRecord, Mode=TwoWay}">
                 <ComboBox.ItemTemplate>
                   <DataTemplate><TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" /></DataTemplate>
                 </ComboBox.ItemTemplate>
               </ComboBox>
-              <TextBlock Grid.Column="2" Classes="hint" VerticalAlignment="Center" Text="{Binding Turn, StringFormat='第 {0} 回合'}" />
+              <TextBlock Grid.Column="2" Classes="hint" VerticalAlignment="Center" Text="{Binding Turn, StringFormat={loc:Tr trackerOverlayWindow.turn}}" />
             </Grid>
             <TextBlock Classes="hint" IsVisible="{Binding !!#RecordPicker.SelectedIndex}"
-                       Text="历史记录只读。切回「当前对局」后可继续登记。" />
+                       Text="{loc:Tr tracker.historyReadOnlySwitchCurrentMatch}" />
             <Border Height="1" Background="{DynamicResource SvDividerBrush}" />
             <Grid ColumnDefinitions="*,1,1.1*" ColumnSpacing="10">
               <StackPanel Spacing="4">
-                <TextBlock Classes="group" Text="已使用" />
+                <TextBlock Classes="group" Text="{loc:Tr tracker.played}" />
                 <ItemsControl Classes="history" ItemsSource="{Binding Played}" />
-                <TextBlock Classes="group" Text="爆牌" />
+                <TextBlock Classes="group" Text="{loc:Tr tracker.overdraw}" />
                 <ItemsControl Classes="history" ItemsSource="{Binding Overdraw}" />
-                <TextBlock Classes="group" Text="生成" />
+                <TextBlock Classes="group" Text="{loc:Tr tracker.generated}" />
                 <ItemsControl Classes="history" ItemsSource="{Binding Generated}" />
-                <TextBlock Classes="group" Text="洗回" />
+                <TextBlock Classes="group" Text="{loc:Tr tracker.shuffled}" />
                 <ItemsControl Classes="history" ItemsSource="{Binding Returned}" />
               </StackPanel>
               <Border Grid.Column="1" Background="{DynamicResource SvDividerBrush}" />
               <StackPanel Grid.Column="2" Spacing="5">
-                <TextBlock Classes="group" Text="回合时间线" />
-                <TextBlock Classes="hint" IsVisible="{Binding !#EventRows.ItemCount}" Text="暂无对局事件" />
+                <TextBlock Classes="group" Text="{loc:Tr tracker.turnTimeline}" />
+                <TextBlock Classes="hint" IsVisible="{Binding !#EventRows.ItemCount}" Text="{loc:Tr tracker.noMatchEvents}" />
                 <ItemsControl x:Name="EventRows" Classes="history" ItemsSource="{Binding Timeline}" />
               </StackPanel>
             </Grid>

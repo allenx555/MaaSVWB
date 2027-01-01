@@ -10,6 +10,7 @@ import subprocess
 import time
 
 from routine.device import Blocked, Cancelled, Transient, device_lock
+from runtime.i18n import tr
 from runtime.mumu_discovery import HD_PACKAGE
 
 
@@ -135,11 +136,11 @@ class MuMuInstance:
         if not before["is_process_started"]:
             if connected:
                 raise Blocked("所选 ADB 地址已在线，但 MuMu 实例未运行，未尝试启动")
-            self.status(f"正在启动 MuMu 实例 {self.index}")
+            self.status(tr("runner.mumuStart", self.index))
             self._cli(deadline, "launch")
             self._started = True
         else:
-            self.status(f"复用已打开的 MuMu 实例 {self.index}，等待设备就绪")
+            self.status(tr("runner.mumuWait", self.index))
         while True:
             info = self._cli(deadline)
             if before.get("created_timestamp") != info.get("created_timestamp"):
@@ -160,7 +161,7 @@ class MuMuInstance:
 
     def launch_hd(self) -> None:
         self.verify()
-        self.status(f"正在通过 MuMu 实例 {self.index} 打开国服高清版启动器")
+        self.status(tr("runner.mumuHd", self.index))
         self._cli(time.monotonic() + 8, "app", "launch", "-pkg", HD_PACKAGE)
 
 
@@ -208,7 +209,7 @@ class MuMuSession(MuMuInstance):
         if not Path(self.config.cli).is_file() or not self.adb.is_absolute() or not self.adb.is_file():
             raise Blocked("请检查本机 mumu-cli.exe 和 adb.exe 的完整路径")
         deadline = time.monotonic() + self.config.timeout_seconds
-        self.status("正在连接所选 ADB 设备")
+        self.status(tr("runner.adbConnecting"))
         # For a manually supplied index, validate its live address before contacting ADB.
         initial = None if detected else self._cli(deadline)
         if initial is not None:
@@ -225,17 +226,17 @@ class MuMuSession(MuMuInstance):
         if not self.config.close:
             return
         if not self._started:
-            self.status("本轮复用了已打开的 MuMu，保留模拟器")
+            self.status(tr("runner.keepMuMu"))
             return
         self.verify()
-        self.status("正在关闭本轮启动的 MuMu 实例")
+        self.status(tr("runner.closeMuMu"))
         deadline = time.monotonic() + 30
         try:
             self._cli(deadline, "shutdown")
             while True:
                 info = self._cli(deadline)
                 if not info["is_process_started"]:
-                    self.status("已确认本轮启动的 MuMu 实例关闭")
+                    self.status(tr("runner.closedMuMu"))
                     return
                 time.sleep(min(1, self._remaining(deadline)))
         except Transient as error:

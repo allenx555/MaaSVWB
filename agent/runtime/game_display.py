@@ -14,6 +14,7 @@ from PIL import Image
 
 from routine.device import Blocked, Cancelled, Transient
 from runtime.events import emit_event
+from runtime.i18n import tr
 from runtime.session import connect_controller, matches_input_area
 
 
@@ -123,7 +124,7 @@ class DisplayController(CustomController):
             if matches_input_area(frame, image.size):
                 self._input_size = image.size
         if self.profile_capture:
-            emit_event("capture_timing", "安卓独立显示屏截图耗时（毫秒）",
+            emit_event("capture_timing", tr("runner.androidSecondaryDisplayCaptureTime"),
                        locate_ms=round((located - start) * 1000, 2),
                        capture_ms=round((received - located) * 1000, 2),
                        decode_ms=round((time.perf_counter() - received) * 1000, 2))

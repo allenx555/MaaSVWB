@@ -29,6 +29,31 @@ Bug 修复和小改动只跑能覆盖改动的最小回归用例，以及受影�
 .\tools\test_gui.ps1
 ```
 
+### 助手语言与离线回放
+
+桌面端和 Runner 启动时分别扫描 [助手语言](../../../assets/i18n/ui/) 和 [游戏语言](../../../assets/i18n/game/)。源码从 `assets/i18n/` 加载，发行包从程序目录的 `i18n/` 加载。`languages.json` 只保存用户选择。`--ui-locale ja` 不会改变简中游戏的识别规则。平台及区服继续决定连接方式和账号范围。
+
+**添加助手语言**
+
+1. 在 `ui/` 新建 `<语言标签>.json`。文件名使用 `en`、`ja`、`zh-Hans` 这样的语言标签。`locale.name` 是语言自身的名称，`locale.maa` 是通用 Maa 客户端的语言代码，例如 `en_us`。只有这两个字段的文件是占位文件，不会出现在语言列表中。
+2. 按 `zh-Hans.json` 的键翻译完整文案，保留 `{0}`、`{1}` 等参数。桌面端使用 `{loc:Tr key}` 或 `Tr("key", ...)`，Python 使用 `tr("key", ...)`，任务目录和通用接口使用 `$key`。任务名称和说明只在语言文件中维护，自定义目录中的原文会保留。单条助手文案缺失时回退到简体中文。
+3. 新增或移除语言后运行 `.venv/Scripts/python.exe tools/generate_interface.py`，提交生成的接口文件。桌面端和 Runner 重启后直接读取语言文件。简中、英文和日文已启用，繁中和韩文预留。
+
+**维护游戏语言**
+
+- [简中语言包](../../../assets/i18n/game/zh-Hans/) 的 `pack.json` 列出识别文件。只有 `enabled` 为 `true`、Pipeline 文件与清单相符且存在 `recognition.json` 和 `solutions.json` 的目录才可选。安卓、高清、Steam 和 Epic 目前仅启用 `zh-Hans`。其他语言保留禁用清单，切换助手语言不会启用它们。
+- 先加载 `assets/resource` 的共用模型、布局和节点，再加载所选语言的 `pipeline/`。组合识别节点和它引用的文字节点放在同一语言包内。`recognition.json` 存放 Python 的识别表达式和按钮词组，`solutions.json` 按解法 ID 存放导航文字、卡名条件和教程提示。缺少识别资源或引用时停止，不能换另一种游戏语言继续点击。
+- 教程页签的显示名和表达式统一放在 `recognition.json` 的 `tutorial_tabs`，解法按 `tab_id` 引用。翻译时保留 `rotation`、`unlimited`、`basic` 这三个 ID。
+- 可选的 [ocr_aliases.json](../../../assets/i18n/game/zh-Hans/ocr_aliases.json) 为每个游戏包单独记录 OCR 误读与预期文字的对应关系。简中示例为 `奧 → 奥`，繁中预留包方向相反。无此文件时别名表为空。禁止重复键、空值和链式替换。当前仅加载和校验配置，原始 OCR 文本、匹配条件和复读流程均保持不变。
+- 桌面端将 `MAASVWB_UI_LOCALE` 和 `MAASVWB_GAME_LOCALE` 传给子进程，定时任务读取保存的设置。判定结果使用 `item_id`、`state` 和退出码。变更识别前后使用相同的离线画面和回放验证，实机结果按客户端另行记录。
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p test_i18n.py -v
+.\.venv\Scripts\python.exe tools\run_android.py --ui-locale ja --game-locale zh-Hans --task daily --preset scan --plan-only tests\fixtures\daily_scan.json
+```
+
+离线回放会检查预期操作。三种助手语言应得到相同的任务、识别目标、状态和退出码。运行 `tools/test_gui.ps1` 还会覆盖同名任务、旧版历史和四种客户端的跨进程语言传递。
+
 ### MCP 离线验证
 
 在项目 `.venv` 中可直接运行以下测试，无需安装 MCP 服务或连接设备。按改动选择文件或用 `-k` 指定单个用例。

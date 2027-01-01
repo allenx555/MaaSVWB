@@ -7,17 +7,18 @@
         720
     ],
     "navigation": {
-        "display_name": "额外能量点",
-        "name_pattern": "^额外能量点$",
+        "display_name": "$game.title",
+        "name_pattern": "$game.title_pattern",
         "categories": [
             {
-                "display_name": "基础系列",
-                "pattern": "基础系列",
-                "scope": "tab"
+                "scope": "tab",
+                "tab_id": "basic",
+                "display_name": "$game.tab.display_name",
+                "pattern": "$game.tab.pattern"
             },
             {
-                "display_name": "对战的基础",
-                "pattern": "^对战的基础$",
+                "display_name": "$game.category.2",
+                "pattern": "$game.category.2.pattern",
                 "scope": "list"
             }
         ],
@@ -25,7 +26,7 @@
         "search_swipes": 8
     },
     "steps": [
-        {"action": "use_extra_energy", "tutorial_prompt": "请点击这里"},
-        {"action": "play_card", "tutorial_prompt": "使用费用为4", "hand_count": 1, "hand_index": 1, "expand_hand": false}
+        {"action": "use_extra_energy", "tutorial_prompt": "$game.tutorial_prompt.1"},
+        {"action": "play_card", "tutorial_prompt": "$game.tutorial_prompt.2", "hand_count": 1, "hand_index": 1, "expand_hand": false}
     ]
 }

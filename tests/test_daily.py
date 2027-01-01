@@ -412,7 +412,11 @@ class DailyTests(DailyReplayCase):
         interface = json.loads((ROOT / "assets/interface.json").read_text(encoding="utf-8"))
         tasks = {task["name"]: task for task in interface["task"]}
         self.assertFalse({f"daily_{key}" for key in retired} & tasks.keys())
-        self.assertEqual(tasks["daily_free_pass"]["label"], "通行证奖励")
+        label = tasks["daily_free_pass"]["label"]
+        self.assertEqual(label, "$catalog.free_pass.label")
+        for locale, expected in (("zh_cn", "通行证奖励"), ("en_us", "Pass rewards")):
+            path = ROOT / "assets" / interface["languages"][locale]
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))[label[1:]], expected)
         self.assertTrue(tasks["daily_free_pass"]["default_check"])
 
     def test_offline_command_never_touches_device_and_keeps_goal_and_claim_separate(self):

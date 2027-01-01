@@ -1,29 +1,32 @@
 {
     "interface_version": 2,
     "name": "MaaSVWB",
-    "label": "影之诗：超凡世界助手",
+    "label": "$pi.label",
     "icon": "./icon.png",
-    "description": "基于 MaaFramework 的安卓模拟器教程与盘面解密自动操作工具。",
+    "description": "$pi.description",
     "license": "AGPL-3.0-only",
     "github": "https://github.com/allenx555/MaaSVWB",
-    "welcome": "请保持游戏画面为 16:9 横屏、无黑边。MaaFramework 会将截图缩放到 1280×720 进行识别，游戏可以使用更高的分辨率。MaaSVWB 桌面端会在“解密与教程”页列出已收录的关卡。",
+    "welcome": "$pi.welcome",
     "version": "0.1.0",
     "controller": [
         {
             "name": "安卓模拟器",
             "type": "Adb",
-            "display_short_side": 720
+            "display_short_side": 720,
+            "label": "$pi.android"
         }
     ],
     "resource": [
         {
             "name": "默认资源",
             "path": [
-                "./resource"
+                "./resource",
+                "./i18n/game/zh-Hans"
             ],
             "controller": [
                 "安卓模拟器"
-            ]
+            ],
+            "label": "$pi.resources"
         }
     ],
     "agent": {
@@ -32,10 +35,15 @@
             "./agent/main.py"
         ]
     },
+    "languages": {
+        "zh_cn": "./i18n/ui/zh-Hans.json",
+        "en_us": "./i18n/ui/en.json",
+        "ja_jp": "./i18n/ui/ja.json"
+    },
     "task": [
         {
             "name": "run_puzzle",
-            "label": "运行盘面解密",
+            "label": "$pi.runPuzzle",
             "entry": "执行解法",
             "controller": [
                 "安卓模拟器"
@@ -49,7 +57,7 @@
         },
         {
             "name": "run_tutorial",
-            "label": "运行对战教程",
+            "label": "$pi.runTutorial",
             "entry": "执行解法",
             "controller": [
                 "安卓模拟器"
@@ -63,7 +71,8 @@
         },
         {
             "name": "daily_login_rewards",
-            "label": "登录奖励",
+            "label": "$catalog.login_rewards.label",
+            "description": "$catalog.login_rewards.description",
             "entry": "执行计划",
             "controller": [
                 "安卓模拟器"
@@ -83,7 +92,8 @@
         },
         {
             "name": "daily_daily_free_pack",
-            "label": "每日免费包",
+            "label": "$catalog.daily_free_pack.label",
+            "description": "$catalog.daily_free_pack.description",
             "entry": "执行计划",
             "controller": [
                 "安卓模拟器"
@@ -103,7 +113,8 @@
         },
         {
             "name": "daily_park_key",
-            "label": "乐园广场每日钥匙",
+            "label": "$catalog.park_key.label",
+            "description": "$catalog.park_key.description",
             "entry": "执行计划",
             "controller": [
                 "安卓模拟器"
@@ -123,7 +134,8 @@
         },
         {
             "name": "daily_gift_box",
-            "label": "礼物箱",
+            "label": "$catalog.gift_box.label",
+            "description": "$catalog.gift_box.description",
             "entry": "执行计划",
             "controller": [
                 "安卓模拟器"
@@ -143,7 +155,8 @@
         },
         {
             "name": "daily_free_pass",
-            "label": "通行证奖励",
+            "label": "$catalog.free_pass.label",
+            "description": "$catalog.free_pass.description",
             "entry": "执行计划",
             "controller": [
                 "安卓模拟器"
@@ -164,7 +177,8 @@
         },
         {
             "name": "run_daily",
-            "label": "每日任务与地城试炼",
+            "label": "$pi.dailyDungeon",
+            "description": "$catalog.advance_solo_missions.description",
             "entry": "执行计划",
             "controller": [
                 "安卓模拟器"
@@ -178,7 +192,8 @@
         },
         {
             "name": "daily_park_guild_emote",
-            "label": "发送公会表情",
+            "label": "$catalog.park_guild_emote.label",
+            "description": "$catalog.park_guild_emote.description",
             "entry": "执行计划",
             "controller": [
                 "安卓模拟器"
@@ -198,7 +213,8 @@
         },
         {
             "name": "daily_park_spectate",
-            "label": "乐园观战",
+            "label": "$catalog.park_spectate.label",
+            "description": "$catalog.park_spectate.description",
             "entry": "执行计划",
             "controller": [
                 "安卓模拟器"
@@ -220,7 +236,7 @@
     "option": {
         "puzzle_solution": {
             "type": "select",
-            "label": "选择盘面解密",
+            "label": "$pi.choosePuzzle",
             "default_case": "puzzle_001",
             "cases": [
                 {
@@ -1163,7 +1179,7 @@
         },
         "tutorial_solution": {
             "type": "select",
-            "label": "选择对战教程",
+            "label": "$pi.chooseTutorial",
             "default_case": "tutorial_basic_battle_basics_play_card",
             "cases": [
                 {
@@ -1914,12 +1930,12 @@
         },
         "daily_refresh": {
             "type": "select",
-            "label": "刷新策略",
+            "label": "$pi.refresh",
             "default_case": "random_only",
             "cases": [
                 {
                     "name": "random_only",
-                    "label": "刷新阶位对战的任务",
+                    "label": "$catalog.random_only.label",
                     "pipeline_override": {
                         "执行计划": {
                             "custom_action_param": {
@@ -1933,7 +1949,7 @@
                 },
                 {
                     "name": "low_coins",
-                    "label": "刷新寻找高价值任务",
+                    "label": "$catalog.low_coins.label",
                     "pipeline_override": {
                         "执行计划": {
                             "custom_action_param": {
@@ -1947,7 +1963,7 @@
                 },
                 {
                     "name": "never",
-                    "label": "不进行刷新",
+                    "label": "$catalog.never.label",
                     "pipeline_override": {
                         "执行计划": {
                             "custom_action_param": {
@@ -1963,28 +1979,28 @@
         },
         "daily_mode": {
             "type": "select",
-            "label": "执行内容",
+            "label": "$pi.dailyMode",
             "default_case": "missions",
             "cases": [
                 {
                     "name": "missions",
-                    "label": "只做每日任务",
+                    "label": "$pi.missions",
                     "option": [
                         "daily_refresh"
                     ],
-                    "description": "按任务需要挑战地城，任务完成后不再补打。"
+                    "description": "$pi.missionsHint"
                 },
                 {
                     "name": "missions_and_dungeon",
-                    "label": "完成每日任务并补足地城 1 胜",
+                    "label": "$pi.missionsDungeon",
                     "option": [
                         "daily_refresh_with_dungeon"
                     ],
-                    "description": "完成任务时赢过地城就跳过补打。两项共享 3 局、10 分钟。"
+                    "description": "$pi.missionsDungeonHint"
                 },
                 {
                     "name": "dungeon",
-                    "label": "只打地城试炼",
+                    "label": "$pi.onlyDungeon",
                     "pipeline_override": {
                         "执行计划": {
                             "custom_action_param": {
@@ -1999,12 +2015,12 @@
         },
         "daily_refresh_with_dungeon": {
             "type": "select",
-            "label": "刷新策略",
+            "label": "$pi.refresh",
             "default_case": "random_only",
             "cases": [
                 {
                     "name": "random_only",
-                    "label": "刷新阶位对战的任务",
+                    "label": "$catalog.random_only.label",
                     "pipeline_override": {
                         "执行计划": {
                             "custom_action_param": {
@@ -2019,7 +2035,7 @@
                 },
                 {
                     "name": "low_coins",
-                    "label": "刷新寻找高价值任务",
+                    "label": "$catalog.low_coins.label",
                     "pipeline_override": {
                         "执行计划": {
                             "custom_action_param": {
@@ -2034,7 +2050,7 @@
                 },
                 {
                     "name": "never",
-                    "label": "不进行刷新",
+                    "label": "$catalog.never.label",
                     "pipeline_override": {
                         "执行计划": {
                             "custom_action_param": {

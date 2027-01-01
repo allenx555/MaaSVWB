@@ -19,7 +19,7 @@ public sealed partial class MainWindowViewModel
         if (!Preferences.LocalControl)
         {
             CloseControl();
-            ControlStatus = "本机控制已关闭";
+            ControlStatus = Tr("localControl.localControlOff");
             return;
         }
         if (_control is not null) return;
@@ -29,11 +29,11 @@ public sealed partial class MainWindowViewModel
                 request => HandleControl(request, closing()),
                 async (callback, token) =>
                     await Dispatcher.UIThread.InvokeAsync(callback, DispatcherPriority.Normal, token));
-            ControlStatus = $"本机控制已开启 · 进程号 {Environment.ProcessId}";
+            ControlStatus = Tr("localControl.localControlOnPid", Environment.ProcessId);
         }
         catch (Exception error)
         {
-            ControlStatus = $"本机控制未能开启，{error.Message}";
+            ControlStatus = Tr("localControl.couldNotStartLocalControl", error.Message);
             AppendLog(ControlStatus);
         }
     }
@@ -86,14 +86,14 @@ public sealed partial class MainWindowViewModel
                     }).ToArray()
                 };
         }
-        if (closing) return new { ok = false, error = "助手正在退出或等待退出确认。" };
+        if (closing) return new { ok = false, error = Tr("localControl.appExitingAwaitingConfirmation") };
         if (request.Command == "stop")
         {
-            if (!IsBusy) return new { ok = false, error = "当前没有运行中的任务。" };
+            if (!IsBusy) return new { ok = false, error = Tr("localControl.noTaskRunning") };
             StopCommand.Execute(null);
             return new { ok = true, pid, stopping = true, task = _operation };
         }
-        if (IsBusy) return new { ok = false, error = "已有任务在运行。", task = _operation };
+        if (IsBusy) return new { ok = false, error = Tr("localControl.taskProgress"), task = _operation };
         var action = request.Command == "start" ? request.Task : request.Command;
         var command = action switch
         {
@@ -107,9 +107,9 @@ public sealed partial class MainWindowViewModel
             _ => null
         };
         if (command is null || !command.CanExecute(null))
-            return new { ok = false, error = "当前任务不可执行，请核对窗口中的选择。" };
+            return new { ok = false, error = Tr("localControl.cannotRunTaskCheckSelectionWindow") };
         if (action == "daily" && (!Daily.HasSelection || Daily.InvalidEmulator || !Daily.Snapshot().Valid(WindowsHd)))
-            return new { ok = false, error = "请检查日常任务勾选和启动设置。" };
+            return new { ok = false, error = Tr("localControl.checkDailyTasksStartupSettings") };
 
         // The same commands as the buttons enter the busy state before their first asynchronous wait.
         // A rejected launch must not be reported as a running job. Never block the dispatcher waiting for exit.
@@ -135,7 +135,7 @@ public sealed partial class MainWindowViewModel
         try { await run; }
         catch (Exception error)
         {
-            StatusText = $"本机任务失败，{error.Message}";
+            StatusText = Tr("localControl.localTaskFailed", error.Message);
             AppendLog(StatusText);
         }
     }

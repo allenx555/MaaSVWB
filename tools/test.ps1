@@ -101,7 +101,7 @@ else { Invoke-NodeStep npm run typecheck }
 Write-Host "[test] MaaFramework schema validation"
 Invoke-PythonStep tools/validate_schema.py `
     --schema-dir deps/tools `
-    --resource-dirs assets/resource `
+    --resource-dirs assets/resource --i18n-dir assets/i18n `
     --exclude-dirs assets/resource/solutions assets/resource/layouts `
     --interface-files assets/interface.json
 

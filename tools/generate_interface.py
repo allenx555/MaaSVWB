@@ -3,15 +3,19 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import sys
 from typing import Any
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT_ROOT / "agent"))
+from runtime.languages import DEFAULT, game_packs, interface_languages  # noqa: E402
+
 BASE_PATH = PROJECT_ROOT / "assets" / "interface.base.json"
 OUTPUT_PATH = PROJECT_ROOT / "assets" / "interface.json"
 CATEGORY_CONFIG = {
-    "puzzle": ("运行盘面解密", "选择盘面解密"),
-    "tutorial": ("运行对战教程", "选择对战教程"),
+    "puzzle": ("$pi.runPuzzle", "$pi.choosePuzzle"),
+    "tutorial": ("$pi.runTutorial", "$pi.chooseTutorial"),
 }
 
 
@@ -26,7 +30,7 @@ def daily_override(tasks: list[str], **settings: str) -> dict[str, Any]:
 def refresh_option(strategies: list[dict], tasks: list[str]) -> dict[str, Any]:
     # Each leaf supplies the whole request even if the client replaces custom_action_param.
     return {
-        "type": "select", "label": "刷新策略", "default_case": "random_only",
+        "type": "select", "label": "$pi.refresh", "default_case": "random_only",
         "cases": [{
             "name": choice["id"], "label": choice["label"],
             "pipeline_override": daily_override(tasks, refresh_strategy=choice["id"]),
@@ -36,20 +40,25 @@ def refresh_option(strategies: list[dict], tasks: list[str]) -> dict[str, Any]:
 
 def daily_mode() -> dict[str, Any]:
     return {
-        "type": "select", "label": "执行内容", "default_case": "missions",
+        "type": "select", "label": "$pi.dailyMode", "default_case": "missions",
         "cases": [
-            {"name": "missions", "label": "只做每日任务", "option": ["daily_refresh"],
-             "description": "按任务需要挑战地城，任务完成后不再补打。"},
-            {"name": "missions_and_dungeon", "label": "完成每日任务并补足地城 1 胜",
+            {"name": "missions", "label": "$pi.missions", "option": ["daily_refresh"],
+             "description": "$pi.missionsHint"},
+            {"name": "missions_and_dungeon", "label": "$pi.missionsDungeon",
              "option": ["daily_refresh_with_dungeon"],
-             "description": "完成任务时赢过地城就跳过补打。两项共享 3 局、10 分钟。"},
-            {"name": "dungeon", "label": "只打地城试炼", "pipeline_override": daily_override(["dungeon_once"])},
+             "description": "$pi.missionsDungeonHint"},
+            {"name": "dungeon", "label": "$pi.onlyDungeon", "pipeline_override": daily_override(["dungeon_once"])},
         ],
     }
 
 
 def build_interface() -> dict[str, Any]:
     interface = load_json(BASE_PATH)
+    i18n = PROJECT_ROOT / "assets" / "i18n"
+    interface["languages"] = interface_languages(i18n)
+    if DEFAULT not in game_packs(i18n):
+        raise ValueError(f"Missing game language resource: {DEFAULT}")
+    interface["resource"][0]["path"].append(f"./i18n/game/{DEFAULT}")
     solution_dir = PROJECT_ROOT / "assets" / "resource" / "solutions"
     solution_ids = {path.stem for path in solution_dir.glob("*.json")}
 
@@ -105,14 +114,15 @@ def build_interface() -> dict[str, Any]:
         mission = key == "advance_solo_missions"
         task = {
             "name": "run_daily" if mission else f"daily_{key}",
-            "label": item["label"], "entry": "执行计划", "controller": ["安卓模拟器"],
+            "label": item["label"], "description": item["description"],
+            "entry": "执行计划", "controller": ["安卓模拟器"],
             "resource": ["默认资源"],
         }
         if mission:
             options["daily_refresh"] = refresh_option(daily["refresh_strategies"], [key])
             task["option"] = ["daily_mode" if paired else "daily_refresh"]
             if paired:
-                task["label"] = "每日任务与地城试炼"
+                task["label"] = "$pi.dailyDungeon"
                 options["daily_mode"] = daily_mode()
                 options["daily_refresh_with_dungeon"] = refresh_option(
                     daily["refresh_strategies"], [key, "dungeon_once"])
@@ -143,7 +153,7 @@ def main() -> int:
         print("OK  assets/interface.json is generated from catalogs and solutions")
         return 0
 
-    OUTPUT_PATH.write_text(expected, encoding="utf-8")
+    OUTPUT_PATH.write_text(expected, encoding="utf-8", newline="\n")
     print(f"Generated {OUTPUT_PATH}")
     return 0
 

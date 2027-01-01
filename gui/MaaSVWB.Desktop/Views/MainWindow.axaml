@@ -1,6 +1,7 @@
 <Window
     x:Class="MaaSVWB.Desktop.Views.MainWindow"
     xmlns="https://github.com/avaloniaui"
+    xmlns:loc="clr-namespace:MaaSVWB.Desktop"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:views="clr-namespace:MaaSVWB.Desktop.Views"
     Icon="/Assets/AppIcon.ico"
@@ -10,19 +11,20 @@
     MinWidth="900"
     MinHeight="620"
     WindowStartupLocation="CenterScreen">
-  <TabControl x:Name="WorkspaceTabs" Classes="mainTabs" Padding="0" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+  <TabControl x:Name="WorkspaceTabs" Classes="mainTabs" Classes.foreground="{Binding ForegroundTask}"
+              Padding="0" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
     <TabControl.Template>
       <ControlTemplate>
         <Grid RowDefinitions="Auto,*">
           <Border Background="{DynamicResource SvSurfaceBrush}" BorderBrush="{DynamicResource SvBorderBrush}" BorderThickness="0,0,0,1" Padding="16,0">
             <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="14">
               <TextBlock FontSize="17" FontWeight="Bold" Foreground="{DynamicResource SvAccentStrongBrush}" VerticalAlignment="Center"
-                         Text="MaaSVWB" ToolTip.Tip="影之诗：超凡世界助手" />
+                         Text="MaaSVWB" ToolTip.Tip="{loc:Tr mainWindow.shadowverseWorldsBeyondAssistant}" />
               <ItemsPresenter Name="PART_ItemsPresenter" Grid.Column="1" ItemsPanel="{TemplateBinding ItemsPanel}" />
               <TextBlock Name="GlobalStatus" Grid.Column="2" Classes="caption" HorizontalAlignment="Right" VerticalAlignment="Center"
                          Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding StatusText}" />
               <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <Button Name="ConnectionButton" Classes="secondary compact" Content="设备连接">
+                <Button Name="ConnectionButton" Classes="secondary compact" Content="{loc:Tr mainWindow.connect}">
                   <Button.Flyout>
                     <Flyout Placement="BottomEdgeAlignedRight">
                       <views:ConnectionView Width="340" />
@@ -30,7 +32,7 @@
                   </Button.Flyout>
                 </Button>
                 <Button Classes="secondary compact" IsVisible="{Binding ForegroundTask}" Command="{Binding StopCommand}"
-                        Content="{Binding ForegroundStopLabel}" AutomationProperties.Name="停止前台任务" />
+                        Content="{Binding ForegroundStopLabel}" AutomationProperties.Name="{loc:Tr mainWindow.stopForeground}" />
               </StackPanel>
             </Grid>
           </Border>
@@ -40,11 +42,11 @@
         </Grid>
       </ControlTemplate>
     </TabControl.Template>
-    <TabItem Header="日常"><views:DailyView /></TabItem>
-    <TabItem Header="解密与教程"><views:TaskTabView /></TabItem>
-    <TabItem Header="地城试炼"><views:DungeonView /></TabItem>
-    <TabItem x:Name="TrackerTab" Header="记牌器"><views:TrackerView x:Name="TrackerPanel" DataContext="{Binding Tracker}" /></TabItem>
-    <TabItem Header="牌组广场"><views:DeckHubView x:Name="DeckHubPanel" DataContext="{Binding Tracker.Hub}" /></TabItem>
-    <TabItem Header="设置"><views:SettingsView /></TabItem>
+    <TabItem Header="{loc:Tr mainWindow.daily}"><views:DailyView /></TabItem>
+    <TabItem Header="{loc:Tr mainWindow.puzzlesTutorials}"><views:TaskTabView /></TabItem>
+    <TabItem Header="{loc:Tr catalog.dungeon_once.label}"><views:DungeonView /></TabItem>
+    <TabItem x:Name="TrackerTab" Header="{loc:Tr mainWindow.tracker}"><views:TrackerView x:Name="TrackerPanel" DataContext="{Binding Tracker}" /></TabItem>
+    <TabItem Header="{loc:Tr hub.title}"><views:DeckHubView x:Name="DeckHubPanel" DataContext="{Binding Tracker.Hub}" /></TabItem>
+    <TabItem Header="{loc:Tr mainWindow.settings}"><views:SettingsView /></TabItem>
   </TabControl>
 </Window>

@@ -9,6 +9,7 @@ from maa.custom_action import CustomAction
 
 from actions.device_action import DeviceAction
 from routine.journal import interrupt_scheduled_retry
+from runtime.i18n import tr
 from runtime.runner import run_solution
 
 
@@ -28,7 +29,7 @@ class ExecuteSolution(DeviceAction):
             if "category" in params and params["category"] not in ("puzzle", "tutorial"):
                 raise ValueError("单关类别无效")
             solution_id = params["solution"]
-            print(f"自定义动作开始: {solution_id}", flush=True)
+            print(tr("runner.customActionStarted", solution_id), flush=True)
             with self.device(context) as device:
                 run_solution(
                     context,
@@ -41,7 +42,7 @@ class ExecuteSolution(DeviceAction):
                     checkpoint=self.lease.checkpoint if self.lease else None,
                     before_first_input=partial(interrupt_scheduled_retry, device),
                 )
-            print(f"自定义动作结束: {solution_id}", flush=True)
+            print(tr("runner.customActionFinished", solution_id), flush=True)
             return True
         except Exception:
             LOGGER.exception("解法执行失败，节点=%s", argv.node_name)

@@ -3,9 +3,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from math import dist
-import re
 
-from daily.screen import DIALOG_DANGER, Point, Word
+from runtime.game_text import game_pattern
+from daily.screen import Point, Word
 from routine import Platform
 
 
@@ -42,15 +42,15 @@ def boot_scene(words: list[Word], *, platform: Platform = Platform.ANDROID) -> S
         return (x, y) if x1 <= x <= x2 and y1 <= y <= y2 else None
 
     labels = [w.text for w in words if w.score >= 0.60]
-    if any(re.search(r"账号登录|手机登录|验证码|扫码登录|重新登录|登录失效|实名认证|账号验证|安全验证|密码登录|其他设备登录|账号切换|退出账号|用户协议|隐私政策", s)
+    if any(game_pattern("session.login").search(s)
            or s in {"登录", "切换账号"} for s in labels):
         return Scene(LOGIN)
-    if platform.international and any(re.search("账号关联|关联账号|数据继承|稍后设置", s) for s in labels):
+    if platform.international and any(game_pattern("session.linkAccount").search(s) for s in labels):
         # Only the observed Steam prompt may be postponed. The title page can
         # remain visible behind it, but extra modal text or controls are unsafe.
         prompt = "".join(w.text for w in words if w.score >= .5)
-        if (platform != Platform.STEAM or DIALOG_DANGER.search(prompt)
-                or re.search("数据继承|充值|兑换|同意|确认|取消|切换|退出|维护|重试|重连", prompt)):
+        if (platform != Platform.STEAM or game_pattern("screen.dialogDanger").search(prompt)
+                or game_pattern("session.transfer").search(prompt)):
             return Scene(LOGIN)
         heading = unique("推荐进行账号关联", 500, 110, 780, 180)
         defer = unique("稍后设置", 420, 510, 580, 585)
@@ -63,30 +63,29 @@ def boot_scene(words: list[Word], *, platform: Platform = Platform.ANDROID) -> S
                 and w.text not in {"推荐进行账号关联", "稍后设置", "进行账号关联"}]
         text = "".join(w.text for w in sorted(body, key=lambda w: (w.center[1], w.center[0])))
         if (heading and defer and link and all(w.score >= .60 for w in body)
-                and re.fullmatch(r"关联账号后[，,]?可以通过登录已关联的账号恢复《?影之诗[：:]?超凡世界》?的游戏数据[，,]?以继续游戏[。.]?", text)):
+                and game_pattern("session.linkHint").fullmatch(text)):
             return Scene(ACCOUNT_LINK, defer, page="稍后设置")
         return Scene(LOGIN)
-    if any(re.search(r"网络异常|连接失败|连接中断|网络错误|网络连接已断开|重新连接|断线重连", s) for s in labels):
+    if any(game_pattern("session.disconnected").search(s) for s in labels):
         # Require a complete modal. A lone 'retry' might submit a purchase or
         # enter another match. Never infer consent from a generic OK button.
         controls = [w for w in words if 320 <= w.center[0] <= 960 and 450 <= w.center[1] <= 610]
         body = [w for w in words if 270 <= w.center[0] <= 1010 and 220 <= w.center[1] < 450]
         if (len(controls) == len(body) == 1 and body[0].score >= 0.95
-                and re.fullmatch(r"(?:网络(?:连接)?(?:异常|失败|中断|已断开|错误)|与服务器的连接中断|连接失败)"
-                                 r"[，,。！!]?请?(?:检查网络后)?(?:重新连接|重试)?[。！!]?", body[0].text)
+                and game_pattern("session.reconnect").fullmatch(body[0].text)
                 and any(unique(s, 470, 80, 810, 215) for s in ("提示", "网络异常", "网络错误", "连接失败", "错误"))
-                and not any(re.search("购买|充值|支付|消费|消耗|取消|同意|匹配|对战(?!通行证)|领取|维护|退出|切换", s)
+                and not any(game_pattern("session.payment").search(s)
                             for s in labels)
                 and controls[0].text in {"重试", "重新连接", "重新连接服务器"}
                 and controls[0].score >= 0.95
                 and unique(controls[0].text, 510, 460, 770, 590)):
             return Scene(RECONNECT, controls[0].center, page=controls[0].text)
         return Scene(BLOCKED)
-    if any(re.search("游戏有更新.*重启", s) for s in labels):
+    if any(game_pattern("session.restart").search(s) for s in labels):
         button = unique("好的", 530, 486, 750, 580)
         if (button and unique("确认", 520, 125, 760, 215)
                 and unique("游戏有更新请重启", 460, 292, 820, 400)
-                and not any(re.search("购买|支付|消费|取消|充值|花费|同意|退出账号", s) for s in labels)):
+                and not any(game_pattern("session.updateConflict").search(s) for s in labels)):
             return Scene(RESTART, button)
         return Scene(BLOCKED)
     if any("正在根据您的设备优化游戏" in s for s in labels):
@@ -103,7 +102,7 @@ def boot_scene(words: list[Word], *, platform: Platform = Platform.ANDROID) -> S
         if not (unique("关联数据", 260, 20, 315, 54)
                 and (unique("点击显示ID", 1150, 630, 1255, 680) or unique("CRIWARE", 30, 630, 80, 680))):
             return None
-        if any(re.search("用户中心|平台选择|扫一扫", s) for s in labels):
+        if any(game_pattern("session.launcher").search(s) for s in labels):
             return Scene(BLOCKED)
     elif "扫一扫" in labels:
         # Android inserts a row below the menu. Require all four aligned labels.
@@ -118,7 +117,7 @@ def boot_scene(words: list[Word], *, platform: Platform = Platform.ANDROID) -> S
         menu = unique("菜单", 15, 5, 230, 68)
     else:
         return None
-    if not menu or any(re.search("取消|确定|同意|确认|维护|网络异常|连接失败|关闭|下载|公告|购买|支付|好的|消费|充值|领取|教程", s)
+    if not menu or any(game_pattern("session.cancel").search(s)
                        for s in labels):
         return Scene(BLOCKED)
     # The start prompt remains visible behind the loading overlay.

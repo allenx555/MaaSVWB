@@ -15,6 +15,7 @@ import numpy as np
 from routine.device import Blocked
 from runtime import windows_hd as hd
 from runtime import windows_hdr
+from runtime.i18n import tr
 from runtime.session import matches_input_area
 from runtime.windows_launcher import check_stop, focus_window, pause, unobstructed, window_at
 from runtime.windows_resolution import check_client_size
@@ -155,7 +156,7 @@ class GameMouse:
             return False
         if hd.login_window(self.window):
             return False
-        print("游戏已失去前台，正在还原并激活所选窗口。", flush=True)
+        print(tr("runner.gameLostFocusRestoringSelected"), flush=True)
         self.focus()
         self._needs_review = True
         return True
@@ -242,5 +243,5 @@ class GameMouse:
                 if time.monotonic() - started > 4:
                     raise Blocked("恢复前台用时过长，操作画面已过期。")
                 self._needs_review = False
-                print("已确认游戏在前台，画面和鼠标目标复核通过。", flush=True)
+                print(tr("runner.gameForegroundScreenMouseTarget"), flush=True)
             check_stop(self.stopped)

@@ -1,24 +1,25 @@
 <UserControl
     x:Class="MaaSVWB.Desktop.Views.WindowsMuMuView"
     xmlns="https://github.com/avaloniaui"
+    xmlns:loc="clr-namespace:MaaSVWB.Desktop"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <StackPanel Spacing="6" IsVisible="{Binding !International}">
     <CheckBox FontSize="13" IsChecked="{Binding UseMuMu, Mode=TwoWay}"
-              Content="游戏和启动器都未打开时，通过 MuMu 启动高清版" />
+              Content="{loc:Tr windowsMuMu.startHdViaMumuBothGame}" />
     <StackPanel Spacing="6" IsVisible="{Binding UseMuMu}">
       <TextBlock Classes="hint" Foreground="{DynamicResource SvWarningBrush}"
-                 Text="请先在 MuMu 内添加高清版。启动时可能切换实例的前台应用，请避免与其他任务同时使用。" />
+                 Text="{loc:Tr windowsMuMu.addHdMumuFirstStartupMay}" />
       <Expander Classes="inline" Header="{Binding MuMuSummary}"
                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
         <StackPanel Spacing="6">
-          <TextBlock Classes="hint" Text="留空会匹配唯一实例或唯一有高清版使用记录的实例。也可同时指定程序路径和实例编号。" />
+          <TextBlock Classes="hint" Text="{loc:Tr windowsMuMu.leaveBothFieldsBlankFindOnly}" />
           <Grid ColumnDefinitions="*,85" ColumnSpacing="8">
-            <TextBox Text="{Binding MuMuCli, Mode=TwoWay}" Watermark="mumu-cli.exe 完整路径"
-                     AutomationProperties.Name="高清版 MuMu 程序完整路径" />
-            <TextBox Grid.Column="1" Text="{Binding MuMuIndex, Mode=TwoWay}" Watermark="实例编号"
-                     AutomationProperties.Name="高清版 MuMu 实例编号" />
+            <TextBox Text="{Binding MuMuCli, Mode=TwoWay}" Watermark="{loc:Tr windowsMuMu.fullPathMumuCliExe}"
+                     AutomationProperties.Name="{loc:Tr windowsMuMu.fullMumuPathHd}" />
+            <TextBox Grid.Column="1" Text="{Binding MuMuIndex, Mode=TwoWay}" Watermark="{loc:Tr windowsMuMu.instanceId}"
+                     AutomationProperties.Name="{loc:Tr windowsMuMu.mumuInstanceIdHd}" />
           </Grid>
-          <Button Classes="secondary compact" Content="恢复自动检测"
+          <Button Classes="secondary compact" Content="{loc:Tr windowsMuMu.autoDetect}"
                   IsVisible="{Binding HasMuMuOverride}" Command="{Binding UseAutomaticMuMu}" />
         </StackPanel>
       </Expander>

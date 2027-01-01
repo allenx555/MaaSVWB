@@ -5,6 +5,8 @@ from enum import StrEnum
 from hashlib import sha256
 from pathlib import Path
 
+from runtime.i18n import tr
+
 
 class Platform(StrEnum):
     ANDROID = "android"
@@ -19,8 +21,8 @@ class Platform(StrEnum):
     @property
     def label(self) -> str:
         if self.international:
-            return f"国际服-{self.value.title()}"
-        return "高清版" if self.pc else "安卓"
+            return tr("runner.clientStore", self.value.title())
+        return tr("runner.clientHd" if self.pc else "runner.clientAndroid")
 
     @property
     def pc(self) -> bool:

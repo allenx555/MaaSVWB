@@ -132,7 +132,7 @@ class TutorialNavigationTests(unittest.TestCase):
         backend.layout = BoardLayout.load(ROOT / "assets/resource/layouts/default.json")
         nodes = ListNavigationNodes(name=TUTORIAL_NAME, confirm_enabled=TUTORIAL_CONFIRM_ENABLED)
         nav = PuzzleNavigator(backend, nodes)
-        nav._tutorial_series = "无限制"
+        nav._tutorial_series = "unlimited"
         before = np.zeros((720, 1280, 3), dtype=np.uint8)
         before[126:131, 248:374] = (138, 178, 251)
         after = before.copy()
@@ -241,6 +241,25 @@ class TutorialNavigationTests(unittest.TestCase):
                     with self.assertRaisesRegex(SolutionError, "选中系列"):
                         nav.find_in_scroll_list(TUTORIAL_NAME, "对战的基础", top, bottom, 8)
                 backend.swipe.assert_not_called()
+
+    @patch("runtime.puzzle_navigator.time.sleep")
+    def test_translated_tab_still_requires_the_correct_region(self, _sleep):
+        backend = MagicMock(spec=MaaBackend)
+        backend.layout = BoardLayout.load(ROOT / "assets/resource/layouts/default.json")
+        backend.is_stopping.return_value = False
+        backend.verify.return_value = True
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        frame[126:131, 248:374] = (138, 178, 251)
+        backend.capture_frame.side_effect = [frame, frame]
+        box = Rect(254, 99, 103, 25)
+        backend.recognize.return_value = SimpleNamespace(hit=True, box=box, filtered_results=[box])
+        nav = PuzzleNavigator(backend, ListNavigationNodes(name=TUTORIAL_NAME, tab=TUTORIAL_TAB))
+        tab = dict(scope="tab", tab_id="unlimited", display_name="無限制", pattern="^無限制$")
+        self.assertTrue(nav._select_tutorial_tab(tab))
+        self.assertEqual(nav._tutorial_series, "unlimited")
+        self.assertEqual(backend.recognize.call_args.args[1], {TUTORIAL_TAB: {"expected": "^無限制$"}})
+        self.assertFalse(nav._select_tutorial_tab({**tab, "tab_id": "unknown"}))
+        backend.tap.assert_not_called()
 
     @patch("runtime.puzzle_navigator.time.sleep")
     def test_scroll_inertia_keeps_title_and_edition_together(self, _sleep):

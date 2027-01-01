@@ -15,6 +15,7 @@ from maa.define import MaaWin32InputMethodEnum as Input, MaaWin32ScreencapMethod
 from maa.toolkit import Toolkit
 
 from routine import Platform
+from runtime.i18n import tr
 
 
 GAME_TITLE = "MuMu模拟器x影之诗高清版"
@@ -59,7 +60,7 @@ def login_window(window: GameWindow) -> GameWindow | None:
         if (user.IsWindowVisible(after) and _owner(hwnd) == window.pid
                 and user.GetWindow(after, GW_OWNER) == window.hwnd):
             if dialog:
-                raise RuntimeError("所选游戏有多个网易登录窗口，无法确定目标。")
+                raise RuntimeError(tr("runner.multipleLogins"))
             dialog = GameWindow(hwnd, window.pid)
     return dialog
 
@@ -114,21 +115,23 @@ def input_restriction(window: GameWindow) -> str:
     """Report the integrity mismatch without requesting different privileges."""
     source, target = integrity_level(os.getpid()), integrity_level(window.pid)
     if source is None or target is None:
-        return " · 无法确认输入权限，若已是管理员，请刷新窗口后重试。"
+        return tr("runner.readOnlyUnknown")
     if source < target:
-        return f" · 输入权限不足（完整性级别 Runner {source}，目标 {target}）"
+        return tr("runner.readOnlyAccess", source, target)
     return ""
 
 
 def input_allowed(window: GameWindow) -> bool:
-    return not input_restriction(window)
+    # Permission checks must never depend on whether a localized warning is empty.
+    source, target = integrity_level(os.getpid()), integrity_level(window.pid)
+    return source is not None and target is not None and source >= target
 
 
 def game_windows(*, platform: Platform = Platform.WINDOWS) -> list[GameWindow]:
     if sys.platform != "win32":
-        raise RuntimeError("连接此客户端需要 Windows。")
+        raise RuntimeError(tr("runner.windowsOnly"))
     if not platform.pc:
-        raise ValueError("仅 Windows 客户端支持选择游戏窗口。")
+        raise ValueError(tr("runner.windowsOnlySelection"))
     title = GLOBAL_TITLE if platform.international else GAME_TITLE
     # The NetEase launcher can rename its running Unity image to .o.
     images = {title.casefold() + ext for ext in ((".exe",) if platform.international else (".exe", ".o"))}
@@ -163,20 +166,19 @@ def choose_window(hwnd: int | None = None, pid: int | None = None, *, platform: 
     if hwnd is not None:
         candidates = [w for w in candidates if w.hwnd == hwnd and (pid is None or w.pid == pid)]
         if not candidates:
-            raise RuntimeError(f"所选{name}窗口已关闭或发生变化，请刷新窗口后重试。")
+            raise RuntimeError(tr("runner.windowChanged", name))
     if not candidates:
-        raise RuntimeError(f"未找到影之诗{name}游戏窗口。请打开游戏本体（仅启动器不够），再刷新窗口。")
+        raise RuntimeError(tr("runner.windowMissing", name))
     if len(candidates) != 1:
-        raise RuntimeError(f"检测到多个{name}窗口，请选择窗口或指定 --hwnd：" +
-                           "、".join(w.name for w in candidates))
+        raise RuntimeError(tr("runner.windowMultiple", name, tr("runner.windowDivider").join(w.name for w in candidates)))
     return candidates[0]
 
 
 def check_window(window: GameWindow) -> None:
     if _owner(window.hwnd) != window.pid:
-        raise RuntimeError("游戏窗口已关闭或发生变化，请重新连接。")
+        raise RuntimeError(tr("runner.windowDisconnected"))
     if ctypes.windll.user32.IsIconic(wintypes.HWND(window.hwnd)):
-        raise RuntimeError("游戏窗口已最小化，请还原窗口后重试。")
+        raise RuntimeError(tr("runner.windowMinimized"))
 
 
 def valid_frame(image: np.ndarray | None) -> bool:
@@ -195,17 +197,17 @@ def connect_windows(window: GameWindow, *, mouse: Input = Input.PostMessage,
         try:
             controller = Win32Controller(window.hwnd, method, mouse, Input.PostMessage)
             if not controller.set_screenshot_target_short_side(720):
-                raise RuntimeError("无法设置截图短边")
+                raise RuntimeError(tr("runner.shortSide"))
             if not controller.post_connection().wait().succeeded:
-                raise RuntimeError("连接失败")
+                raise RuntimeError(tr("runner.noConnection"))
             for attempt in range(3):
                 if attempt:
                     time.sleep(0.2)
                 capture = controller.post_screencap().wait()
                 if capture.succeeded and valid_frame(capture.get()):
-                    print(f"游戏窗口截图：{method.name}，鼠标配置：{mouse.name}")
+                    print(tr("runner.captureMouse", method.name, mouse.name))
                     return controller
-            raise RuntimeError("没有有效画面或截图为纯色")
+            raise RuntimeError(tr("runner.invalidFrame"))
         except RuntimeError as error:
             errors.append(f"{method.name}: {error}")
-    raise RuntimeError("游戏窗口截图失败，请检查窗口状态和权限。" + "；".join(errors))
+    raise RuntimeError(tr("runner.windowCaptureFailed", tr("runner.errorDivider").join(errors)))

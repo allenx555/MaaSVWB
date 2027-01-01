@@ -1,6 +1,7 @@
 <UserControl
     x:Class="MaaSVWB.Desktop.Views.TaskTabView"
     xmlns="https://github.com/avaloniaui"
+    xmlns:loc="clr-namespace:MaaSVWB.Desktop"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:views="clr-namespace:MaaSVWB.Desktop.Views">
   <UserControl.Styles>
@@ -45,7 +46,7 @@
             </Border>
             <Border Grid.Column="1" HorizontalAlignment="Left" VerticalAlignment="Center"
                     Background="{DynamicResource SvAccentLightBrush}" CornerRadius="6" Padding="8,3">
-              <TextBlock FontSize="12" Foreground="{DynamicResource SvAccentStrongBrush}" Text="{Binding Solutions.Count, StringFormat='共 {0} 关'}" />
+              <TextBlock FontSize="12" Foreground="{DynamicResource SvAccentStrongBrush}" Text="{Binding Solutions.Count, StringFormat={loc:Tr taskTab.stages}}" />
             </Border>
           </Grid>
           <TextBlock Classes="hint" Text="{Binding Description}" />
@@ -54,25 +55,25 @@
         <Border Grid.Row="1" Classes="taskRow" IsVisible="{Binding ShowRunModeSelector}">
           <StackPanel Spacing="8" IsEnabled="{Binding !IsBusy}">
             <Grid ColumnDefinitions="110,*" ColumnSpacing="8">
-              <TextBlock Classes="panelTitle" VerticalAlignment="Center" Text="执行方式" />
-              <ComboBox Grid.Column="1" AutomationProperties.Name="执行方式"
+              <TextBlock Classes="panelTitle" VerticalAlignment="Center" Text="{loc:Tr taskTab.runMode}" />
+              <ComboBox Grid.Column="1" AutomationProperties.Name="{loc:Tr taskTab.runMode}"
                         ItemsSource="{Binding RunModes}" SelectedItem="{Binding SelectedRunMode, Mode=TwoWay}" />
             </Grid>
             <Grid ColumnDefinitions="110,106,*,Auto" ColumnSpacing="8" IsVisible="{Binding IsPuzzle}">
-              <TextBlock Classes="panelTitle" VerticalAlignment="Center" Text="失败重试次数" />
-              <ComboBox Grid.Column="1" AutomationProperties.Name="失败重试次数"
+              <TextBlock Classes="panelTitle" VerticalAlignment="Center" Text="{loc:Tr taskTab.retries}" />
+              <ComboBox Grid.Column="1" AutomationProperties.Name="{loc:Tr taskTab.retries}"
                         SelectedIndex="{Binding PuzzleRetries, Mode=TwoWay}"
-                        ToolTip.Tip="每关单独计数，不含首次执行。重试时从列表重新进入本关。">
-                <ComboBoxItem Content="0 次" />
-                <ComboBoxItem Content="1 次" />
-                <ComboBoxItem Content="2 次" />
-                <ComboBoxItem Content="3 次" />
+                        ToolTip.Tip="{loc:Tr taskTab.retryHint}">
+                <ComboBoxItem Content="{loc:Tr taskTab.zeroRetries}" />
+                <ComboBoxItem Content="{loc:Tr taskTab.oneRetry}" />
+                <ComboBoxItem Content="{loc:Tr taskTab.twoRetries}" />
+                <ComboBoxItem Content="{loc:Tr taskTab.threeRetries}" />
               </ComboBox>
               <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8" IsVisible="{Binding ShowSkipFailedPuzzles}"
-                          ToolTip.Tip="重试用尽后，确认返回列表才继续下一关。跳过的关卡不计为通关。">
-                <TextBlock VerticalAlignment="Center" FontSize="13" Text="跳过失败关卡" />
+                          ToolTip.Tip="{loc:Tr taskTab.skipHint}">
+                <TextBlock VerticalAlignment="Center" FontSize="13" Text="{loc:Tr taskTab.skip}" />
                 <ToggleSwitch IsChecked="{Binding SkipFailedPuzzles, Mode=TwoWay}" MinWidth="0"
-                              VerticalAlignment="Center" OnContent="" OffContent="" AutomationProperties.Name="跳过失败关卡" />
+                              VerticalAlignment="Center" OnContent="" OffContent="" AutomationProperties.Name="{loc:Tr taskTab.skip}" />
               </StackPanel>
             </Grid>
           </StackPanel>
@@ -83,16 +84,16 @@
           <Expander Classes="inline" IsExpanded="True" VerticalAlignment="Top">
             <Expander.Header>
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                <TextBlock Classes="panelTitle" Foreground="{DynamicResource SvAccentStrongBrush}" Text="关卡选择"
+                <TextBlock Classes="panelTitle" Foreground="{DynamicResource SvAccentStrongBrush}" Text="{loc:Tr taskTab.selectStage}"
                            IsVisible="{Binding IsCatalogSolutionSelectorVisible}" />
-                <TextBlock Classes="panelTitle" Foreground="{DynamicResource SvAccentStrongBrush}" Text="批量执行范围"
+                <TextBlock Classes="panelTitle" Foreground="{DynamicResource SvAccentStrongBrush}" Text="{loc:Tr taskTab.batchScope}"
                            IsVisible="{Binding IsBatchModeSelected}" />
                 <TextBlock Grid.Column="1" Classes="caption" VerticalAlignment="Center"
                            IsVisible="{Binding IsCatalogSolutionSelectorVisible}"
                            Text="{Binding SelectedSolution.Name}" TextTrimming="CharacterEllipsis"
                            ToolTip.Tip="{Binding SelectedSolution.Name}" />
                 <TextBlock Grid.Column="1" Classes="caption" VerticalAlignment="Center"
-                           IsVisible="{Binding ShowBatchCaption}" Text="仅包含已录入解法的关卡" />
+                           IsVisible="{Binding ShowBatchCaption}" Text="{loc:Tr taskTab.onlyStagesWithSolutions}" />
               </Grid>
             </Expander.Header>
             <Grid>
@@ -125,7 +126,7 @@
                     <DataTemplate>
                       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                         <TextBlock FontSize="13" Text="{Binding Name}" TextWrapping="Wrap" />
-                        <TextBlock Grid.Column="1" Classes="hint" Text="暂无解法" IsVisible="{Binding !HasScript}" />
+                        <TextBlock Grid.Column="1" Classes="hint" Text="{loc:Tr taskTab.noSolutionYet}" IsVisible="{Binding !HasScript}" />
                       </Grid>
                     </DataTemplate>
                   </ListBox.ItemTemplate>
@@ -144,7 +145,7 @@
             <ComboBox Grid.Column="1" AutomationProperties.Name="{Binding GroupSelectorLabel}"
                       ItemsSource="{Binding SolutionGroups}"
                       SelectedItem="{Binding SelectedSolutionGroup, Mode=TwoWay}" />
-            <Button Grid.Column="2" Classes="secondary compact" Content="全选本组" Command="{Binding SelectGroupCommand}" />
+            <Button Grid.Column="2" Classes="secondary compact" Content="{loc:Tr taskTab.selectGroup}" Command="{Binding SelectGroupCommand}" />
           </Grid>
           <TextBlock Grid.Row="1" Classes="hint" Text="{Binding MultipleHint}" />
           <Border Grid.Row="2" BorderBrush="{DynamicResource SvBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="3">
@@ -157,7 +158,7 @@
                               AutomationProperties.Name="{Binding Solution.Name}" IsChecked="{Binding IsChecked, Mode=TwoWay}">
                       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                         <TextBlock Text="{Binding Solution.Name}" TextWrapping="Wrap" />
-                        <TextBlock Grid.Column="1" Classes="hint" Text="暂无解法" IsVisible="{Binding !Solution.HasScript}" />
+                        <TextBlock Grid.Column="1" Classes="hint" Text="{loc:Tr taskTab.noSolutionYet}" IsVisible="{Binding !Solution.HasScript}" />
                       </Grid>
                     </CheckBox>
                   </DataTemplate>
@@ -171,23 +172,23 @@
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" VerticalAlignment="Center"
                   IsVisible="{Binding IsCatalogSolutionSelectorVisible}">
-              <TextBlock Classes="hint" Text="解法 ID" />
+              <TextBlock Classes="hint" Text="{loc:Tr taskTab.solutionId}" />
               <TextBlock Grid.Column="1" Classes="hint" Text="{Binding SelectedSolution.Id}" />
             </Grid>
             <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsMultipleModeSelected}"
                         IsEnabled="{Binding !IsBusy}">
               <Button Classes="secondary compact" IsEnabled="{Binding !!CheckedChoices.Length}"
-                      AutomationProperties.Name="{Binding CheckedChoices.Length, StringFormat='查看已选的 {0} 关'}"
-                      ToolTip.Tip="查看已选关卡，取消勾选可移除">
+                      AutomationProperties.Name="{Binding CheckedChoices.Length, StringFormat={loc:Tr taskTab.selectedTip}}"
+                      ToolTip.Tip="{loc:Tr taskTab.review}">
                 <StackPanel Orientation="Horizontal" Spacing="6">
-                  <TextBlock Text="{Binding CheckedChoices.Length, StringFormat='已选 {0} 关'}" />
+                  <TextBlock Text="{Binding CheckedChoices.Length, StringFormat={loc:Tr taskTab.selectedCount}}" />
                   <PathIcon Width="10" Height="6" Foreground="{DynamicResource SvAccentStrongBrush}"
                             Data="M0,5 L5,0 L10,5 L9,6 L5,2 L1,6 Z" />
                 </StackPanel>
                 <Button.Flyout>
                   <Flyout Placement="TopEdgeAlignedLeft">
                     <Grid Width="380">
-                      <TextBlock Classes="hint" Text="已清空选择，请在列表中勾选关卡。" IsVisible="{Binding !CheckedChoices.Length}" />
+                      <TextBlock Classes="hint" Text="{loc:Tr taskTab.cleared}" IsVisible="{Binding !CheckedChoices.Length}" />
                       <ScrollViewer MaxHeight="300" HorizontalScrollBarVisibility="Disabled">
                         <ItemsControl Margin="0,0,10,0" ItemsSource="{Binding CheckedChoices}" IsEnabled="{Binding !IsBusy}">
                           <ItemsControl.ItemTemplate>
@@ -207,18 +208,18 @@
                   </Flyout>
                 </Button.Flyout>
               </Button>
-              <Button Classes="secondary compact" Content="清空已选" Command="{Binding ClearSelectionCommand}" />
+              <Button Classes="secondary compact" Content="{loc:Tr taskTab.clearSelection}" Command="{Binding ClearSelectionCommand}" />
             </StackPanel>
             <TextBlock Classes="hint" Text="{Binding SelectedRunMode.Name}" VerticalAlignment="Center"
                        IsVisible="{Binding IsBatchModeSelected}" />
             <Button Grid.Column="1" Classes="primary" Command="{Binding RunCommand}" IsVisible="{Binding !IsBusy}">
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <PathIcon Width="11" Height="13" Foreground="{DynamicResource SvOnAccentBrush}" Data="M0,0 L11,6.5 0,13 Z" />
-                <TextBlock Text="开始执行" />
+                <TextBlock Text="{loc:Tr taskTab.start}" />
               </StackPanel>
             </Button>
             <Button Grid.Column="1" Classes="secondary" Command="{Binding StopCommand}"
-                    IsVisible="{Binding IsBusy}" Content="停止任务" />
+                    IsVisible="{Binding IsBusy}" Content="{loc:Tr taskTab.stopTask}" />
           </Grid>
         </Border>
       </Grid>
@@ -227,7 +228,7 @@
     <Grid Grid.Column="1" RowDefinitions="Auto,*" RowSpacing="12" Margin="14">
       <Border Classes="panel">
         <StackPanel Spacing="9">
-          <TextBlock Classes="panelTitle" Text="执行说明" />
+          <TextBlock Classes="panelTitle" Text="{loc:Tr taskTab.instructions}" />
           <TextBlock Classes="hint" Text="{Binding ExecutionHint}" />
         </StackPanel>
       </Border>

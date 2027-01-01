@@ -160,19 +160,19 @@ public sealed class TaskTabViewModel : ViewModelBase
         get
         {
             if (Category == "puzzle")
-                return BatchSolutions().Any() ? string.Empty : "暂无可执行的盘面解密关卡。";
+                return BatchSolutions().Any() ? string.Empty : Tr("taskTab.noPlayablePuzzlesAvailable");
 
             var configured = BatchSolutions().ToArray();
             if (configured.Length == 0)
             {
-                return $"当前暂时没有已录入脚本的{Definition.BatchNoun}关卡。";
+                return Tr("taskTab.noRecordedStagesAvailable", Definition.BatchNoun);
             }
 
             var names = configured.Select(solution =>
                 string.IsNullOrWhiteSpace(solution.GroupName)
                     ? solution.Name
                     : $"{solution.GroupName} · {solution.Name}");
-            return $"目前暂时仅有以下关卡可由自动完成模式执行：\n• "
+            return Tr("taskTab.batchModeCanRunTheseStages")
                 + string.Join("\n• ", names);
         }
     }

@@ -6,8 +6,8 @@ namespace MaaSVWB.Desktop.Services;
 
 public static class WindowsHdAdmin
 {
-    public const string WindowTitle = "MaaSVWB · Windows 高清版（管理员）";
-    private const string MainAdminTitle = "MaaSVWB（管理员）";
+    public static string WindowTitle => Tr("app.adminTitle");
+    private static string MainAdminTitle => Tr("app.mainAdminTitle");
 
     internal static string Title(bool windowsProfile, bool elevated, string? client)
     {
@@ -29,11 +29,11 @@ public static class WindowsHdAdmin
     {
         if (!Path.IsPathFullyQualified(executable) ||
             !string.Equals(Path.GetFileName(executable), "MaaSVWB.exe", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("请使用 MaaSVWB.exe 启动管理员助手。");
+            throw new InvalidOperationException(Tr("windowsHdAdmin.useMaasvwbExeStartHd"));
         if (!windowsProfile && startGame)
-            throw new ArgumentException("启动游戏参数仅适用于独立高清版窗口。");
+            throw new ArgumentException(Tr("windowsHdAdmin.startGameProfileOnly"));
         if (foreground && !startGame)
-            throw new ArgumentException("前台鼠标选项需要 --start-game。");
+            throw new ArgumentException(Tr("windowsHdAdmin.foregroundMouseOptionRequiresStartGame"));
         var info = new ProcessStartInfo(executable)
         {
             UseShellExecute = true,
@@ -70,7 +70,7 @@ public static class WindowsHdAdmin
     {
         try
         {
-            return Process.Start(info) ?? throw new InvalidOperationException("未启动管理员助手。");
+            return Process.Start(info) ?? throw new InvalidOperationException(Tr("windowsHdAdmin.hdAdministratorProcessDidNotStart"));
         }
         catch (Win32Exception e) when (e.NativeErrorCode == 1223)
         {
@@ -83,13 +83,13 @@ public static class WindowsHdAdmin
         var root = ProjectLocator.FindProjectRoot(useEnvironment: false);
         var runner = ProjectLocator.FindPython(root);
         if (!Path.IsPathFullyQualified(runner) || !File.Exists(runner))
-            throw new FileNotFoundException("管理员模式需要程序自带的 Runner 或项目的 .venv。");
+            throw new FileNotFoundException(Tr("windowsHdAdmin.hdAdministratorModeRequiresBundledRunner"));
         return (root, runner);
     }
 
     public static StreamWriter CreateLaunchLog(string root, RunnerPlatform platform)
     {
-        if (platform == RunnerPlatform.Android) throw new ArgumentException("只支持 Windows 客户端。");
+        if (platform == RunnerPlatform.Android) throw new ArgumentException(Tr("windowsHdAdmin.windowsClientsOnly"));
         var folder = Directory.CreateDirectory(DiagnosticPaths.For(root, platform).Platform);
         var path = Path.Combine(folder.FullName, $"startup-{DateTime.Now:yyyyMMdd-HHmmssfff}-{Environment.ProcessId}.log");
         return new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read))

@@ -7,30 +7,31 @@
         720
     ],
     "navigation": {
-        "display_name": "秘术巫师",
-        "name_pattern": "^秘术巫师$",
+        "display_name": "$game.title",
+        "name_pattern": "$game.title_pattern",
         "categories": [
             {
-                "display_name": "基础系列",
-                "pattern": "基础系列",
-                "scope": "tab"
+                "scope": "tab",
+                "tab_id": "basic",
+                "display_name": "$game.tab.display_name",
+                "pattern": "$game.tab.pattern"
             }
         ],
         "entry_wait_ms": 2300,
         "search_swipes": 25
     },
     "steps": [
-        {"action": "play_card", "tutorial_prompt": "使用理光的证明", "hand_count": 4, "hand_index": 2, "expand_hand": false, "after_ms": 2200},
+        {"action": "play_card", "tutorial_prompt": "$game.tutorial_prompt.1", "hand_count": 4, "hand_index": 2, "expand_hand": false, "after_ms": 2200},
         {"action": "select_choice", "choice_count": 3, "choice_index": 1},
-        {"action": "inspect_card", "tutorial_prompt": "蕾米拉米", "hand_count": 3, "hand_index": 3, "expand_hand": false},
-        {"action": "play_card", "tutorial_prompt": "让随从进入战场吧", "hand_count": 3, "hand_index": 3, "expand_hand": false},
-        {"action": "inspect_card", "tutorial_prompt": "大地之魔片查看", "target": {"type": "ally_follower", "count": 3, "index": 1}},
-        {"action": "confirm_activation", "tutorial_prompt": "尝试启动"},
-        {"action": "evolve", "tutorial_prompt": "蕾米拉米超进化", "target": {"type": "ally_follower", "count": 3, "index": 2}, "evolution_type": "super", "after_ms": 2200},
+        {"action": "inspect_card", "tutorial_prompt": "$game.tutorial_prompt.2", "hand_count": 3, "hand_index": 3, "expand_hand": false},
+        {"action": "play_card", "tutorial_prompt": "$game.tutorial_prompt.3", "hand_count": 3, "hand_index": 3, "expand_hand": false},
+        {"action": "inspect_card", "tutorial_prompt": "$game.tutorial_prompt.4", "target": {"type": "ally_follower", "count": 3, "index": 1}},
+        {"action": "confirm_activation", "tutorial_prompt": "$game.tutorial_prompt.5"},
+        {"action": "evolve", "tutorial_prompt": "$game.tutorial_prompt.6", "target": {"type": "ally_follower", "count": 3, "index": 2}, "evolution_type": "super", "after_ms": 2200},
         {"action": "select_target", "target": {"type": "ally_follower", "count": 3, "index": 3}},
-        {"action": "attack", "tutorial_prompt": "进行攻击然后", "ally_count": 3, "attacker_index": 2, "target": {"type": "enemy_follower", "count": 1, "index": 1}, "after_ms": 5700},
+        {"action": "attack", "tutorial_prompt": "$game.tutorial_prompt.7", "ally_count": 3, "attacker_index": 2, "target": {"type": "enemy_follower", "count": 1, "index": 1}, "after_ms": 5700},
         {"action": "end_turn"},
-        {"action": "play_card", "tutorial_prompt": "炼金炉进入战场", "hand_count": 3, "hand_index": 3, "expand_hand": false},
+        {"action": "play_card", "tutorial_prompt": "$game.tutorial_prompt.8", "hand_count": 3, "hand_index": 3, "expand_hand": false},
         {"action": "wait_free_play"},
         {"action": "play_card", "hand_count": 3, "hand_index": 2, "after_ms": 2300},
         {"action": "select_choice", "choice_count": 3, "choice_index": 3, "after_ms": 6000},

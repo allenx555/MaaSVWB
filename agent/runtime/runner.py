@@ -36,6 +36,7 @@ from solution_engine.repository import validate_solution
 from .backend import MaaBackend
 from .control_settings import prepare_controls
 from .events import emit_event
+from .i18n import tr
 from .paths import load_layout, resolve_project_root
 from .puzzle_identity import PuzzleIdentity
 from .puzzle_navigator import ListNavigationNodes, PuzzleNavigator
@@ -304,11 +305,11 @@ def _enter_solution(
     require_list: bool, allow_menu: bool, visible_only: bool,
 ) -> bool:
     list_node = PUZZLE_LIST
-    list_label = "盘面解密"
+    list_label = tr("desktopOptions.puzzles")
     navigator = PuzzleNavigator(backend, identity=identity)
     if solution.category == "tutorial":
         list_node = TUTORIAL_LIST
-        list_label = "对战教程"
+        list_label = tr("desktopOptions.battleTutorials")
         navigator = PuzzleNavigator(
             backend,
             ListNavigationNodes(
@@ -332,7 +333,7 @@ def _enter_solution(
         raise SolutionError("中途续跑必须从对应关卡内开始")
     if not entered_from_list:
         if require_list or visible_only:
-            raise SolutionError(f"未确认{list_label}列表，请从游戏主页或{list_label}列表开始")
+            raise SolutionError(tr("navigation.startFromHome", list_label))
         if identity and identity.repeated:
             raise SolutionError("同名关卡无法仅凭盘面确认系列和分类，请从盘面解密列表启动")
         # A guided step (including a debug resume) must see its instruction
@@ -347,7 +348,7 @@ def _enter_solution(
             ready_node = PUZZLE_OPERABLE if identity else TUTORIAL_LEADER_OPERABLE
             if not backend.verify(ready_node, frame):
                 if not identity or start_step > 1 or not backend.verify(PUZZLE_GOAL, frame):
-                    raise SolutionError(f"未确认{list_label}列表或关卡内盘面，停止操作")
+                    raise SolutionError(tr("navigation.listOrStage", list_label))
                 dismiss_puzzle_goal(backend, layout, identity)
             elif identity:
                 identity.require_title(backend, frame)
@@ -368,13 +369,13 @@ def _enter_solution(
                 LOGGER.info("[批量选关] 复核当前列表中的题目：%s", display_name)
             else:
                 if not navigator.confirm_categories(tab_categories, list_top, list_bottom, search_swipes):
-                    raise SolutionError(f"未能确认{list_label}固定类别")
+                    raise SolutionError(tr("navigation.categories", list_label))
                 LOGGER.info("[导航 1/3] 已确认%s固定标签", list_label)
                 LOGGER.info("[导航 2/3] 确认列表类别")
                 LOGGER.info("[导航 3/3] 查找题目：%s", display_name)
             for attempt in range(2):
                 if backend.is_stopping():
-                    raise SolutionError("已停止选关")
+                    raise SolutionError(tr("puzzleBatch.stopped"))
                 if attempt:
                     LOGGER.info("[导航重试] 重新确认类别并查找题目")
                 if visible_only:
@@ -395,7 +396,7 @@ def _enter_solution(
                 if selection == "selected":
                     break
             else:
-                raise SolutionError(f"未能在列表中识别{list_label}: {display_name}")
+                raise SolutionError(tr("navigation.stageNotFound", list_label, display_name))
             time.sleep(solution.navigation.get("entry_wait_ms", 3500) / 1000)
 
         should_sync_opening = (
@@ -446,7 +447,7 @@ def _play_solution(
     elif any(step["action"] not in {"mulligan", "confirm_mulligan"} for step in solution.steps[start_step - 1:]):
         prepare_controls(backend, "tutorial")
     LOGGER.info("开始执行解法: %s (%s)", solution.id, solution.name)
-    emit_event("solution", f"开始执行：{solution.name}", state="starting", name=solution.id)
+    emit_event("solution", tr("solution.start", solution.name), state="starting", name=solution.id)
     LOGGER.info("[解法] 开始执行：%s", solution.name)
     executor = SolutionExecutor(backend, LOGGER, layout, pc_mouse=uses_pc_mouse())
     if on_ready:
@@ -469,4 +470,4 @@ def _play_solution(
             backend, layout.fixed_point(_prompt("dialog_advance"))
         ):
             raise SolutionError("教程完成后 60 秒内未返回对战教程列表")
-    emit_event("solution", f"解法动作完成：{solution.name}", state="succeeded", name=solution.id)
+    emit_event("solution", tr("runner.solutionStepsCompleted", solution.name), state="succeeded", name=solution.id)

@@ -7,27 +7,28 @@
         720
     ],
     "navigation": {
-        "display_name": "证据主教",
-        "name_pattern": "^证据主教$",
+        "display_name": "$game.title",
+        "name_pattern": "$game.title_pattern",
         "categories": [
             {
-                "display_name": "指定系列",
-                "pattern": "指定系列",
-                "scope": "tab"
+                "scope": "tab",
+                "tab_id": "rotation",
+                "display_name": "$game.tab.display_name",
+                "pattern": "$game.tab.pattern"
             }
         ],
         "entry_wait_ms": 2300,
         "search_swipes": 25
     },
     "steps": [
-        {"action": "play_card", "tutorial_prompt": "使用徒然的证言", "hand_count": 5, "hand_index": 1, "expand_hand": false, "after_ms": 2300},
+        {"action": "play_card", "tutorial_prompt": "$game.tutorial_prompt.1", "hand_count": 5, "hand_index": 1, "expand_hand": false, "after_ms": 2300},
         {"action": "select_choice", "choice_count": 2, "choice_index": 2},
-        {"action": "play_card", "tutorial_prompt": "请使用地害加工者", "hand_count": 3, "hand_index": 1, "expand_hand": false},
-        {"action": "end_turn", "tutorial_prompt": "结束回合吧"},
-        {"action": "play_card", "tutorial_prompt": "赫特出场了", "hand_count": 5, "hand_index": 1, "expand_hand": false},
-        {"action": "select_target", "tutorial_prompt": "使选中的随从", "target": {"type": "enemy_follower", "count": 1, "index": 1}},
-        {"action": "evolve", "tutorial_prompt": "强大的进化时", "target": {"type": "ally_follower", "count": 2, "index": 1}, "evolution_type": "normal"},
-        {"action": "end_turn", "tutorial_prompt": "战场并结束回合"},
+        {"action": "play_card", "tutorial_prompt": "$game.tutorial_prompt.2", "hand_count": 3, "hand_index": 1, "expand_hand": false},
+        {"action": "end_turn", "tutorial_prompt": "$game.tutorial_prompt.3"},
+        {"action": "play_card", "tutorial_prompt": "$game.tutorial_prompt.4", "hand_count": 5, "hand_index": 1, "expand_hand": false},
+        {"action": "select_target", "tutorial_prompt": "$game.tutorial_prompt.5", "target": {"type": "enemy_follower", "count": 1, "index": 1}},
+        {"action": "evolve", "tutorial_prompt": "$game.tutorial_prompt.6", "target": {"type": "ally_follower", "count": 2, "index": 1}, "evolution_type": "normal"},
+        {"action": "end_turn", "tutorial_prompt": "$game.tutorial_prompt.7"},
         {"action": "wait_free_play"},
         {"action": "attack", "ally_count": 1, "attacker_index": 1, "target": {"type": "enemy_follower", "count": 2, "index": 2}, "after_ms": 5500},
         {"action": "play_card", "hand_count": 3, "hand_index": 3, "after_ms": 6900},

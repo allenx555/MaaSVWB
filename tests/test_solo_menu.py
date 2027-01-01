@@ -295,6 +295,14 @@ class SoloMenuTests(unittest.TestCase):
                 self.assertEqual(self.controller.post_click.call_args_list, [
                     call(640, 681), call(270, 681), call(*branch_point), call(*point)])
 
+    def test_localized_navigation_keeps_the_original_menu_title_for_recognition(self):
+        self.replay("decks", "decks", "loading", "home", "home", "solo", "solo", "guide", "guide", PUZZLE_LIST)
+        with patch("runtime.i18n._locale", "ja"):
+            self.assertTrue(open_solo_list(self.backend, self.frames["decks"], PUZZLE_LIST))
+        self.assertEqual(self.events.call_args_list[0], call("navigation", "编辑牌组 → ホーム"))
+        self.assertEqual(self.controller.post_click.call_args_list, [
+            call(640, 681), call(270, 681), call(1028, 488), call(959, 428)])
+
     def test_deck_list_is_distinct_from_a_deck_editor_or_save_prompt(self):
         image = self.frames["decks"]
         labels = self.labels["decks"]

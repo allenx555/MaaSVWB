@@ -1,6 +1,7 @@
 <UserControl
     x:Class="MaaSVWB.Desktop.Views.DailyView"
     xmlns="https://github.com/avaloniaui"
+    xmlns:loc="clr-namespace:MaaSVWB.Desktop"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:views="clr-namespace:MaaSVWB.Desktop.Views">
   <UserControl.Styles>
@@ -71,27 +72,27 @@
     <Border Classes="workspace" DataContext="{Binding Daily}">
       <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-          <TextBlock Classes="sectionTitle" Text="日常任务" VerticalAlignment="Center" />
+          <TextBlock Classes="sectionTitle" Text="{loc:Tr daily.dailyTasks}" VerticalAlignment="Center" />
           <TextBlock Grid.Column="1" Classes="caption" Text="{Binding CountText}" VerticalAlignment="Center" />
-          <Button Grid.Column="2" Classes="secondary compact" Content="任务预设" IsEnabled="{Binding Idle}">
+          <Button Grid.Column="2" Classes="secondary compact" Content="{loc:Tr daily.taskPresets}" IsEnabled="{Binding Idle}">
             <Button.Flyout>
               <Flyout Placement="BottomEdgeAlignedRight">
                 <StackPanel Spacing="9" Width="340" IsEnabled="{Binding Idle}">
-                  <TextBlock Classes="panelTitle" Text="任务预设" />
-                  <TextBlock Classes="hint" Text="保存当前平台的任务、顺序和策略。载入会替换当前列表，保留设备、启动和关闭设置，不影响定时计划。" />
+                  <TextBlock Classes="panelTitle" Text="{loc:Tr daily.taskPresets}" />
+                  <TextBlock Classes="hint" Text="{loc:Tr daily.saveTasksOrderStrategyClientLoading}" />
                   <ComboBox ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedPreset, Mode=TwoWay}"
-                            PlaceholderText="选择预设" HorizontalAlignment="Stretch" AutomationProperties.Name="选择任务预设" />
+                            PlaceholderText="{loc:Tr daily.selectPreset}" HorizontalAlignment="Stretch" AutomationProperties.Name="{loc:Tr daily.selectTaskPreset}" />
                   <StackPanel Orientation="Horizontal" Spacing="7">
-                    <Button Classes="secondary compact" Content="载入列表" Click="LoadPreset" />
-                    <Button Classes="secondary compact" Content="删除" IsVisible="{Binding !DeletingPreset}" Click="DeletePreset" />
-                    <Button Classes="secondary compact" Content="取消" IsVisible="{Binding DeletingPreset}" Click="KeepPreset" />
-                    <Button Classes="primary compact" Content="确认删除" IsVisible="{Binding DeletingPreset}" Click="DeletePreset" />
+                    <Button Classes="secondary compact" Content="{loc:Tr daily.load}" Click="LoadPreset" />
+                    <Button Classes="secondary compact" Content="{loc:Tr daily.delete}" IsVisible="{Binding !DeletingPreset}" Click="DeletePreset" />
+                    <Button Classes="secondary compact" Content="{loc:Tr activity.cancel}" IsVisible="{Binding DeletingPreset}" Click="KeepPreset" />
+                    <Button Classes="primary compact" Content="{loc:Tr daily.confirmDeletion}" IsVisible="{Binding DeletingPreset}" Click="DeletePreset" />
                   </StackPanel>
                   <Border Background="{DynamicResource SvDividerBrush}" Height="1" />
-                  <TextBox Text="{Binding PresetName, Mode=TwoWay}" Watermark="输入新名称" MaxLength="40" AutomationProperties.Name="预设名称" />
+                  <TextBox Text="{Binding PresetName, Mode=TwoWay}" Watermark="{loc:Tr daily.enterNewName}" MaxLength="40" AutomationProperties.Name="{loc:Tr daily.presetName}" />
                   <StackPanel Orientation="Horizontal" Spacing="7">
-                    <Button Classes="primary compact" Content="保存当前列表" Click="SavePreset" />
-                    <Button Classes="secondary compact" Content="复制所选预设" Click="CopyPreset" />
+                    <Button Classes="primary compact" Content="{loc:Tr daily.saveList}" Click="SavePreset" />
+                    <Button Classes="secondary compact" Content="{loc:Tr daily.duplicate}" Click="CopyPreset" />
                   </StackPanel>
                   <TextBlock Classes="hint" Text="{Binding PresetStatus}" />
                 </StackPanel>
@@ -108,11 +109,11 @@
               <StackPanel>
                 <Border Classes="taskHeader" Classes.expanded="{Binding StartupExpanded}">
                   <Grid ColumnDefinitions="36,Auto,*">
-                    <CheckBox Grid.Column="1" Classes="enable" AutomationProperties.Name="自动启动"
+                    <CheckBox Grid.Column="1" Classes="enable" AutomationProperties.Name="{loc:Tr daily.autoStart}"
                               IsChecked="{Binding AutoStart, Mode=TwoWay}" />
                     <Button Grid.Column="2" Classes="rowTitle" Command="{Binding ConfigureStartup}">
                       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                        <TextBlock Classes="taskName" Classes.muted="{Binding !AutoStart}" Text="自动启动" VerticalAlignment="Center" />
+                        <TextBlock Classes="taskName" Classes.muted="{Binding !AutoStart}" Text="{loc:Tr daily.autoStart}" VerticalAlignment="Center" />
                         <TextBlock Grid.Column="1" Classes="caption" VerticalAlignment="Center"
                                    IsVisible="{Binding $parent[Window].DataContext.Preferences.ShowOptionPreview}"
                                    Text="{Binding LaunchSummary}" TextTrimming="CharacterEllipsis" />
@@ -122,36 +123,36 @@
                   </Grid>
                 </Border>
                 <StackPanel Spacing="8" IsVisible="{Binding StartupExpanded}" Margin="65,10,12,12">
-                  <TabStrip Classes="clientPicker" ItemsSource="{Binding LaunchModes}" AutomationProperties.Name="启动方式"
-                            SelectedItem="{Binding LaunchMode, Mode=TwoWay}" />
+                  <views:ClientPicker Classes="clientPicker" ItemsSource="{Binding LaunchModes}" AutomationProperties.Name="{loc:Tr daily.launchMethod}"
+                                      SelectedItem="{Binding LaunchMode, Mode=TwoWay}" />
                   <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding LaunchHint}" />
                   <views:AndroidStartupView IsVisible="{Binding Android}" />
                   <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" IsEnabled="{Binding AutoStart}">
-                    <CheckBox IsChecked="{Binding SpecifyResolution, Mode=TwoWay}" Content="自动调整分辨率" FontSize="13" />
+                    <CheckBox IsChecked="{Binding SpecifyResolution, Mode=TwoWay}" Content="{loc:Tr daily.adjustResolutionAutomatically}" FontSize="13" />
                     <ComboBox Grid.Column="1" ItemsSource="{Binding Resolutions}" SelectedItem="{Binding Resolution, Mode=TwoWay}"
-                              IsEnabled="{Binding SpecifyResolution}" HorizontalAlignment="Stretch" AutomationProperties.Name="当前分辨率不受支持时改为" />
+                              IsEnabled="{Binding SpecifyResolution}" HorizontalAlignment="Stretch" AutomationProperties.Name="{loc:Tr daily.unsupportedSwitch}" />
                   </Grid>
                   <TextBlock Classes="hint" IsVisible="{Binding UseResolution}" Text="{Binding ResolutionHint}" />
                   <TextBlock Classes="caption" TextWrapping="Wrap" IsVisible="{Binding Android}"
-                             Text="切换客户端将载入对应的日常列表。定时计划仅在安卓端可用。" />
+                             Text="{loc:Tr daily.switchingClientsLoadsThatClientS}" />
                   <StackPanel IsVisible="{Binding !Android}" Spacing="8">
                     <views:WindowsMuMuView DataContext="{Binding Startup}" IsVisible="{Binding CanLaunchGame}" />
                     <StackPanel IsVisible="{Binding Startup.ShowLoginPlatform}" Spacing="4">
                       <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
-                        <TextBlock FontSize="13" VerticalAlignment="Center" Text="登录平台" />
+                        <TextBlock FontSize="13" VerticalAlignment="Center" Text="{loc:Tr daily.loginPlatform}" />
                         <ComboBox Grid.Column="1" ItemsSource="{Binding Startup.LoginPlatforms}"
                                   SelectedItem="{Binding Startup.LoginPlatform, Mode=TwoWay}"
-                                  HorizontalAlignment="Stretch" AutomationProperties.Name="登录平台" />
+                                  HorizontalAlignment="Stretch" AutomationProperties.Name="{loc:Tr daily.loginPlatform}" />
                       </Grid>
-                      <TextBlock Classes="hint" Text="仅在日常自动启动遇到平台选择弹窗时生效。" />
+                      <TextBlock Classes="hint" Text="{loc:Tr daily.appliesOnlyGameAsksYouChoose}" />
                     </StackPanel>
                     <StackPanel IsVisible="{Binding Startup.CanLaunchGame}" Spacing="3">
-                      <CheckBox IsVisible="{Binding !International}" Content="启动器使用前台鼠标"
+                      <CheckBox IsVisible="{Binding !International}" Content="{loc:Tr daily.useMouseLauncher}"
                                 IsChecked="{Binding Startup.LauncherForeground, Mode=TwoWay}" />
-                      <CheckBox Content="游戏更新后重启并重连一次" IsChecked="{Binding Startup.WindowsRestart, Mode=TwoWay}" />
+                      <CheckBox Content="{loc:Tr daily.restartReconnectOnceAfterUpdate}" IsChecked="{Binding Startup.WindowsRestart, Mode=TwoWay}" />
                     </StackPanel>
                     <Button Classes="secondary compact" IsVisible="{Binding AutoStart}"
-                            Command="{Binding SaveStartup}" Content="保存启动设置" />
+                            Command="{Binding SaveStartup}" Content="{loc:Tr daily.saveStartupSettings}" />
                   </StackPanel>
                 </StackPanel>
               </StackPanel>
@@ -163,13 +164,13 @@
                     <StackPanel>
                       <Border Classes="taskHeader" Classes.expanded="{Binding Expanded}">
                         <Grid ColumnDefinitions="36,Auto,*">
-                          <Border Background="Transparent" Cursor="SizeAll" ToolTip.Tip="拖动排序，或右键选择上移、下移"
+                          <Border Background="Transparent" Cursor="SizeAll" ToolTip.Tip="{loc:Tr daily.dragReorderRightClickMoveUp}"
                                   PointerPressed="BeginDrag" PointerMoved="DragRow" PointerReleased="DropRow"
                                   PointerCaptureLost="CancelDrag">
                             <Border.ContextMenu>
                               <ContextMenu>
-                                <MenuItem Header="上移" Command="{Binding MoveUp}" />
-                                <MenuItem Header="下移" Command="{Binding MoveDown}" />
+                                <MenuItem Header="{loc:Tr daily.moveUp}" Command="{Binding MoveUp}" />
+                                <MenuItem Header="{loc:Tr daily.moveDown}" Command="{Binding MoveDown}" />
                               </ContextMenu>
                             </Border.ContextMenu>
                             <Path Width="10" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -208,21 +209,21 @@
                           </ItemsControl>
                           <Border Background="{DynamicResource SvAccentLightBrush}" CornerRadius="6" Padding="10,7" IsVisible="{Binding Weekly}">
                             <TextBlock Classes="hint" Foreground="{DynamicResource SvAccentStrongBrush}"
-                                       Text="执行前自动识别对应周任务，已完成或状态不明时跳过。公会表情对成员可见。" />
+                                       Text="{loc:Tr daily.checksWeeklyMissionsFirstSkipsCompleted}" />
                           </Border>
                           <TextBlock Classes="hint" Foreground="{DynamicResource SvWarningBrush}" IsVisible="{Binding !Enabled}"
-                                     Text="本组未勾选。勾选任务名称前的方框后，所选子项才会加入日常。" />
+                                     Text="{loc:Tr daily.groupOffCheckBoxBesideIts}" />
                         </StackPanel>
                         <TextBlock Classes="hint" IsVisible="{Binding IsDungeon}"
-                                   Text="赢得一局地城。「完成每日任务」中取得的地城胜利也计入。" />
+                                   Text="{loc:Tr daily.dungeonWin}" />
                         <Border IsVisible="{Binding IsMissions}">
                           <StackPanel Spacing="7" DataContext="{Binding Owner}">
-                            <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding RefreshStrategies}" AutomationProperties.Name="任务刷新策略"
+                            <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding RefreshStrategies}" AutomationProperties.Name="{loc:Tr daily.missionRefreshStrategy}"
                                       SelectedItem="{Binding SelectedStrategy, Mode=TwoWay}" PlaceholderText="{Binding StrategyLabel}" />
-                            <TextBlock Classes="caption" TextWrapping="Wrap" Text="只在地城内完成每日任务，无法自动完成阶位对战任务。" />
+                            <TextBlock Classes="caption" TextWrapping="Wrap" Text="{loc:Tr daily.dailyMissionsRunDungeonRankedMissions}" />
                             <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="4">
-                              <TextBlock Text="地城局数上限" FontSize="13" />
-                              <TextBlock Grid.Column="1" Text="整轮时限（分钟）" FontSize="13" />
+                              <TextBlock Text="{loc:Tr daily.maxDungeonMatches}" FontSize="13" />
+                              <TextBlock Grid.Column="1" Text="{loc:Tr daily.timeLimitMinutes}" FontSize="13" />
                               <ComboBox Grid.Row="1" HorizontalAlignment="Stretch" ItemsSource="{Binding MatchLimits}"
                                         SelectedItem="{Binding MaxMatches, Mode=TwoWay}" />
                               <ComboBox Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding TimeLimits}"
@@ -244,11 +245,11 @@
               <StackPanel>
                 <Border Classes="taskHeader" Classes.expanded="{Binding CloseExpanded}">
                   <Grid ColumnDefinitions="36,Auto,*">
-                    <CheckBox Grid.Column="1" Classes="enable" AutomationProperties.Name="自动关闭游戏"
+                    <CheckBox Grid.Column="1" Classes="enable" AutomationProperties.Name="{loc:Tr daily.closeGameAutomatically}"
                               IsChecked="{Binding CloseGame, Mode=TwoWay}" />
                     <Button Grid.Column="2" Classes="rowTitle" Command="{Binding ConfigureClose}">
                       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                        <TextBlock Classes="taskName" Classes.muted="{Binding !CloseGame}" Text="自动关闭游戏" VerticalAlignment="Center" />
+                        <TextBlock Classes="taskName" Classes.muted="{Binding !CloseGame}" Text="{loc:Tr daily.closeGameAutomatically}" VerticalAlignment="Center" />
                         <TextBlock Grid.Column="1" Classes="caption" Text="{Binding CloseSummary}" VerticalAlignment="Center"
                                    IsVisible="{Binding $parent[Window].DataContext.Preferences.ShowOptionPreview}"
                                    ToolTip.Tip="{Binding CloseSummary}" TextTrimming="CharacterEllipsis" />
@@ -259,47 +260,47 @@
                 </Border>
                 <StackPanel IsVisible="{Binding CloseExpanded}" Spacing="5" Margin="65,10,12,12">
                   <TextBlock Classes="hint" Text="{Binding CloseHint}" />
-                  <CheckBox FontSize="13" Content="仅关闭本轮启动的游戏窗口" IsVisible="{Binding ShowOnlyNew}"
+                  <CheckBox FontSize="13" Content="{loc:Tr daily.onlyCloseGameWindowsOpenedBy}" IsVisible="{Binding ShowOnlyNew}"
                             IsEnabled="{Binding CloseGame}" IsChecked="{Binding OnlyNew, Mode=TwoWay}" />
-                  <CheckBox FontSize="13" Content="仅关闭本轮启动的 MuMu 模拟器" IsVisible="{Binding StartEmulator}"
+                  <CheckBox FontSize="13" Content="{loc:Tr daily.onlyCloseMumuStartedByRun}" IsVisible="{Binding StartEmulator}"
                             IsEnabled="{Binding CloseGame}" IsChecked="{Binding CloseEmulator, Mode=TwoWay}" />
-                  <CheckBox FontSize="13" Content="恢复分辨率" IsChecked="{Binding RestoreResolution, Mode=TwoWay}" />
-                  <TextBlock Classes="hint" Text="仅当本轮调整过分辨率时，才会在日常结束、停止或失败后恢复。无需勾选自动关闭游戏。" />
-                  <CheckBox FontSize="13" Content="自动关闭 MaaSVWB" IsEnabled="{Binding CloseGame}"
+                  <CheckBox FontSize="13" Content="{loc:Tr daily.restoreResolution}" IsChecked="{Binding RestoreResolution, Mode=TwoWay}" />
+                  <TextBlock Classes="hint" Text="{loc:Tr daily.revertChangesMadeByRunOn}" />
+                  <CheckBox FontSize="13" Content="{loc:Tr daily.exitMaasvwbAutomatically}" IsEnabled="{Binding CloseGame}"
                             IsChecked="{Binding ExitAssistant, Mode=TwoWay}" />
-                  <TextBlock Classes="hint" Text="全部任务成功且确认游戏已关闭后，退出当前助手。定时计划不会关闭桌面助手。" />
+                  <TextBlock Classes="hint" Text="{loc:Tr daily.exitAfterAllTasksSucceedGame}" />
                 </StackPanel>
               </StackPanel>
             </Border>
-            <Expander Classes="inline" Header="日常运行选项" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+            <Expander Classes="inline" Header="{loc:Tr daily.dailyRunOptions}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
               <StackPanel Spacing="6" Margin="0,8,0,4">
                 <Grid ColumnDefinitions="*,92" ColumnSpacing="10">
-                  <TextBlock FontSize="13" VerticalAlignment="Center" Text="单轮恢复次数" />
+                  <TextBlock FontSize="13" VerticalAlignment="Center" Text="{loc:Tr daily.recoveryAttempts}" />
                   <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding RecoveryLimits}"
-                            SelectedItem="{Binding RecoveryAttempts, Mode=TwoWay}" AutomationProperties.Name="单轮恢复次数" />
+                            SelectedItem="{Binding RecoveryAttempts, Mode=TwoWay}" AutomationProperties.Name="{loc:Tr daily.recoveryAttempts}" />
                 </Grid>
-                <TextBlock Classes="hint" Text="仅用于重连或重新读取画面，0 次表示关闭。定时计划的失败补跑单独设置。" />
-                <CheckBox FontSize="13" IsChecked="{Binding ReturnHome, Mode=TwoWay}" Content="日常结束后返回游戏主页" />
-                <TextBlock Classes="hint" Text="取消勾选可停留在最后一个任务页面。已启用的自动关闭仍然生效。" />
+                <TextBlock Classes="hint" Text="{loc:Tr daily.reconnectingReadingScreenAgainSetDisable}" />
+                <CheckBox FontSize="13" IsChecked="{Binding ReturnHome, Mode=TwoWay}" Content="{loc:Tr daily.returnHomeScreenAfterDailyTasks}" />
+                <TextBlock Classes="hint" Text="{loc:Tr daily.clearStayOnLastTaskPage}" />
               </StackPanel>
             </Expander>
             <TextBlock Classes="hint" IsVisible="{Binding MixedOrder}"
-                       Text="已保留旧列表的交错顺序。移动任务后将按组连续执行。" />
+                       Text="{loc:Tr daily.oldTaskOrderPreservedReorderingWill}" />
           </StackPanel>
         </ScrollViewer>
 
         <Border Grid.Row="2" BorderBrush="{DynamicResource SvBorderBrush}" BorderThickness="0,1,0,0" Padding="0,12,0,0">
           <StackPanel Spacing="8">
             <TextBlock Classes="hint" Foreground="{DynamicResource SvWarningBrush}" IsVisible="{Binding HasEmptyGroup}"
-                       Text="已勾选的任务组为空，请展开选择子项或取消勾选该组。" />
+                       Text="{loc:Tr daily.selectedGroupEmptyChooseTasksWithin}" />
             <TextBlock Classes="hint" Foreground="{DynamicResource SvWarningBrush}" IsVisible="{Binding HasHint}" Text="{Binding Hint}" />
             <TextBlock Classes="hint" Foreground="{DynamicResource SvWarningBrush}" IsVisible="{Binding Schedule.HasPathWarning, FallbackValue=False}"
-                       Text="定时计划需要检查，请打开「定时计划」核对运行路径。" />
+                       Text="{loc:Tr daily.checkExecutablePathUnderSchedules}" />
             <TextBlock Classes="hint" Foreground="{DynamicResource SvWarningBrush}" IsVisible="{Binding !Android}"
-                       Text="游戏失焦时，助手会尝试切回前台。需要使用鼠标时请先停止日常。" />
+                       Text="{loc:Tr daily.taskUsesMouseMayBringGame}" />
             <Grid ColumnDefinitions="Auto,*,Auto">
               <Button Classes="secondary compact" IsVisible="{Binding CanSchedule}" IsEnabled="{Binding Idle}"
-                      VerticalAlignment="Center" AutomationProperties.Name="定时计划">
+                      VerticalAlignment="Center" AutomationProperties.Name="{loc:Tr daily.schedules}">
                 <Button.Flyout>
                   <Flyout Placement="TopEdgeAlignedLeft">
                     <ScrollViewer Width="365" MaxHeight="425" VerticalScrollBarVisibility="Auto">
@@ -310,7 +311,7 @@
                 <StackPanel Orientation="Horizontal" Spacing="7">
                   <Path Width="16" Height="16" Stroke="{DynamicResource SvAccentStrongBrush}" StrokeThickness="1.4" VerticalAlignment="Center"
                         Data="M8,1 A7,7 0 1 1 7.99,1 Z M8,4 V8 L11,10" />
-                  <TextBlock Text="定时计划" VerticalAlignment="Center" />
+                  <TextBlock Text="{loc:Tr daily.schedules}" VerticalAlignment="Center" />
                   <Border Background="{DynamicResource SvSurfaceBrush}" CornerRadius="5" Padding="5,1">
                     <TextBlock Text="{Binding Schedule.EnabledCount}" Foreground="{DynamicResource SvAccentStrongBrush}" FontWeight="SemiBold" />
                   </Border>
@@ -320,11 +321,11 @@
                       IsVisible="{Binding Idle}" IsEnabled="{Binding HasSelection}">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                   <Path Width="12" Height="14" Fill="{DynamicResource SvOnAccentBrush}" Data="M1,1 L11,7 1,13 Z" VerticalAlignment="Center" />
-                  <TextBlock Text="开始日常" />
+                  <TextBlock Text="{loc:Tr daily.runDailyTasks}" />
                 </StackPanel>
               </Button>
               <Button Grid.Column="2" Classes="secondary" MinWidth="126" Command="{Binding Stop}"
-                      IsVisible="{Binding !Idle}" Content="停止运行" />
+                      IsVisible="{Binding !Idle}" Content="{loc:Tr daily.stop}" />
             </Grid>
           </StackPanel>
         </Border>

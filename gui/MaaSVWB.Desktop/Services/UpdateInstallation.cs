@@ -11,12 +11,13 @@ internal sealed class UpdateInstallation(UpdateDownload download, string previou
     internal const string Runner = "runtime/MaaSVWB.Runner.exe";
     internal const string Agent = "runtime/MaaSVWB.Agent.exe";
     private static readonly string[] Files = [Desktop, "interface.json", "icon.png", "control.ps1", "README.md", "LICENSE"];
-    private static readonly string[] Folders = ["runtime", "resource", "catalog", "battle", "cards", "licenses"];
+    private static readonly string[] Folders = ["runtime", "resource", "catalog", "battle", "cards", "licenses", "i18n"];
     private static readonly string[] Required = [Desktop, "interface.json", Runner, Agent,
         "catalog/puzzle_catalog.json", "catalog/tutorial_catalog.json",
         "catalog/automation_tasks.json", "battle/card_catalog.json", "cards/index.json", "resource/default_pipeline.json",
         "runtime/_runner/base_library.zip", "resource/model/ocr/det.onnx", "resource/model/ocr/rec.onnx",
-        "resource/model/ocr/keys.txt"];
+        "resource/model/ocr/keys.txt", "i18n/ui/zh-Hans.json", "i18n/game/zh-Hans/pack.json",
+        "i18n/game/zh-Hans/solutions.json", "i18n/game/zh-Hans/recognition.json", "i18n/game/zh-Hans/pipeline/battle.json"];
     internal string Root => download.Root;
     internal string Backup => Path.Combine(Root, $"backup-{previous}-{download.Id:N}");
     internal string Stage => Path.Combine(Backup, ".new");

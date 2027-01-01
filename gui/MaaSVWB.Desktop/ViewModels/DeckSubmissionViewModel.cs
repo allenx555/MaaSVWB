@@ -10,7 +10,7 @@ public sealed class DeckSubmissionViewModel : ViewModelBase
     private const string Form = "https://github.com/allenx555/MaaSVWB/issues/new?template=cn-deck.yaml";
     private readonly TrackerLibrary _library;
     private readonly Dictionary<string, string> _published = [];
-    private DeckPreview _preview = new("", [], "请粘贴完整长码或游戏分享文本。", false);
+    private DeckPreview _preview = new("", [], Tr("hub.pasteCode"), false);
     private string _name = "", _author = "", _input = "", _summary = "", _guide = "", _opening = "", _credit = "";
     private string _message = "", _warning = "", _game = "";
     private bool _consent;
@@ -27,8 +27,8 @@ public sealed class DeckSubmissionViewModel : ViewModelBase
         Input = seed.Code;
     }
 
-    public string[] Regions => DeckCatalog.Regions;
-    public string[] Styles { get; } = ["不填写", .. DeckCatalog.Styles];
+    public string[] Regions { get; } = [.. DeckCatalog.Regions.Select(DeckLabels.Display)];
+    public string[] Styles { get; } = [Tr("hub.noStyle"), .. DeckCatalog.Styles.Select(DeckLabels.Display)];
     public string Message { get => _message; set => SetProperty(ref _message, value); }
     public string Warning { get => _warning; private set => SetProperty(ref _warning, value); }
     public string Input
@@ -39,15 +39,16 @@ public sealed class DeckSubmissionViewModel : ViewModelBase
             if (!SetProperty(ref _input, value ?? "")) return;
             _preview = DeckCatalog.Parse(_library, Input);
             Warning = _preview.Valid && _published.TryGetValue(DeckCatalog.Fingerprint(_preview), out var id)
-                ? $"牌表与 {id} 相同。若要补充攻略，请在出处里注明原编号。" : "";
+                ? Tr("hub.duplicateDraft", id) : "";
             OnPropertyChanged(nameof(Details));
             OnPropertyChanged(nameof(CardList));
             Changed();
         }
     }
     public string Details => !_preview.Valid ? _preview.Message :
-        $"{DeckCatalog.Format(_preview.Code)} · {DeckCatalog.Leader(_preview.Code)} · 40 张 · {_preview.Counts.Count} 种";
-    public string CardList => !_preview.Valid ? "" : string.Join("、", _preview.Counts
+        Tr("hub.details", DeckLabels.Display(DeckCatalog.Format(_preview.Code)),
+            DeckLabels.Display(DeckCatalog.Leader(_preview.Code)), _preview.Counts.Count);
+    public string CardList => !_preview.Valid ? "" : string.Join(Tr("runner.windowDivider"), _preview.Counts
         .OrderBy(p => _library.Find(p.Key)!.BaseCost).Select(p => $"{_library.Find(p.Key)!.Title} ×{p.Value}"));
 
     public string Name { get => _name; set { if (SetProperty(ref _name, value ?? "")) Changed(); } }
@@ -81,13 +82,13 @@ public sealed class DeckSubmissionViewModel : ViewModelBase
     public string Body => !_preview.Valid ? "" : JsonSerializer.Serialize(new
     {
         name = Name.Trim(), code = _preview.Code, author = string.IsNullOrWhiteSpace(Author) ? "匿名" : Author.Trim(),
-        region = Regions[Region], style = Style == 0 ? null : Styles[Style], game = Game.Trim(),
+        region = DeckCatalog.Regions[Region], style = Style == 0 ? null : DeckCatalog.Styles[Style - 1], game = Game.Trim(),
         summary = Summary.Trim(), opening = Opening.Trim(), guide = Guide.Trim(), credit = Credit.Trim(), community = true,
     }, Options);
 
     public Uri FormUri(out bool needsPaste)
     {
-        if (!CanSubmit) throw new InvalidOperationException("请先核对投稿内容。");
+        if (!CanSubmit) throw new InvalidOperationException(Tr("hub.reviewFirst"));
         var url = Form + "&title=" + Uri.EscapeDataString($"[牌组投稿] {Name.Trim()}");
         var filled = url + "&deck=" + Uri.EscapeDataString(Body);
         needsPaste = filled.Length > 1900;

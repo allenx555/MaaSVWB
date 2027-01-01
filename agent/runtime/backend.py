@@ -14,6 +14,7 @@ from maa.define import OCRResult
 from maa.pipeline import JWaitFreezes
 
 from battle_controls import CardInfo, Point, controls
+from runtime.game_text import game_pattern
 from daily.observation import Reader
 from daily.visual import page_ocr_image
 from pipeline_nodes import (
@@ -446,7 +447,7 @@ class MaaBackend:
     def _parse_energy_text(text: str) -> tuple[int, int] | None:
         normalized = text.translate(str.maketrans({"I": "1", "l": "1", "|": "/"}))
         if "+" in normalized or "＋" in normalized:
-            bonus = re.fullmatch(r"(?:能量点)?(\d+)\s*[+＋]\s*1\s*/\s*(\d+)", normalized.strip())
+            bonus = game_pattern("backend.energy").fullmatch(normalized.strip())
             if bonus and 0 <= int(bonus[1]) <= int(bonus[2]) <= 10 and int(bonus[2]) >= 1:
                 # Effective spendable energy for this turn only.
                 return int(bonus[1]) + 1, int(bonus[2])

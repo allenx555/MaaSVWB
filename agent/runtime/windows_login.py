@@ -13,6 +13,7 @@ import numpy as np
 from daily.screen import Point
 from routine.device import Blocked
 from runtime import windows_hd as hd
+from runtime.i18n import tr
 from runtime.session import create_tasker
 from runtime.windows_launcher import check_stop, pause
 from runtime.windows_ready import words_on_screen
@@ -72,7 +73,7 @@ class SavedLogin:
             return
         if self.sent:
             raise Blocked("网易登录窗口再次出现，本轮不重复点击。")
-        self.status("正在核对网易登录窗口的「进入游戏」按钮")
+        self.status(tr("runner.loginButton"))
         _verify(game, dialog)
         controller = hd.connect_windows(dialog, mouse=hd.Input.SendMessage)
         tasker = create_tasker(self.root, controller, extra_actions={})
@@ -99,7 +100,7 @@ class SavedLogin:
         self.sent = True
         if not controller.post_click(*target).wait().succeeded:
             raise Blocked("未能确认「进入游戏」点击结果，本轮不重复点击。")
-        self.status("已点击网易「进入游戏」，正在等待登录窗口关闭")
+        self.status(tr("runner.loginWait"))
         deadline = time.monotonic() + 20
         while True:
             check_stop(self.stopped)

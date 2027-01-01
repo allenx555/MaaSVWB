@@ -28,6 +28,12 @@
 >
 > 首次运行自动任务时，请留意游戏画面。如遇异常，请及时停止任务并[反馈问题](#问题反馈)。
 
+**English UI** · Open **设置 → 通用 → 助手语言 / Language**, choose **English**, click **保存设置** and restart MaaSVWB. Keep the game in Simplified Chinese on all clients.
+
+**日本語表示** · 「设置 → 通用 → 助手语言 / Language」で「日本語」を選び、「保存设置」を押して MaaSVWB を再起動してください。ゲームの表示言語はどのクライアントでも簡体字中国語に設定してください。
+
+助手支持简体中文、英语、日语，也可跟随系统。启动时自动发现[助手语言与游戏识别资源](./docs/zh_cn/develop/testing.md#助手语言与离线回放)。切换助手语言后，安卓、高清、Steam 和 Epic 仍需使用简体中文游戏。详见[桌面设置](./docs/release/README.md#桌面设置)。
+
 ## 功能一览
 
 <table>

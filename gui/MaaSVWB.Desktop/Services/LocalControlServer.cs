@@ -158,7 +158,7 @@ internal sealed class LocalControlServer : IDisposable
                     // A reconnect can arrive just before Windows delivers EOF for its previous pipe.
                     if (!await _slots.WaitAsync(250, deadline.Token))
                     {
-                        await SendAsync(pipe, new { ok = false, error = "日志订阅已满。" }, deadline.Token);
+                        await SendAsync(pipe, new { ok = false, error = Tr("localControlServer.logSubscriberLimitReached") }, deadline.Token);
                         return;
                     }
                     updates = Channel.CreateBounded<ActivityLine?>(512);
@@ -172,7 +172,7 @@ internal sealed class LocalControlServer : IDisposable
                     return new { ok = true, lines = _lines.TakeLast(request.Tail ?? 100).ToArray() };
                 }, deadline.Token);
             }
-            catch (JsonException) { reply = new { ok = false, error = "请求格式、命令或参数无效。" }; }
+            catch (JsonException) { reply = new { ok = false, error = Tr("localControlServer.invalidRequestFormatCommandArguments") }; }
             catch (Exception e) when (e is not OperationCanceledException and not IOException)
             {
                 reply = new { ok = false, error = e.Message };
@@ -189,7 +189,7 @@ internal sealed class LocalControlServer : IDisposable
                 if (!await available)
                 {
                     deadline.CancelAfter(TimeSpan.FromSeconds(5));
-                    await SendAsync(pipe, new { ok = false, error = "订阅读取过慢，请重新连接。" }, deadline.Token);
+                    await SendAsync(pipe, new { ok = false, error = Tr("localControlServer.subscriberTooSlowReconnectContinue") }, deadline.Token);
                     return;
                 }
                 while (updates.Reader.TryRead(out var line))

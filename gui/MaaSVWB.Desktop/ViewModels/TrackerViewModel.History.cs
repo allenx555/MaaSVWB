@@ -5,7 +5,7 @@ namespace MaaSVWB.Desktop.ViewModels;
 
 public sealed partial class TrackerViewModel
 {
-    private static readonly TrackerRecord Live = new("当前对局", "", []);
+    private static readonly TrackerRecord Live = new(Tr("tracker.currentMatch"), "", []);
     private TrackerRecord _selectedRecord = Live;
     public TrackerRecord[] Records { get; private set; }
     public TrackerRecord SelectedRecord
@@ -42,10 +42,10 @@ public sealed partial class TrackerViewModel
     {
         if (snapshot.History.Length == 0 || string.IsNullOrEmpty(snapshot.SessionId)
             || Records.Any(r => r.SessionId == snapshot.SessionId)) return;
-        var title = !_standalone ? "地城" :
-            SavedDecks.FirstOrDefault(d => d.Code == _preview.Code)?.Name ?? "独立记牌";
+        var title = !_standalone ? Tr("diagnosticReport.dungeon") :
+            SavedDecks.FirstOrDefault(d => d.Code == _preview.Code)?.Name ?? Tr("tracker.standaloneTracker");
         var label = $"{DateTime.Now:MM-dd HH:mm} · {title} · T{snapshot.Turn}";
-        if (snapshot.State != "ended") label += " · 未确认结算";
+        if (snapshot.State != "ended") label += Tr("tracker.resultUnconfirmed");
         var record = new TrackerRecord(label, snapshot.SessionId, snapshot.History);
         var selected = SelectedRecord;
         Records = [Live, record, .. Records.Skip(1).Take(29)];

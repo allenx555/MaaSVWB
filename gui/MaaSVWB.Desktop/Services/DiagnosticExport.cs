@@ -59,13 +59,13 @@ public sealed record DiagnosticExport(string? ProjectRoot, RunnerPlatform Platfo
                 if (name.Contains("/vision/", StringComparison.Ordinal)) drawings++;
             }
         }
-        var summary = $"已导出日志和 {count} 张截图。";
+        var summary = Tr("diagnosticExport.exportedLogScreenshots", count);
         if (drawings == 0)
-            summary += "此时段未找到识别调试图。可在设置中开启「保存识别调试图」后重新运行。";
-        if (skipped > 0) summary += "部分图片无效或无法读取，已跳过。";
-        WriteText("说明.txt", $"{Platform.Title()}\n" +
+            summary += Tr("diagnosticExport.noDebugImagesFoundPeriodEnable");
+        if (skipped > 0) summary += Tr("diagnosticExport.skippedInvalidUnreadableImages");
+        WriteText(Tr("diagnostics.readmeFile"), $"{Platform.Title()}\n" +
             $"{Started.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz} – {Finished.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}\n" +
-            $"{summary}\n按文件修改时间筛选，同期其他任务的图片也可能入选。日志与截图可能含账号信息，请检查后再分享。");
+            Tr("diagnosticExport.imagesSelectedByModificationTimeMay", summary));
         return summary;
     }
 

@@ -22,23 +22,23 @@ public sealed record WindowsStartup(string Route, bool Foreground = false, bool 
     public void AddArguments(ICollection<string> args)
     {
         if (Route is not ("running" or "launcher" or "mumu" or "steam" or "epic"))
-            throw new ArgumentException("不支持该 Windows 启动方式。");
+            throw new ArgumentException(Tr("automationService.unsupportedWindowsLaunchMethod"));
         if ((Route is "steam" or "epic") && (Foreground || LoginPlatform != "current"))
-            throw new ArgumentException("国际服不使用国服启动器和登录平台。");
+            throw new ArgumentException(Tr("automationService.globalLogin"));
         args.Add("--windows-start");
         args.Add(Route);
         if (MuMuCli != "" || MuMuIndex != "")
         {
             if (Route != "mumu" || !AndroidEmulator.ValidCli(MuMuCli) ||
                 !int.TryParse(MuMuIndex, NumberStyles.None, CultureInfo.InvariantCulture, out var index))
-                throw new ArgumentException("请同时填写本机 mumu-cli.exe 完整路径和有效的实例编号，或清空两项自动检测。");
+                throw new ArgumentException(Tr("automationService.enterBothLocalMumuCliExe"));
             args.Add("--windows-entry");
             args.Add(MuMuCli);
             args.Add("--mumu-index");
             args.Add(index.ToString(CultureInfo.InvariantCulture));
         }
         if (LoginPlatform is not ("current" or "android" or "ios"))
-            throw new ArgumentException("高清版登录平台无效。");
+            throw new ArgumentException(Tr("automationService.invalidHdLoginPlatform"));
         if (LoginPlatform != "current")
         {
             args.Add("--windows-login-platform");
@@ -91,7 +91,7 @@ public sealed class AutomationService : IDisposable
 
     public async Task<(int Code, string? Scene)> LaunchAsync(
         (string Root, string Runner) runtime, RunnerPlatform platform, WindowsStartup startup,
-        bool elevated, Action<string> onOutput, Action<HdrCheck> onHdr)
+        bool elevated, Action<string> onOutput, Action<HdrCheck> onHdr, string gameLocale = Languages.Default)
     {
         using var log = WindowsHdAdmin.CreateLaunchLog(runtime.Root, platform);
         void Write(string message)
@@ -101,7 +101,7 @@ public sealed class AutomationService : IDisposable
         }
         Write($"{platform.Title()} elevated={elevated} foreground={startup.Foreground} route={startup.Route}");
         string? scene = null;
-        var code = await RunAsync(runtime, new(Platform: platform, Startup: startup),
+        var code = await RunAsync(runtime, new(Platform: platform, Startup: startup, GameLocale: gameLocale),
             new AutomationRequest.Launch(), Write, onProbe: message => scene = message, onHdr: onHdr);
         Write($"exit={code}");
         return (code, scene);
@@ -116,7 +116,7 @@ public sealed class AutomationService : IDisposable
             onOutput, cancellationToken: cancellationToken, onWindow: found.Add);
         cancellationToken.ThrowIfCancellationRequested();
         if (WasStopped) throw new OperationCanceledException();
-        if (code != 0) throw new InvalidOperationException("查找窗口失败，请检查 Runner 版本。");
+        if (code != 0) throw new InvalidOperationException(Tr("automationService.windowSearchFailedCheckRunnerVersion"));
         return found;
     }
 
@@ -131,7 +131,8 @@ public sealed class AutomationService : IDisposable
         Action<GameWindow>? onWindow = null,
         Action<string>? onProbe = null,
         CardResourcePack? trackerPack = null, Action<HdrCheck>? onHdr = null,
-        Action<DailyEvent>? onBatch = null)
+        Action<DailyEvent>? onBatch = null,
+        Action<string, string>? onEventLine = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var (projectRoot, pythonPath) = runtime;
@@ -151,7 +152,7 @@ public sealed class AutomationService : IDisposable
         var scriptPath = Path.Combine(projectRoot, "tools", "run_android.py");
         if (!bundledRunner && !File.Exists(scriptPath))
         {
-            throw new FileNotFoundException("找不到 tools/run_android.py。", scriptPath);
+            throw new FileNotFoundException(Tr("automationService.couldNotFindToolsRunAndroid"), scriptPath);
         }
 
         var startInfo = new ProcessStartInfo
@@ -166,6 +167,8 @@ public sealed class AutomationService : IDisposable
             StandardErrorEncoding = Encoding.UTF8,
             CreateNoWindow = true,
         };
+        startInfo.Environment["MAASVWB_UI_LOCALE"] = I18n.Locale;
+        startInfo.Environment["MAASVWB_GAME_LOCALE"] = target.GameLocale;
         startInfo.Environment["PYTHONUTF8"] = "1";
         startInfo.Environment["PYTHONIOENCODING"] = "utf-8";
         startInfo.Environment["MAASVWB_ROOT"] = Path.GetFullPath(projectRoot);
@@ -199,7 +202,7 @@ public sealed class AutomationService : IDisposable
         {
             if (args.Data is not null)
             {
-                var formatted = FormatOutputLine(args.Data, out var snapshot, onPlan, onWindow, onProbe,
+                var formatted = FormatOutputLine(args.Data, out var snapshot, out var level, onPlan, onWindow, onProbe,
                     (request as AutomationRequest.SelfCheck)?.Passed, onHdr);
                 if (snapshot is not null)
                 {
@@ -207,7 +210,8 @@ public sealed class AutomationService : IDisposable
                 }
                 if (formatted is not null)
                 {
-                    onOutput(formatted);
+                    if (level is not null && onEventLine is not null) onEventLine(formatted, level);
+                    else onOutput(formatted);
                 }
             }
         };
@@ -215,7 +219,7 @@ public sealed class AutomationService : IDisposable
         {
             if (args.Data is not null)
             {
-                onOutput($"[错误] {args.Data}");
+                onOutput(Tr("log.errorLine", args.Data));
             }
         };
 
@@ -226,11 +230,11 @@ public sealed class AutomationService : IDisposable
                 ObjectDisposedException.ThrowIf(_disposed, this);
                 if (_process is not null)
                 {
-                    throw new InvalidOperationException("已有任务正在运行。");
+                    throw new InvalidOperationException(Tr("automationService.taskAlreadyRunning"));
                 }
                 if (!process.Start())
                 {
-                    throw new InvalidOperationException("无法启动自动化进程。");
+                    throw new InvalidOperationException(Tr("automationService.couldNotStartAutomationProcess"));
                 }
                 _process = process;
                 // Give only this foreground-enabled child the right to ask for
@@ -343,11 +347,25 @@ public sealed class AutomationService : IDisposable
         await Task.WhenAny(exited, Task.Delay(TimeSpan.FromSeconds(3))).ConfigureAwait(false);
     }
 
-    private string? FormatOutputLine(string line, out TrackerSnapshot? snapshot,
+    private static string EventMessage(JsonElement root, JsonElement message)
+    {
+        var original = message.GetString() ?? "";
+        if (!root.TryGetProperty("message_key", out var key) || key.ValueKind != JsonValueKind.String)
+            return original;
+        try
+        {
+            var args = root.TryGetProperty("message_args", out var values) ? values.Deserialize<string[]>() : null;
+            return RenderMessage(original, key.GetString(), args);
+        }
+        catch (JsonException) { return original; }
+    }
+
+    private string? FormatOutputLine(string line, out TrackerSnapshot? snapshot, out string? level,
         Action<DailyEvent>? onPlan, Action<GameWindow>? onWindow, Action<string>? onProbe, Action<string>? onChecked,
         Action<HdrCheck>? onHdr)
     {
         snapshot = null;
+        level = null;
         const string prefix = "@maasvwb-event ";
         if (!line.StartsWith(prefix, StringComparison.Ordinal))
         {
@@ -385,10 +403,13 @@ public sealed class AutomationService : IDisposable
                     onChecked(project);
                 if (eventType == "window_probe" && root.TryGetProperty("message", out var summary))
                 {
-                    var text = summary.GetString() ?? "";
+                    var text = EventMessage(root, summary);
                     onProbe?.Invoke(text);
                     if (root.TryGetProperty("state", out var probeState) && probeState.GetString() == "blocked")
-                        return $"[错误] {text}";
+                        {
+                            level = "error";
+                            return Tr("log.errorLine", text);
+                        }
                 }
                 if (eventType == "game_window" && onWindow is not null
                     && root.TryGetProperty("hwnd", out var handle) && handle.TryGetInt64(out var hwnd) && hwnd > 0
@@ -405,22 +426,24 @@ public sealed class AutomationService : IDisposable
                 if (eventType == "deck_update")
                 {
                     try { snapshot = TrackerSnapshot.Parse(root); }
-                    catch (JsonException) { return $"[事件字段错误] {line}"; }
-                    return snapshot is null ? $"[事件字段错误] {line}" : null;
+                    catch (JsonException) { return Tr("automationService.invalidEventField", line); }
+                    return snapshot is null ? Tr("automationService.invalidEventField", line) : null;
                 }
             }
             if (root.TryGetProperty("message", out var message))
             {
-                return $"[状态] {message.GetString()}";
+                if (root.TryGetProperty("level", out var severity) && severity.ValueKind == JsonValueKind.String)
+                    level = severity.GetString();
+                return Tr("log.statusLine", EventMessage(root, message));
             }
         }
         catch (JsonException)
         {
-            return $"[事件格式错误] {line}";
+            return Tr("automationService.invalidEventFormat", line);
         }
         catch (Exception error) when (error is InvalidOperationException or FormatException or OverflowException)
         {
-            return $"[事件字段错误] {line}";
+            return Tr("automationService.invalidEventField", line);
         }
         return line;
     }

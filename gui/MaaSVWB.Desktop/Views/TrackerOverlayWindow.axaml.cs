@@ -45,7 +45,7 @@ public partial class TrackerOverlayWindow : Window
         }
         catch (Win32Exception error)
         {
-            InputModeFailed?.Invoke($"无法切换鼠标穿透，已关闭悬浮窗（{error.NativeErrorCode}）。");
+            InputModeFailed?.Invoke(Tr("trackerOverlayWindow.cannotChangeClickThroughOverlayClosed", error.NativeErrorCode));
             Close();
             _model.ClickThrough = false;
         }

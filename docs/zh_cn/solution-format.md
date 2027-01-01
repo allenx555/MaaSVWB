@@ -2,6 +2,14 @@
 
 源码中的解法保存在 `assets/resource/solutions/`，发行包中为 `resource/solutions/`。每个文件的名称为 `<id>.json`，坐标以横屏 `1280 × 720` 为基准。字段约束见 [Schema](../../assets/schemas/solution.schema.json) 和[解法模型](../../agent/solution_engine/models.py)。
 
+## 游戏文字
+
+`navigation` 下的 `display_name`、`name_pattern`、`pattern`，以及步骤中的 `tutorial_prompt`、`material_prompt` 和 `card_name` 可以引用 `$game.<键>`。例如 [puzzle_001](../../assets/resource/solutions/puzzle_001.json) 的 `$game.title_pattern` 从[简中解法文字](../../assets/i18n/game/zh-Hans/solutions.json) 的 `puzzle_001` 对象中取值。键名与步骤序号独立，移动步骤时保留原引用。解法加载器在校验和执行前解析文字，缺键会报错。旧解法和草稿仍可直接填写原文。
+
+对战教程的 `scope` 为 `tab` 时，使用 `tab_id` 指定页签。`rotation`、`unlimited`、`basic` 分别对应指定系列、无限制、基础系列。`display_name` 和 `pattern` 填写 `$game.tab.display_name` 和 `$game.tab.pattern`，从当前游戏包的 [recognition.json](../../assets/i18n/game/zh-Hans/recognition.json) 中按 `tutorial_tabs[tab_id]` 读取。见[莱奥巫师](../../assets/resource/solutions/tutorial_unlimited_03_leo_witch.json)。旧解法没有 `tab_id` 时，只有显示名在当前游戏包内唯一对应某个页签才会继续。
+
+关卡 ID、动作、坐标、等待时间和 Pipeline 节点名留在解法中。客户端的游戏语言决定识别文字，助手界面语言不影响选关。
+
 ## 基础字段
 
 `steps` 必须是非空数组。下面只摘录 [puzzle_001](../../assets/resource/solutions/puzzle_001.json) 的首步，用来说明必填字段。完整通关还需要后续动作，从列表进入时还需要 `navigation`。
@@ -600,7 +608,7 @@ PC 端会先等右侧卡牌信息窗口收起。若窗口持续遮挡“结束�
 }
 ```
 
-校验节点须存在于 [Pipeline](../../assets/resource/pipeline/) 中。这里的[基础战斗胜利结算节点](../../assets/resource/pipeline/battle.json)只检查指定区域的 OCR 文本。解谜验收仍需核对目标关卡、完成状态及返回列表。任何动作失败或校验超过重试次数，当前解法都会立即停止。
+校验节点须存在于[共享 Pipeline](../../assets/resource/pipeline/) 或[游戏语言包](../../assets/i18n/game/zh-Hans/pipeline/) 中。这里的[基础战斗胜利结算节点](../../assets/i18n/game/zh-Hans/pipeline/battle.json)只检查指定区域的 OCR 文本。解谜验收仍需核对目标关卡、完成状态及返回列表。任何动作失败或校验超过重试次数，当前解法都会立即停止。
 
 ### 动作后置条件
 

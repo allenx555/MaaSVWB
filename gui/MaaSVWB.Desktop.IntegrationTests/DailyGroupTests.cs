@@ -3,6 +3,7 @@ using System.Text.Json;
 using MaaSVWB.Desktop.Models;
 using MaaSVWB.Desktop.Services;
 using MaaSVWB.Desktop.ViewModels;
+using MaaSVWB.Desktop.Views;
 
 internal static partial class Program
 {
@@ -101,6 +102,12 @@ internal static partial class Program
         var hd = Open(true);
         Check(ReferenceEquals(hd.LaunchModes, again.LaunchModes) && hd.LaunchMode == hd.LaunchModes[1],
             "Platform switch rebound or changed the client selector");
+        var picker = new ClientPicker();
+        var selections = new List<int>();
+        picker.SelectionChanged += (_, _) => selections.Add(picker.SelectedIndex);
+        picker.ItemsSource = hd.LaunchModes;
+        picker.SelectedItem = hd.LaunchMode;
+        Check(selections.SequenceEqual([1]), "Restoring the HD client briefly selected another platform");
         hd.AutoStart = true;
         Check(startup.ForDaily() is { Route: "mumu", Foreground: true } && hd.LaunchHint.Contains("MuMu")
             && hd.Snapshot() is { AutoStart: false, Emulator: null }, "HD route leaked Android flags");

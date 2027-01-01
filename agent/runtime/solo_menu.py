@@ -8,13 +8,12 @@ import numpy as np
 from pipeline_nodes import DUNGEON_LIST, PUZZLE_LIST, TUTORIAL_LIST
 from runtime.backend import MaaBackend
 from runtime.events import emit_event
+from runtime.i18n import tr
 from runtime.navigation import LiveScreen
 from solution_engine.models import SolutionError
 
 
 _TARGETS = {PUZZLE_LIST: "puzzle", TUTORIAL_LIST: "tutorial", DUNGEON_LIST: "dungeon"}
-_LABELS = {"home": "游戏主页", "solo": "单人模式", "guide": "对战指南", "computer": "电脑对战",
-           "puzzle": "盘面解密", "tutorial": "对战教程", "dungeon": "地城试炼"}
 
 
 def open_solo_list(backend: MaaBackend, frame: np.ndarray | None, list_node: str) -> bool:
@@ -23,10 +22,15 @@ def open_solo_list(backend: MaaBackend, frame: np.ndarray | None, list_node: str
     route = ("home", "solo", "computer" if target == "dungeon" else "guide", target)
     menus = LiveScreen(backend, backend.menu_reader)
     current = menus.read_solo_menu(frame, target, allow_home=True)
-    labels = _LABELS
+    labels = {
+        "home": tr("navigation.home"), "solo": tr("navigation.solo"),
+        "guide": tr("navigation.guide"), "computer": tr("navigation.computer"),
+        "puzzle": tr("desktopOptions.puzzles"), "tutorial": tr("desktopOptions.battleTutorials"),
+        "dungeon": tr("catalog.dungeon_once.label"),
+    }
     if current and current.page == "menu":
         route = ("menu", *route)
-        labels = {**_LABELS, "menu": current.status}
+        labels["menu"] = current.status  # Keep the original OCR title for the next frame check.
     if not current or current.page not in route[:-1]:
         return False
 
@@ -39,18 +43,18 @@ def open_solo_list(backend: MaaBackend, frame: np.ndarray | None, list_node: str
         previous = None
         while True:
             if backend.is_stopping():
-                raise SolutionError("已停止单人模式导航")
+                raise SolutionError(tr("navigation.stopped"))
             now = time.monotonic()
             if now >= deadline:
                 if source == "home" and "menu" in labels:
-                    raise SolutionError("点击主界面后未确认游戏主页和单人模式入口，已停止")
-                raise SolutionError(f"未能在{labels[source]}确认{labels[destination]}入口，请检查遮挡或弹窗")
+                    raise SolutionError(tr("navigation.soloNotFound"))
+                raise SolutionError(tr("navigation.entryNotFound", labels[source], labels[destination]))
             if (current and current.page == source and current.status == expected
                     and current.button and now - current.captured <= 4):
                 if previous and previous.agrees_with(current):
                     emit_event("navigation", f"{labels[source]} → {labels[destination]}")
                     if not backend.tap(*current.button):
-                        raise SolutionError(f"点击{labels[destination]}入口失败")
+                        raise SolutionError(tr("navigation.tapFailed", labels[destination]))
                     current = None
                     break
                 previous = current
@@ -58,9 +62,9 @@ def open_solo_list(backend: MaaBackend, frame: np.ndarray | None, list_node: str
                 previous = None
             time.sleep(0.3)
             if backend.is_stopping():
-                raise SolutionError("已停止单人模式导航")
+                raise SolutionError(tr("navigation.stopped"))
             current = menus.read_solo_menu(backend.capture_frame(), target, allow_home=source == "menu")
 
     if not backend.wait_recognition(list_node, 15_000, 300):
-        raise SolutionError(f"已点击{labels[target]}，未确认目标列表，请检查游戏画面")
+        raise SolutionError(tr("navigation.listNotFound", labels[target]))
     return True

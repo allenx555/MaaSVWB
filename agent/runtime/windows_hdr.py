@@ -9,6 +9,7 @@ import sys
 from routine.device import Blocked
 from runtime import windows_hd as hd
 from runtime.events import emit_event
+from runtime.i18n import tr
 
 
 class HdrBlocked(Blocked):
@@ -31,10 +32,10 @@ def preference(app: str, default: str) -> tuple[bool, str]:
     flags = _value(app)
     if flags is not None:
         if not flags & 1:
-            return False, "应用已关闭"
+            return False, tr("runner.hdrAppOff")
         if flags & 0x1000:
-            return True, "应用已开启"
-    return _value(default) == 1, "跟随系统"
+            return True, tr("runner.hdrAppOn")
+    return _value(default) == 1, tr("runner.hdrInherited")
 
 
 def _preferences(executable: str) -> tuple[bool, str]:
@@ -123,23 +124,22 @@ def warning(window: hd.GameWindow, *, report: bool = False) -> str:
         enabled, source = _preferences(path)
         display = display_hdr(window.hwnd)
         if report or (enabled and display is True):
-            screen = {True: "开启", False: "关闭", None: "未知"}[display]
-            state = "开启" if enabled else "关闭"
+            screen = tr({True: "runner.hdrOn", False: "runner.hdrOff", None: "status.unknown"}[display])
+            state = tr("runner.hdrOn") if enabled else tr("runner.hdrOff")
             status = ("unknown" if display is None else "display_off" if not display else
                       "enabled" if enabled else "auto_off")
-            emit_event("windows_hdr", f"[HDR] 游戏所在屏幕 HDR {screen}，游戏自动 HDR {state}（{source}）。",
+            emit_event("windows_hdr", tr("runner.hdrDisplayHdrAutoHdr", screen, state, source),
                        state=status)
         if enabled and display is True:
-            return (f"检测到自动 HDR 已开启（{PureWindowsPath(path).name}，{source}），截图可能过曝。"
-                    "请在 Windows 设置 → 系统 → 屏幕 → 显卡中为该游戏关闭自动 HDR，重启游戏后再运行。")
+            return tr("runner.hdrWarning", PureWindowsPath(path).name, source)
     except (OSError, AttributeError, ct.ArgumentError):
         # A missing preference or unavailable monitor isn't proof of HDR.
         if report:
-            emit_event("windows_hdr", "[HDR] 无法核对当前游戏的 HDR 设置，请确认已关闭自动 HDR。", state="unknown")
+            emit_event("windows_hdr", tr("runner.hdrCannotCheckGameHdr"), state="unknown")
     return ""
 
 
 def require_sdr(window: hd.GameWindow, *, report: bool = False) -> None:
     if message := warning(window, report=report):
-        print(f"[警告] {message}已停止任务。", flush=True)
+        print(tr("runner.warningTaskStopped", message), flush=True)
         raise HdrBlocked(message)

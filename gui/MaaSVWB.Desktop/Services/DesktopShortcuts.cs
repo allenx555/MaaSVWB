@@ -42,18 +42,18 @@ public sealed class DesktopShortcuts : IDisposable
             if (modifiers.Any(m => m is not ("ctrl" or "alt" or "shift")) ||
                 modifiers.Distinct().Count() != modifiers.Length ||
                 !Regex.IsMatch(parts[^1], @"^(?:[a-z]|d?[0-9]|f(?:[1-9]|1[0-9]|2[0-4]))\z"))
-                throw new FormatException($"无法识别快捷键“{text}”。");
+                throw new FormatException(Tr("desktopShortcuts.unrecognizedShortcut", text));
             if (parts[^1].Length == 1 && char.IsAsciiDigit(parts[^1][0])) parts[^1] = "d" + parts[^1];
             var gesture = KeyGesture.Parse(string.Join('+', parts));
             var function = gesture.Key is >= Key.F1 and <= Key.F24;
             if (!function && (gesture.Key is not (>= Key.A and <= Key.Z or >= Key.D0 and <= Key.D9)
                 || (gesture.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt)) == 0))
-                throw new FormatException("请用 F1～F24，或 Ctrl / Alt 搭配字母或数字。");
+                throw new FormatException(Tr("desktopShortcuts.useFFCtrlAltWith"));
             if (gesture.KeyModifiers.HasFlag(KeyModifiers.Meta) ||
                 gesture is { Key: Key.F4, KeyModifiers: KeyModifiers.Alt })
-                throw new FormatException("请避开 Windows 键和 Alt+F4。");
+                throw new FormatException(Tr("desktopShortcuts.avoidWindowsKeyAltF"));
             if (result.Values.Any(g => g.Key == gesture.Key && g.KeyModifiers == gesture.KeyModifiers))
-                throw new FormatException($"快捷键“{text}”重复，请重新设置。");
+                throw new FormatException(Tr("desktopShortcuts.shortcutAlreadyAssignedChooseAnother", text));
             result.Add(action, gesture);
         }
         return result;
@@ -101,14 +101,14 @@ public sealed class DesktopShortcuts : IDisposable
         var bindings = Parse(settings);
         Clear();
         _bindings = bindings;
-        if (!settings.GlobalHotkeys) return "除前台自动操作期间的停止键外，快捷键仅在助手窗口内生效。";
+        if (!settings.GlobalHotkeys) return Tr("desktopShortcuts.shortcutsWorkAppWindowOnly");
         var conflicts = new List<string>();
         foreach (var (action, g) in _bindings)
         {
             if (!TryRegister(BaseId + (int)action, g)) conflicts.Add(g.ToString());
         }
-        return conflicts.Count == 0 ? $"已注册 {_registered.Count} 个全局快捷键"
-            : $"全局快捷键可能已被占用，在窗口内也可能无效，请更换：{string.Join("、", conflicts)}";
+        return conflicts.Count == 0 ? Tr("desktopShortcuts.registeredGlobalShortcuts", _registered.Count)
+            : Tr("desktopShortcuts.shortcutsMayBeUseMayAlso", string.Join("、", conflicts));
     }
 
     internal (string? Key, string Message) SetForegroundStop(bool active)
@@ -122,19 +122,19 @@ public sealed class DesktopShortcuts : IDisposable
         }
         if (!active) return (null, "");
         if (!_bindings.TryGetValue(ShortcutAction.Stop, out var stop))
-            return (null, "停止快捷键已禁用，请用助手窗口的停止按钮。");
+            return (null, Tr("desktopShortcuts.stopDisabled"));
         if (!_registered.Contains(StopId))
         {
             if (!TryRegister(StopId, stop))
             {
                 if (_bindings.Values.Contains(BackupStop) || !TryRegister(StopId, BackupStop))
-                    return (null, $"[警告] 无法注册全局停止键，请用助手窗口的停止按钮，并在设置中更换 {stop}。");
+                    return (null, Tr("desktopShortcuts.stopUnavailable", stop));
                 _temporaryStop = true;
-                return (BackupStop.ToString(), $"{stop} 注册失败，本次可在游戏中按 {BackupStop} 停止。");
+                return (BackupStop.ToString(), Tr("desktopShortcuts.stopFallback", stop, BackupStop));
             }
             _temporaryStop = true;
         }
-        return (stop.ToString(), $"在游戏中按 {stop} 即可停止当前任务。");
+        return (stop.ToString(), Tr("desktopShortcuts.stopActive", stop));
     }
 
     private nint WndProc(nint hwnd, uint msg, nint wParam, nint lParam, ref bool handled)

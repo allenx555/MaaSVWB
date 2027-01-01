@@ -4,6 +4,7 @@ from contextlib import closing
 from dataclasses import asdict, replace
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -21,6 +22,7 @@ from routine.batch import batch_plan, execute_batch
 from routine.config import Catalog
 from routine.device import Blocked, Cancelled, Transient, device_lock
 from routine.journal import Journal
+from routine.notifications import report
 from routine.scheduled import _wait
 from routine.runner import Outcome, RoutineRunner
 from routine.schedule import Schedule, Trigger
@@ -41,9 +43,37 @@ class ScheduleTests(unittest.TestCase):
         self.plan = self.catalog.resolve("solo")
         self.assertEqual(self.plan.allowed_modes, ("dungeon",))
         for mock in [patch("routine.runner.emit_event"), patch("run_android.data_directory", return_value=self.folder),
+                     patch("runtime.runner_cli.data_directory", return_value=self.folder),
                      patch("run_android.configure_utf8_stdio")]:
             mock.start()
             self.addCleanup(mock.stop)
+
+    def test_unattended_notification_uses_saved_ui_language_without_exposing_details(self):
+        for locale, expected in (("en", "Manual check required"), ("ja", "手動確認が必要です")):
+            with self.subTest(locale=locale):
+                self.check_notification(locale, expected)
+
+    def check_notification(self, locale: str, expected: str):
+        schedule = replace(self.schedule, notify_result=True)
+        (self.folder / "languages.json").write_text(json.dumps({"UiLocale": locale}), encoding="utf-8")
+        with (patch.object(sys, "argv", ["runner", "--task", "daily", "--schedule", schedule.id, "--execute"]),
+              patch("runtime.i18n._locale", "zh-Hans"), patch("routine.notifications.notify_windows") as notify,
+              patch.dict(os.environ)):
+            os.environ.pop("MAASVWB_UI_LOCALE", None)
+            os.environ.pop("MAASVWB_GAME_LOCALE", None)
+            args = run_android.parse_args()
+            self.assertEqual(args.game_locale, "zh-Hans")
+            with closing(Journal(self.folder, self.plan, "offline")) as journal:
+                run = RoutineRunner(self.plan, journal, lambda: False)
+                run.state, run.reason = "blocked", "登录验证 private-account"
+                report(schedule, run)
+            notify.assert_called_once()
+            summary = notify.call_args.args[0]
+            self.assertIn(expected, summary)
+            self.assertNotIn("private-account", summary)
+            record = self.folder / "schedule-results" / f"{schedule.id}.json"
+            data = json.loads(record.read_text(encoding="utf-8"))
+            self.assertEqual((data["state"], data["summary"]), ("blocked", summary))
 
     def test_fixed_zone_midnight_weekday_and_late_window(self):
         monday = datetime(2026, 1, 5, 15, 50, tzinfo=timezone.utc)

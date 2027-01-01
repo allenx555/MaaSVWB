@@ -21,6 +21,8 @@ from pipeline_nodes import (
     TUTORIAL_LIST,
     TUTORIAL_NAME,
 )
+from runtime.game_text import game_pattern, tutorial_tabs
+from runtime.languages import TUTORIAL_TAB_IDS
 from solution_engine.models import SolutionError
 
 from .backend import MaaBackend
@@ -43,7 +45,7 @@ CATEGORY_SUFFIX_WIDTH = 35
 CATEGORY_SUFFIX_VERTICAL_PADDING = 16
 LIST_RIGHT = 545
 LIST_BOTTOM = 600
-_TUTORIAL_TABS = {"指定系列": "tutorial_rotation_tab", "无限制": "tutorial_unlimited_tab", "基础系列": "tutorial_basic_tab"}
+_TUTORIAL_TABS = {tab_id: f"tutorial_{tab_id}_tab" for tab_id in TUTORIAL_TAB_IDS}
 
 
 def _header_scroll_distance(header_y: int, available: int) -> int:
@@ -228,7 +230,8 @@ class PuzzleNavigator:
         if self.nodes.name == TUTORIAL_NAME and not self.backend.verify(TUTORIAL_LIST, frame):
             raise SolutionError("未确认对战教程列表，停止选关")
         if self._tutorial_series and self._active_tutorial_tab(frame) != self._tutorial_series:
-            raise SolutionError(f"未确认对战教程当前选中系列 {self._tutorial_series}，停止选关")
+            name = tutorial_tabs()[self._tutorial_series]["display_name"]
+            raise SolutionError(f"未确认对战教程当前选中系列 {name}，停止选关")
         params: dict = {"expected": expected}
         top, bottom = (150 if pipeline_node == TUTORIAL_NAME else 190), LIST_BOTTOM
         if self.identity and self.identity.series == "解谜":
@@ -276,7 +279,7 @@ class PuzzleNavigator:
     def puzzle_row_box(matches, results, best: Rect | None = None) -> Rect | None:
         # 锁定行也会显示前置关的题名，下一行注明“完成后解锁”。
         locks = [item.box[1] for item in results
-                 if re.search(r"完成[后後]解[锁鎖]", getattr(item, "text", ""))]
+                 if game_pattern("puzzle_navigator.locked").search(getattr(item, "text", ""))]
         if not locks and best is not None and len(matches) <= 1:
             return best
         available = [item for item in matches if not any(0 < y - item.box[1] <= 40 for y in locks)]
@@ -592,8 +595,12 @@ class PuzzleNavigator:
         return None
 
     def _select_tutorial_tab(self, category: dict) -> bool:
-        target = category["display_name"]
-        if target not in _TUTORIAL_TABS:
+        target = category.get("tab_id")
+        if "tab_id" not in category:
+            # Older inline solutions carried only the localized display name.
+            matches = [key for key, tab in tutorial_tabs().items() if tab["display_name"] == category["display_name"]]
+            target = matches[0] if len(matches) == 1 else None
+        if not isinstance(target, str) or target not in _TUTORIAL_TABS:
             return False
         original = ""
         for attempt in range(3):
