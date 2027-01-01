@@ -55,6 +55,25 @@ class WindowsHdTests(unittest.TestCase):
         self.assertFalse(ocr.call_args.args[1][:10, 1192:].any())
         self.assertTrue((image == 255).all())
 
+    def test_probe_rechecks_solo_menu_labels_on_the_cached_frame(self):
+        image = np.zeros((720, 1280, 3), dtype=np.uint8)
+        image[665:690, 240:300] = 255
+        controller = Mock(cached_image=image)
+        words = [Word("单人模式", 1, (94, 51)), Word("单人模式", 1, (269, 680)), Word("主界面", 1, (639, 681)),
+                 Word("店", 1, (893, 681)), Word("电脑对战", .918, (251, 492))]
+        lines = {(851, 665, 70, 30): [Word("商店", 1, (886, 680))],
+                 (110, 476, 275, 32): [Word("电脑对战", .999, (247, 492))]}
+
+        def recognize(tasker, frame, line=None):
+            self.assertIs(frame, image)
+            return lines[line] if line else words
+
+        with (patch.object(runner, "login_window", return_value=None), patch.object(runner, "create_tasker"),
+              patch.object(ready, "words_on_screen", side_effect=recognize)):
+            self.assertEqual(runner.probe_windows_ocr(controller, WINDOW), (len(words), ready.READY))
+        controller.post_screencap.assert_not_called()
+        controller.post_click.assert_not_called()
+
     def test_login_prevents_automatic_close(self):
         with (patch.object(hd, "game_windows", return_value=[WINDOW]),
               patch.object(hd, "input_allowed", return_value=True),

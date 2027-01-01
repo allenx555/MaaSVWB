@@ -126,7 +126,8 @@ def probe_windows_ocr(controller, window: GameWindow) -> tuple[int, str]:
     words = windows_ready.words_on_screen(tasker, page_ocr_image(image, reader))
     if login_window(window):
         return 0, windows_ready.NETEASE_LOGIN
-    scene = windows_ready.classify(words, image, reader)
+    scene = windows_ready.classify(words, image, reader,
+                                   read_line=lambda roi: windows_ready.words_on_screen(tasker, image, roi))
     # Keep raw identifiers, account names and login text out of the event stream.
     return len(words), scene.name
 

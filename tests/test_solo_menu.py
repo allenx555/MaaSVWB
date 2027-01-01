@@ -143,6 +143,47 @@ class SoloMenuTests(unittest.TestCase):
         self.assertTrue(all(c.args[1] is image for c in self.context.run_recognition.call_args_list))
         self.controller.post_screencap.assert_not_called()
 
+    def test_daily_rechecks_shop_and_computer_on_one_frame_before_entering_dungeon(self):
+        shop = self.nav.pop()
+        self.nav.append(label(893, 681, "店"))
+        self.labels["solo"][1] = label(251, 492, "电脑对战", .9177)
+        self.line_results["solo", (110, 476, 275, 32)] = [label(247, 492, "电脑对战", .999)]
+        for source in ("solo", "computer"):
+            self.line_results[source, (851, 665, 70, 30)] = [shop]
+        for platform in Platform:
+            reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=platform)
+            live = LiveScreen(self.backend, reader)
+            for source, target, point in (("solo", "computer", (251, 492)), ("computer", "dungeon", (968, 469))):
+                with self.subTest(platform=platform, source=source):
+                    self.context.run_recognition.reset_mock()
+                    image = self.frames[source]
+                    page = live.read_frame(image, 1)
+                    self.assertEqual((page.page, page.status, page.button), (source, target, point))
+                    calls = self.context.run_recognition.call_args_list
+                    self.assertTrue(all(c.args[1] is image for c in calls))
+                    self.assertEqual(len(calls), 3 if source == "solo" else 2)
+        self.controller.post_screencap.assert_not_called()
+        self.controller.post_click.assert_not_called()
+
+    def test_daily_missions_recheck_split_shop_without_losing_progress(self):
+        shop = self.nav.pop()
+        self.nav.extend([label(893, 681, "店"), label(876, 681, "商"), label(1009, 681, "乐园")])
+        self.labels["home"] = [label(120, 51, "任务"), label(549, 99, "常规"),
+                               label(779, 580, "离下一个任务更新还有6小时0分钟"),
+                               label(389, 159, "进度1/20"), label(471, 214, "使用20次随从"),
+                               label(473, 378, "70金币"), label(779, 325, "完成"), label(1088, 325, "完成")]
+        self.line_results["home", (851, 665, 70, 30)] = [shop]
+        live = LiveScreen(self.backend, self.backend.menu_reader)
+        page = live.read_frame(self.frames["home"], 1)
+        self.assertEqual(page.page, "missions")
+        self.assertEqual((page.missions[0].current, page.missions[0].coins), (1, 70))
+        for extra in (label(640, 378, "70金币"), label(640, 322, "消耗金币"), label(640, 311, "确认购买")):
+            with self.subTest(extra=extra), patch.dict(self.labels, home=[*self.labels["home"], extra]):
+                self.assertNotEqual(live.read_frame(self.frames["home"], 1).page, "missions")
+        self.frames["home"][:] = self.frames["solo"]  # The Home tab is no longer lit.
+        self.assertNotEqual(live.read_frame(self.frames["home"], 1).page, "missions")
+        self.controller.post_click.assert_not_called()
+
     def test_shop_reread_needs_one_complete_label_and_an_unobstructed_menu(self):
         shop = self.nav.pop()
         image = self.frames["solo"]
@@ -151,12 +192,18 @@ class SoloMenuTests(unittest.TestCase):
             self.line_results["solo", (851, 665, 70, 30)] = hits
             with self.subTest(hits=hits):
                 self.assertIsNone(menus.read_solo_menu(image, "dungeon"))
+                self.assertEqual(menus.read_frame(image, 1).page, "unknown")
         self.line_results["solo", (851, 665, 70, 30)] = [shop]
         for extra in (label(886, 681, "购买"), label(640, 310, "确认购买"), label(640, 681, "主界面")):
             with self.subTest(extra=extra), patch.dict(self.labels, solo=[*self.labels["solo"], extra]):
                 self.assertIsNone(menus.read_solo_menu(image, "dungeon"))
+                self.assertNotEqual(menus.read_frame(image, 1).page, "solo")
         image.fill(85)
         self.assertIsNone(menus.read_solo_menu(image, "dungeon"))
+        image.fill(0)
+        image[665:683, 865:909] = 255  # Only the Shop tab is lit.
+        self.assertIsNone(menus.read_solo_menu(image, "dungeon"))
+        self.assertEqual(menus.read_frame(image, 1).page, "unknown")
         self.controller.post_click.assert_not_called()
 
     def test_android_menu_confirms_each_page_without_an_id_crop(self):

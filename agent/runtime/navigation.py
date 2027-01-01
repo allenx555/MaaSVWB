@@ -10,7 +10,7 @@ import numpy as np
 from maa.define import OCRResult
 
 from daily.menu import home_link
-from daily.observation import COMPUTER_LABELS, Point, Reader, Screen, Word
+from daily.observation import Point, Reader, Screen, Word
 from daily.visual import navigation_lit, page_ocr_image, tab_lit, visual_cues
 from routine.config import Plan
 from routine.device import Blocked, Cancelled, InputBlocked, ItemBlocked, NotSubmitted, Transient
@@ -84,8 +84,13 @@ class LiveScreen(_DailyActions):
             result = self.backend.recognize(node, {node: {"roi": list(line), "only_rec": True}}, frame=image)
         else:
             result = self.backend.recognize(node, frame=page_ocr_image(image, self.reader))
-        return [Word.from_ocr(r.box, r.score, r.text)
-                for r in result.all_results if isinstance(r, OCRResult)] if result else []
+        if not result:
+            return []
+        # A missed line cannot confirm a button. Keep the text so a conflicting
+        # crop can still veto a split deck name.
+        matched = line is None or result.hit
+        return [Word.from_ocr(r.box, r.score if matched else 0, r.text)
+                for r in result.all_results if isinstance(r, OCRResult)]
 
     def _lit(self, image: np.ndarray, key: str) -> bool:
         return tab_lit(image, self.reader, key)
@@ -103,16 +108,8 @@ class LiveScreen(_DailyActions):
         captured = time.monotonic()
         words = self._page_words(image)
         cues = visual_cues(image, self.reader, words)
-
-        def read_menu(labels: list[Word]) -> Screen:
-            return self.reader.read(labels, self.frame, captured, True, cues=cues, solo_target=target,
-                                    read_line=lambda roi: self._page_words(image, roi))
-
-        page = read_menu(words)
-        if target == "dungeon" and solo and page.page == "unknown":
-            confirmed = self._confirm_computer_label(image, words)
-            if confirmed:
-                page = read_menu([*words, confirmed])
+        page = self.reader.read(words, self.frame, captured, True, cues=cues, solo_target=target,
+                                read_line=lambda roi: self._page_words(image, roi))
         branch = "computer" if target == "dungeon" else "guide"
         if solo and page.page == target == "dungeon":
             return page
@@ -141,32 +138,9 @@ class LiveScreen(_DailyActions):
         cues = visual_cues(image, self.reader, words)
         screen = self.reader.read(words, self.frame, captured, nav_lit, active, cues,
                                   read_line=lambda roi: self._page_words(image, roi))
-        if screen.page == "unknown" and nav_lit and self._lit(image, "nav_solo"):
-            confirmed = self._confirm_computer_label(image, words)
-            if confirmed:
-                screen = self.reader.read([*words, confirmed], self.frame, captured, nav_lit, active, cues)
         if screen.page == "unknown":
             screen = home_link(self.reader, screen, words, lambda key: self._lit(image, key)) or screen
         return screen
-
-    def _confirm_computer_label(self, image: np.ndarray, words: list[Word]) -> Word | None:
-        # The animated solo tile often reads as 电脑對战 below the button threshold.
-        # Re-read only its text line, keeping the original detection as the tap point.
-        candidates = [word for word in words if word.text in COMPUTER_LABELS]
-        if len(candidates) != 1 or not 0.84 <= candidates[0].score < 0.95:
-            return None
-        cx, cy = candidates[0].center
-        x, y, w, h = self.reader.regions["computer"]
-        if abs(cx - (x + w // 2)) > 8 or not y + 16 <= cy <= y + h - 16:
-            return None
-        node = "识别_日常页面"
-        detail = self.backend.recognize(node, {node: {"roi": [x, cy - 16, w, 32], "only_rec": True}}, frame=image)
-        if not detail or not detail.hit or len(detail.all_results) != 1:
-            return None
-        hit = detail.all_results[0]
-        if isinstance(hit, OCRResult) and hit.text in COMPUTER_LABELS and hit.score >= 0.95:
-            return Word(hit.text, hit.score, (cx, cy))
-        return None
 
     def tap(self, action: str, point: Point) -> bool:
         self.validate(action, point)
@@ -484,7 +458,9 @@ class Navigator:
         return confirm
 
     def goto(self, target: str) -> Screen:
-        current = self.observe(returning_home=target == "home")
+        # Every route out of Missions goes through the fixed Home tab, even
+        # when the destination is Solo. A mission scan still needs strict OCR.
+        current = self.observe(returning_home=target != "missions")
         for _ in range(7):
             if current.page == target:
                 return current

@@ -153,8 +153,12 @@ def visual_cues(image: np.ndarray, reader: Reader, words: list[Word]) -> frozens
 
     cues = set()
     labels = {word.text for word in words}
-    if "地城试炼" in labels and tab_lit(image, reader, "nav_solo"):
-        cues.add("dungeon_tab_lit")
+    if labels & {"单人模式", "地城试炼"} and tab_lit(image, reader, "nav_solo"):
+        cues.add("solo_tab_lit")
+        if "地城试炼" in labels:
+            cues.add("dungeon_tab_lit")
+    if "常规" in labels and tab_lit(image, reader, "nav_home"):
+        cues.add("home_tab_lit")
     if _promotion_panel(patch("promotion_close"), patch("promotion_banner"), patch("promotion_footer")):
         cues.add("promotion")
     if any(label.startswith("选择牌组") and label.endswith("地城试炼") for label in labels):

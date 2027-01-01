@@ -298,6 +298,23 @@ class DailyTests(DailyReplayCase):
                 self.assertEqual(nav.goto("home").page, "home")
             self.assertEqual(io.actions, ["home"])
 
+            # Going to Solo also takes the fixed Home tab first. Reading the
+            # missions themselves must still require matching confidence.
+            to_solo = dungeon_route()[:2]
+            route = Replay(self.reader, [step("missions", "home", clean), *to_solo])
+            nav = Navigator(route, self.reader, journal, plan, lambda: False)
+            for target, other in (("missions", second), ("solo", changed)):
+                with (patch.object(route, "read", side_effect=[first, other]),
+                      self.assertRaisesRegex(Blocked, "未能连续确认")):
+                    nav.goto(target)
+                self.assertEqual(route.actions, [])
+            solo = Replay(self.reader, [to_solo[1]]).read()
+            frames = [first, second, replace(home, frame=3), replace(home, frame=4),
+                      replace(solo, frame=5), replace(solo, frame=6)]
+            with patch.object(route, "read", side_effect=frames):
+                self.assertEqual(nav.goto("solo").status, "computer")
+            self.assertEqual(route.actions, ["home", "solo"])
+
     def test_pc_layout_excludes_android_account_regions_and_requires_pc_stage_regions(self):
         with tempfile.TemporaryDirectory() as directory:
             layout = Path(directory) / "daily.json"
@@ -1375,15 +1392,15 @@ class DailyTests(DailyReplayCase):
         button = word(251, 490, "电脑對战", 0.86)
         verified = word(247, 490, "电脑对战", 0.99)
 
-        def observe(labels, reread, *, lit=True):
+        def observe(labels, reread, *, lit=True, hit=True):
             backend = MagicMock()
             image = np.zeros((720, 1280, 3), dtype=np.uint8)
             if lit:
                 x, y, w, h = self.reader.regions["nav_solo"]
                 image[y:y+h, x:x+w] = 255
             backend.capture_frame.return_value = image
-            backend.recognize.side_effect = [MagicMock(hit=bool(rows), all_results=[OCRResult(*r) for r in rows])
-                                             for rows in (labels, reread)]
+            backend.recognize.side_effect = [MagicMock(hit=matched, all_results=[OCRResult(*r) for r in rows])
+                                             for rows, matched in ((labels, True), (reread, hit and bool(reread)))]
             result = LiveScreen(backend, self.reader).read()
             backend.capture_frame.assert_called_once()
             self.assertTrue(all(c.kwargs["frame"] is image for c in backend.recognize.call_args_list))
@@ -1393,6 +1410,7 @@ class DailyTests(DailyReplayCase):
         labels = anchors + [button]
         page = observe(labels, [verified])
         self.assertEqual((page.page, page.status, page.button), ("solo", "computer", (251, 490)))
+        self.assertIsNone(observe(labels, [verified], hit=False).button)
         for retry in ([], [verified, verified], [word(247, 490, "电脑对战", 0.94)], [word(247, 490, "随机对战")]):
             self.assertIsNone(observe(labels, retry).button)
         for unsafe in (anchors, labels + [button], labels[1:], anchors[:-1] + [button],

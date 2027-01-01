@@ -44,6 +44,22 @@ def _promotion_text(words: list[Word], titles: list[Word], links: list[Word]) ->
     return "".join(w.text for w in panel)
 
 
+def _reread_computer_button(words: list[Word], roi: Rect, read_line: LineReader) -> Point | None:
+    # The animated tile can read as 电脑對战. Confirm the text without moving
+    # the tap point to the centre of the (wider) recognition crop.
+    candidates = [word for word in words if word.text in COMPUTER_LABELS]
+    if len(candidates) != 1 or not .84 <= candidates[0].score < .95:
+        return None
+    cx, cy = candidates[0].center
+    x, y, width, height = roi
+    if abs(cx - (x + width // 2)) > 8 or not y + 16 <= cy <= y + height - 16:
+        return None
+    hits = read_line((x, cy - 16, width, 32))
+    if len(hits) == 1 and hits[0].text in COMPUTER_LABELS and .95 <= hits[0].score <= 1:
+        return cx, cy
+    return None
+
+
 def read_mission(words: list[Word]) -> Mission:
     words = sorted((w for w in words if not w.text.startswith("离下一个任务更新还有")),
                    key=lambda w: (w.center[1], w.center[0]))
@@ -547,11 +563,23 @@ class Reader:
                 or re.search(r"确认|取消|关闭|注意事项|登录奖励|点击空白|公告|维护中|重新连接", middle)):
             return screen("unknown")
         home = has("level", "收藏等级") and has("pass", "对战通行证.*")
+        solo = has("title", "单人模式")
+        computer_menu = has("title", "电脑[对對]战")
+        missions = ()
+        if has("title", "任务") and has("regular", "常规") and has("refresh", "离下一个任务更新还有.*"):
+            missions = tuple(read_mission(region(f"mission_{i}", 0)) for i in range(1, 4))
         if not has("nav_shop", "商店"):
-            # At 1152x648 the detector can split 商店 or leave only 店. A
-            # fragment is never enough without the complete same-frame crop.
+            # A partial tab is not evidence of a menu. Require independent
+            # landmarks and the complete label on this frame.
+            daily_menu = (home or ((solo or computer_menu) and "solo_tab_lit" in cues)) and not danger
+            if missions and "home_tab_lit" in cues:
+                # Exclude only the coin preview verified on that mission card.
+                previews = {w for i, mission in enumerate(missions, 1) if mission.coins is not None
+                            for w in region(f"mission_{i}", .95)
+                            if 340 <= w.center[1] <= 410 and w.text == f"{mission.coins}金币"}
+                daily_menu = not DIALOG_DANGER.search("".join(w.text for w in dialog_words if w not in previews))
             shop = [w.text for w in sorted(region("nav_shop", 0), key=lambda w: w.center[0])]
-            if (not (solo_target or (home and not danger))
+            if (not (solo_target or daily_menu)
                     or shop not in ([], ["商"], ["店"], ["商店"], ["商", "店"])
                     or not unique_button(region("nav_home"), {"主界面"})
                     or not unique_button(region("nav_solo"), {"单人模式"})):
@@ -563,28 +591,30 @@ class Reader:
             if danger or not has("nav_solo", "单人模式"):
                 return screen("unknown")
             if solo_target in {"puzzle", "tutorial"}:
-                if has("title", "单人模式"):
+                if solo:
                     return screen("solo", "guide", unique_button(region("battle_guide"), {"对战指南", "對戰指南"}))
                 if has("title", "[对對][战戰]指南"):
                     labels = ({"盘面解谜", "盘面解密", "盤面解謎", "盤面解密"} if solo_target == "puzzle"
                               else {"对战教程", "對戰教程"})
                     return screen("guide", solo_target, unique_button(region(solo_target + "_option"), labels))
-        if has("title", "任务") and has("regular", "常规") and has("refresh", "离下一个任务更新还有.*"):
-            missions = tuple(read_mission(region(f"mission_{i}", 0)) for i in range(1, 4))
+        if missions:
             return screen("missions", missions=missions)
-        if has("title", "单人模式") and not danger:
-            computer = unique_button(region("computer"), COMPUTER_LABELS)
-            if computer and has("nav_solo", "单人模式"):
-                return screen("solo", "computer", computer)
+        if solo and not danger:
             options = []
             for key, labels in (("practice", {"练习", "练习对战"}), ("quest", {"单人任务", "Quest"}),
                                 ("dungeon", {"地城试炼"})):
                 point = unique_button(region("solo_options"), labels)
                 if point:
                     options.append((key, point))
+            if has("nav_solo", "单人模式"):
+                computer = unique_button(region("computer"), COMPUTER_LABELS)
+                if not computer and not options and read_line and "solo_tab_lit" in cues:
+                    computer = _reread_computer_button(all_words, self.regions["computer"], read_line)
+                if computer:
+                    return screen("solo", "computer", computer)
             if options:
                 return Screen("solo", frame, captured, options=tuple(options))
-        if has("title", "电脑[对對]战") and has("nav_solo", "单人模式") and not danger:
+        if computer_menu and has("nav_solo", "单人模式") and not danger:
             return screen("computer", "dungeon", unique_button(region("dungeon_option"), {"地城试炼"}))
         if has("title", "商店") and has("shop_packs", "购买卡包") and has("cosmetics", "装饰商店"):
             return screen("shop")
