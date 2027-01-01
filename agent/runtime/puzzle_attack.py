@@ -229,9 +229,14 @@ def _resolved(backend: MaaBackend, check: AttackCheck, before: AttackState, afte
         return False
     if check.health_after is not None and after.health != check.health_after:
         return False
-    if (len(before.enemies) != len(after.enemies)
-            or (check.ally_after is not None and len(before.allies) != len(after.allies))
-            or (check.health_after is not None and before.health != after.health)):
+    if len(before.enemies) != len(after.enemies):
+        return True
+    # When the solution specifies that all guards survive, losing the attacker
+    # to a different guard is not enough. Check the intended target below.
+    if check.enemy_after is None and (
+        (check.ally_after is not None and len(before.allies) != len(after.allies))
+        or (check.health_after is not None and before.health != after.health)
+    ):
         return True
     badge = _target_badge(backend, check, before)
     return (badge is not None and badge == _target_badge(backend, check, after)

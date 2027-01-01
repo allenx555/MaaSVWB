@@ -57,6 +57,7 @@
         },
         {
             "action": "attack",
+            "attack_result": {"enemy_followers": 3, "ally_followers": 4},
             "label": "末位骑士削右守护三点并腾卡位",
             "change_roi": "hand_and_board",
             "post_timeout_ms": 10000,
@@ -77,8 +78,8 @@
             "after_ms": 4000,
             "hand_index": 1,
             "hand_count": 3,
-            "expand_delay_ms": 1000,
-            "expand_hand": false
+            "hand_cost": 1,
+            "expand_delay_ms": 1000
         },
         {
             "action": "play_card",
@@ -92,6 +93,7 @@
         },
         {
             "action": "attack",
+            "attack_result": {"enemy_followers": 3, "ally_followers": 4},
             "label": "四攻铁甲骑士削左守护至三血",
             "change_roi": "hand_and_board",
             "post_timeout_ms": 10000,
@@ -120,6 +122,7 @@
         },
         {
             "action": "attack",
+            "attack_result": {"enemy_followers": 1, "ally_followers": 2},
             "label": "骑士清右残血守护",
             "change_roi": "hand_and_board",
             "post_timeout_ms": 10000,
@@ -151,6 +154,7 @@
         },
         {
             "action": "attack",
+            "attack_result": {"enemy_followers": 1, "ally_followers": 2},
             "label": "铁甲骑士削剩余守护至一血",
             "change_roi": "hand_and_board",
             "post_timeout_ms": 10000,

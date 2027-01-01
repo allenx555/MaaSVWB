@@ -173,6 +173,34 @@ class PuzzleAttackTests(unittest.TestCase):
             self.run_step("spec_collaboration_2_01", 5, old, old, animated)
         self.assertEqual(self.backend.swipe.call_count, 1)
 
+    def test_mars_waits_for_the_fifth_follower_and_damage_to_the_intended_guard(self):
+        sid = "spec_collaboration_2_02"
+        with self.assertRaisesRegex(SolutionError, "第 3 步攻击前"):
+            self.run_step(sid, 3, board(3, allies=4))
+        self.backend.swipe.assert_not_called()
+        for step, enemies, allies, target in ((3, 3, 5, 3), (6, 3, 5, 1), (11, 1, 3, 1)):
+            with self.subTest(step=step):
+                before = board(enemies, allies)
+                wrong = board(enemies, allies - 1)
+                if enemies > 1:
+                    wrong[268:296, 676:700] = [60, 100, 255]  # Middle guard, neither intended target.
+                with self.assertRaisesRegex(SolutionError, f"第 {step} 步攻击未确认生效"):
+                    self.run_step(sid, step, before, before, wrong)
+                hit = board(enemies, allies - 1)
+                badges = defence_badges(before, self.layout.region("puzzle_enemy_badges"))
+                if not badges:
+                    self.fail("missing test board defence badges")
+                x = badges[target - 1]
+                hit[268:296, x-12:x+12] = [60, 100, 255]
+                self.run_step(sid, step, before, before, hit)
+
+    def test_mars_must_remove_the_right_guard_before_extra_energy(self):
+        before = board(2, allies=3)
+        partial = board(2, allies=2)
+        partial[268:296, 751:775] = [60, 100, 255]
+        self.run_step("spec_collaboration_2_02", 8, before, before, partial, partial, board(1, allies=2))
+        self.assertEqual(self.backend.capture_frame.call_count, 6)
+
     def test_consecutive_attacks_check_both_sides_and_allow_remaining_enemies(self):
         first, partial, good = board(3, allies=4), board(2, allies=4), board(2, allies=3)
         self.run_step("unlimited_necromancy_02", 5, first, first, partial, partial, good, good)

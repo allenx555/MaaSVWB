@@ -415,6 +415,22 @@ class SolutionEngineTests(unittest.TestCase):
                                         reference_resolution=[1280, 720], steps=[card | invalid]))
 
     @patch("solution_engine.executor.time.sleep")
+    def test_mars_uses_the_observed_hand_after_the_first_knight_attacks(self, _sleep) -> None:
+        solution = SolutionRepository(self.solution_dir).load("spec_collaboration_2_02")
+        for expanded in (True, False):
+            with self.subTest(expanded=expanded):
+                backend = FakeBackend()
+                backend.hand_counts = [3]
+                backend.hand_expanded_states = [expanded]
+                executor = SolutionExecutor(backend, layout=self.layout, pc_mouse=True)
+                executor.execute_checked_step(solution, solution.steps[3], 4)
+                expand = [] if expanded else [("tap", *self.layout.fixed_point("hand_expand"))]
+                self.assertEqual(backend.calls, [
+                    *expand, ("wait_hand_card_cost", 3, 1, 1),
+                    ("swipe", *self.layout.indexed_point("hand", 3, 1), *self.layout.fixed_point("play_area"), 350),
+                ])
+
+    @patch("solution_engine.executor.time.sleep")
     def test_barbaros_checks_the_generated_card_after_expanding_before_dragging(self, sleep) -> None:
         solution = SolutionRepository(self.solution_dir).load("spec_barbaros_01")
         for pc_mouse in (True, False):

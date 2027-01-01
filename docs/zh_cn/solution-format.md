@@ -226,6 +226,8 @@
 `enemy_followers`、`ally_followers` 为结算后的随从数（0 到 5），仅用于该侧没有护符等其他
 占位的情况。`enemy_health` 为击飞造成伤害后的敌方主战者生命值（1 到 99）。至少填写一项，
 所有指定值都必须满足。转攻主战者前，如需清场，请明确填入 `"enemy_followers": 0`。
+若明确填写的 `enemy_followers` 与攻击前的敌方随从数相同，还需确认目标防御数字变化或屏障消失。
+例如[协作②第二关](../../assets/resource/solutions/spec_collaboration_2_02.json)第 3 步，骑士退场后，右侧守护必须受伤。
 紧接着攻击主战者时会再确认上一步声明的敌方随从数和主战者生命值，从中途恢复也会检查。
 教程仅在没有 `tutorial_prompt` 且显式填写了 `attack_result` 的自由攻击步骤启用校验。
 
