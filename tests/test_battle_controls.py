@@ -18,7 +18,7 @@ from battle_engine.repository import BattleProfileRepository, CardCatalogReposit
 from battle_engine.turn_board import Attack  # noqa: E402
 from daily.screen import Word  # noqa: E402
 from pipeline_nodes import (  # noqa: E402
-    BATTLE_PLAYER_TURN, LEFT_CARD_INFO, PUZZLE_MENU_BUTTON, RIGHT_CARD_INFO, TUTORIAL_MULLIGAN_READY,
+    BATTLE_INTERRUPTION, BATTLE_PLAYER_TURN, LEFT_CARD_INFO, PUZZLE_MENU_BUTTON, RIGHT_CARD_INFO, TUTORIAL_MULLIGAN_READY,
 )
 from routine import Platform  # noqa: E402
 from routine.device import Blocked, DeviceLease  # noqa: E402
@@ -135,24 +135,43 @@ class BattleControlTests(unittest.TestCase):
             self.lease.platform = platform
             backend.reset_mock()
             event.reset_mock()
-            backend.capture_frame.side_effect = frames
+            battle = platform == Platform.STEAM
+            backend.probe.side_effect = lambda node, frame: node == frame
+            # A short panel can leave both menu and turn visible. The menu tap
+            # must not be swallowed by it, or by a new panel on return.
+            backend.capture_frame.side_effect = (
+                [RIGHT_CARD_INFO] * 2 + frames[:-2] + [LEFT_CARD_INFO] * 3 + frames[-2:] if battle else frames
+            )
             with (
                 self.subTest(platform=platform),
                 self.lease.borrow(),
                 patch.object(_Settings, "_words", side_effect=words) as read_words,
                 patch.object(_Settings, "bindings", side_effect=[BattleControls(CardInfo.HOVER, Selection.DRAG), info, info]),
             ):
-                prepare_controls(backend, "puzzle")
+                prepare_controls(backend, "battle" if battle else "puzzle")
                 self.assertEqual(controls.get(), info)
                 prepare_controls(backend, "battle")
                 read_words.assert_any_call("options", (operation_x - 42, 123, 84, 32), line=True)
-                self.assertEqual(backend.tap.call_args_list, [
+                expected = [
                     call(60, 57), call(640, 219), call(operation_x, 139), call(1040, 255),
                     call(511, 636), call(511, 636), call(640, 275),
-                ])
+                ]
+                if battle:
+                    expected = [call(140, 420), *expected, call(1045, 150)]
+                self.assertEqual(backend.tap.call_args_list, expected)
                 backend.swipe.assert_called_once_with(477, 517, 476, 249, 350)
                 event.assert_called_once()
             self.assertIsNone(controls.get())
+
+    @patch("runtime.control_settings.time.sleep")
+    def test_settings_never_dismiss_a_panel_over_a_possible_interruption(self, _sleep):
+        for interrupted in (True, None):
+            backend = MagicMock(spec=MaaBackend)
+            backend.is_stopping.return_value = False
+            backend.probe.side_effect = lambda node, frame: interrupted if node == BATTLE_INTERRUPTION else node == LEFT_CARD_INFO
+            with self.lease.borrow(), self.assertRaisesRegex(SolutionError, "异常提示"):
+                prepare_controls(backend, "battle")
+            backend.tap.assert_not_called()
 
     @patch("runtime.runner.emit_event")
     @patch("runtime.runner.wait_prompt", return_value=True)

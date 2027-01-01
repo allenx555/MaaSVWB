@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from pipeline_nodes import BATTLE_PLAYER_TURN, LEFT_CARD_INFO, PUZZLE_OPERABLE, RIGHT_CARD_INFO
+from pipeline_nodes import BATTLE_INTERRUPTION, BATTLE_PLAYER_TURN, LEFT_CARD_INFO, PUZZLE_OPERABLE, RIGHT_CARD_INFO
 from routine.device import uses_pc_mouse
 from solution_engine.attack import AttackCheck, AttackState
 from solution_engine.layout import Rect
@@ -73,6 +73,8 @@ def unobscured_frames(backend: MaaBackend, *, dismiss: bool, step: int | None = 
             blank = "battle_blank_right"
         if dismiss and blank and blank == previous:
             prefix = f"第 {step} 步" if step is not None else ""
+            if backend.probe(BATTLE_INTERRUPTION, frame) is not False:
+                raise SolutionError(f"{prefix}未能排除对战异常提示，未收起卡牌信息")
             if not backend.tap(*backend.layout.fixed_point(blank)):
                 raise SolutionError(f"{prefix}未能收起遮挡战场的卡牌信息")
             LOGGER.info("%s已点击战场空白处，等待卡牌信息收起", prefix)

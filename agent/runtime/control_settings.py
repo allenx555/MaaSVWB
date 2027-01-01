@@ -14,6 +14,7 @@ from pipeline_nodes import BATTLE_PLAYER_TURN, PUZZLE_MENU_BUTTON, PUZZLE_OPERAB
 from routine.device import Blocked, current_platform, uses_pc_mouse
 
 from .events import emit_event
+from .puzzle_attack import unobscured_frames
 from .tutorial import panel
 
 if TYPE_CHECKING:
@@ -90,14 +91,16 @@ class _Settings:
                     return None
         return BattleControls(info, selection)
 
-    def _read(self, observe: Callable[[np.ndarray], _T | None], label: str, *, timeout: float = 4) -> _T:
+    def _read(self, observe: Callable[[np.ndarray], _T | None], label: str, *, timeout: float = 4,
+              clear_cards: bool = False) -> _T:
         # During a transition the next dialog can be legible before it accepts input.
         deadline = time.monotonic() + timeout
         previous = None
+        frames = unobscured_frames(self.backend, dismiss=True) if clear_cards else None
         while time.monotonic() < deadline:
             if self.backend.is_stopping():
                 raise Blocked("已停止读取对战操作设置")
-            frame = self.backend.capture_frame()
+            frame = next(frames, None) if frames is not None else self.backend.capture_frame()
             value = observe(frame) if frame is not None else None
             if value and previous == value:
                 return value
@@ -109,8 +112,8 @@ class _Settings:
         if not self.backend.tap(*point):
             raise Blocked("读取对战操作设置时点击失败")
 
-    def read(self, board: Callable[[np.ndarray], bool]) -> BattleControls:
-        self._read(board, "对战菜单按钮", timeout=30)
+    def read(self, board: Callable[[np.ndarray], bool], *, clear_cards: bool = False) -> BattleControls:
+        self._read(board, "对战菜单按钮", timeout=30, clear_cards=clear_cards)
         self._tap(self.backend.layout.fixed_point("puzzle_menu"))
         self._tap(self._read(self._menu, "对战菜单")[0])
         # The international settings page has five tabs instead of six.
@@ -135,7 +138,9 @@ class _Settings:
             self._read(lambda f: self._dialog(f, title), f"「{title}」的取消按钮")
             self._tap(_center(_CANCEL))
         self._tap(self._read(self._menu, "返回对战")[1])
-        self._read(board, "返回后的对战画面")
+        # Returning leaves the cursor over an enemy follower. Wait for the
+        # panel to clear before trusting either the menu or the board again.
+        self._read(board, "返回后的对战画面", clear_cards=clear_cards)
         if value is None:
             raise Blocked("未能读取「显示卡牌信息窗口」和「选择」，请检查设置和快捷键冲突")
         return value
@@ -159,7 +164,7 @@ def prepare_controls(backend: MaaBackend, mode: Literal["puzzle", "tutorial", "b
             return panel(frame) is not None or backend.verify(TUTORIAL_LEADER_OPERABLE, frame)
         return backend.verify(BATTLE_PLAYER_TURN, frame)
 
-    value = _Settings(backend).read(board)
+    value = _Settings(backend).read(board, clear_cards=mode == "battle")
     controls.set(value)
     message = f"已读取对战操作设置，显示卡牌信息窗口「{value.info}」，选择「{value.selection}」"
     LOGGER.info(message)
