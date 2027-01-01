@@ -107,6 +107,7 @@
                   Data="M5.5,1 V5 M10.5,1 V5 M2.5,5 H13.5 M4,5 V8 A4,4 0 0 0 12,8 V5 M8,12 V15" />
           </Button>
         </Grid>
+        <TextBlock Classes="hint" Text="推荐 1920×1080，支持 16:9 横屏（无黑边）" />
       </StackPanel>
     </Expander>
   </Border>
