@@ -846,7 +846,7 @@ class MaaBackend:
         timeout_ms: int,
         interval_ms: int = 500,
     ) -> bool:
-        return self._wait_recognition_state(pipeline_node, timeout_ms, interval_ms, expected=True)
+        return self.wait_recognition_frame(pipeline_node, timeout_ms, interval_ms) is not None
 
     def wait_recognition_gone(
         self,
@@ -854,22 +854,24 @@ class MaaBackend:
         timeout_ms: int,
         interval_ms: int = 500,
     ) -> bool:
-        return self._wait_recognition_state(pipeline_node, timeout_ms, interval_ms, expected=False)
+        return self.wait_recognition_frame(pipeline_node, timeout_ms, interval_ms, expected=False) is not None
 
-    def _wait_recognition_state(
-        self, pipeline_node: str, timeout_ms: int, interval_ms: int, *, expected: bool
-    ) -> bool:
+    def wait_recognition_frame(
+        self, pipeline_node: str, timeout_ms: int, interval_ms: int = 500, *, expected: bool = True
+    ) -> np.ndarray | None:
+        """Retain the matching frame for any further checks before input."""
         deadline = time.monotonic() + timeout_ms / 1000
         while time.monotonic() < deadline:
             if self.is_stopping():
-                return False
-            hit = self.probe(pipeline_node)
+                return None
+            frame = self.capture_frame()
+            hit = self.probe(pipeline_node, frame)
             remaining = deadline - time.monotonic()
             if hit is expected:
-                return remaining >= 0 and not self.is_stopping()
+                return frame if remaining >= 0 and not self.is_stopping() else None
             if remaining <= 0 or not self._sleep_interruptible(min(interval_ms, int(remaining * 1000))):
-                return False
-        return False
+                return None
+        return None
 
     def wait_changed(
         self,

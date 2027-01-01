@@ -85,7 +85,10 @@ class FakeBackend:
     def capture_frame(self):
         return object()
 
-    def read_hand_count(self) -> int | None:
+    def wait_recognition_frame(self, pipeline_node: str, timeout_ms: int, interval_ms: int = 500):
+        return self.capture_frame() if self.wait_recognition(pipeline_node, timeout_ms, interval_ms) else None
+
+    def read_hand_count(self, *, frame=None) -> int | None:
         return self.hand_counts.pop(0) if self.hand_counts else None
 
     def wait_hand_card_cost(self, count: int, index: int, cost: int) -> bool:
@@ -344,7 +347,7 @@ class SolutionEngineTests(unittest.TestCase):
         backend = FakeBackend()
         backend.hand_counts = [2, 2]
         executor = SolutionExecutor(backend, layout=self.layout)
-        with patch.object(backend, "wait_recognition", return_value=False) as wait:
+        with patch.object(backend, "wait_recognition_frame", return_value=None) as wait:
             with self.assertRaisesRegex(SolutionError, "第 2 步未识别到弃牌提示"):
                 executor.execute(solution, start_step=2)
         wait.assert_called_once_with(DISCARD_PROMPT, 5_000, 200)

@@ -16,7 +16,7 @@ sys.path.insert(0, str(PROJECT_ROOT / "agent"))
 
 from pipeline_nodes import (  # noqa: E402
     BATTLE_END_CONFIRM, BATTLE_HAND_COST, BATTLE_PLAYER_TURN, CURRENT_ENERGY, CURRENT_HAND_COUNT,
-    END_TURN_CARD_INFO, FUSION_CARD_NAME, NAMED_FUSE_BUTTON,
+    DISCARD_PROMPT, END_TURN_CARD_INFO, FUSION_CARD_NAME, NAMED_FUSE_BUTTON,
     PUZZLE_DIALOG, PUZZLE_LIST, PUZZLE_OPENING, PUZZLE_OPERABLE, PUZZLE_TAB, PUZZLE_TIPS, TUTORIAL_ADVANCE,
 )
 from routine import Platform  # noqa: E402
@@ -101,6 +101,36 @@ class SolutionRuntimeTests(unittest.TestCase):
                 NAMED_FUSE_BUTTON, ANY, {FUSION_CARD_NAME: {"expected": name}},
             )
             controller.post_click.assert_not_called()
+
+    @patch("runtime.backend.time.sleep")
+    def test_discard_validates_the_hand_on_the_prompt_frame(self, _sleep):
+        solution = Solution.from_dict(dict(
+            id="discard", name="弃牌", category="puzzle", reference_resolution=[1280, 720],
+            steps=[dict(action="select_hand_card", hand_count=2, hand_index=2, discard=True)],
+        ))
+        for old, current in ((1, 2), (2, 1)):
+            with self.subTest(old=old, current=current):
+                backend, _, controller = self.make_backend([])
+                transition, prompt = object(), object()
+                backend.capture_frame = MagicMock(side_effect=[transition, prompt])
+
+                def recognize(node, frame, _override):
+                    if node == DISCARD_PROMPT:
+                        return SimpleNamespace(hit=frame is prompt)
+                    self.assertEqual(node, CURRENT_HAND_COUNT)
+                    count = current if frame is prompt else old
+                    return SimpleNamespace(hit=True, best_result=SimpleNamespace(text=str(count)))
+
+                backend.context.run_recognition.side_effect = recognize
+                executor = SolutionExecutor(backend, layout=backend.layout)
+                if current == 2:
+                    executor.execute(solution)
+                    controller.post_click.assert_called_once_with(*backend.layout.indexed_point("hand_choices", 2, 2))
+                else:
+                    with self.assertRaisesRegex(SolutionError, "只有 1 张"):
+                        executor.execute(solution)
+                    controller.post_click.assert_not_called()
+                backend.context.run_recognition.assert_called_with(CURRENT_HAND_COUNT, prompt, {})
 
     @patch("runtime.backend.time.sleep")
     def test_failed_selection_confirmation_blocks_the_next_step(self, _sleep):

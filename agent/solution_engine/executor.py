@@ -67,9 +67,13 @@ class ActionBackend(Protocol):
         self, pipeline_node: str, timeout_ms: int, interval_ms: int = 500
     ) -> bool: ...
 
+    def wait_recognition_frame(
+        self, pipeline_node: str, timeout_ms: int, interval_ms: int = 500
+    ) -> Any | None: ...
+
     def capture_frame(self) -> Any | None: ...
 
-    def read_hand_count(self) -> int | None: ...
+    def read_hand_count(self, *, frame: Any = ...) -> int | None: ...
 
     def wait_hand_card_cost(self, count: int, index: int, cost: int) -> bool: ...
 
@@ -542,10 +546,13 @@ class SolutionExecutor:
         source_count = self._positive_int(
             step.get("source_hand_count", count), "source_hand_count", index
         )
-        self._validate_hand_count(source_count, hand_index, index)
-        # 护符详情和弃牌窗口可能显示完全相同的手牌数。
-        if step.get("discard") and not self.backend.wait_recognition(DISCARD_PROMPT, 5_000, 200):
-            raise SolutionError(f"第 {index} 步未识别到弃牌提示，停止选择手牌。")
+        # 手牌数可能在护符详情切换到弃牌窗口期间变化。
+        frame = None
+        if step.get("discard"):
+            frame = self.backend.wait_recognition_frame(DISCARD_PROMPT, 5_000, 200)
+            if frame is None:
+                raise SolutionError(f"第 {index} 步未识别到弃牌提示，停止选择手牌。")
+        self._validate_hand_count(source_count, hand_index, index, frame=frame)
         self._require_success(
             self.backend.tap(*layout.indexed_point("hand_choices", count, hand_index)),
             index,
@@ -822,9 +829,9 @@ class SolutionExecutor:
         return self.layout
 
     def _validate_hand_count(
-        self, authored_count: int, hand_index: int, index: int
+        self, authored_count: int, hand_index: int, index: int, *, frame: Any | None = None
     ) -> int:
-        observed = self.backend.read_hand_count()
+        observed = self.backend.read_hand_count() if frame is None else self.backend.read_hand_count(frame=frame)
         if observed is None:
             return authored_count
         if observed < hand_index:
