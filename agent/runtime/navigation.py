@@ -335,8 +335,7 @@ class Navigator:
             if current.page == "blocked":
                 raise Blocked(current.status or "检测到验证、消费或异常弹窗")
             stable = previous and previous.agrees_with(current) and current.frame > previous.frame
-            if stable and self._first_page and current.page in {
-                    "park_receipt", "reward_receipt", "login_pack_result", "pack_result", "pack_animation"}:
+            if stable and self._first_page and (current.is_reward_receipt or current.page == "pack_animation"):
                 raise Blocked("检测到本轮开始前的奖励画面，请先手动核对结果并返回主页")
             if stable and current.page == "park_setup":
                 # First-time setup needs the user's choices.

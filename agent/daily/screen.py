@@ -64,6 +64,10 @@ class Screen:
     # Visible landmarks for scrolling. They are never tap targets.
     dungeon_row: tuple[tuple[str, Point], ...] = ()
 
+    @property
+    def is_reward_receipt(self) -> bool:
+        return self.page in {"park_receipt", "reward_receipt", "login_pack_result", "pack_result"}
+
     def signature(self):
         # Scores and coordinates jitter. Compare intent, not exact OCR rectangles.
         return (self.page, self.status, self.button is not None, self.park, self.notice, self.deck_name,

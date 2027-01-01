@@ -99,10 +99,8 @@ def classify(words: list[Word], image: np.ndarray, reader: Reader, login_platfor
         return Scene(BLOCKED)
     if page.page == "unknown":
         page = home_link(reader, page, words, lambda key: tab_lit(image, reader, key)) or page
-    if (page.page in {"park_receipt", "login_pack_result", "reward_receipt"}
-            or (page.page == "pack_animation" and page.status == "skip_verified")) and page.button:
-        # The daily queue re-reads the receipt and checks the reservation before
-        # any input. Startup has no authority to dismiss a reward dialog.
+    if page.button and (page.is_reward_receipt or (page.page == "pack_animation" and page.status == "skip_verified")):
+        # Daily navigation rechecks the screen and requests manual review without dismissing it.
         return Scene(READY, page=page.page)
     if page.page == "park_bingo" and page.button:
         return Scene(READY, page=page.page)

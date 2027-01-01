@@ -260,6 +260,25 @@ class SessionTests(DailyReplayCase):
         scene = windows_ready.classify(words, image, reader)
         self.assertEqual((scene.name, scene.page, scene.button), (READY, "park_setup", None))
 
+    @patch("runtime.windows_ready.pause")
+    def test_windows_hands_old_pack_result_to_daily_for_manual_review_without_clicking(self, _pause):
+        image = np.zeros((720, 1280, 3), dtype=np.uint8)
+        frame = step("pack_result", lit=False)
+        words = [Word.from_ocr(*entry) for entry in frame["ocr"]]
+        for platform in (Platform.WINDOWS, Platform.STEAM, Platform.EPIC):
+            with self.subTest(platform=platform):
+                self.use_store(platform)
+                scene = windows_ready.classify(words, image, self.reader)
+                self.assertEqual((scene.name, scene.page), (READY, "pack_result"))
+                tap = Mock()
+                self.assertFalse(windows_ready.wait_for_daily(Mock(side_effect=[scene, scene]), tap,
+                                                              lambda: False, Mock(), False))
+                tap.assert_not_called()
+                run, io = self.play("daily_free_pack", [frame], code=3)
+                self.assertIn("手动核对结果", run.reason)
+                self.assertEqual(io.actions, [])
+                self.assertEqual(windows_ready.classify(words[:-1], image, self.reader).name, windows_ready.UNKNOWN)
+
     def test_windows_pack_handoff_requires_isolated_hint_and_complete_skip_icon(self):
         reader = Reader(ROOT / "assets/resource/layouts/daily.json", platform=Platform.STEAM)
         image = np.zeros((720, 1280, 3), dtype=np.uint8)
