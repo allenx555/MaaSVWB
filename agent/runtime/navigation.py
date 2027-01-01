@@ -110,10 +110,10 @@ class LiveScreen(_DailyActions):
             confirmed = self._confirm_computer_label(image, words)
             if confirmed:
                 page = self.reader.read([*words, confirmed], self.frame, captured, True, cues=cues, solo_target=target)
-        if self.reader.windows_hd:
-            # The foreground guard checks the store session on input. Only HD has a game ID badge.
-            account = "" if self.reader.international else self._windows_account(image, words, page.account)
-            page = replace(page, account=account)
+        account = self._solo_account(image, words, page.account)
+        if account is None:
+            return None
+        page = replace(page, account=account)
         branch = "computer" if target == "dungeon" else "guide"
         if solo and page.page == target == "dungeon":
             return page
@@ -171,11 +171,31 @@ class LiveScreen(_DailyActions):
                                           read_line=lambda roi: self._page_words(image, roi))
         return screen
 
-    def _windows_account(self, image: np.ndarray, words: list[Word], existing: str) -> str:
+    def _solo_account(self, image: np.ndarray, words: list[Word], existing: str) -> str | None:
+        if self.reader.international:
+            return ""  # The foreground guard verifies the store session before input.
+        if self.reader.windows_hd:
+            return self._windows_account(image, words, existing)
+
+        # Android can misread the same digit on successive frames when the
+        # detector joins the version and ID. Check the ID alone at two heights.
+        x, y, w, h = self.reader.regions["account"]
+        lines = [word.text for word in words if "ID" in word.text
+                 and x <= word.center[0] < x + w and y <= word.center[1] < y + h]
+        if len(lines) != 1 or not re.fullmatch(r"Ver[0-9.]+ID[0-9]{12}", lines[0]):
+            return existing
+        badge = self.reader.regions["account_badge"]
+        account = self._badge_account(image, badge)
+        if not account or account == existing:
+            return existing
+        # Require both crops to override a conflicting or low-confidence line.
+        taller = (badge[0], y, badge[2], h)
+        return account if self._badge_account(image, taller) == account else None
+
+    def _badge_account(self, image: np.ndarray, region: Rect) -> str:
         node = "识别_日常页面"
-        x, y, w, h = self.reader.regions["account_badge"]
         badge = self.backend.recognize(node, {
-            node: {"roi": [x, y, w, h], "only_rec": True}
+            node: {"roi": list(region), "only_rec": True}
         }, frame=image)
         if not badge or not badge.hit or len(badge.all_results) != 1:
             return ""
@@ -183,14 +203,17 @@ class LiveScreen(_DailyActions):
         if not isinstance(hit, OCRResult) or not 0.95 <= hit.score <= 1:
             return ""
         match = re.fullmatch(r"ID\s*([0-9]{12})", hit.text.strip())
-        if not match:
+        return digest(match[1]) if match else ""
+
+    def _windows_account(self, image: np.ndarray, words: list[Word], existing: str) -> str:
+        region = self.reader.regions["account_badge"]
+        account = self._badge_account(image, region)
+        if not account or (existing and existing != account):
             return ""
-        account = digest(match[1])
-        if existing and existing != account:
-            return ""
+        x, y, w, h = region
         for word in words:
             if (x <= word.center[0] < x + w and y <= word.center[1] < y + h and word.score >= 0.95
-                    and (other := re.search(r"([0-9]{12})$", word.text)) and other[1] != match[1]):
+                    and (other := re.search(r"([0-9]{12})$", word.text)) and digest(other[1]) != account):
                 return ""
         return account
 

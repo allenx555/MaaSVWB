@@ -29,7 +29,7 @@ def open_solo_list(backend: MaaBackend, frame: np.ndarray | None, list_node: str
         labels = {**_LABELS, "menu": current.status}
     if not current or current.page not in route[:-1]:
         return False
-    account = current.account
+    account = ""
 
     # Start at the first recognised menu. Never repeat a click while the old
     # page is fading out, or let a different menu redirect the requested task.
@@ -43,16 +43,19 @@ def open_solo_list(backend: MaaBackend, frame: np.ndarray | None, list_node: str
                 raise SolutionError("已停止单人模式导航")
             now = time.monotonic()
             if now >= deadline:
+                if account and current and current.page == source and not current.account:
+                    raise SolutionError(f"在{labels[source]}未能确认游戏账号，请检查账号 ID 是否清晰可见")
                 if source == "home" and "menu" in labels:
                     raise SolutionError("点击主界面后未确认游戏主页和单人模式入口，已停止")
                 raise SolutionError(f"未能在{labels[source]}确认{labels[destination]}入口，请检查遮挡或弹窗")
-            if current and current.account:
-                if account and current.account != account:
-                    raise SolutionError("导航时游戏账号已变化，停止操作")
-                account = current.account
+            # agrees_with includes the account. Bind or reject it only on the
+            # same two fresh frames that authorize a tap, never during a fade.
             if (current and current.page == source and current.status == expected
-                    and current.button and now - current.captured <= 4):
+                    and current.button and now - current.captured <= 4 and (not account or current.account)):
                 if previous and previous.agrees_with(current):
+                    if account and current.account != account:
+                        raise SolutionError("导航时游戏账号已变化，停止操作")
+                    account = current.account
                     emit_event("navigation", f"{labels[source]} → {labels[destination]}")
                     if not backend.tap(*current.button):
                         raise SolutionError(f"点击{labels[destination]}入口失败")
