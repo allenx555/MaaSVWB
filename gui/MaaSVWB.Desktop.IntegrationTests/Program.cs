@@ -832,10 +832,9 @@ internal static partial class Program
             model.TutorialSelected = true;
             Check(model.SelectedSolutionTask.IsBatchModeSelected, "Tutorial lost its batch selection");
 
-            const string activationHint = "请在游戏的「设置 → 对战」中取消勾选「启动前确认」。启动护符时若弹出「是否启动？」，助手会停止执行。";
-            const string hoverHint = "请在游戏的「设置 → 操作 → 键盘按键设置 → 对战」中将「显示卡牌信息窗口」设为「鼠标悬停」，以便助手识别进化和超进化按钮。"
-                + "若卡牌信息持续挡住「结束回合」，助手会在点击前停止。";
-            const string dragHint = "请在同一页将「选择」设为「拖动」，以便助手出牌和攻击。";
+            const string activationHint = "开启「启动前确认」时，助手会核对并确认护符的「是否启动？」弹窗。无法确认时会停止。";
+            const string mouseHint = "首次进入对战时，助手会读取「显示卡牌信息窗口」和「选择」，在日志中显示结果，不会修改设置。"
+                + "若无法识别设置或卡牌信息持续挡住「结束回合」，助手会停止。";
             foreach (var tab in new[] { model.Puzzle, model.Tutorial })
                 Check(tab.ExecutionHint == $"{tab.Definition.ExecutionHint}\n{activationHint}",
                       $"Android {tab.Title} should explain activation without mouse controls");
@@ -849,8 +848,8 @@ internal static partial class Program
                 });
                 using var pc = new MainWindowViewModel(launchOnOpen: true);
                 foreach (var tab in new[] { pc.Puzzle, pc.Tutorial })
-                    Check(tab.ExecutionHint == $"{tab.Definition.ExecutionHint}\n{hoverHint}\n{dragHint}\n{activationHint}",
-                          $"Expected hover, drag and activation instructions for {platform} {tab.Title}");
+                    Check(tab.ExecutionHint == $"{tab.Definition.ExecutionHint}\n{mouseHint}\n{activationHint}",
+                          $"Expected automatic control detection and activation instructions for {platform} {tab.Title}");
             }
         }
         finally { SettingsStore.SettingsPath = previous; }

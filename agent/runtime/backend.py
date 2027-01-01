@@ -13,9 +13,12 @@ from maa.context import Context
 from maa.define import OCRResult
 from maa.pipeline import JWaitFreezes
 
+from battle_controls import CardInfo, Point, controls
 from daily.observation import Reader
 from daily.visual import page_ocr_image
 from pipeline_nodes import (
+    ACTIVATION_CONFIRM,
+    ACTIVATION_DIALOG,
     BATTLE_FOLLOWER_ATTACK,
     BATTLE_HAND_COST,
     BATTLE_INTERRUPTION,
@@ -35,8 +38,9 @@ from routine.device import check_pointer, current_platform, uses_pc_mouse
 from solution_engine.attack import AttackCheck, AttackState
 from solution_engine.layout import BoardLayout
 
+from .click_selection import selection_visible
 from .paths import find_resource_root
-from .puzzle_attack import wait_attack_ready, wait_attack_result
+from .puzzle_attack import unobscured_frames, wait_attack_ready, wait_attack_result
 
 
 LOGGER = logging.getLogger("maasvwb.solution")
@@ -103,12 +107,14 @@ class MaaBackend:
             return not self.is_stopping()
         return True
 
-    def tap(self, x: int, y: int, *, on_stopped: Callable[[], None] | None = None) -> bool:
+    def tap(self, x: int, y: int, *, on_stopped: Callable[[], None] | None = None, contact: int = 0) -> bool:
         if not self._ready_for_input():
             if on_stopped:
                 on_stopped()
             return False
         check_pointer((x, y))
+        if contact:
+            return self._wait_success(self.controller.post_click(x, y, contact=contact))
         return self._wait_success(self.controller.post_click(x, y))
 
     def _hover(self, point: tuple[int, int]) -> bool:
@@ -118,13 +124,40 @@ class MaaBackend:
         return self._wait_success(self.controller.post_touch_move(*point))
 
     def open_card_details(self, x: int, y: int) -> bool:
-        """A mouse click can dismiss the panel that just opened on hover."""
         if uses_pc_mouse():
-            return self._hover((x, self.layout.fixed_point("puzzle_attack_row")[1]))
-        return self.tap(x, y)
+            y = self.layout.fixed_point("puzzle_attack_row")[1]
+        return self.inspect_card(x, y)
 
     def inspect_card(self, x: int, y: int) -> bool:
-        return self._hover((x, y)) if uses_pc_mouse() else self.tap(x, y)
+        if not uses_pc_mouse():
+            return self.tap(x, y)
+        mode = controls.get()
+        if not mode or mode.info == CardInfo.HOVER:
+            return self._hover((x, y))
+        if mode.info == CardInfo.HOLD:
+            return self.swipe(x, y, x, y, 350)
+        contact = {CardInfo.LEFT: 0, CardInfo.RIGHT: 1, CardInfo.MIDDLE: 2}[mode.info]
+        return self.tap(x, y, contact=contact)
+
+    def click_selection(self, source: Point, target: Point, *, attack: bool) -> bool:
+        if self.is_stopping():
+            return False
+        if attack:
+            source = source[0], self.layout.fixed_point("puzzle_attack_row")[1]
+        before = self.capture_frame()
+        if before is None or before.shape != (720, 1280, 3) or not self.tap(*source):
+            return False
+        seen = False
+        for _ in range(12):
+            if not self._sleep_interruptible(120):
+                return False
+            frame = self.capture_frame()
+            marked = frame is not None and selection_visible(before, frame, source[0], attack=attack)
+            if seen and marked:
+                return self.tap(*target)
+            seen = marked
+        LOGGER.warning("未确认%s已选中，取消第二次点击", "攻击随从" if attack else "手牌")
+        return False
 
     def clear_card_hover(self) -> bool:
         """A newly played follower under the pointer can cover the next instruction."""
@@ -141,9 +174,21 @@ class MaaBackend:
                            advance_prompt=advance_prompt, play_card=play_card)
 
     def dismiss_card_details(self) -> bool:
-        if uses_pc_mouse():
-            return self._hover(self.layout.fixed_point("puzzle_prompt_blank"))
-        return self.tap(*self.layout.fixed_point("play_area"))
+        if not uses_pc_mouse():
+            return self.tap(*self.layout.fixed_point("play_area"))
+        if not self.clear_card_hover():
+            return False
+        if controls.get() is None:
+            return True
+        # An actionable panel can persist even after the pointer moves away.
+        # Reuse the attack guard to dismiss at most one verified side panel.
+        deadline = time.monotonic() + 5
+        for frame in unobscured_frames(self, dismiss=True):
+            if frame is not None:
+                return True
+            if time.monotonic() >= deadline or not self._sleep_interruptible(150):
+                break
+        return False
 
     def swipe(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int) -> bool:
         if not self._ready_for_input():
@@ -166,6 +211,35 @@ class MaaBackend:
 
     def verify(self, pipeline_node: str, frame=_FRAME_UNSET) -> bool:
         return self.probe(pipeline_node, frame) is True
+
+    def confirm_activation_if_shown(self) -> bool:
+        """Called only after tapping the amulet's own activation button."""
+        observed = submitted = False
+        complete = clear = 0
+        for sample in range(16):
+            if self.is_stopping():
+                return False
+            frame = self.capture_frame()
+            visible = self.probe(ACTIVATION_CONFIRM, frame)
+            clear = clear + 1 if visible is False else 0
+            # Allow for a late dialog. Once any part appears, only a confirmed
+            # submission followed by two unobstructed frames permits targeting.
+            if clear >= 2 and (submitted or (not observed and sample >= 5)):
+                return not self.is_stopping()
+            observed |= visible is True
+            dialog = self.recognize(ACTIVATION_DIALOG, frame=frame) if visible and not submitted else None
+            if dialog and dialog.hit and dialog.box is not None:
+                complete += 1
+                if complete == 2:
+                    box = dialog.box
+                    if not self.tap(box.x + box.w // 2, box.y + box.h // 2):
+                        return False
+                    submitted = True
+                    LOGGER.info("已确认护符「是否启动？」，等待弹窗关闭")
+            else:
+                complete = 0
+            time.sleep(.2)
+        return False
 
     def read_turn(self, frame) -> str | None:
         """Reuse this frame's unfiltered OCR candidates when the two turn nodes share a detector."""

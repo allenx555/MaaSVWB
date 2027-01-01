@@ -203,12 +203,34 @@
         "expected": "^启动$|^啟動$",
         "threshold": 0.3
     },
-    "识别_护符启动确认": {
+    "识别_护符启动问句": {
+        "recognition": "OCR",
+        "roi": [410, 185, 460, 300],
+        "expected": "^是否(启动|啟動)[？?]?$",
+        "threshold": 0.8
+    },
+    "识别_护符启动取消": {
+        "recognition": "OCR",
+        "roi": [458, 505, 108, 55],
+        "expected": "^取消$",
+        "threshold": 0.8,
+        "only_rec": true
+    },
+    "识别_护符弹窗启动按钮": {
         "recognition": "OCR",
         "roi": [714, 505, 108, 55],
         "expected": "^(启动|啟動)$",
         "threshold": 0.7,
         "only_rec": true
+    },
+    "识别_护符启动确认": {
+        "recognition": "Or",
+        "any_of": ["识别_护符弹窗启动按钮", "识别_护符启动取消", "识别_护符启动问句"]
+    },
+    "识别_护符启动确认完整": {
+        "recognition": "And",
+        "all_of": ["识别_护符启动问句", "识别_护符启动取消", "识别_护符弹窗启动按钮"],
+        "box_index": 2
     },
     "识别_卡牌信息遮挡结束回合": {
         "recognition": "And",

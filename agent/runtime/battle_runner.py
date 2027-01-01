@@ -7,6 +7,7 @@ from enum import Enum
 from functools import cache
 from typing import Protocol
 
+from battle_controls import select_battle
 from battle_engine.deck_tracker import DeckTracker
 from battle_engine.models import ActionPlan, BattleState, CardCatalog, CardRule, PlannedCardPlay, Target
 from battle_engine.objectives import BattleGoals
@@ -40,6 +41,7 @@ from solution_engine.layout import BoardLayout
 from solution_engine.models import SolutionError
 
 from .backend import LeaderHealth, MaaBackend
+from .control_settings import prepare_controls
 from .hand_observer import CostHandObserver, HandObserver, unchanged_unselected_slot
 from .play_confirmation import PlayObservation
 from .tracker_session import DeckTrackingSession
@@ -209,6 +211,7 @@ class BattleRunner:
                 time.sleep(0.5)
                 continue
             if self.backend.verify(BATTLE_PLAYER_TURN, frame):
+                prepare_controls(self.backend, "battle")
                 if not saw_mulligan:
                     # A mid-battle attach cannot rule out an existing storm aura.
                     self._possible_storm_grants.update(
@@ -677,16 +680,14 @@ class BattleRunner:
 
     def _dispatch_play(self, session: _TurnSession, plan: ActionPlan, state: BattleState,
                        baseline: PlayObservation, before, sources: tuple[ObservedHandCard, ...]) -> None:
-        """Past preflight a swipe is never retried, even on a controller error."""
+        """Never retry a dispatched play, even on a controller error."""
         step = plan.steps[0]
         fresh = sources[step.hand_index - 1]
         LOGGER.info("[出牌] %s（手牌 %d，策略优先级 %d）",
                     fresh.name, fresh.card.hand_index, plan.priority)
         if self.backend.is_stopping():
             raise SolutionError("战斗已停止")
-        if not self.backend.swipe(
-            *fresh.source, *self.layout.fixed_point("play_area"), 350
-        ):
+        if not select_battle(self.backend, fresh.source, self.layout.fixed_point("play_area"), 350):
             raise SolutionError(f"使用卡牌失败: {fresh.name}")
         session.remaining_actions -= 1
         if uses_pc_mouse() and not self.backend.clear_card_hover():
@@ -865,7 +866,7 @@ class BattleRunner:
             types = self.policy.profile.evolution.type_order
         if not types:
             return False
-        for index, card_id in candidates:
+        for position, (index, card_id) in enumerate(candidates):
             point = self.layout.indexed_point("ally_followers", ally_count, index)
             if not self.backend.open_card_details(*point):
                 raise SolutionError("选择进化随从失败")
@@ -883,8 +884,9 @@ class BattleRunner:
                     time.sleep(1.0)
                     return True
 
-        if candidates and not self.backend.dismiss_card_details():
-            raise SolutionError("关闭随从详情失败")
+            # On PC a pinned panel can cover the next candidate.
+            if (uses_pc_mouse() or position == len(candidates) - 1) and not self.backend.dismiss_card_details():
+                raise SolutionError("关闭随从详情失败")
         return False
 
     def _read_mulligan(self, texts: tuple[HandText, ...], source_y: int) -> tuple[ObservedHandCard, ...]:
@@ -1012,7 +1014,7 @@ class BattleRunner:
             "ally_followers", board.ally_count, index
         )
         LOGGER.info("[攻击] 我方随从 %d -> %s", index, target_name)
-        if not self.backend.swipe(*source, *target, 350):
+        if not select_battle(self.backend, source, target, 350, attack=True):
             raise SolutionError("随从攻击操作失败")
         self._hand_expanded = False
         session.remaining_actions -= 1

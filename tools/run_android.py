@@ -743,7 +743,7 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
             if lease.pointer_guard:
                 lease.pointer_guard()
             input_size = verify_input_area(window, controller, stop_event.is_set)
-            print("PC 鼠标模式 · 悬停显示卡牌信息，拖动选择。请保持游戏内对应设置。", flush=True)
+            print("PC 鼠标模式 · 首次进入对战时读取「显示卡牌信息窗口」和「选择」，不会修改设置。", flush=True)
         elif for_input:
             print("安卓触屏模式 · 点按显示卡牌信息，滑动出牌。", flush=True)
         print(f"即将执行: {args.task} / {display_target}")

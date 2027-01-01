@@ -1,0 +1,194 @@
+from __future__ import annotations
+
+import sys
+import unittest
+from itertools import product
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock, call, patch
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "agent"))
+
+from battle_controls import BattleControls, CardInfo, Selection, controls, select_battle  # noqa: E402
+from daily.screen import Word  # noqa: E402
+from pipeline_nodes import LEFT_CARD_INFO, RIGHT_CARD_INFO  # noqa: E402
+from routine import Platform  # noqa: E402
+from routine.device import Blocked, DeviceLease  # noqa: E402
+from runtime.backend import MaaBackend  # noqa: E402
+from runtime.control_settings import _Settings, prepare_controls  # noqa: E402
+from solution_engine.layout import BoardLayout  # noqa: E402
+
+
+class BattleControlTests(unittest.TestCase):
+    def setUp(self):
+        self.layout = BoardLayout.load(ROOT / "assets/resource/layouts/default.json")
+        self.lease = DeviceLease("offline")
+        self.lease.platform = Platform.WINDOWS
+        self.guard = MagicMock()
+        self.lease.pointer_guard = self.guard
+        job = SimpleNamespace(succeeded=True, wait=lambda: None)
+        self.controller = MagicMock()
+        for method in ("post_click", "post_touch_move", "post_swipe"):
+            getattr(self.controller, method).return_value = job
+        context = MagicMock()
+        context.tasker.controller = self.controller
+        context.tasker.stopping = False
+        self.backend = MaaBackend(context, self.layout)
+
+    def test_mouse_buttons_and_gestures_are_guarded_and_scoped(self):
+        expected = {
+            CardInfo.HOVER: call.post_touch_move(640, 405),
+            CardInfo.LEFT: call.post_click(640, 405),
+            CardInfo.RIGHT: call.post_click(640, 405, contact=1),
+            CardInfo.MIDDLE: call.post_click(640, 405, contact=2),
+            CardInfo.HOLD: call.post_swipe(640, 405, 640, 405, 350),
+        }
+        for info, selection in product(CardInfo, Selection):
+            with self.subTest(info=info, selection=selection), self.lease.borrow():
+                self.assertIsNone(controls.get())
+                controls.set(BattleControls(info, selection))
+                self.controller.reset_mock()
+                self.guard.reset_mock()
+                self.assertTrue(self.backend.open_card_details(640, 465))
+                self.assertEqual(self.controller.mock_calls, [expected[info]])
+                self.assertEqual(self.guard.call_args.args[0], (640, 405))
+                # Settings must not reinterpret a list scroll or redraw.
+                self.assertTrue(self.backend.swipe(477, 517, 476, 249, 350))
+                self.controller.post_swipe.assert_called_with(477, 517, 476, 249, 350)
+        self.assertIsNone(controls.get())
+        prepare_controls(self.backend, "puzzle")
+        self.assertTrue(self.backend.open_card_details(640, 465))
+        self.controller.post_click.assert_called_with(640, 465)
+        self.controller.post_screencap.assert_not_called()
+
+    def test_bindings_require_both_rows_and_no_shortcut_conflict(self):
+        reader = _Settings(self.backend)
+        frame = np.zeros((1, 1, 3), dtype=np.uint8)
+        rows = {(545, 52): "键盘按键设置", (468, 618): "取消", (115, 383): "显示卡牌信息窗口",
+                (115, 446): "选择", (719, 257): "F", (719, 319): "E"}
+        with patch.object(reader, "_line", side_effect=lambda f, r: rows[r[:2]]):
+            for info, selection in product(CardInfo, Selection):
+                rows[719, 383], rows[719, 446] = info.value, selection.value
+                self.assertEqual(reader.bindings(frame), BattleControls(info, selection))
+            rows[719, 383] = "单击右键"
+            rows[719, 319] = "单击右键"
+            self.assertIsNone(reader.bindings(frame))
+            rows[719, 383] = "未知"
+            self.assertIsNone(reader.bindings(frame))
+            rows[719, 383] = "单击滚轮"
+            rows[115, 446] = "进化/启动"
+            self.assertIsNone(reader.bindings(frame))
+
+    @patch("runtime.control_settings.emit_event")
+    @patch("runtime.control_settings.time.sleep")
+    def test_only_read_once_per_batch_and_cancel_before_reusing_board(self, _sleep, event):
+        backend = MagicMock(spec=MaaBackend)
+        backend.layout = self.layout
+        backend.is_stopping.return_value = False
+        backend.verify.return_value = True
+        backend.capture_frame.side_effect = [
+            "board", "board", "menu", "options", "operation", "keyboard",
+            "moving", "bottom", "bottom", "keyboard", "options", "menu", "board", "board",
+        ]
+        info = BattleControls(CardInfo.LEFT, Selection.CLICK)
+        labels = {"options": "设置", "operation": "设置", "keyboard": "键盘按键设置", "menu": "对战菜单"}
+
+        def words(frame, rect, *, line=False):
+            if not line:
+                self.assertEqual(frame, "menu")
+                return [Word("设置", .98, (640, 219)), Word("返回对战", .99, (640, 275))]
+            text = {52: labels[frame], 65: labels[frame], 123: "操作", 238: "键盘按键设置",
+                    206: "结束回合", 618: "取消"}[rect[1]]
+            return [Word(text, .99, (640, 73))]
+
+        with self.lease.borrow(), patch.object(_Settings, "_words", side_effect=words), patch.object(
+            _Settings, "bindings", side_effect=[BattleControls(CardInfo.HOVER, Selection.DRAG), info, info],
+        ):
+            prepare_controls(backend, "puzzle")
+            self.assertEqual(controls.get(), info)
+            prepare_controls(backend, "battle")
+            self.assertEqual(backend.tap.call_args_list, [
+                call(60, 57), call(640, 219), call(910, 139), call(1040, 255),
+                call(511, 636), call(511, 636), call(640, 275),
+            ])
+            backend.swipe.assert_called_once_with(477, 517, 476, 249, 350)
+            event.assert_called_once()
+        self.assertIsNone(controls.get())
+
+    def test_unknown_board_or_stop_does_not_dispatch_any_settings_input(self):
+        for stopped in (True, False):
+            with (
+                self.lease.borrow(),
+                patch("runtime.control_settings.time.monotonic", side_effect=[0, 1, 31]),
+                patch("runtime.control_settings.time.sleep"),
+            ):
+                backend = MagicMock(spec=MaaBackend)
+                backend.is_stopping.return_value = stopped
+                backend.verify.return_value = False
+                with self.assertRaises(Blocked):
+                    prepare_controls(backend, "battle")
+                backend.tap.assert_not_called()
+                backend.swipe.assert_not_called()
+                self.assertIsNone(controls.get())
+
+    def test_cancel_after_first_click_never_sends_the_destination(self):
+        before = np.zeros((720, 1280, 3), dtype=np.uint8)
+        with (
+            self.lease.borrow(),
+            patch.object(self.backend, "capture_frame", return_value=before),
+            patch.object(self.backend, "_sleep_interruptible", return_value=False),
+        ):
+            controls.set(BattleControls(CardInfo.HOVER, Selection.CLICK))
+            self.assertFalse(select_battle(self.backend, (600, 665), (640, 430), 350))
+            self.controller.post_click.assert_called_once_with(600, 665)
+            self.controller.post_swipe.assert_not_called()
+
+    def test_persistent_panel_closes_once_only_with_a_known_clear_side(self):
+        for side, point in ((LEFT_CARD_INFO, (1045, 150)), (RIGHT_CARD_INFO, (140, 420))):
+            with (
+                self.lease.borrow(),
+                patch.object(self.backend, "capture_frame", side_effect=[
+                    {side}, {LEFT_CARD_INFO, RIGHT_CARD_INFO}, {side}, {side}, {side}, {side}, set(),
+                ]),
+                patch.object(self.backend, "probe", side_effect=lambda node, frame: node in frame),
+                patch.object(self.backend, "_sleep_interruptible", return_value=True),
+            ):
+                self.controller.reset_mock()
+                controls.set(BattleControls(CardInfo.HOLD, Selection.BOTH))
+                self.assertTrue(self.backend.dismiss_card_details())
+                self.controller.post_click.assert_called_once_with(*point)
+
+    def test_click_needs_stable_selection_on_correct_slot_before_second_input(self):
+        before = np.zeros((720, 1280, 3), dtype=np.uint8)
+        for attack in (False, True):
+            selected = before.copy()
+            if attack:
+                for x in (571, 694):
+                    selected[330:430, x:x+16] = [40, 175, 250]
+            else:
+                selected[531:557, 505:535] = [30, 215, 110]
+            source = (640, 465) if attack else (600, 665)
+            first = (640, 405) if attack else source
+            target = (640, 70) if attack else (640, 430)
+            other_slot = np.roll(selected, 170, axis=1)
+            for name, frames, success in (
+                ("ready", [before, before, selected, selected], True),
+                ("already selected", [selected] * 13, False),
+                ("other slot", [before] + [other_slot] * 12, False),
+                ("transient", [before, selected] + [None] * 11, False),
+            ):
+                with (
+                    self.subTest(attack=attack, case=name),
+                    self.lease.borrow(),
+                    patch.object(self.backend, "capture_frame", side_effect=frames),
+                    patch.object(self.backend, "_sleep_interruptible", return_value=True),
+                ):
+                    controls.set(BattleControls(CardInfo.MIDDLE, Selection.CLICK))
+                    self.controller.reset_mock()
+                    self.assertEqual(select_battle(self.backend, source, target, 350, attack=attack), success)
+                    expected = [call(*first)] + ([call(*target)] if success else [])
+                    self.assertEqual(self.controller.post_click.call_args_list, expected)
+                    self.controller.post_swipe.assert_not_called()

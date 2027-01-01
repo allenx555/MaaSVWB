@@ -67,11 +67,10 @@ public sealed class TaskTabViewModel : ViewModelBase
 
     public string ExecutionHint => Definition.ExecutionHint
         + (_owner.WindowsHd
-            ? "\n请在游戏的「设置 → 操作 → 键盘按键设置 → 对战」中将「显示卡牌信息窗口」设为「鼠标悬停」，以便助手识别进化和超进化按钮。"
-              + "若卡牌信息持续挡住「结束回合」，助手会在点击前停止。"
-              + "\n请在同一页将「选择」设为「拖动」，以便助手出牌和攻击。"
+            ? "\n首次进入对战时，助手会读取「显示卡牌信息窗口」和「选择」，在日志中显示结果，不会修改设置。"
+              + "若无法识别设置或卡牌信息持续挡住「结束回合」，助手会停止。"
             : "")
-        + "\n请在游戏的「设置 → 对战」中取消勾选「启动前确认」。启动护符时若弹出「是否启动？」，助手会停止执行。";
+        + "\n开启「启动前确认」时，助手会核对并确认护符的「是否启动？」弹窗。无法确认时会停止。";
 
     public string Category => Definition.Category;
 
