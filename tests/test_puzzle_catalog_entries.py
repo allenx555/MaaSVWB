@@ -13,7 +13,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "agent"))
 
-from maa.define import Rect  # noqa: E402
+from maa.define import OCRResult, Rect  # noqa: E402
 
 from pipeline_nodes import (  # noqa: E402
     BATTLE_END_CONFIRM,
@@ -200,6 +200,30 @@ class PuzzleCatalogTests(unittest.TestCase):
         result.filtered_results = [locked, unlocked]
         result.all_results = [locked, unlocked]
         self.assertIsNone(nav._find_visible(PUZZLE_NAME, ".*毁灭.*", None))
+
+    @patch("runtime.puzzle_navigator.time.sleep")
+    def test_local_reread_cannot_hide_the_lock_below_the_title(self, _sleep):
+        nav = PuzzleNavigator(self.backend, identity=PuzzleIdentity("善恶的抉择", "解谜", False, {}))
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        frame[125:131, 320:538] = [250, 218, 123]
+        frame[160:204, 45:48] = frame[160:204, 531:534] = [247, 235, 90]
+        self.backend.capture_frame.return_value = frame
+        word = OCRResult(Rect(80, 171, 105, 22), .99, "善恶的抉择")
+        row = SimpleNamespace(hit=True, box=word.box, filtered_results=[word], all_results=[word])
+        lock = OCRResult(Rect(100, 203, 157, 19), .99, "完成后解锁")
+        for locked in (False, True):
+            with self.subTest(locked=locked):
+                self.backend.reset_mock()
+                miss = SimpleNamespace(hit=False, box=None, filtered_results=[], all_results=[lock] if locked else [])
+                self.backend.recognize.side_effect = [row, row, miss, row]
+                args = ("善恶的抉择", 1135, 500, (430, 260), (430, 570), 0)
+                if locked:
+                    with self.assertRaisesRegex(SolutionError, "未确认目标关卡已选中"):
+                        nav.select_puzzle(*args)
+                    self.backend.tap.assert_called_once_with(132, 182)
+                else:
+                    self.assertEqual(nav.select_puzzle(*args), "selected")
+                    self.assertEqual(self.backend.tap.call_args_list, [call(132, 182), call(1135, 500)])
 
     def test_standalone_badge_is_local_to_the_title_and_has_no_reward(self):
         nav = PuzzleNavigator(self.backend, identity=PuzzleIdentity("善恶的抉择", "解谜", False, {}))

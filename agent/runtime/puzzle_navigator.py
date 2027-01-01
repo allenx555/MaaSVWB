@@ -3,9 +3,10 @@ from __future__ import annotations
 import logging
 import re
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass
 
-from maa.define import OCRResult, Rect
+from maa.define import OCRResult, RecognitionDetail, Rect
 import numpy as np
 
 from pipeline_nodes import (
@@ -34,10 +35,13 @@ LIST_SWIPE_SETTLE_MS = 1400
 LIST_PAGE_SWIPE_PX = 220
 LIST_OCR_STABLE_MS = 700
 LIST_CLICK_SETTLE_MS = 1200
+TITLE_PADDING_X = 16
+TITLE_PADDING_Y = 12
 CATEGORY_SUFFIX_LEFT_OVERLAP = 5
 CATEGORY_SUFFIX_TOP_PADDING = 8
 CATEGORY_SUFFIX_WIDTH = 35
 CATEGORY_SUFFIX_VERTICAL_PADDING = 16
+LIST_RIGHT = 545
 LIST_BOTTOM = 600
 _TUTORIAL_TABS = {"指定系列": "tutorial_rotation_tab", "无限制": "tutorial_unlimited_tab", "基础系列": "tutorial_basic_tab"}
 
@@ -45,6 +49,11 @@ _TUTORIAL_TABS = {"指定系列": "tutorial_rotation_tab", "无限制": "tutoria
 def _header_scroll_distance(header_y: int, available: int) -> int:
     # Leave room for the same inertia when bringing a known header toward y=230.
     return min(available, LIST_PAGE_SWIPE_PX, max(20, (header_y - 230) * 2 // 3))
+
+
+def _same_title_position(a: Rect, b: Rect) -> bool:
+    return (abs((a.x + a.w // 2) - (b.x + b.w // 2)) <= 8
+            and abs((a.y + a.h // 2) - (b.y + b.h // 2)) <= 8)
 
 
 def _group_name(text: str) -> str:
@@ -175,11 +184,42 @@ class PuzzleNavigator:
                 return False
         return True
 
-    def _find_visible(self, pipeline_node: str, expected: str, category: dict | None) -> _ListMatch | None:
-        return self._find_in_frame(pipeline_node, expected, category, self.backend.capture_frame())
+    def _reread_selected_title(
+        self, expected: str, row: _ListMatch, results: Iterable[OCRResult],
+    ) -> RecognitionDetail | None:
+        # The previous box only locates the crop. Detect the text again on the
+        # highlighted frame and require a single hit at the same position.
+        box = row.box
+        node = self.nodes.name
+        left = 45 if node == TUTORIAL_NAME else 55
+        if not (left <= box.x < box.x + box.w <= LIST_RIGHT and row.top <= box.y < box.y + box.h <= row.bottom):
+            return None
+        if not self._row_selected(row):
+            return None
+        x = max(left, box.x - TITLE_PADDING_X)
+        y = max(row.top, box.y - TITLE_PADDING_Y)
+        right = min(LIST_RIGHT, box.x + box.w + TITLE_PADDING_X)
+        bottom = min(row.bottom, box.y + box.h + TITLE_PADDING_Y)
+        # Never crop a longer name (e.g. 解放奥义) into a shorter one (奥义).
+        cx, cy = box.x + box.w // 2, box.y + box.h // 2
+        for item in results:
+            bx, by, bw, bh = item.box
+            if bx <= cx < bx + bw and by <= cy < by + bh and (bx < x or bx + bw > right):
+                return None
+        params = {"expected": expected, "roi": [x, y, right - x, bottom - y], "threshold": 0.9}
+        detail = self.backend.recognize(node, {node: params}, frame=row.frame)
+        if (not detail or not detail.hit or detail.box is None or len(detail.filtered_results) != 1
+                or not _same_title_position(box, detail.box)):
+            return None
+        LOGGER.info("选关复核时局部识别到目标题名，row_y=%d", detail.box.y)
+        return detail
+
+    def _find_visible(self, pipeline_node: str, expected: str, category: dict | None,
+                      *, clicked: Rect | None = None) -> _ListMatch | None:
+        return self._find_in_frame(pipeline_node, expected, category, self.backend.capture_frame(), clicked=clicked)
 
     def _find_in_frame(self, pipeline_node: str, expected: str, category: dict | None,
-                       frame: np.ndarray | None) -> _ListMatch | None:
+                       frame: np.ndarray | None, *, clicked: Rect | None = None) -> _ListMatch | None:
         if self.identity and (frame is None or not self.backend.verify(PUZZLE_LIST, frame)
                               or not self.series_selected(frame)):
             raise SolutionError(f"未确认盘面解密列表当前选中系列 {self.identity.series}")
@@ -190,7 +230,7 @@ class PuzzleNavigator:
         if self._tutorial_series and self._active_tutorial_tab(frame) != self._tutorial_series:
             raise SolutionError(f"未确认对战教程当前选中系列 {self._tutorial_series}，停止选关")
         params: dict = {"expected": expected}
-        top, bottom = 190, LIST_BOTTOM
+        top, bottom = (150 if pipeline_node == TUTORIAL_NAME else 190), LIST_BOTTOM
         if self.identity and self.identity.series == "解谜":
             top = 145
             params["roi"] = [55, top, 490, bottom - top]
@@ -201,7 +241,15 @@ class PuzzleNavigator:
             top, bottom = bounds
             params["roi"] = [55, top, 490, bottom - top]
         detail = self.backend.recognize(pipeline_node, {pipeline_node: params}, frame=frame)
-        if not detail or not detail.hit or detail.box is None:
+        if detail is None:
+            return None
+        # Retain lock labels from the list even when they fall outside the crop.
+        list_results = getattr(detail, "all_results", ())
+        if not detail.hit:
+            if clicked is None or getattr(detail, "filtered_results", ()):
+                return None
+            detail = self._reread_selected_title(expected, _ListMatch(clicked, frame, top, bottom), list_results)
+        if detail is None or detail.box is None:
             return None
         box = detail.box
         if pipeline_node == TUTORIAL_NAME and self.tutorial_edition:
@@ -210,12 +258,14 @@ class PuzzleNavigator:
             if len(matches) != 1:
                 return None
             box = matches[0]
+        elif pipeline_node == TUTORIAL_NAME and clicked is not None and len(getattr(detail, "filtered_results", ())) > 1:
+            return None
         if pipeline_node == self.nodes.category and self.identity and self._category:
             box = self._category_box(detail, self._category, frame)
             if box is None:
                 return None
         if pipeline_node == PUZZLE_NAME:
-            box = self.puzzle_row_box(getattr(detail, "filtered_results", ()), getattr(detail, "all_results", ()), box)
+            box = self.puzzle_row_box(getattr(detail, "filtered_results", ()), list_results, box)
             if box is None:
                 return None
         if category and (box.y < top or box.y + box.h > bottom):
@@ -279,12 +329,7 @@ class PuzzleNavigator:
                     if old is None or new is None:
                         previous = current
                         continue
-                    old_center = (old.x + old.w // 2, old.y + old.h // 2)
-                    new_center = (new.x + new.w // 2, new.y + new.h // 2)
-                    if (
-                        abs(old_center[0] - new_center[0]) <= 8
-                        and abs(old_center[1] - new_center[1]) <= 8
-                    ):
+                    if _same_title_position(old, new):
                         return current
                 previous = current
             return None
@@ -341,7 +386,7 @@ class PuzzleNavigator:
             return None
         time.sleep(LIST_CLICK_SETTLE_MS / 1000)
         if self.nodes.name in (PUZZLE_NAME, TUTORIAL_NAME):
-            selected = self._find_visible(self.nodes.name, name_pattern, bounds)
+            selected = self._find_visible(self.nodes.name, name_pattern, bounds, clicked=box)
             if not selected or not self._row_selected(selected):
                 raise SolutionError("未确认目标关卡已选中，停止点击决定")
             enabled = self.backend.verify(self.nodes.confirm_enabled, selected.frame)

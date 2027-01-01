@@ -8,7 +8,7 @@
     ],
     "navigation": {
         "display_name": "莱奥巫师",
-        "name_pattern": "^莱奥巫师$",
+        "name_pattern": "^莱[奥奧]巫师$",
         "categories": [
             {
                 "display_name": "无限制",

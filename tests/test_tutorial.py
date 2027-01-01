@@ -5,7 +5,7 @@ import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import numpy as np
 from maa.define import OCRResult, Rect
@@ -14,9 +14,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "agent"), str(ROOT / "tools")]
 
 from pipeline_nodes import (
-    BATTLE_DEFEAT, BATTLE_END_CONFIRM, BATTLE_PLAYER_TURN, TUTORIAL_BATTLE_INFO, TUTORIAL_INSTRUCTION,
-    TUTORIAL_INVOCATION, TUTORIAL_LIST, TUTORIAL_NAME, TUTORIAL_OK, TUTORIAL_REWARD, TUTORIAL_SPELLBOOST,
-    TUTORIAL_TAB, TUTORIAL_TIMEOUT_RETRY,
+    BATTLE_DEFEAT, BATTLE_END_CONFIRM, BATTLE_PLAYER_TURN, TUTORIAL_BATTLE_INFO, TUTORIAL_CONFIRM_ENABLED,
+    TUTORIAL_INSTRUCTION, TUTORIAL_INVOCATION, TUTORIAL_LIST, TUTORIAL_NAME, TUTORIAL_OK, TUTORIAL_REWARD,
+    TUTORIAL_SPELLBOOST, TUTORIAL_TAB, TUTORIAL_TIMEOUT_RETRY,
 )
 from runtime.backend import MaaBackend
 from runtime.puzzle_navigator import ListNavigationNodes, PuzzleNavigator
@@ -117,6 +117,94 @@ class TutorialCommandsTests(unittest.TestCase):
 
 
 class TutorialNavigationTests(unittest.TestCase):
+    def test_leo_title_accepts_the_observed_ocr_variant_before_selection(self):
+        solution = SolutionRepository.for_project(ROOT).load("tutorial_unlimited_03_leo_witch")
+        assert solution.navigation
+        pattern = solution.navigation["name_pattern"]
+        for title in ("莱奥巫师", "莱奧巫师"):
+            self.assertRegex(title, pattern)
+        for title in ("莱巫师", "法术巫师", "莱奥巫师的说明"):
+            self.assertNotRegex(title, pattern)
+
+    @patch("runtime.puzzle_navigator.time.sleep")
+    def test_reread_only_the_clicked_title_on_the_highlighted_frame(self, _sleep):
+        backend = MagicMock(spec=MaaBackend)
+        backend.layout = BoardLayout.load(ROOT / "assets/resource/layouts/default.json")
+        nodes = ListNavigationNodes(name=TUTORIAL_NAME, confirm_enabled=TUTORIAL_CONFIRM_ENABLED)
+        nav = PuzzleNavigator(backend, nodes)
+        nav._tutorial_series = "无限制"
+        before = np.zeros((720, 1280, 3), dtype=np.uint8)
+        before[126:131, 248:374] = (138, 178, 251)
+        after = before.copy()
+        after[171:211, 45:48] = after[171:211, 531:534] = [247, 235, 90]
+        title = SimpleNamespace(hit=True, box=Rect(77, 177, 89, 28))
+        miss = SimpleNamespace(hit=False, box=None, filtered_results=[], all_results=[
+            OCRResult(Rect(77, 177, 89, 28), .923, "莱奧巫师")])
+        recovered = OCRResult(Rect(67, 176, 102, 30), .989, "莱奥巫师")
+        local = SimpleNamespace(hit=True, box=recovered.box, filtered_results=[recovered])
+        moved = OCRResult(Rect(77, 188, 89, 28), .99, "莱奥巫师")
+        # Use a strict pattern to exercise the fallback independently of the catalog alias.
+        args = ("^莱奥巫师$", 1135, 500, (430, 260), (430, 570), 0)
+        for frame, retry, enabled, success in (
+            (after, local, True, True),
+            (after, local, False, False),
+            (after, miss, True, False),
+            (after, SimpleNamespace(hit=True, box=moved.box, filtered_results=[moved]), True, False),
+            (after, SimpleNamespace(hit=True, box=recovered.box, filtered_results=[recovered, moved]), True, False),
+            (before, None, True, False),
+        ):
+            with self.subTest(retry=retry, enabled=enabled):
+                backend.reset_mock()
+                backend.capture_frame.side_effect = [before, before, frame]
+                backend.recognize.side_effect = [title, title, miss] + ([retry] if retry else [])
+                backend.verify.side_effect = lambda node, image: node == TUTORIAL_LIST or enabled
+                if success:
+                    self.assertEqual(nav.select_puzzle(*args), "selected")
+                    self.assertEqual(backend.tap.call_args_list, [call(121, 191), call(1135, 500)])
+                    self.assertIs(backend.verify.call_args.args[1], after)
+                else:
+                    with self.assertRaises(SolutionError):
+                        nav.select_puzzle(*args)
+                    backend.tap.assert_called_once_with(121, 191)
+                self.assertEqual(backend.capture_frame.call_count, 3)
+                self.assertEqual(backend.recognize.call_count, 4 if retry else 3)
+                if retry:
+                    read = backend.recognize.call_args
+                    self.assertIs(read.kwargs["frame"], after)
+                    self.assertEqual(read.args[1][TUTORIAL_NAME]["expected"], args[0])
+                    self.assertEqual(read.args[1][TUTORIAL_NAME]["roi"], [61, 165, 121, 52])
+                    self.assertEqual(read.args[1][TUTORIAL_NAME]["threshold"], .9)
+                backend.swipe.assert_not_called()
+
+    def test_title_recheck_rejects_truncation_ambiguity_and_wrong_edition(self):
+        backend = MagicMock(spec=MaaBackend)
+        backend.layout = BoardLayout.load(ROOT / "assets/resource/layouts/default.json")
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        frame[300:340, 45:48] = frame[300:340, 531:534] = [247, 235, 90]
+        backend.capture_frame.return_value = frame
+        backend.verify.return_value = True
+        nav = PuzzleNavigator(backend, ListNavigationNodes(name=TUTORIAL_NAME))
+        longer = OCRResult(Rect(77, 307, 90, 26), .99, "解放奥义")
+        backend.recognize.side_effect = [SimpleNamespace(hit=False, filtered_results=[], all_results=[longer])]
+        self.assertIsNone(nav._find_visible(TUTORIAL_NAME, "^奥义$", None, clicked=Rect(77, 307, 45, 26)))
+        self.assertEqual(backend.recognize.call_count, 1)
+
+        row = OCRResult(Rect(77, 307, 90, 26), .99, "中速梦魇")
+        other = OCRResult(Rect(77, 435, 90, 26), .99, row.text)
+        backend.recognize.side_effect = [SimpleNamespace(hit=True, box=row.box, filtered_results=[row, other])]
+        self.assertIsNone(nav._find_visible(TUTORIAL_NAME, "^中速梦魇$", None, clicked=row.box))
+
+        nav = PuzzleNavigator(backend, ListNavigationNodes(name=TUTORIAL_NAME), tutorial_edition="第7弹")
+        miss = SimpleNamespace(hit=False, filtered_results=[], all_results=[])
+        title = SimpleNamespace(hit=True, box=row.box, filtered_results=[row])
+        # Neither an exact hit nor a recovered title may override a mismatched badge.
+        for reads in ([title, miss], [miss, title, miss]):
+            backend.recognize.side_effect = reads
+            self.assertIsNone(nav._find_visible(TUTORIAL_NAME, "^中速梦魇$", None, clicked=row.box))
+            badge = backend.recognize.call_args
+            self.assertEqual(badge.args[1][TUTORIAL_NAME]["expected"], "第7弹")
+            self.assertIs(badge.kwargs["frame"], frame)
+
     @patch("runtime.puzzle_navigator.time.sleep")
     def test_series_requires_two_selected_frames_before_search_and_rechecks_on_scroll(self, _sleep):
         backend = MagicMock(spec=MaaBackend)
