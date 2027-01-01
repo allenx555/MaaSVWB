@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "agent"), str(ROOT / "tools")]
 
 from pipeline_nodes import (
-    BATTLE_DEFEAT, BATTLE_END_CONFIRM, BATTLE_PLAYER_TURN, TUTORIAL_BATTLE_INFO,
+    BATTLE_DEFEAT, BATTLE_END_CONFIRM, BATTLE_PLAYER_TURN, TUTORIAL_BATTLE_INFO, TUTORIAL_INSTRUCTION,
     TUTORIAL_INVOCATION, TUTORIAL_LIST, TUTORIAL_NAME, TUTORIAL_OK, TUTORIAL_REWARD, TUTORIAL_SPELLBOOST,
     TUTORIAL_TIMEOUT_RETRY,
 )
@@ -243,6 +243,65 @@ class TutorialRuntimeTests(unittest.TestCase):
             SimpleNamespace(all_results=[first, left, right]),
         ]
         self.assertTrue(wait_prompt(self.backend, "进行攻击通过攻击时能力"))
+        self.assertEqual(self.backend.recognize.call_count, 2)
+        self.backend.tap.assert_not_called()
+
+    def test_overlapping_fairy_instruction_rereads_only_the_affected_line_on_each_frame(self, _sleep):
+        solution = SolutionRepository.for_project(ROOT).load("tutorial_spec_05_fairy_elf")
+        prompt = solution.steps[14]["tutorial_prompt"]
+        frames = [dialogue(227), dialogue(227)]
+        for frame in frames:
+            frame[350:699, [700, 940]] = (245, 201, 116)
+        self.backend.capture_frame.side_effect = frames
+        results = []
+        for extra in ("目", "用"):
+            results.append(SimpleNamespace(all_results=[
+                OCRResult(Rect(448, 195, 65, 30), 0.99, "很好。"),
+                SimpleNamespace(box=[541, 228, 95, 31], text=f"{extra}『妖精』"),
+                OCRResult(Rect(452, 230, 100, 28), 1.0, "立即使用"),
+            ]))
+            results.append(SimpleNamespace(all_results=[
+                OCRResult(Rect(452, 228, 184, 31), 0.99, "立即使用『妖精』"),
+            ]))
+        self.backend.recognize.side_effect = results
+        self.assertTrue(wait_prompt(self.backend, prompt, play_card=True))
+        self.assertEqual(self.backend.capture_frame.call_count, 2)
+        self.assertEqual(self.backend.recognize.call_count, 4)
+        node = TUTORIAL_INSTRUCTION
+        for frame, reread in zip(frames, self.backend.recognize.call_args_list[1::2]):
+            self.assertIs(reread.kwargs["frame"], frame)
+            self.assertEqual(reread.args, (node, {node: {"roi": [452, 228, 184, 31], "only_rec": True}}))
+        self.backend.tap.assert_not_called()
+
+    def test_overlapping_line_preserves_the_original_when_rereading_is_unreliable(self, _sleep):
+        self.backend.capture_frame.return_value = dialogue(227)
+        original = SimpleNamespace(all_results=[
+            OCRResult(Rect(455, 230, 65, 30), 0.99, "请使用"),
+            OCRResult(Rect(516, 228, 150, 32), 0.99, "『月影指环』"),
+        ])
+        bad = OCRResult(Rect(455, 228, 211, 32), 0.4, "请使用『影指环』")
+        self.backend.recognize.side_effect = [original, None, original, SimpleNamespace(all_results=[bad])]
+        self.assertTrue(wait_prompt(self.backend, "使用月影指环"))
+        self.assertEqual(self.backend.capture_frame.call_count, 2)
+        self.assertEqual(self.backend.recognize.call_count, 4)
+        self.backend.tap.assert_not_called()
+
+    def test_overlapping_instruction_still_requires_two_matching_frames(self, _sleep):
+        self.backend.capture_frame.return_value = dialogue(227)
+        self.backend.is_stopping.side_effect = [False, False, True]
+        split = SimpleNamespace(all_results=[
+            OCRResult(Rect(458, 229, 68, 28), 0.99, "请攻击"),
+            OCRResult(Rect(535, 228, 48, 30), 0.99, "对方"),
+            OCRResult(Rect(574, 230, 86, 28), 0.99, "主战者"),
+        ])
+        line = Rect(458, 228, 202, 30)
+        self.backend.recognize.side_effect = [
+            split, SimpleNamespace(all_results=[OCRResult(line, 0.99, "请攻击对方主战者")]),
+            split, SimpleNamespace(all_results=[OCRResult(line, 0.99, "请攻击对方随从")]),
+        ]
+        self.assertFalse(wait_prompt(self.backend, "攻击对方主战者"))
+        self.assertEqual(self.backend.recognize.call_count, 4)
+        self.assertEqual(self.backend.recognize.call_args.args[1][TUTORIAL_INSTRUCTION]["roi"], list(line))
         self.backend.tap.assert_not_called()
 
     def test_buff_elf_opening_accepts_hd_ocr_noise_before_the_card_name(self, _sleep):

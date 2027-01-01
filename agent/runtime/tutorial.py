@@ -23,6 +23,8 @@ from .paths import find_resource_root
 from .puzzle_identity import catalog_items
 
 if TYPE_CHECKING:
+    from maa.define import OCRResult
+
     from .backend import MaaBackend
 
 LOG = logging.getLogger("maasvwb.solution")
@@ -83,6 +85,32 @@ def panel(frame: np.ndarray, *, play_card: bool = False) -> tuple[int, int, bool
     return None
 
 
+def _row_text(backend: MaaBackend, frame: np.ndarray, row: list[OCRResult]) -> str:
+    """Read an overlapping line once without letting the detector split it again."""
+    row.sort(key=lambda part: part.box[0])
+    left, top, width, height = row[0].box
+    right, bottom = left + width, top + height
+    overlap = False
+    for part in row[1:]:
+        x, y, w, h = part.box
+        if x < right and y < bottom and y + h > top:
+            overlap = True
+        top = min(top, y)
+        right = max(right, x + w)
+        bottom = max(bottom, y + h)
+
+    # A partial copy of 用 in the next box can read as 月, 目 or another 用.
+    # Keep the original fragments if the single-line reading is inconclusive.
+    if overlap:
+        node = TUTORIAL_INSTRUCTION
+        roi = [left, top, right - left, bottom - top]
+        detail = backend.recognize(node, {node: {"roi": roi, "only_rec": True}}, frame=frame)
+        hits = getattr(detail, "all_results", ())
+        if len(hits) == 1 and hits[0].score >= .9 and re.search(r"\w", hits[0].text):
+            return hits[0].text
+    return "".join(part.text for part in row)
+
+
 def _text(backend: MaaBackend, frame: np.ndarray, x: int, y: int) -> str:
     node = TUTORIAL_INSTRUCTION
     detail = backend.recognize(node, {node: {"roi": [x-193, y-48, 515, 96]}}, frame=frame)
@@ -90,16 +118,16 @@ def _text(backend: MaaBackend, frame: np.ndarray, x: int, y: int) -> str:
     # its box starts a pixel higher. Dialogue baselines are about 32 px apart.
     fragments = []
     for result in getattr(detail, "all_results", ()):
-        left, top, _, height = result.box
-        fragments.append((top + height // 2, left, result.text))
-    rows: list[tuple[int, list[tuple[int, str]]]] = []
-    for center, left, text in sorted(fragments):
+        _, top, _, height = result.box
+        fragments.append((top + height // 2, result))
+    rows: list[tuple[int, list[OCRResult]]] = []
+    for center, result in sorted(fragments, key=lambda item: item[0]):
         if not rows or center - rows[-1][0] > 14:
             rows.append((center, []))
-        rows[-1][1].append((left, text))
-    # HD OCR can split "使用" and "月『引路船工』". Remove the stray 月
-    # before stripping quotes so names such as 『月影指环』 stay intact.
-    dialogue = "".join(text for _, row in rows for _, text in sorted(row))
+        rows[-1][1].append(result)
+    dialogue = "".join(_row_text(backend, frame, row) for _, row in rows)
+    # HD can also emit 月 before the quote without overlapping boxes.
+    # Strip it before punctuation so names such as 『月影指环』 stay intact.
     return re.sub(r"\W", "", dialogue.replace("使用月『", "使用『"))
 
 
