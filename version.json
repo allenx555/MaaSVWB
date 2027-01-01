@@ -2,22 +2,22 @@
   "schema_version": 1,
   "releases": [
     {
-      "tag_name": "v0.27.0",
+      "tag_name": "v0.27.1",
       "draft": false,
       "prerelease": false,
-      "body": "## v0.27.0 · 适配多种鼠标操作方式，改进日常和地城试炼 (2027-01-01)\n\n### 本次更新\n\n- 国服高清版、Steam 和 Epic 会读取游戏内的卡牌信息显示方式和选择方式，按现有设置查看卡牌、出牌和攻击，无需修改按键设置。\n- 盘面解密和对战教程支持处理护符的「是否启动？」确认框。教程切换系列后会先核对选中状态，再滚动选关。\n- 地城试炼能识别被文字识别拆开的两字职业牌组名。读取操作设置时会收起遮挡战场的卡牌详情，进化后会等战场稳定再行动。\n- 日常任务根据当前画面判断进度，不再核对账号或沿用上次运行的操作记录。「完成每日任务」中已确认的地城胜场可计入本轮「地城试炼」。\n- 改进日常启动时的宣传弹窗、Steam 账号关联提示和任务页返回主页的识别。\n- Windows 客户端测试连接时会先检查输入权限，权限不足时提示以管理员身份重启助手。\n\n### 注意事项\n\n- 开始任务前请核对游戏账号，运行中请勿切换账号或修改操作设置。\n- 使用通用 Maa 前端且原先单独勾选了「地城试炼」的用户，升级后请在「每日任务与地城试炼」中重新选择执行内容。\n- 若地城选牌页停在「预组牌组」，请先手动切换到「我的牌组」。\n- 本次地城修复已用 Steam 和安卓截图离线回放，尚未实机跑完全自动流程。Steam 实测了鼠标悬停和拖动，其他操作组合、护符确认弹窗、国服高清版和 Epic 本次未实测。\n\n## 详细变更\n\n### ✨ 新功能\n\n- Adapt battle actions to mouse settings and amulet confirmation (#19)  @allenx555\n\n\n### 🐛 Bug修复\n\n- Check input permissions before reporting Windows connection success  @allenx555\n\n- Run tasks from live screens without account checks (#21)  @allenx555\n\n- Wait for a stable board after dungeon evolution  @allenx555\n\n- Verify split dungeon deck names before selection  @allenx555\n\n- Clear verified card panels when reading battle controls  @allenx555\n\n- Verify the selected tutorial series before scrolling  @allenx555\n\n- Distinguish promotion captions from startup warnings  @allenx555\n\n- Recognize the Steam account link prompt over title artwork  @allenx555\n\n- Tolerate mission text jitter when returning home  @allenx555",
+      "body": "## v0.27.1 · 改进选关和日常菜单识别，优化 MuMu 连接 (2027-01-01)\n\n### 本次更新\n\n- 盘面解密和对战教程中，若选关后未识别到关卡名，助手会在高亮行内再识别一次，减少「莱奥巫师」等关卡已选中却停止执行的情况。\n- 日常导航会复核识别不完整的「商店」和识别结果不稳定的「电脑对战」，减少因文字识别波动而无法从任务页返回主界面的情况。\n- 连接安卓模拟器时，助手会优先从运行中的 MuMu 查找 ADB，再检查已登记的安装目录和默认目录。旧版设置中只填了 `adb` 的用户可直接点击「刷新设备」。\n\n### 注意事项\n\n- 「保存识别调试图」现已默认开启。即使在旧版中关闭过此项，本次更新也会重新开启。图片保存在本机，可能包含账号信息并占用较多磁盘空间。如不需要，请在「设置 → 调试」中关闭此项并点击「保存设置」。\n- 选关修复已通过游戏截图离线验证，尚未实机复测。\n\n## 详细变更\n\n### ✨ 新功能\n\n- Save recognition debug images by default on desktop  @allenx555\n\n\n### 🐛 Bug修复\n\n- Detect ADB across MuMu versions and installation paths  @allenx555\n\n- Recheck incomplete menu labels during daily navigation  @allenx555\n\n- Recheck highlighted puzzle and tutorial titles after OCR misses  @allenx555",
       "assets": [
         {
-          "name": "MaaSVWB-win-x86_64-v0.27.0.zip",
+          "name": "MaaSVWB-win-x86_64-v0.27.1.zip",
           "state": "uploaded",
-          "size": 137869703,
-          "digest": "sha256:71c429f63ff06e7c93d7de9d3154c3b3106fd496906c2733834ab8ed7003aa70"
+          "size": 137872750,
+          "digest": "sha256:93fb78a0f10c4fde89457ed8b9cb7c0ac1f8758dd8a141aeb2ca11650c3c31a2"
         },
         {
-          "name": "MaaSVWB-win-aarch64-v0.27.0.zip",
+          "name": "MaaSVWB-win-aarch64-v0.27.1.zip",
           "state": "uploaded",
-          "size": 131667504,
-          "digest": "sha256:79e32f4331cab8f07d2ea3381f8caf3c95085ac2c5dca90f6867c9453dd2c55e"
+          "size": 131676233,
+          "digest": "sha256:2b0e32d9e64f72d874c58ca4a4b3f720c48c4fad75f96eede1837f42cd3fbdd6"
         }
       ]
     }
