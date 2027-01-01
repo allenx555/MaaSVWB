@@ -33,6 +33,12 @@ from solution_engine.models import SolutionError  # noqa: E402
 from test_daily import deck_dialog, deck_grid, word
 
 
+def _dialog_without_decide():
+    rows = deck_dialog("快梦")["ocr"]
+    assert isinstance(rows, list)
+    return [row for row in rows if row[2] != "决定"]
+
+
 class DungeonRunnerTests(unittest.TestCase):
     def setUp(self) -> None:
         self.backend = MagicMock()
@@ -269,18 +275,33 @@ class DungeonRunnerTests(unittest.TestCase):
                 self.assertEqual([c.args for c in self.backend.tap.call_args_list], [(930, 530), (640, 358)])
 
     def test_shared_deck_distinguishes_a_single_character_from_a_clipped_grid_label(self):
-        grid = deck_grid("无限制1", word(274, 358, "梦"), word(649, 358, "梦"))
-        grid["lines"] = {(594, 347, 92, 22): [word(640, 358, "快梦")]}
+        grid = dict(deck_grid("无限制1", word(274, 358, "梦"), word(649, 358, "梦")),
+                    lines={(594, 347, 92, 22): [word(640, 358, "快梦")]})
         self.assertEqual(self._auto([grid, deck_dialog("快梦")]), "aggro_nightmare")
         self.assertEqual(self.backend.tap.call_args_list[1].args, (640, 358))
         self.assertEqual(self._auto([grid, deck_dialog("梦")], name="梦"), "default_midrange")
         self.assertEqual(self.backend.tap.call_args_list[1].args, (274, 358))
 
+    def test_shared_deck_requires_a_clean_reread_for_a_leading_dot_on_decide(self):
+        grid = deck_grid("无限制1", word(640, 358, "快梦"))
+        # One Android frame read the button glow as punctuation at high confidence.
+        dialog = {"ocr": _dialog_without_decide() + [word(764, 629, ".决定", .9751)]}
+        roi = (722, 612, 92, 36)
+        confirmed = dict(dialog, lines={roi: [word(768, 630, "决定", .9995)]})
+        self.assertEqual(self._auto([grid, confirmed]), "aggro_nightmare")
+        self.assertEqual(self.backend.tap.call_args_list[-1].args, (764, 629))
+        for reread in ([], [word(768, 630, ".决定")], [word(768, 630, "决定", .94)]):
+            with self.subTest(reread=reread):
+                self._auto([grid, dict(dialog, lines={roi: reread})], error="开局按钮")
+                self.assertEqual([c.args for c in self.backend.tap.call_args_list], [(930, 530), (640, 358)])
+
     def test_shared_deck_cannot_create_a_decide_button_from_a_crop_alone(self):
         grid = deck_grid("无限制1", word(640, 358, "快梦"))
-        labels = [row for row in deck_dialog("快梦")["ocr"] if row[2] != "决定"]
+        labels = _dialog_without_decide()
         lines = {(722, 612, 92, 36): [word(768, 630, "决定")]}
         for buttons in ([], [word(767, 629, "决定", .83)], [word(630, 629, "决定", .92)],
+                        [word(630, 629, ".决定")], [word(767, 629, "决定?")],
+                        [word(764, 629, ".决定"), word(769, 629, "决定")],
                         [word(767, 629, "决定", .92), word(769, 629, "决定")]):
             with self.subTest(buttons=buttons):
                 self._auto([grid, dict(ocr=labels + buttons, lines=lines)], error="开局按钮")

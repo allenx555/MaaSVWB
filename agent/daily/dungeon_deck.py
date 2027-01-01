@@ -74,11 +74,12 @@ def deck_label(words: list[Word], roi: Rect, read_line: LineReader | None) -> tu
 
 
 def deck_decide_button(words: list[Word], roi: Rect, read_line: LineReader | None) -> Point | None:
-    matches = [w for w in words if w.text == "决定"]
+    # A leading dot from the glow is a candidate for a clean reread only.
+    matches = [w for w in words if w.text in {"决定", ".决定"}]
     if len(matches) != 1:
         return None
     button = matches[0]
-    if button.score >= .95:
+    if button.text == "决定" and button.score >= .95:
         return button.center
     # The blue glow can reduce full-frame confidence. Confirm only a detected
     # label at the expected position and keep its original tap point.
