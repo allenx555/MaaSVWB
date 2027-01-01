@@ -154,7 +154,7 @@ public sealed partial class MaintenanceViewModel : ViewModelBase, IDisposable
         if (!CanCheck || _lifetime.IsCancellationRequested) return;
         Checking = true;
         SetLatest(null);
-        UpdateStatus = "正在查询 GitHub Releases…";
+        UpdateStatus = "正在检查更新…";
         try
         {
             SetLatest(await ReleaseCatalog.LatestAsync(Settings.IncludePrereleases, _lifetime.Token, _http));
@@ -169,7 +169,7 @@ public sealed partial class MaintenanceViewModel : ViewModelBase, IDisposable
         catch (HttpRequestException e)
         {
             UpdateStatus = e.StatusCode is { } code
-                ? $"GitHub 返回 HTTP {(int)code}，请稍后重试或打开发布页。"
+                ? $"版本清单不可用，GitHub API 返回 HTTP {(int)code}。请稍后重试或打开发布页。"
                 : "无法连接 GitHub，请检查网络或打开发布页。";
         }
         catch (JsonException) { UpdateStatus = "无法读取版本信息，请打开发布页。"; }

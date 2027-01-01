@@ -14,6 +14,7 @@ internal static partial class Program
     {
         private const string Old = "v1.2.3", Next = "v1.2.4";
         private const string Asset = "MaaSVWB-win-x86_64-v1.2.4.zip";
+        internal const string RawUrl = "https://raw.githubusercontent.com/allenx555/MaaSVWB/refs/heads/update-resources/version.json";
         private static string Digest(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
         private static string Interface(string tag) => JsonSerializer.Serialize(new { name = "MaaSVWB", version = tag });
 
@@ -24,9 +25,11 @@ internal static partial class Program
             public byte[] Data = bytes.ToArray();
             public bool Wait;
             public string Tag = Next;
+            public Func<HttpResponseMessage>? RawResponse;
+            public HttpStatusCode ApiStatus = HttpStatusCode.OK;
             public string Json => JsonSerializer.Serialize(new
             {
-                tag_name = Tag, draft = false, prerelease = false, body = "### 更新公告\r\n- 修复启动",
+                tag_name = Tag, draft = false, prerelease = Tag.Contains('-'), body = "### 更新公告\r\n- 修复启动",
                 assets = new[] { "aarch64", "x86_64" }.Select(arch => new
                 {
                     name = $"MaaSVWB-win-{arch}-{Tag}.zip", size = bytes.Length, state = "uploaded",
@@ -40,8 +43,13 @@ internal static partial class Program
                 Check(request.Headers.Authorization == null && request.Method == HttpMethod.Get && request.Content == null,
                     "Unexpected credentials or upload");
                 var uri = request.RequestUri!;
+                if (uri.AbsoluteUri == RawUrl)
+                    return RawResponse?.Invoke() ?? Ok(Snapshot(Json));
                 if (uri.AbsoluteUri == "https://api.github.com/repos/allenx555/MaaSVWB/releases/latest")
-                    return new(HttpStatusCode.OK) { Content = new StringContent(Json) };
+                {
+                    Check(Requests == 2 && RawResponse != null, "Expected Raw first and a single API fallback");
+                    return new(ApiStatus) { Content = new StringContent(Json) };
+                }
                 var arch = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "aarch64" : "x86_64";
                 if (uri.AbsoluteUri == $"{ReleaseCatalog.Repository}/releases/download/{Next}/MaaSVWB-win-{arch}-{Next}.zip")
                     return new(HttpStatusCode.Redirect) { Headers = { Location = new Uri(Redirect) } };
@@ -49,6 +57,55 @@ internal static partial class Program
                 if (Wait) await Task.Delay(Timeout.Infinite, token);
                 return new(HttpStatusCode.OK) { Content = new ByteArrayContent(Data) };
             }
+        }
+
+        private static HttpResponseMessage Ok(string json) => new(HttpStatusCode.OK) { Content = new StringContent(json) };
+        private static string Snapshot(params string[] releases) =>
+            """{"schema_version":1,"releases":[""" + string.Join(',', releases) + "]}";
+
+        internal static async Task CatalogAsync()
+        {
+            using var feed = new Feed([1, 2, 3]);
+            using var client = new HttpClient(feed);
+            var stable = feed.Json;
+            feed.Tag = "v1.3.0-beta.10";
+            var beta = feed.Json;
+            feed.Tag = "v1.3.0-beta.2";
+            var snapshot = Snapshot(beta, stable, feed.Json);
+            feed.RawResponse = () => Ok(snapshot);
+            Check((await ReleaseCatalog.LatestAsync(false, default, client))?.Tag == Next &&
+                (await ReleaseCatalog.LatestAsync(true, default, client))?.Tag == "v1.3.0-beta.10" && feed.Requests == 2,
+                "Raw channel selection or numeric version ordering failed");
+
+            feed.Tag = Next;
+            async Task Fallback(Func<HttpResponseMessage> response)
+            {
+                feed.Requests = 0;
+                feed.RawResponse = response;
+                var result = await ReleaseCatalog.LatestAsync(false, default, client);
+                Check(result is { Tag: Next, Package: not null } && feed.Requests == 2, "Missing API fallback");
+            }
+            await Fallback(() => throw new HttpRequestException("Raw unavailable"));
+            await Fallback(() => throw new TaskCanceledException("Raw timed out"));
+            await Fallback(() => new(HttpStatusCode.Forbidden));
+            foreach (var bad in new[] { "{", "null", Snapshot(), Snapshot(beta), Snapshot(stable).Replace("version\":1", "version\":2"),
+                Snapshot(stable.Replace(Next, @"\ud800")), Snapshot(stable.Replace("sha256:", "md5:")),
+                Snapshot(stable.Replace("uploaded", "new")),
+                Snapshot(stable.Replace("draft\":false", "draft\":true")), Snapshot(stable.Replace(Next, "v1.2.4/../bad")),
+                Snapshot(beta.Replace("prerelease\":true", "prerelease\":false")), Snapshot(stable) + new string(' ', 1024 * 1024) })
+                await Fallback(() => Ok(bad));
+
+            feed.Requests = 0;
+            feed.ApiStatus = HttpStatusCode.Forbidden;
+            feed.RawResponse = () => new(HttpStatusCode.NotFound);
+            try { await ReleaseCatalog.LatestAsync(false, default, client); throw new Exception("Suppressed API failure"); }
+            catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.Forbidden) { }
+            using var cancel = new CancellationTokenSource();
+            feed.Requests = 0;
+            feed.RawResponse = () => { cancel.Cancel(); throw new OperationCanceledException(cancel.Token); };
+            try { await ReleaseCatalog.LatestAsync(false, cancel.Token, client); throw new Exception("Suppressed caller cancellation"); }
+            catch (OperationCanceledException) { }
+            Check(feed.Requests == 1, "Caller cancellation triggered an API request");
         }
 
         internal static async Task DownloadAsync()

@@ -14,8 +14,11 @@ internal static partial class Program
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
             {
                 Count++;
-                Check(request.Method == HttpMethod.Get && request.Headers.Authorization is null && request.Content is null
-                    && request.RequestUri?.Host == "api.github.com", "Update check sent credentials or private data");
+                Check(request.Method == HttpMethod.Get && request.Headers.Authorization is null && request.Content is null,
+                    "Update check sent credentials or private data");
+                if (request.RequestUri?.AbsoluteUri == DesktopUpdateTests.RawUrl)
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+                Check(request.RequestUri?.Host == "api.github.com", "Unexpected fallback host");
                 var json = request.RequestUri!.PathAndQuery switch
                 {
                     "/repos/allenx555/MaaSVWB/releases/latest" =>
@@ -62,16 +65,18 @@ internal static partial class Program
             Check(responses.Count == 0, "Constructing the VM triggered external actions");
             await vm.StartAsync();
             await vm.StartAsync();
-            Check(responses.Count == 1 && vm.LatestVersion == "v0.13.0" && vm.Notes == "Stable notes", vm.UpdateStatus);
+            Check(responses.Count == 2 && vm.LatestVersion == "v0.13.0" && vm.Notes == "Stable notes", vm.UpdateStatus);
             vm.Channel = 1;
             Check(!vm.HasRelease && vm.Settings.IncludePrereleases, "Switching channels kept the old release");
             var latest = await ReleaseCatalog.LatestAsync(true, default, client);
             Check(latest is { Tag: "v0.14.0-rc.10", Notes: "Test notes" }
                 && latest.Page == "https://github.com/allenx555/MaaSVWB/releases/tag/v0.14.0-rc.10", "Incorrect preview release");
+            var afterChecks = responses.Count;
+            Check(afterChecks == 4, "Expected Raw and API checks for each channel");
             vm.CheckOnStartup = false;
             using var off = new MaintenanceViewModel(vm.Settings, root, () => (root, _python), () => false, false, activity, client);
             await off.StartAsync();
-            Check(responses.Count == 2, "Disabled update check still made a request");
+            Check(responses.Count == afterChecks, "Disabled update check still made a request");
 
             const string sensitive = @"C:\Users\private42\settings.json 私密账号 192.0.2.55 serial-123 2.5.deck.secret history.db";
             async Task<string> Report()
@@ -127,7 +132,7 @@ internal static partial class Program
             Check(!vm.Working && vm.Diagnostics.Contains("取消"), "Picker cancellation reported success");
             await vm.ExportReportAsync(_ => Task.FromResult<Stream?>(new MemoryStream([], writable: false)));
             Check(!vm.Working && vm.Diagnostics.Contains("导出失败") && File.ReadAllText(script).Contains(sensitive)
-                && responses.Count == 2, "Write failure, upload, or source mutation");
+                && responses.Count == afterChecks, "Write failure, upload, or source mutation");
             busy = true;
             await vm.SelfCheckAsync();
             Check(vm.Diagnostics.Contains("等待"), "Self-check ran while exporting or running tasks");

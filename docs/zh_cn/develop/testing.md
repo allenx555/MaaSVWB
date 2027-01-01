@@ -174,9 +174,22 @@ CI 在 Windows 上运行桌面进程测试；发布流水线在 Windows x64/ARM6
 上的 Release 不作为起点。中间仅有 tag、没有成功发布 Release 的修改会合并到当前版本
 说明中。首次发布包含全部历史；获取 Release 列表失败时终止生成，避免误用比较范围。
 
+### 发布后更新桌面版本清单
+
+主仓库的正式版和预发布版上传成功后，`install.yml` 的 `release_feed` 任务运行[清单生成脚本](../../../tools/update_release_feed.py)。它从已发布的 Release 中选出最高正式版。如果有版本号更高的预发布版，清单还会列出最高主、次、修订版本号下的候选版本，由桌面端比较后缀。每个候选版本都要有 x64 和 ARM64 两个 ZIP 的大小和 SHA-256。
+
+任务首次运行时创建独立分支 `update-resources`，此后只快进更新 `version.json`，内容相同则跳过。桌面端优先通过 GitHub Raw 读取这份清单，超时或清单无效时再查询 Releases API。清单发布失败时，旧清单可能仍然有效。检查 Release 附件和分支写入权限后单独重跑 `release_feed`，无需重新打包。
+
+本地回归使用临时 Git 仓库和模拟 HTTP 响应。
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p test_update_release_feed.py -v
+.\.dotnet\dotnet.exe run --project gui/MaaSVWB.Desktop.IntegrationTests -- . .\.venv\Scripts\python.exe --updates
+```
+
 ### 发布后同步社区公告
 
-主仓库的 `install.yml` 在安装包发布成功后运行两个独立任务。
+安装包发布成功后，主仓库的 `install.yml` 还会独立同步社区公告。
 
 - `release_discussion` 只为正式版在[更新公告](https://github.com/allenx555/MaaSVWB/discussions/categories/更新公告-announcements)创建关联讨论。已有讨论时重跑不会再发一篇。修改分类名称时请同步更新工作流的 `discussion_category_name`。
 - `release_index` 在正式版、Beta 或 RC 发布后刷新[置顶公告 #5](https://github.com/allenx555/MaaSVWB/issues/5)。只显示版本号高于正式版的公开测试版。卡图资源、其他预发布版和分支构建都跳过。

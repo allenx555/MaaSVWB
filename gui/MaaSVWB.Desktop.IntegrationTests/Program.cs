@@ -22,8 +22,8 @@ internal static partial class Program
         if (args is ["--test-desktop-instance", var id]) return DesktopInstanceChild(Guid.Parse(id));
         if (args.Length is 3 or 4 && args[0] == "--validate-decks")
             return ValidateDecks(args[1], args[2], args.ElementAtOrDefault(3));
-        if (args.Length != 2 && (args.Length != 3 || args[2] is not ("--tracker" or "--control" or "--windows" or "--android" or "--dungeon")))
-            throw new ArgumentException("Expected source root and Python executable, optionally --tracker, --control, --windows, --android or --dungeon");
+        if (args.Length != 2 && (args.Length != 3 || args[2] is not ("--tracker" or "--control" or "--windows" or "--android" or "--dungeon" or "--updates")))
+            throw new ArgumentException("Expected source root and Python executable, optionally --tracker, --control, --windows, --android, --dungeon or --updates");
         _source = Path.GetFullPath(args[0]);
         _python = Path.GetFullPath(args[1]);
         var control = new (string Name, Func<Task> Run)[]
@@ -61,17 +61,21 @@ internal static partial class Program
             ("task log TXT and screenshot ZIP stay separate from daily history", TaskLogExport),
             ("solution, dungeon and tracker CLI routing", CategoryRouting),
         };
+        var updates = new (string Name, Func<Task> Run)[]
+        {
+            ("settings maintenance and updates", MaintenanceTests.RunAsync),
+            ("Raw release catalog, API fallback and cancellation", DesktopUpdateTests.CatalogAsync),
+            ("GitHub update selection, download and confirmation", DesktopUpdateTests.DownloadAsync),
+            ("staged desktop, Runner and Agent checks before update", DesktopUpdateTests.RuntimeAsync),
+            ("portable update, backup and rollback", DesktopUpdateTests.InstallAsync),
+            ("update announcement appears once for the installed release", DesktopUpdateTests.NoticeAsync),
+        };
         var tests = new (string Name, Func<Task> Run)[]
         {
             ("release upgrades and custom runtime settings", ReleaseUpgrade),
             ("desktop themes, contrast and accent changes", Appearance),
             ("desktop settings, shortcuts and daily presets", DesktopOptions),
             ("single desktop across processes and admin hand-off", SingleDesktop),
-            ("settings maintenance and updates", MaintenanceTests.RunAsync),
-            ("GitHub update selection, download and confirmation", DesktopUpdateTests.DownloadAsync),
-            ("staged desktop, Runner and Agent checks before update", DesktopUpdateTests.RuntimeAsync),
-            ("portable update, backup and rollback", DesktopUpdateTests.InstallAsync),
-            ("update announcement appears once for the installed release", DesktopUpdateTests.NoticeAsync),
             ("arguments and Python events", ArgumentsAndEvents),
             ("disable by schedule ID with missing paths and retry after access denial", DisableSchedule),
             ("stderr and nonzero exit", ErrorExit),
@@ -83,8 +87,9 @@ internal static partial class Program
             ("concurrent run is rejected", ConcurrentRun),
             ("failed start permits a later run", FailedStart),
         };
-        tests = args.Length == 2 ? [windows[0], .. control, .. tests, .. dungeon, .. android, .. windows.Skip(1), .. TrackerTests]
-            : args[2] switch { "--control" => control, "--windows" => windows, "--android" => android, "--dungeon" => dungeon, _ => TrackerTests };
+        tests = args.Length == 2 ? [windows[0], .. control, .. tests, .. updates, .. dungeon, .. android, .. windows.Skip(1), .. TrackerTests]
+            : args[2] switch { "--control" => control, "--windows" => windows, "--android" => android,
+                "--dungeon" => dungeon, "--updates" => updates, _ => TrackerTests };
         var failures = 0;
         foreach (var test in tests)
         {

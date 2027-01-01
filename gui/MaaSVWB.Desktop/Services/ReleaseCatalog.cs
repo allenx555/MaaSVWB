@@ -55,12 +55,9 @@ public sealed record PublishedRelease(string Tag, ReleaseTag Version, string Not
 public static class ReleaseCatalog
 {
     public const string Repository = "https://github.com/allenx555/MaaSVWB";
+    private const string Feed = "https://raw.githubusercontent.com/allenx555/MaaSVWB/refs/heads/update-resources/version.json";
     private const string Api = "https://api.github.com/repos/allenx555/MaaSVWB/releases";
-    private static readonly HttpClient Client = new(new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false })
-    {
-        Timeout = TimeSpan.FromSeconds(12),
-        MaxResponseContentBufferSize = 4 * 1024 * 1024,
-    };
+    private static readonly HttpClient Client = new(new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false });
 
     public static string CurrentVersion(string installDirectory)
     {
@@ -89,17 +86,64 @@ public static class ReleaseCatalog
     public static async Task<PublishedRelease?> LatestAsync(bool includePrereleases, CancellationToken token,
         HttpClient? client = null)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, Api + (includePrereleases ? "?per_page=30" : "/latest"));
-        request.Headers.UserAgent.ParseAdd("MaaSVWB-Desktop");
-        request.Headers.Accept.ParseAdd("application/vnd.github+json");
-        using var response = await (client ?? Client).SendAsync(request, token).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        using var json = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false));
+        token.ThrowIfCancellationRequested();
+        client ??= Client;
+        try
+        {
+            using var feed = await FetchAsync(client, Feed, token).ConfigureAwait(false);
+            if (ReadFeed(feed.RootElement, includePrereleases) is { } release) return release;
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException or JsonException
+                                  or InvalidOperationException or OperationCanceledException)
+        {
+            // JsonElement.GetString also rejects malformed Unicode with InvalidOperationException.
+            // Allow a Raw timeout to fall back, but never retry a caller cancellation.
+        }
+
+        token.ThrowIfCancellationRequested();
+        var url = Api + (includePrereleases ? "?per_page=30" : "/latest");
+        using var json = await FetchAsync(client, url, token).ConfigureAwait(false);
         var root = json.RootElement;
         if (!includePrereleases) return Read(root, false);
         if (root.ValueKind != JsonValueKind.Array) throw new JsonException();
         return root.EnumerateArray().Select(item => Read(item, true))
             .OfType<PublishedRelease>().MaxBy(item => item.Version);
+    }
+
+    private static async Task<JsonDocument> FetchAsync(HttpClient client, string url, CancellationToken token)
+    {
+        bool raw = url == Feed;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(raw ? 4 : 12));
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.UserAgent.ParseAdd("MaaSVWB-Desktop");
+        if (!raw) request.Headers.Accept.ParseAdd("application/vnd.github+json");
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
+            .ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        await response.Content.LoadIntoBufferAsync((raw ? 1 : 4) * 1024 * 1024, timeout.Token).ConfigureAwait(false);
+        return JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(timeout.Token).ConfigureAwait(false));
+    }
+
+    private static PublishedRelease? ReadFeed(JsonElement root, bool includePrereleases)
+    {
+        if (root.ValueKind != JsonValueKind.Object ||
+            !root.TryGetProperty("schema_version", out var schema) || schema.ValueKind != JsonValueKind.Number ||
+            !schema.TryGetInt32(out var version) || version != 1 ||
+            !root.TryGetProperty("releases", out var releases) || releases.ValueKind != JsonValueKind.Array) return null;
+
+        PublishedRelease? latest = null;
+        foreach (var item in releases.EnumerateArray())
+        {
+            // An incomplete snapshot must not hide a newer release or bypass package verification.
+            if (Read(item, true) is not { Package: not null } candidate ||
+                !item.TryGetProperty("prerelease", out var preview) ||
+                preview.ValueKind != (candidate.Version.Suffix == "" ? JsonValueKind.False : JsonValueKind.True))
+                return null;
+            if (!includePrereleases && preview.ValueKind == JsonValueKind.True) continue;
+            if (latest is null || candidate.Version.CompareTo(latest.Version) > 0) latest = candidate;
+        }
+        return latest;
     }
 
     private static PublishedRelease? Read(JsonElement item, bool includePrereleases)

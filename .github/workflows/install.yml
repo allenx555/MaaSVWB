@@ -217,6 +217,36 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  release_feed:
+    name: Publish the desktop update catalog
+    needs: [meta, release]
+    if: github.repository == 'allenx555/MaaSVWB' && needs.meta.outputs.is_release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: maasvwb-desktop-update-catalog
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: tools
+      - name: Validate published packages and prepare version.json
+        id: feed
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 tools/update_release_feed.py
+      - name: Fast-forward the update branch
+        if: steps.feed.outputs.commit != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FEED_COMMIT: ${{ steps.feed.outputs.commit }}
+        run: |
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+            push --no-follow-tags origin "$FEED_COMMIT:refs/heads/update-resources"
+
   release_discussion:
     name: Link the stable release to Announcements
     needs: [meta, release]
