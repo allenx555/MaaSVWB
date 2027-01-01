@@ -662,7 +662,7 @@ class SolutionRuntimeTests(unittest.TestCase):
 
         self.assertTrue(result)
         self.assertEqual(result, "selected")
-        controller.post_swipe.assert_called_once_with(430, 570, 430, 260, 900)
+        controller.post_swipe.assert_called_once_with(430, 480, 430, 260, 900)
         self.assertEqual(
             controller.post_click.call_args_list,
             [
@@ -853,7 +853,7 @@ class SolutionRuntimeTests(unittest.TestCase):
             (430, 260), (430, 570), 2, ".*熟练运用.*协作.*",
         ))
         backend.category_expanded.assert_called_once_with(visible, frame=ANY)
-        controller.post_swipe.assert_called_once_with(430, 570, 430, 260, 900)
+        controller.post_swipe.assert_called_once_with(430, 570, 430, 350, 900)
         controller.post_click.assert_not_called()
 
     @patch("runtime.puzzle_navigator.time.sleep")

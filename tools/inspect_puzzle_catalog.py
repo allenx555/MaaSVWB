@@ -16,10 +16,11 @@ sys.path.insert(0, str(PROJECT_ROOT / "agent"))
 from maa.context import Context  # noqa: E402
 from maa.custom_action import CustomAction  # noqa: E402
 from maa.toolkit import Toolkit  # noqa: E402
+from pipeline_nodes import PUZZLE_NAME, TUTORIAL_NAME  # noqa: E402
 from routine.config import data_directory  # noqa: E402
 from routine.device import device_lock  # noqa: E402
 from runtime.backend import MaaBackend  # noqa: E402
-from runtime.puzzle_navigator import PuzzleNavigator  # noqa: E402
+from runtime.puzzle_navigator import LIST_PAGE_SWIPE_PX, PuzzleNavigator  # noqa: E402
 from runtime.session import choose_device, connect_controller, create_tasker  # noqa: E402
 from solution_engine.layout import BoardLayout  # noqa: E402
 
@@ -149,15 +150,15 @@ class DumpPuzzleText(CustomAction):
             print(json.dumps(pages, ensure_ascii=False, indent=2), flush=True)
         return True
 
-    @staticmethod
-    def _recognize(context: Context, page_index: int) -> dict:
+    def _recognize(self, context: Context, page_index: int) -> dict:
         capture = context.tasker.controller.post_screencap().wait()
         if not capture.succeeded:
             raise RuntimeError("模拟器截图失败")
+        node = TUTORIAL_NAME if self.tutorial_titles else PUZZLE_NAME
         detail = context.run_recognition(
-            "识别_盘面解密名称",
+            node,
             context.tasker.controller.cached_image,
-            {"识别_盘面解密名称": {"expected": ".+"}},
+            {node: {"expected": ".+"}},
         )
         rows = []
         for result in detail.all_results if detail else []:
@@ -181,7 +182,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--serial", help="设备地址/序列号")
     parser.add_argument("--reset-to-top", action="store_true", help="采集前将左侧列表慢速拖回顶部")
     parser.add_argument("--scroll-pages", type=int, default=0, help="向列表底部滚动并额外采集的页数")
-    parser.add_argument("--scroll-distance", type=int, default=310, help="每次列表向下移动的近似距离")
+    parser.add_argument("--scroll-distance", type=int, default=LIST_PAGE_SWIPE_PX, help="每次拖动列表的距离")
     parser.add_argument(
         "--click",
         action="append",

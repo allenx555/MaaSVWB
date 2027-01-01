@@ -29,7 +29,9 @@ from .puzzle_identity import PuzzleIdentity, puzzle_catalog
 LOGGER = logging.getLogger("maasvwb.solution")
 LIST_SWIPE_DURATION_MS = 900
 LIST_SWIPE_SETTLE_MS = 1400
-TUTORIAL_MAX_SWIPE_PX = 220
+# Inertia can move a list about 1.5 times the drag distance. Overlap pages
+# enough to read the entire row, including its badge or category number.
+LIST_PAGE_SWIPE_PX = 220
 LIST_OCR_STABLE_MS = 700
 LIST_CLICK_SETTLE_MS = 1200
 CATEGORY_SUFFIX_LEFT_OVERLAP = 5
@@ -37,6 +39,11 @@ CATEGORY_SUFFIX_TOP_PADDING = 8
 CATEGORY_SUFFIX_WIDTH = 35
 CATEGORY_SUFFIX_VERTICAL_PADDING = 16
 LIST_BOTTOM = 600
+
+
+def _header_scroll_distance(header_y: int, available: int) -> int:
+    # Leave room for the same inertia when bringing a known header toward y=230.
+    return min(available, LIST_PAGE_SWIPE_PX, max(20, (header_y - 230) * 2 // 3))
 
 
 def _group_name(text: str) -> str:
@@ -247,11 +254,11 @@ class PuzzleNavigator:
         def find_visible():
             nonlocal sample
             frame = self.backend.capture_frame()
-            if self.nodes.name == TUTORIAL_NAME:
-                if frame is None:
-                    raise SolutionError("无法确认教程列表，停止滚动")
+            if frame is None and self.nodes.name == TUTORIAL_NAME:
+                raise SolutionError("无法确认教程列表，停止滚动")
+            if frame is not None and (self.identity or self.nodes.name == TUTORIAL_NAME):
                 # Only compare the scrolling banners, not the animated preview.
-                sample = frame[160:568:6, 66:507:6].astype(np.int16)
+                sample = frame[210:568:6, 66:507:6].astype(np.int16)
             return self._find_in_frame(pipeline_node, expected, category, frame)
 
         def wait_until_stable(detail):
@@ -278,10 +285,7 @@ class PuzzleNavigator:
                 previous = current
             return None
 
-        # Inertia can move the list about 1.5 times the drag distance. Keep
-        # enough overlap in both directions for a title and its edition badge.
-        if self.nodes.name == TUTORIAL_NAME:
-            list_bottom = (list_bottom[0], min(list_bottom[1], list_top[1] + TUTORIAL_MAX_SWIPE_PX))
+        list_bottom = (list_bottom[0], min(list_bottom[1], list_top[1] + LIST_PAGE_SWIPE_PX))
         detail = find_visible()
         for start, end in ((list_bottom, list_top), (list_top, list_bottom)):
             if detail is not None:
@@ -298,7 +302,7 @@ class PuzzleNavigator:
                 if before is not None and sample is not None:
                     stationary = stationary + 1 if np.mean(np.abs(sample - before)) < 3 else 0
                     if stationary == 2:
-                        LOGGER.info("教程列表连续两次未滚动，结束当前方向的查找")
+                        LOGGER.info("关卡列表连续两次未滚动，结束当前方向的查找")
                         break
         return wait_until_stable(detail) if detail is not None else None
 
@@ -428,7 +432,7 @@ class PuzzleNavigator:
                 puzzle_pattern and not unique and box.y > 350 and max_swipes and attempt == 1
             ):
                 # Keep the header visible together with both rows of a repeated title.
-                distance = min(list_bottom[1] - list_top[1], box.y - 230)
+                distance = _header_scroll_distance(box.y, list_bottom[1] - list_top[1])
                 if not self.backend.swipe(
                     *list_bottom, list_top[0], list_bottom[1] - distance, LIST_SWIPE_DURATION_MS
                 ):

@@ -177,6 +177,54 @@ class PuzzleBatchTests(unittest.TestCase):
         self.assertTrue(all(c.args[1] > c.args[3] for c in self.backend.swipe.call_args_list))
         solve.assert_not_called()
 
+    def scroll_with_inertia(self, x, y, end_x, end_y, duration):
+        offset = round((end_y - y) * 1.5)
+        shifted = (word(hit.text, hit.box.y + offset, hit.box.x) for hit in self.current.words)
+        self.current = page(*shifted, top=False, shade=70)
+        return True
+
+    def test_single_search_reverses_at_end_without_skipping_a_group(self):
+        scanner = PuzzleListScanner(self.backend, ROOT, ("spec_enhance_royal_01",))
+        nav = PuzzleNavigator(self.backend, identity=scanner.entries["spec_enhance_royal_01"].identity)
+        self.current = page(word("爆能强化皇家护卫", 160), top=False)
+
+        def at_end(x, y, end_x, end_y, duration):
+            if y > end_y:
+                return True
+            return self.scroll_with_inertia(x, y, end_x, end_y, duration)
+
+        self.backend.swipe.side_effect = at_end
+        self.assertIsNotNone(nav.find_in_scroll_list(
+            PUZZLE_CATEGORY, "^爆能强化皇家护卫$", scanner.top, scanner.bottom, 8))
+        self.assertEqual(self.backend.swipe.call_count, 3)
+
+    def test_repositioning_keeps_numbered_header_visible_for_single_selection(self):
+        name = "spec_amulet_bishop_2_02"
+        scanner = PuzzleListScanner(self.backend, ROOT, (name,))
+        entry = scanner.entries[name]
+        assert entry.category is not None
+        nav = PuzzleNavigator(self.backend, identity=entry.identity)
+        self.current = page(word("护符主教②", 434), word("熟练运用护符主教吧！", 650))
+        self.backend.swipe.side_effect = self.scroll_with_inertia
+        self.assertTrue(nav.activate_category(
+            entry.category, scanner.top, scanner.bottom, 1, entry.identity.title_pattern))
+        self.backend.swipe.assert_called_once()
+        self.backend.tap.assert_not_called()
+
+    def test_batch_scroll_keeps_low_header_and_clipped_row_in_reach(self):
+        self.backend.swipe.side_effect = self.scroll_with_inertia
+        for name, group, title in (
+            ("spec_enhance_royal_02", word("爆能强化皇家护卫", 446), word("熟练运用爆能强化皇家护卫吧！", 662)),
+            ("spec_basic_1_02", word("基本能力①", 240), word("学习【超进化时】吧！", 586)),
+        ):
+            with self.subTest(name=name):
+                self.current = page(group, title)
+                self.backend.swipe.reset_mock()
+                scanner = PuzzleListScanner(self.backend, ROOT, (name,))
+                self.assertEqual(scanner.select_first((name,)).solution_id, name)
+                self.backend.swipe.assert_called_once()
+                self.backend.tap.assert_not_called()
+
     def test_long_group_can_continue_below_its_header_after_verified_skips(self):
         self.current = page(word("基本能力①", 240), word("完成", 330), word("【入场曲】", 369),
                             word("已领取", 364, 430))
@@ -295,7 +343,7 @@ class PuzzleBatchTests(unittest.TestCase):
         row = PuzzleListScanner(self.backend, ROOT, ids).select_first(ids)
         self.assertEqual((row.solution_id, row.completed), (ids[0], False))
         self.backend.tap.assert_called_once_with(138, 421)
-        self.assertEqual([c.args[1] - c.args[3] for c in self.backend.swipe.call_args_list], [290, 170])
+        self.assertEqual([c.args[1] - c.args[3] for c in self.backend.swipe.call_args_list], [200, 120])
 
     def test_headerless_duplicate_cannot_certify_completion_after_an_overshoot(self):
         ids = ("spec_collaboration_1_02",)

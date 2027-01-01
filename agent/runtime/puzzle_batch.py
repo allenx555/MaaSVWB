@@ -16,8 +16,8 @@ from solution_engine.repository import SolutionRepository
 from .backend import MaaBackend
 from .puzzle_identity import PuzzleIdentity, puzzle_catalog
 from .puzzle_navigator import (
-    LIST_BOTTOM, LIST_CLICK_SETTLE_MS, LIST_OCR_STABLE_MS, LIST_SWIPE_DURATION_MS,
-    LIST_SWIPE_SETTLE_MS, PuzzleNavigator, _ListMatch, _category_pattern, _group_name,
+    LIST_BOTTOM, LIST_CLICK_SETTLE_MS, LIST_OCR_STABLE_MS, LIST_PAGE_SWIPE_PX, LIST_SWIPE_DURATION_MS,
+    LIST_SWIPE_SETTLE_MS, PuzzleNavigator, _ListMatch, _category_pattern, _group_name, _header_scroll_distance,
 )
 from .solo_menu import open_solo_list
 
@@ -138,7 +138,7 @@ class PuzzleListScanner:
                             return row
                     # If a repeated title is clipped, keep its header on the same page.
                     if low_header or (repeated and can_move and bottom == LIST_BOTTOM and box.y >= 240):
-                        distance = min(max(20, box.y - 240), self.bottom[1] - self.top[1])
+                        distance = _header_scroll_distance(box.y, self.bottom[1] - self.top[1])
                         frame, moved = self._scroll(navigator, frame, distance)
                         if repeated and moved:
                             aligned.add(group)
@@ -150,7 +150,7 @@ class PuzzleListScanner:
             if stationary >= 2:
                 break
             # Overlap pages so clipped headings and completion badges can be read in full.
-            frame, moved = self._scroll(navigator, frame, 240)
+            frame, moved = self._scroll(navigator, frame, LIST_PAGE_SWIPE_PX)
             stationary = 0 if moved else stationary + 1
         raise SolutionError(f"未能在{self.series}列表核实剩余 {len(entries)} 关，已停止选关")
 
