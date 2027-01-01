@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 from typing import Iterable
 
-from daily.dungeon_deck import active_format, deck_dialog_text, deck_label, visible_decks
+from daily.dungeon_deck import active_format, deck_decide_button, deck_dialog_text, deck_label, visible_decks
 from daily.park_board import read_board
 from daily.park_pages import read_activity
 from daily.reward_pages import read_rewards
@@ -402,8 +402,8 @@ class Reader:
                     return screen("blocked")
                 if not label:
                     return screen("deck_confirm", "unavailable")
-                return screen("deck_confirm", "ready", unique_button(region("deck_buttons"), {"决定"}),
-                              deck_name=label[0])
+                decide = deck_decide_button(region("deck_buttons", .45), self.regions["deck_decide"], read_line)
+                return screen("deck_confirm", "ready", decide, deck_name=label[0])
         if has("title", "地城试炼") and has("nav_solo", "单人模式"):
             if danger or re.search("确认|取消|关闭|注意事项|公告|维护中|重新连接", middle):
                 return screen("blocked")

@@ -81,6 +81,7 @@
         "deck_name_9": [960, 619, 92, 22],
         "deck_confirm_name": [486, 327, 92, 22],
         "deck_buttons": [376, 592, 520, 77],
+        "deck_decide": [722, 612, 92, 36],
         "park_intro_title": [450, 27, 380, 59],
         "park_intro_text": [310, 494, 663, 104],
         "park_intro_button": [552, 632, 176, 56],

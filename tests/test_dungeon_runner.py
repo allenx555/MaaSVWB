@@ -167,13 +167,13 @@ class DungeonRunnerTests(unittest.TestCase):
         backend.reset_mock()
         backend.menu_reader = Reader(PROJECT_ROOT / "assets/resource/layouts/daily.json", platform=Platform.STEAM)
         frames = [np.zeros((720, 1280, 3), dtype=np.uint8) for _ in pages]
-        rows = {id(frame): page["ocr"] for frame, page in zip(frames, pages)}
+        samples = {id(frame): page for frame, page in zip(frames, pages)}
         backend.capture_frame.side_effect = ["selected", *(f for frame in frames for f in (frame, frame)),
                                              "battle", *(["settlement", "battle"] * (wins - 1))]
 
         def verify(node, frame):
             if isinstance(frame, np.ndarray):
-                return node == DUNGEON_DECK_CONFIRM and any(r[2] == "确认牌组" for r in rows[id(frame)])
+                return node == DUNGEON_DECK_CONFIRM and any(r[2] == "确认牌组" for r in samples[id(frame)]["ocr"])
             return node in {"selected": {DUNGEON_LIST, DUNGEON_CHALLENGE}, "battle": {BATTLE_PLAYER_TURN},
                             "settlement": {DUNGEON_RETURN, DUNGEON_REPLAY}}[frame]
 
@@ -181,7 +181,12 @@ class DungeonRunnerTests(unittest.TestCase):
             if node == DUNGEON_CHALLENGE:
                 return SimpleNamespace(hit=True, box=SimpleNamespace(x=920, y=520, w=20, h=20))
             self.assertEqual(node, "识别_日常页面")
-            hits = [] if override else [OCRResult(*row) for row in rows[id(frame)]]
+            sample = samples[id(frame)]
+            results = sample["ocr"]
+            if override:
+                self.assertTrue(override[node]["only_rec"])
+                results = sample.get("lines", {}).get(tuple(override[node]["roi"]), [])
+            hits = [OCRResult(*row) for row in results]
             return SimpleNamespace(hit=bool(hits), all_results=hits)
 
         backend.probe.side_effect = backend.verify.side_effect = verify
@@ -238,6 +243,48 @@ class DungeonRunnerTests(unittest.TestCase):
         self.assertEqual(self._auto([grid, deck_dialog("快梦(2)")], name="快梦(2)"), "default_midrange")
         self.assertEqual(self._auto([grid, deck_grid("指定系列1", fast), deck_dialog("快梦")],
                                     series="ranked"), "default_midrange")
+
+    def test_shared_deck_rereads_clipped_name_and_uncertain_decide_on_the_same_frame(self):
+        grid = deck_grid("无限制1", word(640, 358, "快梦"))
+        # HD full-frame OCR missed 梦 and scored the illuminated button below .95.
+        dialog = {"ocr": [word(638, 65, "确认牌组"), word(633, 163, "使用以下牌组进行对战。"),
+                          word(827, 294, "确认牌组"), word(523, 338, "快", .9997),
+                          word(511, 629, "取消"), word(767, 629, "决定", .9351)]}
+        name, decide = (486, 327, 92, 22), (722, 612, 92, 36)
+        lines = {name: [word(532, 338, "快梦", .9982)], decide: [word(768, 630, "决定", .9999)]}
+        confirmed = dict(dialog, lines=lines)
+        self.assertEqual(self._auto([confirmed, grid, confirmed]), "aggro_nightmare")
+        self.assertEqual([c.args for c in self.backend.tap.call_args_list],
+                         [(930, 530), (502, 288), (640, 358), (767, 629)])
+
+        for roi, result, error in (
+            (name, [], "无法核对"), (name, [word(532, 338, "龙族")], "无法核对"),
+            (name, [word(532, 338, "快梦", .94)], "无法核对"),
+            (name, [word(532, 338, "快 梦")], "不一致"),
+            (decide, [], "开局按钮"), (decide, [word(768, 630, "决定", .94)], "开局按钮"),
+            (decide, [word(768, 630, "取消")], "开局按钮"), (decide, lines[decide] * 2, "开局按钮"),
+        ):
+            with self.subTest(roi=roi, result=result):
+                self._auto([grid, dict(dialog, lines={**lines, roi: result})], error=error)
+                self.assertEqual([c.args for c in self.backend.tap.call_args_list], [(930, 530), (640, 358)])
+
+    def test_shared_deck_distinguishes_a_single_character_from_a_clipped_grid_label(self):
+        grid = deck_grid("无限制1", word(274, 358, "梦"), word(649, 358, "梦"))
+        grid["lines"] = {(594, 347, 92, 22): [word(640, 358, "快梦")]}
+        self.assertEqual(self._auto([grid, deck_dialog("快梦")]), "aggro_nightmare")
+        self.assertEqual(self.backend.tap.call_args_list[1].args, (640, 358))
+        self.assertEqual(self._auto([grid, deck_dialog("梦")], name="梦"), "default_midrange")
+        self.assertEqual(self.backend.tap.call_args_list[1].args, (274, 358))
+
+    def test_shared_deck_cannot_create_a_decide_button_from_a_crop_alone(self):
+        grid = deck_grid("无限制1", word(640, 358, "快梦"))
+        labels = [row for row in deck_dialog("快梦")["ocr"] if row[2] != "决定"]
+        lines = {(722, 612, 92, 36): [word(768, 630, "决定")]}
+        for buttons in ([], [word(767, 629, "决定", .83)], [word(630, 629, "决定", .92)],
+                        [word(767, 629, "决定", .92), word(769, 629, "决定")]):
+            with self.subTest(buttons=buttons):
+                self._auto([grid, dict(ocr=labels + buttons, lines=lines)], error="开局按钮")
+                self.assertEqual([c.args for c in self.backend.tap.call_args_list], [(930, 530), (640, 358)])
 
     def test_shared_deck_preserves_distinct_names_and_selects_the_exact_policy(self):
         for other, name, profile in (

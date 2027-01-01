@@ -53,14 +53,42 @@ def deck_label(words: list[Word], roi: Rect, read_line: LineReader | None) -> tu
     labels = [w for w in tile if abs(w.center[0] - cx) <= 16 and w.center[1] >= y]
     if len(labels) > 1:
         return None
+    fragment = ""
     if labels and (name := _name(labels[0], detected=True)):
-        return name, labels[0].center
+        # A centred single glyph can be a real name. A box to one side may
+        # contain just 快 from 快梦, even at nearly perfect confidence.
+        if len(name) > 1 or abs(labels[0].center[0] - cx) <= 4:
+            return name, labels[0].center
+        fragment = name
     if labels and DIALOG_DANGER.search(labels[0].text):
         return None  # A cropped line must not override a warning on the full frame.
     if read_line:
         hits = read_line(roi)
-        if len(hits) == 1 and (name := _name(hits[0], detected=False)):
+        if len(hits) == 1 and (name := _name(hits[0], detected=bool(fragment))):
+            if fragment:
+                edge = 0 if labels[0].center[0] < cx else -1
+                if hits[0].score < .95 or name[edge] != fragment:
+                    return None
             return name, (cx, cy)
+    return None
+
+
+def deck_decide_button(words: list[Word], roi: Rect, read_line: LineReader | None) -> Point | None:
+    matches = [w for w in words if w.text == "决定"]
+    if len(matches) != 1:
+        return None
+    button = matches[0]
+    if button.score >= .95:
+        return button.center
+    # The blue glow can reduce full-frame confidence. Confirm only a detected
+    # label at the expected position and keep its original tap point.
+    x, y, width, height = roi
+    if (not read_line or button.score < .84 or abs(button.center[0] - (x + width // 2)) > 8
+            or abs(button.center[1] - (y + height // 2)) > 8):
+        return None
+    hits = read_line(roi)
+    if len(hits) == 1 and hits[0].text == "决定" and .95 <= hits[0].score <= 1:
+        return button.center
     return None
 
 
