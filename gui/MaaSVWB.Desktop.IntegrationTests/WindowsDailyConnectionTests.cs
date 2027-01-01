@@ -15,7 +15,8 @@ internal static partial class Program
         {
             SynchronizationContext.SetSynchronizationContext(new AvaloniaSynchronizationContext());
             foreach (var mode in new[] { "windows-single", "windows-cold", "windows-many", "windows-stop",
-                "windows-manual", "windows-stop-after", "windows-unverified", "windows-steam-hdr", "windows-epic-hdr" })
+                "windows-manual", "windows-stop-after", "windows-unverified", "windows-input-denied",
+                "windows-steam-hdr", "windows-epic-hdr" })
                 Run(mode);
         }
         finally
@@ -66,6 +67,24 @@ internal static partial class Program
             }
 
             var window = new GameWindow(0x12345, 234);
+            if (mode == "windows-input-denied")
+            {
+                foreach (var target in new GameWindow?[] { null, window })
+                {
+                    if (target is not null) model.Windows.Add(target);
+                    model.SelectedWindow = target;
+                    var probe = model.TestConnectionCommand.ExecuteAsync(null);
+                    PumpUntil(() => probe.IsCompleted);
+                    probe.GetAwaiter().GetResult();
+                    Dispatcher.UIThread.RunJobs();
+                    const string prompt = "请以管理员身份重启助手";
+                    Check(!model.ConnectionVerified && !model.IsBusy && registrations == 0 &&
+                        model.Activity.LastRequest == ("probe", "blocked") && model.ConnectionStatus.Contains(prompt)
+                        && model.StatusText.Contains(prompt) && model.LogText.Contains(prompt)
+                        && !model.LogText.Contains("测试通过"), $"Permission failure lost: {model.StatusText} {model.LogText}");
+                }
+                return;
+            }
             if (mode.EndsWith("-hdr"))
             {
                 var store = mode == "windows-epic-hdr" ? RunnerPlatform.Epic : RunnerPlatform.Steam;

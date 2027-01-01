@@ -384,7 +384,12 @@ public sealed class AutomationService : IDisposable
                     && root.TryGetProperty("project_root", out var path) && path.GetString() is { } project)
                     onChecked(project);
                 if (eventType == "window_probe" && root.TryGetProperty("message", out var summary))
-                    onProbe?.Invoke(summary.GetString() ?? "");
+                {
+                    var text = summary.GetString() ?? "";
+                    onProbe?.Invoke(text);
+                    if (root.TryGetProperty("state", out var probeState) && probeState.GetString() == "blocked")
+                        return $"[错误] {text}";
+                }
                 if (eventType == "game_window" && onWindow is not null
                     && root.TryGetProperty("hwnd", out var handle) && handle.TryGetInt64(out var hwnd) && hwnd > 0
                     && root.TryGetProperty("pid", out var process) && process.TryGetInt32(out var pid) && pid > 0)

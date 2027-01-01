@@ -826,6 +826,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             }
             if (!execute)
             {
+                if (exitCode == 3 && !string.IsNullOrWhiteSpace(probe))
+                {
+                    // The Runner already logged the reason. Keep the action visible in both status areas.
+                    Activity.LastRequest = ("probe", "blocked");
+                    ResetConnection(probe);
+                    StatusText = probe;
+                    return;
+                }
                 ConnectionVerified = exitCode == 0;
                 ConnectionStatus = !ConnectionVerified ? "连接失败" :
                     WindowsHd && SelectedWindow is null ? "启动器测试通过" : "连接测试通过";

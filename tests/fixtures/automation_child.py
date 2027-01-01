@@ -63,6 +63,17 @@ def main() -> int:
         cwd_matches_project_root=project_root is not None and root.samefile(project_root),
     )
     (root / "arguments.json").write_text(json.dumps(data, default=str), encoding="utf-8")
+    if mode == "windows-input-denied":
+        from unittest.mock import patch
+        import run_android
+        from runtime import windows_hd as hd
+
+        window = hd.GameWindow(0x12345, 234)
+        with (patch("run_android.prepare_platform"), patch("run_android.choose_window", return_value=window),
+              patch("run_android.windows_launcher.find_launcher", return_value=window),
+              patch("run_android.windows_launcher.start_once"), patch("run_android.connect_windows"),
+              patch.object(hd, "integrity_level", side_effect=[8192, 12288])):
+            return run_android._run(args)
     if mode in ("batch-failure", "batch-mismatch"):
         from types import SimpleNamespace
         from unittest.mock import patch

@@ -102,6 +102,26 @@ class WindowsHdTests(unittest.TestCase):
             with self.subTest(args=args), patch.object(sys, "argv", ["run", *args]), redirect_stderr(io.StringIO()):
                 self.assertRaises(SystemExit, runner.parse_args)
 
+    def test_pc_probe_blocks_before_capture_when_input_permissions_are_insufficient_or_unknown(self):
+        for platform in (runner.Platform.WINDOWS, runner.Platform.STEAM, runner.Platform.EPIC):
+            for source, target, reason in ((8192, 12288, "输入权限不足"), (None, 8192, "无法确认输入权限"),
+                                           (12288, None, "无法确认输入权限")):
+                window = hd.GameWindow(WINDOW.hwnd, WINDOW.pid, platform)
+                with (self.subTest(platform=platform, source=source, target=target),
+                      patch.object(sys, "argv", ["run", "--platform", platform.value]),
+                      patch.object(runner, "configure_utf8_stdio"), patch.object(runner, "prepare_platform"),
+                      patch.object(runner, "choose_window", return_value=window),
+                      patch.object(hd, "integrity_level", side_effect=[source, target]),
+                      patch.object(runner, "connect_windows") as connect, patch.object(runner, "restore_game") as restore,
+                      patch.object(runner, "emit_event") as emit):
+                    self.assertEqual(runner.main(), 3)
+                    connect.assert_not_called()
+                    restore.assert_not_called()
+                    self.assertEqual(emit.call_args.args[0], "window_probe")
+                    self.assertEqual(emit.call_args.kwargs["state"], "blocked")
+                    self.assertIn("请以管理员身份重启助手", emit.call_args.args[1])
+                    self.assertIn(reason, emit.call_args.args[1])
+
     def test_windows_paths_never_discover_or_connect_android(self):
         with ExitStack() as stack:
             def stub(name, **kw):
@@ -116,7 +136,7 @@ class WindowsHdTests(unittest.TestCase):
             pick = stub("choose_window", return_value=WINDOW)
             connect = stub("connect_windows")
             stub("check_window")
-            stack.enter_context(patch.object(hd, "integrity_level", return_value=None))
+            level = stack.enter_context(patch.object(hd, "integrity_level", return_value=8192))
             screenshot = stub("save_screenshot", return_value=(1280, 720))
             probe = stub("probe_windows_ocr", return_value=(3, ready.TITLE))
             create = stub("create_tasker")
@@ -132,8 +152,9 @@ class WindowsHdTests(unittest.TestCase):
             self.assertEqual(run("--task", "daily", "--hwnd", "0x64", "--window-pid", "456"), 0)
             pick.assert_called_once_with(100, 456, platform=runner.Platform.WINDOWS)
             probe.assert_called_once_with(connect.return_value, WINDOW)
-            self.assertIn("仅可读取", emit.call_args.args[1])
-            self.assertIn("无法确认输入权限", emit.call_args.args[1])
+            connect.assert_called_once_with(WINDOW, mouse=hd.Input.PostMessage)
+            self.assertIn("1280×720 · OCR 3 处文字", emit.call_args.args[1])
+            level.return_value = None
             self.assertRaisesRegex(RuntimeError, "权限", run, "--execute")
             screenshot.return_value = (1000, 720)
             self.assertRaisesRegex(RuntimeError, "16:9", run, "--execute")

@@ -108,6 +108,14 @@ def save_screenshot(controller, *, save: bool = True, platform: Platform = Platf
     return width, height
 
 
+def probe_input_allowed(window: GameWindow) -> bool:
+    """Check the same integrity levels as execution without attempting any input."""
+    if restriction := input_restriction(window):
+        emit_event("window_probe", f"请以管理员身份重启助手{restriction}", state="blocked")
+        return False
+    return True
+
+
 def probe_windows_ocr(controller, window: GameWindow) -> tuple[int, str]:
     if login_window(window):
         return 0, windows_ready.NETEASE_LOGIN
@@ -368,9 +376,10 @@ def _run(args: argparse.Namespace) -> int:
         target = windows_launcher.find_launcher()
         if target is None:
             raise RuntimeError("未找到官方启动器。若已打开游戏，请刷新窗口。")
+        if not probe_input_allowed(target):
+            return 3
         windows_launcher.start_once(PROJECT_ROOT, target, click=False, foreground=False, stopped=lambda: False)
-        hint = input_restriction(target)
-        emit_event("window_probe", f"启动器 · 已识别开始游戏按钮{hint}", scene="启动器")
+        emit_event("window_probe", "启动器 · 已识别开始游戏按钮", scene="启动器")
         return 0
     if args.list_windows:
         matches = game_windows(platform=platform)
@@ -636,6 +645,8 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
         raise RuntimeError("游戏窗口与所选客户端不符，请重新连接。")
     for_input = requests_input(args) and not observe_only
     if window is not None:
+        if not args.execute and not probe_input_allowed(window):
+            return 3
         windows_hdr.require_sdr(window, report=prepared is None)
         if for_input and platform.international and lease is not None:
             if lease.client_account is None:
@@ -676,7 +687,6 @@ def run_device(args: argparse.Namespace, device, solution_id: str | None, stop_e
             check_window(window)
             width, height = screenshot_size
             hint = "，请调整为 16:9" if screenshot_size != REFERENCE_RESOLUTION else ""
-            hint += input_restriction(window)
             detail = "" if scene == windows_ready.NETEASE_LOGIN else f" · OCR {count} 处文字"
             emit_event("window_probe", f"{scene} · {width}×{height}{detail}{hint}",
                        text_count=count, scene=scene)

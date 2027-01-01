@@ -114,9 +114,9 @@ def input_restriction(window: GameWindow) -> str:
     """Report the integrity mismatch without requesting different privileges."""
     source, target = integrity_level(os.getpid()), integrity_level(window.pid)
     if source is None or target is None:
-        return " · 仅可读取（无法确认输入权限）"
+        return " · 无法确认输入权限，若已是管理员，请刷新窗口后重试。"
     if source < target:
-        return f" · 仅可读取（完整性级别 Runner {source}，目标 {target}）"
+        return f" · 输入权限不足（完整性级别 Runner {source}，目标 {target}）"
     return ""
 
 
