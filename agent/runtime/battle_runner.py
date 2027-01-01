@@ -42,7 +42,7 @@ from routine.device import uses_pc_mouse
 from solution_engine.layout import BoardLayout
 from solution_engine.models import SolutionError
 
-from .backend import LeaderHealth, MaaBackend
+from .backend import AttackerNotSelected, LeaderHealth, MaaBackend
 from .control_settings import prepare_controls
 from .hand_observer import CostHandObserver, HandObserver, unchanged_unselected_slot
 from .play_confirmation import PlayObservation
@@ -1021,15 +1021,24 @@ class BattleRunner:
             "ally_followers", board.ally_count, index
         )
         LOGGER.info("[攻击] 我方随从 %d -> %s", index, target_name)
-        if not select_battle(self.backend, source, target, 350, attack=True):
-            raise SolutionError("随从攻击操作失败")
-        self._hand_expanded = False
+        try:
+            if not select_battle(self.backend, source, target, 350, attack=True):
+                raise SolutionError("随从攻击操作失败")
+        except AttackerNotSelected:
+            if bodies[index - 1].attack != Attack.UNCERTAIN:
+                raise
+            LOGGER.info("[攻击] 我方随从 %d 未能选中，本回合不再尝试", index)
+            after = board
+        else:
+            self._hand_expanded = False
+            time.sleep(0.8)
+            after = self.backend.observe_board_state()
+            if (target_index or after is None or after.ally_count != board.ally_count
+                    or after.enemy_count != board.enemy_count or after.enemy_ward_indexes != board.enemy_ward_indexes):
+                session.no_free_hand = None
+        # An attempted conditional attack consumes the same budget even if
+        # the follower did not gain Storm and no destination was clicked.
         session.remaining_actions -= 1
         session.can_play = policy.resume_play
-        time.sleep(0.8)
-        after = self.backend.observe_board_state()
-        if (target_index or after is None or after.ally_count != board.ally_count
-                or after.enemy_count != board.enemy_count or after.enemy_ward_indexes != board.enemy_ward_indexes):
-            session.no_free_hand = None
         session.board.after_attack(index, after.ally_count if after else None)
         return True

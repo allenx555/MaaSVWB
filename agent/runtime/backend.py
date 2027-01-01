@@ -29,23 +29,30 @@ from pipeline_nodes import (
     CURRENT_HAND_COUNT,
     DUNGEON_FLOOR,
     DUNGEON_LIST,
+    LEFT_CARD_INFO,
     PUZZLE_LIST,
     PUZZLE_MENU_BUTTON,
     PUZZLE_OPENING,
     PUZZLE_OPERABLE,
+    RIGHT_CARD_INFO,
     TUTORIAL_ADVANCE,
 )
 from routine.device import check_pointer, current_platform, uses_pc_mouse
 from solution_engine.attack import AttackCheck, AttackState
 from solution_engine.layout import BoardLayout
+from solution_engine.models import SolutionError
 
-from .click_selection import selection_visible
+from .click_selection import attack_border_unchanged, selection_visible
 from .paths import find_resource_root
 from .puzzle_attack import unobscured_frames, wait_attack_ready, wait_attack_result
 
 
 LOGGER = logging.getLogger("maasvwb.solution")
 _FRAME_UNSET = object()
+
+
+class AttackerNotSelected(SolutionError):
+    """The source click succeeded but the board remained idle throughout."""
 
 
 @dataclass(frozen=True)
@@ -188,17 +195,22 @@ class MaaBackend:
         seen = False
         expand_x = self.layout.fixed_point("hand_expand")[0] if not attack else None
         returned = False
+        idle = attack and self.verify(PUZZLE_MENU_BUTTON, before)
+        frame = None
         for _ in range(12):
             if not self._sleep_interruptible(120):
                 return False
             frame = self.capture_frame()
-            if frame is None:
-                seen = returned = False
+            if frame is None or frame.shape != before.shape:
+                seen = returned = idle = False
                 continue
             marked = selection_visible(before, frame, source[0], attack=attack)
             if seen and marked:
                 return self.tap(*target)
             seen = marked
+            if idle:
+                idle = (not marked and self.verify(PUZZLE_MENU_BUTTON, frame)
+                        and attack_border_unchanged(before, frame, source[0]))
             # In single-click mode opening the fan can pick up a card at the
             # expand button. The source click then puts it back. Require two
             # frames showing that gem gone before selecting the source once.
@@ -210,8 +222,28 @@ class MaaBackend:
                     before = frame
                     expand_x = None
                 returned = dropped
+        if (idle and frame is not None and self._same_attack_board(before, frame, source[0])
+                and not self.is_stopping()):
+            raise AttackerNotSelected("点击后随从未进入攻击选择状态")
         LOGGER.warning("未确认%s已选中，取消第二次点击", "攻击随从" if attack else "手牌")
         return False
+
+    def _same_attack_board(self, before: np.ndarray, frame: np.ndarray, x: int) -> bool:
+        if (not self.verify(BATTLE_PLAYER_TURN, frame)
+                or any(self.probe(node, frame) is not False
+                       for node in (BATTLE_INTERRUPTION, LEFT_CARD_INFO, RIGHT_CARD_INFO))):
+            return False
+        allies = self._follower_stat_peaks("ally", frame=before)
+        current = self._follower_stat_peaks("ally", frame=frame)
+        if (not allies or not current or len(allies) != len(current)
+                or not any(abs(peak + 46 - x) <= 40 for peak in allies)
+                or any(abs(a - b) > 10 for a, b in zip(allies, current))):
+            return False
+        old = self.observe_board_state(frame=before)
+        new = self.observe_board_state(frame=frame)
+        return (old is not None and new is not None and old.enemy_count == new.enemy_count
+                and old.enemy_ward_indexes == new.enemy_ward_indexes
+                and all(abs(a - b) <= 10 for a, b in zip(old.enemy_centers, new.enemy_centers)))
 
     def clear_card_hover(self) -> bool:
         """A newly played follower under the pointer can cover the next instruction."""

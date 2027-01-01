@@ -15,12 +15,15 @@ sys.path.insert(0, str(ROOT / "agent"))
 from battle_controls import BattleControls, CardInfo, Selection, controls, select_battle  # noqa: E402
 from battle_engine.policy import BattlePolicy  # noqa: E402
 from battle_engine.repository import BattleProfileRepository, CardCatalogRepository  # noqa: E402
+from battle_engine.turn_board import Attack  # noqa: E402
 from daily.screen import Word  # noqa: E402
-from pipeline_nodes import LEFT_CARD_INFO, RIGHT_CARD_INFO, TUTORIAL_MULLIGAN_READY  # noqa: E402
+from pipeline_nodes import (  # noqa: E402
+    BATTLE_PLAYER_TURN, LEFT_CARD_INFO, PUZZLE_MENU_BUTTON, RIGHT_CARD_INFO, TUTORIAL_MULLIGAN_READY,
+)
 from routine import Platform  # noqa: E402
 from routine.device import Blocked, DeviceLease  # noqa: E402
 from runtime.backend import MaaBackend  # noqa: E402
-from runtime.battle_runner import BattleRunner  # noqa: E402
+from runtime.battle_runner import BattleRunner, _TurnSession  # noqa: E402
 from runtime.click_selection import selection_visible  # noqa: E402
 from runtime.control_settings import _Settings, prepare_controls  # noqa: E402
 from runtime.runner import _play_solution  # noqa: E402
@@ -307,6 +310,93 @@ class BattleControlTests(unittest.TestCase):
                 self.controller.reset_mock()
                 self.assertEqual(select_battle(self.backend, source, target, 350), target in expected)
                 self.assertEqual(self.controller.post_click.call_args_list, [call(*point) for point in expected])
+
+    @staticmethod
+    def _attack_frame(selected=None):
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        for x in (550, 730):
+            frame[432:464, x-62:x-34] = [200, 40, 30]
+            frame[432:464, x+34:x+62] = [30, 40, 200]
+        if selected:
+            for left in (selected - 69, selected + 54):
+                frame[330:430, left:left+16] = [40, 175, 250]
+        return frame
+
+    def _conditional_attack(self):
+        runner = self._runner("aggro_nightmare")
+        session = _TurnSession(3)
+        session.board.after_play(runner.catalog.cards["10051130"], 1, 2, runner.catalog, set())
+        self.assertEqual(session.board.indexes(Attack.UNCERTAIN), (2,))
+        return runner, session
+
+    @patch("runtime.battle_runner.time.sleep")
+    def test_unavailable_conditional_storm_does_not_block_the_next_attacker(self, _sleep):
+        board, left = self._attack_frame(), self._attack_frame(550)
+        runner, session = self._conditional_attack()
+
+        def capture():
+            return left if self.controller.post_click.call_count == 2 else board
+
+        with (
+            self.lease.borrow(),
+            patch.object(self.backend, "capture_frame", side_effect=capture),
+            patch.object(self.backend, "_sleep_interruptible", return_value=True),
+            patch.object(self.backend, "probe",
+                         side_effect=lambda node, frame: node in (PUZZLE_MENU_BUTTON, BATTLE_PLAYER_TURN)),
+            patch.object(self.backend, "read_follower_attacks", return_value=(3, 1)),
+        ):
+            controls.set(BattleControls(CardInfo.MIDDLE, Selection.CLICK))
+            self.assertTrue(runner._attack_once(session))
+            self.assertEqual(session.board.indexes(Attack.SPENT), (2,))
+            self.assertTrue(runner._attack_once(session))
+            self.assertFalse(runner._attack_once(session))
+            self.assertEqual(session.remaining_actions, 1)
+            self.assertEqual(self.controller.post_click.call_args_list, [
+                call(730, 405), call(550, 405), call(640, 70),
+            ])
+
+    @patch("runtime.battle_runner.time.sleep")
+    def test_conditional_attack_still_requires_safe_selection_and_successful_input(self, _sleep):
+        board, selected = self._attack_frame(), self._attack_frame(730)
+        partial = selected.copy()
+        partial[:, 730:] = board[:, 730:]
+        for case in ("ready", "source failed", "target failed", "cancel", "lost frame",
+                     "transient", "one edge", "menu disabled", "turn changed", "board changed", "overlay", "required"):
+            runner, session = self._conditional_attack()
+            if case == "required":
+                session.board.observe(2)[1].attack = Attack.FACE
+            samples = {"transient": selected, "one edge": partial, "lost frame": None}
+            after = {"ready": selected, "target failed": selected, "board changed": np.zeros_like(board)}
+            frames = [board, board, samples.get(case, after.get(case, board))] + [after.get(case, board)] * 11
+
+            def probe(node, frame):
+                return (node == PUZZLE_MENU_BUTTON and case != "menu disabled"
+                        or node == BATTLE_PLAYER_TURN and case != "turn changed"
+                        or node == LEFT_CARD_INFO and case == "overlay")
+
+            self.controller.reset_mock()
+            with (
+                self.subTest(case=case),
+                self.lease.borrow(),
+                patch.object(self.backend, "capture_frame", side_effect=frames),
+                patch.object(self.backend, "_sleep_interruptible", return_value=case != "cancel"),
+                patch.object(self.backend, "probe", side_effect=probe),
+                patch.object(self.backend, "read_follower_attacks", return_value=(3, 1)),
+                patch.object(self.backend, "tap", side_effect=[case != "source failed", case != "target failed"]) as tap,
+            ):
+                controls.set(BattleControls(CardInfo.MIDDLE, Selection.CLICK))
+                if case == "ready":
+                    self.assertTrue(runner._attack_once(session))
+                    self.assertEqual(session.board.indexes(Attack.SPENT), (2,))
+                else:
+                    with self.assertRaises(SolutionError):
+                        runner._attack_once(session)
+                    self.assertFalse(session.board.indexes(Attack.SPENT))
+                    self.assertEqual(session.remaining_actions, 3)
+                expected = [call(730, 405)]
+                if case in ("ready", "target failed"):
+                    expected.append(call(640, 70))
+                self.assertEqual(tap.call_args_list, expected)
 
     def test_super_evolved_attacker_needs_two_new_borders_of_the_same_width(self):
         before = np.zeros((720, 1280, 3), dtype=np.uint8)
