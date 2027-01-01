@@ -15,7 +15,7 @@ sys.path[:0] = [str(ROOT / "agent"), str(ROOT / "tools")]
 
 from pipeline_nodes import (
     BATTLE_DEFEAT, BATTLE_END_CONFIRM, BATTLE_PLAYER_TURN, TUTORIAL_BATTLE_INFO,
-    TUTORIAL_INVOCATION, TUTORIAL_LIST, TUTORIAL_NAME, TUTORIAL_REWARD, TUTORIAL_SPELLBOOST,
+    TUTORIAL_INVOCATION, TUTORIAL_LIST, TUTORIAL_NAME, TUTORIAL_OK, TUTORIAL_REWARD, TUTORIAL_SPELLBOOST,
     TUTORIAL_TIMEOUT_RETRY,
 )
 from runtime.backend import MaaBackend
@@ -505,6 +505,39 @@ class TutorialRuntimeTests(unittest.TestCase):
         with self.assertRaisesRegex(SolutionError, "融合素材"):
             SolutionExecutor(self.backend, layout=self.backend.layout).execute(solution)
         self.backend.wait_tutorial_prompt.assert_called_once_with("就能制作创造物")
+        self.backend.tap.assert_not_called()
+
+    def test_explanation_only_taps_once_even_if_the_button_stays_visible(self, _sleep):
+        self.backend.capture_frame.return_value = np.zeros((720, 1280, 3), dtype=np.uint8)
+        self.backend.verify.side_effect = lambda node, _: node == TUTORIAL_OK
+        self.backend.recognize.return_value = SimpleNamespace(hit=True, box=Rect(610, 620, 54, 30))
+        self.backend.probe.side_effect = [False, None, False] + [True] * 24
+        self.backend.is_stopping.side_effect = lambda: self.backend.tap.call_count > 2
+        with self.assertRaisesRegex(SolutionError, "教程说明页未关闭"):
+            wait_prompt(self.backend, "使用随从")
+        self.backend.tap.assert_called_once_with(637, 635)
+        self.backend.clear_card_hover.assert_called_once()
+
+    def test_explanation_waits_for_the_click_before_moving_and_observes_dismissal(self, sleep):
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        ok = SimpleNamespace(hit=True, box=Rect(610, 620, 54, 30))
+        self.backend.capture_frame.return_value = frame
+        self.backend.recognize.side_effect = lambda node, **_: ok if node == TUTORIAL_OK else None
+        self.backend.verify.side_effect = lambda node, _: node == (
+            TUTORIAL_LIST if self.backend.tap.called else TUTORIAL_OK
+        )
+        self.backend.probe.side_effect = [True, False, True, False, False]
+        self.backend.tap.side_effect = lambda *_: sleep.reset_mock() or True
+        self.backend.clear_card_hover.side_effect = lambda: self.assertTrue(sleep.called) or True
+        self.assertTrue(wait_prompt(self.backend, "", finish=True))
+        self.backend.tap.assert_called_once_with(637, 635)
+        self.assertEqual(self.backend.probe.call_count, 5)
+
+    def test_explanation_ignores_a_transient_ok(self, _sleep):
+        self.backend.capture_frame.return_value = np.zeros((720, 1280, 3), dtype=np.uint8)
+        self.backend.verify.side_effect = lambda node, _: node == TUTORIAL_OK
+        self.backend.is_stopping.side_effect = lambda: self.backend.recognize.called
+        self.assertFalse(wait_prompt(self.backend, "使用随从"))
         self.backend.tap.assert_not_called()
 
     def test_finish_needs_list_and_rejects_loss(self, _sleep):

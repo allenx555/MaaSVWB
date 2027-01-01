@@ -134,6 +134,34 @@ def card_still_guided(backend: MaaBackend, prompt: str, source_x: int) -> bool:
     return True
 
 
+def _close_explanation(backend: MaaBackend) -> bool:
+    """Wait out the opening animation, then send one click and observe dismissal."""
+    time.sleep(.3)
+    if backend.is_stopping():
+        return False
+    ok = backend.recognize(TUTORIAL_OK, frame=backend.capture_frame())
+    if not ok or not ok.hit or not ok.box:
+        return True
+    b = ok.box
+    if not backend.tap(b.x + b.w // 2, b.y + b.h // 2):
+        return False
+    # Give the PC client time to process the release before moving off the
+    # button. It sits over the hand, where hovering can hide the next prompt.
+    time.sleep(.35)
+    if backend.is_stopping() or not backend.clear_card_hover():
+        return False
+    absent = 0
+    for _ in range(12):
+        if backend.is_stopping():
+            return False
+        hit = backend.probe(TUTORIAL_OK, backend.capture_frame())
+        absent = absent + 1 if hit is False else 0
+        if absent >= 2:
+            return True
+        time.sleep(.25)
+    raise SolutionError("教程说明页未关闭，已停止重复点击「好的」")
+
+
 def wait_prompt(backend: MaaBackend, prompt: str, *, finish: bool = False,
                 free_play: bool = False, advance_prompt: bool = False,
                 play_card: bool = False) -> bool:
@@ -262,16 +290,9 @@ def wait_prompt(backend: MaaBackend, prompt: str, *, finish: bool = False,
                         return False
                     time.sleep(1)
                     continue
-            ok = backend.recognize(TUTORIAL_OK, frame=frame)
-            if ok and ok.hit and ok.box:
-                b = ok.box
-                if not backend.tap(b.x + b.w // 2, b.y + b.h // 2):
+            if backend.verify(TUTORIAL_OK, frame):
+                if not _close_explanation(backend):
                     return False
-                # The OK button sits over the PC hand. A lingering tooltip
-                # hides the portrait used to confirm the next instruction.
-                if not backend.clear_card_hover():
-                    return False
-                time.sleep(.6)
                 continue
         time.sleep(.22)
     raise SolutionError(f"未等到教程指引：{prompt or '完成并返回列表'}，最后识别：{last}")
