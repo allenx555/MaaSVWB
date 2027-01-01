@@ -118,6 +118,47 @@ class SoloMenuTests(unittest.TestCase):
                          [call(270, 681), call(251, 489), call(968, 469)])
         self.assertEqual(self.events.call_count, 3)
 
+    def test_dungeon_rereads_missing_and_truncated_shop_labels_on_the_same_frame(self):
+        # At 1152x648 full-frame OCR omits 商店 on Solo and reads only 店 on Computer.
+        shop = self.nav.pop()
+        self.labels["home"].append(shop)
+        self.labels["computer"].append(label(895, 682, "店"))
+        for page in ("solo", "computer"):
+            self.line_results[page, (851, 665, 70, 30)] = [shop]
+        self.replay("home", "solo", "solo", "computer", "computer", DUNGEON_LIST)
+        self.assertTrue(open_solo_list(self.backend, self.frames["home"], DUNGEON_LIST))
+        self.assertEqual(self.controller.post_click.call_args_list,
+                         [call(270, 681), call(251, 489), call(968, 469)])
+
+    def test_shop_and_computer_label_rereads_keep_the_detected_button_position(self):
+        shop = self.nav.pop()
+        self.labels["solo"][1] = label(251, 490, "电脑對战", .87)
+        self.line_results["solo", (851, 665, 70, 30)] = [shop]
+        self.line_results["solo", (110, 474, 275, 32)] = [label(247, 490, "电脑对战")]
+        menus = LiveScreen(self.backend, self.backend.menu_reader)
+        image = self.frames["solo"]
+        page = menus.read_solo_menu(image, "dungeon")
+        assert page is not None
+        self.assertEqual((page.page, page.status, page.button), ("solo", "computer", (251, 490)))
+        self.assertTrue(all(c.args[1] is image for c in self.context.run_recognition.call_args_list))
+        self.controller.post_screencap.assert_not_called()
+
+    def test_shop_reread_needs_one_complete_label_and_an_unobstructed_menu(self):
+        shop = self.nav.pop()
+        image = self.frames["solo"]
+        menus = LiveScreen(self.backend, self.backend.menu_reader)
+        for hits in ([], [label(895, 682, "店")], [label(886, 681, "商店", .94)], [shop, shop]):
+            self.line_results["solo", (851, 665, 70, 30)] = hits
+            with self.subTest(hits=hits):
+                self.assertIsNone(menus.read_solo_menu(image, "dungeon"))
+        self.line_results["solo", (851, 665, 70, 30)] = [shop]
+        for extra in (label(886, 681, "购买"), label(640, 310, "确认购买"), label(640, 681, "主界面")):
+            with self.subTest(extra=extra), patch.dict(self.labels, solo=[*self.labels["solo"], extra]):
+                self.assertIsNone(menus.read_solo_menu(image, "dungeon"))
+        image.fill(85)
+        self.assertIsNone(menus.read_solo_menu(image, "dungeon"))
+        self.controller.post_click.assert_not_called()
+
     def test_android_dungeon_rechecks_a_repeatable_error_in_the_version_and_id_line(self):
         # At 960x540 the version and ID can merge and the same digit is wrong on both frames.
         for page in ("home", "computer"):

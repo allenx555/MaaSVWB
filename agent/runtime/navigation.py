@@ -105,11 +105,16 @@ class LiveScreen(_DailyActions):
         captured = time.monotonic()
         words = self._page_words(image)
         cues = visual_cues(image, self.reader, words)
-        page = self.reader.read(words, self.frame, captured, True, cues=cues, solo_target=target)
+
+        def read_menu(labels: list[Word]) -> Screen:
+            return self.reader.read(labels, self.frame, captured, True, cues=cues, solo_target=target,
+                                    read_line=lambda roi: self._page_words(image, roi))
+
+        page = read_menu(words)
         if target == "dungeon" and solo and page.page == "unknown":
             confirmed = self._confirm_computer_label(image, words)
             if confirmed:
-                page = self.reader.read([*words, confirmed], self.frame, captured, True, cues=cues, solo_target=target)
+                page = read_menu([*words, confirmed])
         account = self._solo_account(image, words, page.account)
         if account is None:
             return None

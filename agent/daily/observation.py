@@ -487,9 +487,20 @@ class Reader:
                 return screen("notice", "dismiss", close)
             return screen("unknown")
 
-        if (not has("nav_home", "主界面") or not has("nav_shop", "商店")
+        if (not has("nav_home", "主界面")
                 or re.search(r"确认|取消|关闭|注意事项|登录奖励|点击空白|公告|维护中|重新连接", middle)):
             return screen("unknown")
+        if not has("nav_shop", "商店"):
+            # Rescaling 1152x648 can leave only 店 or no detection at all.
+            # Confirm the full label on this frame before accepting a solo route.
+            shop = region("nav_shop", 0)
+            if (not solo_target or len(shop) > 1 or any(w.text not in {"商", "店", "商店"} for w in shop)
+                    or not unique_button(region("nav_home"), {"主界面"})
+                    or not unique_button(region("nav_solo"), {"单人模式"})):
+                return screen("unknown")
+            hits = reread("nav_shop_label")
+            if len(hits) != 1 or hits[0].text != "商店" or not .95 <= hits[0].score <= 1:
+                return screen("unknown")
         if solo_target:
             if danger or not has("nav_solo", "单人模式"):
                 return screen("unknown")
