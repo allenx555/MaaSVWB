@@ -11,6 +11,7 @@ from routine import Platform
 SOLO_MODES = ("practice", "quest", "dungeon")
 DEFAULT_MODES = ("dungeon",)
 DECK_FORMATS = ("unlimited", "ranked")
+PUZZLE_RETRY_COUNTS = range(4)
 REFRESH_OPTIONS = ("random_only", "low_coins", "never")
 # Saved queues and schedules keep their original behavior until explicitly edited.
 REFRESH_STRATEGIES = (*REFRESH_OPTIONS, "random_then_win", "random_then_low")
@@ -62,6 +63,8 @@ class Plan:
     scan_puzzle_list: bool = False
     deck_format: str = "unlimited"
     deck_name: str = ""
+    puzzle_retries: int = 0
+    skip_failed_puzzles: bool = False
 
 
 class Catalog:

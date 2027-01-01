@@ -130,14 +130,20 @@ public sealed class AutomationService : IDisposable
         Action<DailyEvent>? onDaily = null,
         Action<GameWindow>? onWindow = null,
         Action<string>? onProbe = null,
-        CardResourcePack? trackerPack = null, Action<HdrCheck>? onHdr = null)
+        CardResourcePack? trackerPack = null, Action<HdrCheck>? onHdr = null,
+        Action<DailyEvent>? onBatch = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var (projectRoot, pythonPath) = runtime;
         var stopFile = Path.Combine(Path.GetTempPath(), $"maasvwb-{Guid.NewGuid():N}.stop");
         var arguments = request.BuildArguments(target, stopFile, saveDraw);
         var tracking = request is AutomationRequest.Execute { Category: "tracker" };
-        var daily = request is AutomationRequest.Execute { Category: "daily" };
+        var onPlan = request switch
+        {
+            AutomationRequest.Execute { Category: "daily" } => onDaily,
+            AutomationRequest.Execute { Batch: not null } => onBatch,
+            _ => null
+        };
         var bundledRunner = string.Equals(
             Path.GetFileNameWithoutExtension(pythonPath),
             "MaaSVWB.Runner",
@@ -193,7 +199,7 @@ public sealed class AutomationService : IDisposable
         {
             if (args.Data is not null)
             {
-                var formatted = FormatOutputLine(args.Data, out var snapshot, daily ? onDaily : null, onWindow, onProbe,
+                var formatted = FormatOutputLine(args.Data, out var snapshot, onPlan, onWindow, onProbe,
                     (request as AutomationRequest.SelfCheck)?.Passed, onHdr);
                 if (snapshot is not null)
                 {
@@ -338,7 +344,7 @@ public sealed class AutomationService : IDisposable
     }
 
     private string? FormatOutputLine(string line, out TrackerSnapshot? snapshot,
-        Action<DailyEvent>? onDaily, Action<GameWindow>? onWindow, Action<string>? onProbe, Action<string>? onChecked,
+        Action<DailyEvent>? onPlan, Action<GameWindow>? onWindow, Action<string>? onProbe, Action<string>? onChecked,
         Action<HdrCheck>? onHdr)
     {
         snapshot = null;
@@ -386,10 +392,10 @@ public sealed class AutomationService : IDisposable
                     onWindow(new GameWindow(hwnd, pid));
                     return null;
                 }
-                if (onDaily is not null && root.TryGetProperty("run_id", out _))
+                if (onPlan is not null && root.TryGetProperty("run_id", out _))
                 {
                     if (root.Deserialize<DailyEvent>(DailyEvent.Json) is { } update)
-                        onDaily(update);
+                        onPlan(update);
                 }
                 if (eventType == "deck_update")
                 {

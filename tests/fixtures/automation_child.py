@@ -63,6 +63,13 @@ def main() -> int:
         cwd_matches_project_root=project_root is not None and root.samefile(project_root),
     )
     (root / "arguments.json").write_text(json.dumps(data, default=str), encoding="utf-8")
+    if mode == "puzzle-partial":
+        stream = dict(protocol=1, run_id="puzzle-run", timestamp="2026-01-01T01:02:03+00:00")
+        emit_event("run_started", "开始执行计划", seq=1, **stream)
+        items = {name: dict(state="succeeded", message="已执行") for name in args.batch.split(",")}
+        items[next(iter(items))] = dict(state="partial", message="失败，已跳过本关")
+        emit_event("run_finished", "部分项目未确认", seq=2, state="partial", items=items, **stream)
+        return 2
     if mode == "platform":
         import run_android
         from daily.tasks import HANDLERS
@@ -79,7 +86,8 @@ def main() -> int:
         from routine.schedule import Trigger
 
         daily = Plan("queue", ("scan_missions",))
-        puzzle = batch_plan(source, args.task, args.batch, scan_puzzle_list=args.puzzle_list_order)
+        puzzle = batch_plan(source, args.task, args.batch, scan_puzzle_list=args.puzzle_list_order,
+                            puzzle_retries=args.puzzle_retries, skip_failed_puzzles=args.skip_failed_puzzles)
         tutorial = batch_plan(source, "tutorial", "tutorial_basic_battle_basics_play_card")
         for index, plan in enumerate((daily, daily, daily, tutorial, puzzle)):
             trigger = Trigger("schedule_test", "2026-01-01T00:00:00Z") if index == 1 else None

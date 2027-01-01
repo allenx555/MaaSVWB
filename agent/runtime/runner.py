@@ -10,7 +10,10 @@ from pipeline_nodes import (
     PUZZLE_DIALOG,
     PUZZLE_DIALOG_NEXT,
     PUZZLE_GOAL,
+    PUZZLE_LEAVE,
+    PUZZLE_LEAVE_CONFIRM,
     PUZZLE_LIST,
+    PUZZLE_MENU_BUTTON,
     PUZZLE_OPENING,
     PUZZLE_OPERABLE,
     PUZZLE_REWARD,
@@ -23,7 +26,8 @@ from pipeline_nodes import (
     TUTORIAL_NAME,
     TUTORIAL_TAB,
 )
-from routine.device import uses_pc_mouse
+from routine.config import PUZZLE_RETRY_COUNTS
+from routine.device import Blocked, uses_pc_mouse
 from solution_engine.executor import SolutionExecutor
 from solution_engine.layout import BoardLayout
 from solution_engine.models import Solution, SolutionError
@@ -39,6 +43,46 @@ from .tutorial import tutorial_edition, wait_prompt
 
 
 LOGGER = logging.getLogger("maasvwb.solution")
+
+
+class SkippedPuzzle(SolutionError):
+    """The attempt failed, but the puzzle list is ready for the next item."""
+
+
+def _recover_puzzle_list(backend: MaaBackend, identity: PuzzleIdentity | None) -> None:
+    """Only leave a board whose opening was verified in this attempt."""
+    # An overlay can leave both the title and the reset label readable. Require
+    # the bright menu icon as well, on two fresh frames, before clicking it.
+    previous = ""
+    for _ in range(12):
+        if backend.is_stopping():
+            raise SolutionError("已停止解密")
+        frame = backend.capture_frame()
+        listed = backend.probe(PUZZLE_LIST, frame)
+        if listed:
+            if previous == "list":
+                return
+            previous = "list"
+        elif (listed is False and identity and backend.verify(PUZZLE_MENU_BUTTON, frame)
+              and backend.verify(PUZZLE_OPERABLE, frame)):
+            identity.require_title(backend, frame)
+            if previous == "board":
+                break
+            previous = "board"
+        else:
+            previous = ""
+        time.sleep(0.3)
+    else:
+        raise SolutionError("未确认盘面解密列表或本次执行的关卡")
+
+    if not backend.tap(*backend.layout.fixed_point("puzzle_menu")):
+        raise SolutionError("未能打开对战菜单")
+    if not backend.tap_recognition(PUZZLE_LEAVE, 5_000):
+        raise SolutionError("未确认对战菜单中的「返回选择解谜」")
+    if not backend.tap_recognition(PUZZLE_LEAVE_CONFIRM, 5_000):
+        raise SolutionError("未确认返回选择解谜的提示")
+    if not backend.wait_recognition(PUZZLE_LIST, 20_000, 300):
+        raise SolutionError("退出关卡后未确认盘面解密列表")
 
 
 def wait_for_puzzle_list(
@@ -196,6 +240,8 @@ def run_solution(
     require_list: bool = False,
     allow_menu: bool = True,
     visible_only: bool = False,
+    puzzle_retries: int = 0,
+    skip_failed_puzzles: bool = False,
     checkpoint: Callable[[], None] | None = None,
     before_first_input: Callable[[], None] | None = None,
     on_ready: Callable[[MaaBackend, Solution, SolutionExecutor], None] | None = None,
@@ -206,11 +252,58 @@ def run_solution(
         skip_completed=skip_completed, reset_before_execute=reset_before_execute,
         start_step=start_step, require_list=require_list,
     )
+    if type(puzzle_retries) is not int or puzzle_retries not in PUZZLE_RETRY_COUNTS:
+        raise SolutionError("失败重试次数必须是 0 到 3 之间的整数")
+    if type(skip_failed_puzzles) is not bool or (skip_failed_puzzles and not require_list):
+        raise SolutionError("只有批量盘面解密可以跳过失败关卡")
+    if (puzzle_retries or skip_failed_puzzles) and (
+        solution.category != "puzzle" or not solution.navigation or reset_before_execute or start_step != 1 or on_ready
+    ):
+        raise SolutionError("失败重试和跳过仅支持从头运行的盘面解密")
     layout = load_layout(project_root)
     backend = MaaBackend(context, layout, checkpoint=checkpoint, before_first_input=before_first_input)
+    identity = PuzzleIdentity.for_solution(solution) if solution.category == "puzzle" else None
+    attempt = 0
+    while True:
+        ready = False
+        try:
+            # A return can reorder the list or collapse the original group.
+            # Search for the same ID afresh, even in automatic list order.
+            ready = _enter_solution(
+                backend, layout, solution, identity, skip_completed=skip_completed,
+                reset_before_execute=reset_before_execute, start_step=start_step, interactive=on_ready is not None,
+                require_list=require_list or attempt > 0, allow_menu=allow_menu and attempt == 0,
+                visible_only=visible_only and attempt == 0,
+            )
+            if not ready:
+                return False
+            _play_solution(backend, layout, solution, identity, start_step, on_ready)
+            return True
+        except SolutionError as error:
+            if not identity or (attempt >= puzzle_retries and not skip_failed_puzzles) or backend.is_stopping():
+                raise
+            emit_event("solution", f"{solution.name} 执行失败，正在确认能否返回列表：{error}",
+                       state="recovering", name=solution.id)
+            try:
+                _recover_puzzle_list(backend, identity if ready else None)
+            except SolutionError as recovery:
+                raise Blocked(f"{solution.name} 执行失败：{error}。{recovery}，停止执行") from recovery
+            if backend.is_stopping():
+                raise
+            if attempt >= puzzle_retries:
+                raise SkippedPuzzle(f"{solution.name}，{error}") from error
+            attempt += 1
+            emit_event("solution", f"{solution.name} 第 {attempt}/{puzzle_retries} 次重试，从头执行",
+                       state="retrying", name=solution.id, attempt=attempt)
+
+
+def _enter_solution(
+    backend: MaaBackend, layout: BoardLayout, solution: Solution, identity: PuzzleIdentity | None, *,
+    skip_completed: bool, reset_before_execute: bool, start_step: int, interactive: bool,
+    require_list: bool, allow_menu: bool, visible_only: bool,
+) -> bool:
     list_node = PUZZLE_LIST
     list_label = "盘面解密"
-    identity = PuzzleIdentity.for_solution(solution) if solution.category == "puzzle" else None
     navigator = PuzzleNavigator(backend, identity=identity)
     if solution.category == "tutorial":
         list_node = TUTORIAL_LIST
@@ -232,7 +325,7 @@ def run_solution(
     if (not entered_from_list and solution.navigation is not None and allow_menu and not visible_only
             and start_step == 1 and not reset_before_execute):
         entered_from_list = open_solo_list(backend, frame, list_node)
-    if entered_from_list and reset_before_execute and on_ready:
+    if entered_from_list and reset_before_execute and interactive:
         raise SolutionError("交互调试重置必须从目标关卡内开始")
     if entered_from_list and start_step != 1:
         raise SolutionError("中途续跑必须从对应关卡内开始")
@@ -338,7 +431,13 @@ def run_solution(
         identity.require_title(backend, board)
         if start_step == 1:
             identity.require_opening(backend, board)
+    return True
 
+
+def _play_solution(
+    backend: MaaBackend, layout: BoardLayout, solution: Solution, identity: PuzzleIdentity | None, start_step: int,
+    on_ready: Callable[[MaaBackend, Solution, SolutionExecutor], None] | None,
+) -> None:
     LOGGER.info("开始执行解法: %s (%s)", solution.id, solution.name)
     emit_event("solution", f"开始执行：{solution.name}", state="starting", name=solution.id)
     LOGGER.info("[解法] 开始执行：%s", solution.name)
@@ -364,4 +463,3 @@ def run_solution(
         ):
             raise SolutionError("教程完成后 60 秒内未返回对战教程列表")
     emit_event("solution", f"解法动作完成：{solution.name}", state="succeeded", name=solution.id)
-    return True

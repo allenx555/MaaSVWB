@@ -26,6 +26,8 @@ public sealed class TaskTabViewModel : ViewModelBase
     private SolutionItem? _selectedSolution;
     private TaskRunMode? _selectedRunMode;
     private string? _selectedSolutionGroup;
+    private int _puzzleRetries;
+    private bool _skipFailedPuzzles;
 
     public TaskTabViewModel(
         MainWindowViewModel owner,
@@ -117,6 +119,7 @@ public sealed class TaskTabViewModel : ViewModelBase
                 OnPropertyChanged(nameof(IsCatalogSolutionSelectorVisible));
                 OnPropertyChanged(nameof(IsMultipleModeSelected));
                 OnPropertyChanged(nameof(IsBatchModeSelected));
+                OnPropertyChanged(nameof(ShowSkipFailedPuzzles));
                 OnPropertyChanged(nameof(ShowBatchCaption));
                 OnPropertyChanged(nameof(ShowTaskDetails));
                 OnPropertyChanged(nameof(BatchAvailabilityHint));
@@ -129,6 +132,24 @@ public sealed class TaskTabViewModel : ViewModelBase
         ShowRunModeSelector && SelectedRunMode?.Id == "all_incomplete";
 
     public bool IsMultipleModeSelected => SelectedRunMode?.Id == "multiple";
+
+    public bool IsPuzzle => Category == "puzzle";
+    public bool ShowSkipFailedPuzzles => IsPuzzle && (IsBatchModeSelected || IsMultipleModeSelected);
+
+    public int PuzzleRetries
+    {
+        get => _puzzleRetries;
+        set
+        {
+            if (value is >= 0 and <= 3) SetProperty(ref _puzzleRetries, value);
+        }
+    }
+
+    public bool SkipFailedPuzzles
+    {
+        get => _skipFailedPuzzles;
+        set => SetProperty(ref _skipFailedPuzzles, value);
+    }
 
     public string MultipleHint => Category == "puzzle"
         ? "可跨分类勾选，按目录顺序执行。跳过已完成且已领奖的关卡，「解谜」页只看完成标记。"

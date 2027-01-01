@@ -44,7 +44,8 @@ public abstract record AutomationRequest
     public sealed record Launch : AutomationRequest;
     public sealed record Execute(string Category, string? SolutionId = null, string? ProfileId = null,
         int BattleCount = 1, string? DeckCode = null, DailyQueue? DailyQueue = null, string[]? Batch = null,
-        bool PuzzleListOrder = false, DungeonDeck? PreferredDeck = null)
+        bool PuzzleListOrder = false, DungeonDeck? PreferredDeck = null,
+        int PuzzleRetries = 0, bool SkipFailedPuzzles = false)
         : AutomationRequest;
 
     public bool IsExecution => this is Execute or Launch;
@@ -125,6 +126,10 @@ public abstract record AutomationRequest
             throw new ArgumentException("只有解密和教程可以指定解法。");
         if (task.PuzzleListOrder && (task.Category != "puzzle" || task.Batch is null))
             throw new ArgumentException("只有批量盘面解密可以按游戏列表顺序选关。");
+        if (task.PuzzleRetries is < 0 or > 3 || task.PuzzleRetries != 0 && task.Category != "puzzle")
+            throw new ArgumentException("只有盘面解密可以设置失败重试次数，范围为 0～3 次。");
+        if (task.SkipFailedPuzzles && (task.Category != "puzzle" || task.Batch is null))
+            throw new ArgumentException("只有批量盘面解密可以跳过失败关卡。");
         if (task.Category != "daily" && task.DailyQueue is not null)
             throw new ArgumentException("只有日常任务可以指定日常队列。");
         args.Add(task.Category);
@@ -175,6 +180,9 @@ public abstract record AutomationRequest
                 else if (!string.IsNullOrWhiteSpace(task.SolutionId)) args.AddRange(["--solution", task.SolutionId]);
                 else throw new ArgumentException("请选择解法。");
                 if (task.PuzzleListOrder) args.Add("--puzzle-list-order");
+                if (task.PuzzleRetries > 0)
+                    args.AddRange(["--puzzle-retries", task.PuzzleRetries.ToString(CultureInfo.InvariantCulture)]);
+                if (task.SkipFailedPuzzles) args.Add("--skip-failed-puzzles");
                 return;
             case "dungeon":
                 if (task.PreferredDeck is { } preferred) AddDeck(args, preferred);

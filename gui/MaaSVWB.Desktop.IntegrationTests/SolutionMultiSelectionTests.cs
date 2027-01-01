@@ -36,7 +36,8 @@ internal static partial class Program
             Check(model.ProjectRoot == fixture.Root && model.PythonPath == _python, "Expected fixture Runner");
             JsonElement Selection(string key) => JsonSerializer.SerializeToElement(
                 model.HandleControl(new("status"), false), ControlRequest.Json).GetProperty("selection").GetProperty(key);
-            void RunBatch(TaskTabViewModel tab, string[] ids, bool scan = false)
+            void RunSelection(TaskTabViewModel tab, string[] ids, bool scan = false,
+                int retries = 0, bool skip = false, string status = "执行完成")
             {
                 var run = tab.RunCommand.ExecuteAsync(null);
                 Check(model.IsBusy && !tab.ClearSelectionCommand.CanExecute(null)
@@ -51,14 +52,20 @@ internal static partial class Program
                 run.GetAwaiter().GetResult();
                 using var args = fixture.Arguments();
                 var parsed = args.RootElement;
-                Check(model.StatusText == "执行完成" && parsed.GetProperty("task").GetString() == tab.Category
-                    && parsed.GetProperty("batch").GetString() == string.Join(",", ids)
+                var single = tab.IsCatalogSolutionSelectorVisible;
+                Check(model.StatusText == status && parsed.GetProperty("task").GetString() == tab.Category
+                    && parsed.GetProperty("batch").GetString() == (single ? null : string.Join(",", ids))
                     && parsed.GetProperty("puzzle_list_order").GetBoolean() == scan
-                    && parsed.GetProperty("solution").ValueKind == JsonValueKind.Null, parsed.ToString());
+                    && parsed.GetProperty("puzzle_retries").GetInt32() == retries
+                    && parsed.GetProperty("skip_failed_puzzles").GetBoolean() == skip
+                    && parsed.GetProperty("solution").GetString() == (single ? ids.Single() : null),
+                    $"{model.StatusText} · {parsed}");
             }
 
             var puzzle = model.Puzzle;
             var tutorial = model.Tutorial;
+            Check(puzzle.IsPuzzle && !tutorial.IsPuzzle && !puzzle.ShowSkipFailedPuzzles &&
+                !puzzle.SkipFailedPuzzles && puzzle.PuzzleRetries == 0, "Unexpected puzzle failure defaults");
             foreach (var tab in new[] { puzzle, tutorial })
             {
                 Check(Selection(tab.Category).GetString() == tab.SelectedSolution!.Id, "Single ID missing");
@@ -70,6 +77,9 @@ internal static partial class Program
             puzzle.SelectGroupCommand.Execute(null);
             puzzle.SelectedSolutionGroup = puzzle.SolutionGroups.First();
             puzzle.VisibleChoices.First().IsChecked = true;
+            Check(puzzle.ShowSkipFailedPuzzles && !tutorial.ShowSkipFailedPuzzles, "Wrong failure switch visibility");
+            puzzle.SkipFailedPuzzles = true;
+            puzzle.PuzzleRetries = 3;
             model.TutorialSelected = true;
             tutorial.SelectGroupCommand.Execute(null);
             Check(tutorial.CheckedChoices.Length == 2 && !tutorial.SelectGroupCommand.CanExecute(null),
@@ -79,15 +89,27 @@ internal static partial class Program
             tutorial.CheckedChoices[1].IsChecked = false;
             Check(Selection("tutorial").Deserialize<string[]>()!.SequenceEqual([tutorials[0], tutorials[2]]),
                 "Local control lost a group or included an unchecked tutorial");
-            RunBatch(tutorial, [tutorials[0], tutorials[2]]);
+            RunSelection(tutorial, [tutorials[0], tutorials[2]]);
             tutorial.ClearSelectionCommand.Execute(null);
             Check(!tutorial.RunCommand.CanExecute(null) && !tutorial.ClearSelectionCommand.CanExecute(null),
                 "Clearing the selection left the task runnable");
             model.TutorialSelected = false;
-            RunBatch(puzzle, [puzzles[0], puzzles[2]]);
+            RunSelection(puzzle, [puzzles[0], puzzles[2]], retries: 3, skip: true);
+            using (var restored = new MainWindowViewModel(launchOnOpen: true))
+                Check(restored.Puzzle is { PuzzleRetries: 3, SkipFailedPuzzles: true },
+                    "Puzzle retry and skip preferences were not restored");
             puzzle.SelectedRunMode = puzzle.RunModes.Single(mode => mode.Id == "all_incomplete");
-            Check(Selection("puzzle").GetString() == "all_incomplete", "Automatic mode leaked a manual selection");
-            RunBatch(puzzle, puzzles, scan: true);
+            Check(Selection("puzzle").GetString() == "all_incomplete" && puzzle.ShowSkipFailedPuzzles,
+                "Automatic mode leaked a manual selection or lost the skip option");
+            puzzle.PuzzleRetries = 0;
+            File.WriteAllText(Path.Combine(fixture.Root, "mode.txt"), "puzzle-partial");
+            RunSelection(puzzle, puzzles, scan: true, skip: true, status: "执行结束，已跳过 1 个失败关卡");
+            Check(model.Activity.LastRequest == ("puzzle", "partial"), "Failed puzzle reported as a clear");
+            File.WriteAllText(Path.Combine(fixture.Root, "mode.txt"), "normal");
+            puzzle.SelectedRunMode = puzzle.RunModes.Single(mode => mode.Id == "specific");
+            Check(!puzzle.ShowSkipFailedPuzzles, "A single puzzle cannot skip ahead");
+            puzzle.PuzzleRetries = 1;
+            RunSelection(puzzle, [puzzle.SelectedSolution!.Id], retries: 1);
         }
         finally
         {

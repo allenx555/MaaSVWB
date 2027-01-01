@@ -22,7 +22,7 @@ class ExecuteSolution(DeviceAction):
         try:
             params = json.loads(argv.custom_action_param or "{}")
             if not isinstance(params, dict) or params.keys() - {
-                "solution", "category", "skip_completed", "reset_before_execute", "start_step"
+                "solution", "category", "skip_completed", "reset_before_execute", "start_step", "puzzle_retries"
             }:
                 raise ValueError("单关参数无效")
             if "category" in params and params["category"] not in ("puzzle", "tutorial"):
@@ -37,6 +37,7 @@ class ExecuteSolution(DeviceAction):
                     skip_completed=params.get("skip_completed", False),
                     reset_before_execute=params.get("reset_before_execute", False),
                     start_step=params.get("start_step", 1),
+                    puzzle_retries=params.get("puzzle_retries", 0),
                     checkpoint=self.lease.checkpoint if self.lease else None,
                     before_first_input=partial(interrupt_scheduled_retry, device),
                 )

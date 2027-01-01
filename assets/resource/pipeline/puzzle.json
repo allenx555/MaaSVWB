@@ -47,6 +47,62 @@
         "recognition": "And",
         "all_of": ["识别_盘面解密重置", "识别_盘面解密左上题名"]
     },
+    "识别_盘面解密菜单按钮": {
+        "recognition": "ColorMatch",
+        "roi": [35, 40, 51, 36],
+        "method": 4,
+        "lower": [190, 190, 190],
+        "upper": [255, 255, 255],
+        "count": 100,
+        "connected": false
+    },
+    "识别_返回选择解谜": {
+        "recognition": "And",
+        "all_of": [
+            {
+                "recognition": "OCR",
+                "roi": [576, 66, 126, 39],
+                "expected": "^对战菜单$",
+                "only_rec": true,
+                "threshold": 0.8
+            },
+            {
+                "recognition": "OCR",
+                "roi": [553, 128, 172, 37],
+                "expected": "^返回选择解[谜密]$",
+                "only_rec": true,
+                "threshold": 0.8
+            }
+        ],
+        "box_index": 1
+    },
+    "识别_返回选择解谜确认": {
+        "recognition": "And",
+        "all_of": [
+            {
+                "recognition": "OCR",
+                "roi": [570, 151, 140, 43],
+                "expected": "^盘面解[谜密]$",
+                "only_rec": true,
+                "threshold": 0.8
+            },
+            {
+                "recognition": "OCR",
+                "roi": [490, 329, 300, 40],
+                "expected": "^要返回选择解[谜密]的画面吗[？?]?$",
+                "only_rec": true,
+                "threshold": 0.8
+            },
+            {
+                "recognition": "OCR",
+                "roi": [726, 515, 84, 40],
+                "expected": "^返回$",
+                "only_rec": true,
+                "threshold": 0.8
+            }
+        ],
+        "box_index": 2
+    },
     "识别_盘面解密开场": {
         "recognition": "Or",
         "any_of": ["识别_盘面解密目标提示", "识别_盘面解密可操作"]

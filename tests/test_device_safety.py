@@ -121,7 +121,7 @@ with device_lock(data_directory(), 'localhost:5555'):
     def test_runner_keeps_one_lock_during_worker_callback(self):
         device = SimpleNamespace(name="fixture", address="127.0.0.1:5555")
         tasker = MagicMock()
-        with (patch.object(sys, "argv", ["runner", "--execute", "--serial", device.address]),
+        with (patch.object(sys, "argv", ["runner", "--execute", "--serial", device.address, "--puzzle-retries", "3"]),
               patch("run_android.configure_utf8_stdio"), patch("run_android.Toolkit.init_option"),
               patch("run_android.choose_device", return_value=device), patch("run_android.connect_controller"),
               patch("run_android.save_screenshot", return_value=(1280, 720)),
@@ -140,6 +140,7 @@ with device_lock(data_directory(), 'localhost:5555'):
             self.assertEqual(run_android.main(), 0)
             solve.assert_called_once()
             self.assertEqual(solve.call_args.kwargs["category"], "puzzle")
+            self.assertEqual(solve.call_args.kwargs["puzzle_retries"], 3)
         with device_lock(self.folder, device.address):
             pass
 
@@ -203,6 +204,10 @@ with device_lock(data_directory(), 'localhost:5555'):
                       ["--start-step", "2", "--skip-completed"], ["--task", "dungeon", "--start-step", "2"],
                       ["--task", "daily", "--solution", "puzzle_001"], ["--batch", "puzzle_001", "--skip-completed"],
                       ["--puzzle-list-order"], ["--task", "tutorial", "--batch", "a", "--puzzle-list-order"],
+                      ["--skip-failed-puzzles"], ["--puzzle-retries", "-1"], ["--puzzle-retries", "4"],
+                      ["--start-step", "2", "--puzzle-retries", "1"], ["--reset-before-execute", "--puzzle-retries", "1"],
+                      ["--task", "tutorial", "--batch", "a", "--skip-failed-puzzles"],
+                      ["--task", "tutorial", "--solution", "tutorial_basic_battle_basics_play_card", "--puzzle-retries", "1"],
                       ["--battle-count", "2"], ["--profile", "bad"], ["--deck-code", "abc"]):
             with (self.subTest(flags=flags), patch.object(sys, "argv", ["runner", "--execute", *flags]),
                   patch("sys.stderr"),
@@ -216,6 +221,7 @@ with device_lock(data_directory(), 'localhost:5555'):
     def test_agent_rejects_wrong_types_and_wrong_category_before_backend(self):
         with patch("runtime.runner.MaaBackend") as backend:
             for request in ({"category": "tutorial"}, {"start_step": True}, {"start_step": 1.1},
+                            {"puzzle_retries": True}, {"puzzle_retries": 4}, {"puzzle_retries": "1"},
                             {"reset_before_execute": "false"}, {"skip_completed": 1}, {"batch": "x"}):
                 self.argv.custom_action_param = json.dumps({"solution": "puzzle_001", **request})
                 with self.subTest(request=request), self.assertLogs(level="ERROR"):

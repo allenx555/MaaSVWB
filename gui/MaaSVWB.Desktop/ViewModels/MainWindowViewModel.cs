@@ -126,7 +126,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                     new TaskRunMode("multiple", "多选盘面解密"),
                     new TaskRunMode("specific", "选择盘面解密"),
                 ]),
-            SolutionCatalog.Load(_catalogRoot, "puzzle"));
+            SolutionCatalog.Load(_catalogRoot, "puzzle"))
+        {
+            PuzzleRetries = settings.PuzzleRetries,
+            SkipFailedPuzzles = settings.SkipFailedPuzzles
+        };
         Tutorial = new TaskTabViewModel(
             this,
             new TaskDefinition(
@@ -448,7 +452,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public Task RunTaskAsync(string category, string solutionId, string displayName)
     {
         SaveSettings();
-        return RunAutomationAsync(new AutomationRequest.Execute(category, SolutionId: solutionId), displayName);
+        return RunAutomationAsync(new AutomationRequest.Execute(category, SolutionId: solutionId,
+            PuzzleRetries: category == "puzzle" ? Puzzle.PuzzleRetries : 0), displayName);
     }
 
     public async Task RunBatchAsync(
@@ -473,8 +478,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         AppendLog(puzzleListOrder
             ? $"按游戏列表从上到下查找未完成的解密，共 {configured.Length} 关。"
             : $"批量{batchNoun}共 {configured.Length} 关，按目录顺序执行，共用一次连接。");
+        var puzzle = configured[0].Category == "puzzle";
         await RunAutomationAsync(new AutomationRequest.Execute(configured[0].Category,
-            Batch: configured.Select(item => item.Id).ToArray(), PuzzleListOrder: puzzleListOrder), $"批量{batchNoun}");
+            Batch: configured.Select(item => item.Id).ToArray(), PuzzleListOrder: puzzleListOrder,
+            PuzzleRetries: puzzle ? Puzzle.PuzzleRetries : 0, SkipFailedPuzzles: puzzle && Puzzle.SkipFailedPuzzles),
+            $"批量{batchNoun}");
     }
 
     private async Task RefreshWindowsAsync(CancellationToken cancellationToken = default)
@@ -756,10 +764,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                     : $"正在连接游戏窗口 {SelectedWindow}");
             }
             string? probe = null;
+            var batch = request is AutomationRequest.Execute { SkipFailedPuzzles: true } ? new DailyProgress() : null;
             var target = WindowsHd ? new RunnerTarget(Platform: _platform, Window: SelectedWindow, Startup: startup)
                                    : new RunnerTarget(AdbPath, DeviceSerial);
             var exitCode = await _automation.RunAsync(Runtime, target, request, AppendLog, SaveDraw,
                 onDaily: update => Dispatcher.UIThread.Invoke(() => ApplyDailyEvent(update)),
+                onBatch: batch is null ? null : update => batch.Accept(update),
                 onProbe: summary => probe = summary, trackerPack: Tracker.ActivePack,
                 onHdr: state => Activity.LastHdr = state);
             if (category == "daily")
@@ -821,6 +831,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                     WindowsHd && SelectedWindow is null ? "启动器测试通过" : "连接测试通过";
                 StatusText = ConnectionVerified ? probe ?? ConnectionStatus : $"连接失败（退出码 {exitCode}）";
                 AppendLog(ConnectionVerified ? ConnectionStatus : $"[错误] {StatusText}");
+                return;
+            }
+            // Argument errors also exit with 2. Only a matching plan result can report skipped puzzles.
+            var skipped = batch?.Final?.Items?.Values.Count(item => item.State == "partial") ?? 0;
+            if (exitCode == 2 && skipped > 0 && batch?.MatchesExit(exitCode) == true)
+            {
+                Activity.LastRequest = ("puzzle", "partial");
+                StatusText = $"执行结束，已跳过 {skipped} 个失败关卡";
+                AppendLog(StatusText);
+                NotifyTask(category, false);
                 return;
             }
             StatusText = exitCode == 0 ? "执行完成" : $"执行失败（退出码 {exitCode}）";
@@ -904,6 +924,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         settings.AdbPath = AdbPath;
         settings.DeviceSerial = DeviceSerial;
         settings.SaveDraw = SaveDraw;
+        settings.PuzzleRetries = Puzzle.PuzzleRetries;
+        settings.SkipFailedPuzzles = Puzzle.SkipFailedPuzzles;
         settings.DungeonBattleCount = DungeonBattleCount;
         if (_cnTracker.IsValueCreated) settings.TrackerDeckCode = _cnTracker.Value.DeckCode;
         if (_steamTracker.IsValueCreated) settings.SteamTrackerDeckCode = _steamTracker.Value.DeckCode;

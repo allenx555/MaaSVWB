@@ -13,7 +13,10 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "agent"))
 
-from pipeline_nodes import PUZZLE_GOAL, PUZZLE_LIST, PUZZLE_OPERABLE, PUZZLE_TITLE  # noqa: E402
+from pipeline_nodes import (
+    PUZZLE_GOAL, PUZZLE_LEAVE, PUZZLE_LEAVE_CONFIRM, PUZZLE_LIST, PUZZLE_MENU_BUTTON, PUZZLE_OPERABLE, PUZZLE_TITLE,
+)
+from routine.device import Blocked, Cancelled
 from runtime.puzzle_identity import PuzzleIdentity  # noqa: E402
 from runtime.puzzle_navigator import PuzzleNavigator  # noqa: E402
 from runtime.runner import run_solution  # noqa: E402
@@ -71,13 +74,17 @@ class PuzzleEntryTests(unittest.TestCase):
             {"require_list": True, "start_step": 2},
             {"category": "tutorial"}, {"category": "dungeon"},
             {"require_list": True, "reset_before_execute": True},
+            {"puzzle_retries": 4}, {"puzzle_retries": True}, {"puzzle_retries": -1},
+            {"puzzle_retries": 1, "start_step": 2}, {"puzzle_retries": 1, "reset_before_execute": True},
+            {"skip_failed_puzzles": True}, {"skip_failed_puzzles": 1, "require_list": True},
+            {"puzzle_retries": 1, "on_ready": MagicMock()},
         ]
         for options in cases:
             with self.subTest(options=options), self.assertRaises(SolutionError):
                 run_solution(MagicMock(), "puzzle_001", **options)
-        for option in ("reset_before_execute", "skip_completed"):
+        for option in ("reset_before_execute", "skip_completed", "puzzle_retries"):
             with self.subTest(option=option), self.assertRaises(SolutionError):
-                tutorial_options: dict[str, Any] = {option: True}
+                tutorial_options: dict[str, Any] = {option: 1 if option == "puzzle_retries" else True}
                 run_solution(MagicMock(), "tutorial_spec_latest_barbaros", **tutorial_options)
         self.create_backend.assert_not_called()
 
@@ -162,6 +169,56 @@ class PuzzleEntryTests(unittest.TestCase):
         self.assertTrue(run_solution(MagicMock(), "puzzle_001", start_step=2))
         self.assertEqual([item.kwargs["state"] for item in self.events.call_args_list],
                          ["starting", "succeeded"])
+
+    def fail_on_board(self):
+        self.backend.layout = BoardLayout.load(ROOT / "assets/resource/layouts/default.json")
+        self.backend.verify.side_effect = lambda node, *_: node in (PUZZLE_LIST, PUZZLE_OPERABLE, PUZZLE_MENU_BUTTON)
+        self.backend.probe.side_effect = lambda node, *_: False
+        self.executor.return_value.execute.side_effect = [SolutionError("攻击未生效"), None]
+
+    def test_retry_reenters_verified_board_from_list_and_starts_over(self):
+        self.fail_on_board()
+        self.assertTrue(run_solution(MagicMock(), "puzzle_001", puzzle_retries=1))
+        self.backend.tap.assert_called_once_with(60, 57)
+        self.assertEqual(self.backend.tap_recognition.call_args_list,
+                         [call(PUZZLE_LEAVE, 5000), call(PUZZLE_LEAVE_CONFIRM, 5000)])
+        self.backend.wait_recognition.assert_any_call(PUZZLE_LIST, 20000, 300)
+        self.assertEqual(self.select.call_count, 2)
+        self.assertTrue(all(not c.args[-1] for c in self.select.call_args_list))
+        self.assertEqual([c.kwargs["start_step"] for c in self.executor.return_value.execute.call_args_list], [1, 1])
+        self.assertEqual([c.kwargs["state"] for c in self.events.call_args_list],
+                         ["starting", "recovering", "retrying", "starting", "succeeded"])
+
+    def test_recovery_never_opens_menu_on_overlay_unrelated_title_or_unverified_board(self):
+        for case in ("overlay", "changed", "entry", "unknown"):
+            with self.subTest(case=case):
+                self.fail_on_board()
+                if case == "overlay":
+                    self.backend.verify.side_effect = lambda node, *_: node in (PUZZLE_LIST, PUZZLE_OPERABLE)
+                if case == "unknown":
+                    self.backend.probe.side_effect = lambda node, *_: None if node == PUZZLE_LIST else False
+                if case in ("changed", "entry"):
+                    wrong = self.title("学习护符主教吧！")
+                    self.backend.recognize.side_effect = [self.backend.recognize.return_value, wrong] if case == "changed" else [wrong]
+                with self.assertRaises(Blocked):
+                    run_solution(MagicMock(), "puzzle_001", require_list=True, puzzle_retries=1, skip_failed_puzzles=True)
+                self.backend.recognize.side_effect = None
+                self.backend.tap.assert_not_called()
+                self.backend.tap_recognition.assert_not_called()
+
+    def test_recovery_failure_or_stop_never_repeats_an_exit_or_starts_another_attempt(self):
+        for stage in ("menu", "confirm", "list", "stop"):
+            with self.subTest(stage=stage):
+                self.backend.reset_mock()
+                self.executor.reset_mock()
+                self.fail_on_board()
+                self.backend.tap_recognition.side_effect = [stage != "menu", Cancelled() if stage == "stop" else stage != "confirm"]
+                self.backend.wait_recognition.side_effect = lambda node, *_: node != PUZZLE_LIST
+                with self.assertRaises(Cancelled if stage == "stop" else Blocked):
+                    run_solution(MagicMock(), "puzzle_001", require_list=True, puzzle_retries=3, skip_failed_puzzles=True)
+                self.backend.tap.assert_called_once()
+                self.assertEqual(self.backend.tap_recognition.call_count, 1 if stage == "menu" else 2)
+                self.executor.return_value.execute.assert_called_once()
 
     def test_recheck_identity_after_reset(self):
         right = self.backend.recognize.return_value

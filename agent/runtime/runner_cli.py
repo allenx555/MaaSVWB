@@ -7,7 +7,9 @@ import sys
 
 from battle_engine.models import DEFAULT_DUNGEON_PROFILE
 from routine import Platform
-from routine.config import DECK_FORMATS, REFRESH_STRATEGIES, RESOLUTIONS, WINDOWS_RESOLUTIONS, DungeonDeck, Plan
+from routine.config import (
+    DECK_FORMATS, PUZZLE_RETRY_COUNTS, REFRESH_STRATEGIES, RESOLUTIONS, WINDOWS_RESOLUTIONS, DungeonDeck, Plan,
+)
 from runtime import windows_launcher
 from runtime.mumu import AndroidEmulator
 
@@ -55,6 +57,8 @@ def parse_args() -> argparse.Namespace:
     selection.add_argument("--schedule", help="按已保存的定时计划触发一次日常")
     parser.add_argument("--batch", help="同类解法 ID 列表，逗号分隔，共用一个连接")
     parser.add_argument("--puzzle-list-order", action="store_true", help="批量盘面解密按游戏列表从上到下选关")
+    parser.add_argument("--puzzle-retries", type=int, choices=PUZZLE_RETRY_COUNTS, help="每关失败后额外重试次数，默认 0")
+    parser.add_argument("--skip-failed-puzzles", action="store_true", help="批量盘面解密重试用尽后跳过失败关卡")
     selection.add_argument("--daily-tasks", help="按顺序选择日常任务 ID，逗号分隔")
     parser.add_argument("--refresh-strategy", choices=REFRESH_STRATEGIES, help="每日任务的变更策略")
     parser.add_argument("--max-matches", type=int, choices=range(1, 11), help="本轮地城对局上限")
@@ -152,10 +156,12 @@ def parse_args() -> argparse.Namespace:
             allowed.add("preset")  # Legacy Android screenshot-only invocation.
 
     if args.execute and args.task in ("puzzle", "tutorial"):
+        if args.task == "puzzle" and not args.reset_before_execute and args.start_step in (None, 1):
+            allowed.add("puzzle_retries")
         if args.batch is not None:
             allowed.add("batch")
             if args.task == "puzzle":
-                allowed.add("puzzle_list_order")
+                allowed.update(("puzzle_list_order", "skip_failed_puzzles"))
         else:
             allowed.update(("solution", "start_step", "skip_completed", "reset_before_execute"))
     if args.execute and args.task == "tracker":
@@ -234,6 +240,8 @@ def parse_args() -> argparse.Namespace:
         parser.error("--window-pid 需要正整数和对应的 --hwnd")
     if args.start_step is None:
         args.start_step = 1
+    if args.puzzle_retries is None:
+        args.puzzle_retries = 0
     if args.profile is None and not (args.task == "dungeon" and args.deck_format is not None):
         args.profile = DEFAULT_DUNGEON_PROFILE
     if args.battle_count is None:
@@ -271,4 +279,6 @@ def task_entry(args: argparse.Namespace, solution_id: str | None, plan: Plan | N
             "reset_before_execute": args.reset_before_execute,
             "start_step": args.start_step,
         }
+        if args.puzzle_retries:
+            params["puzzle_retries"] = args.puzzle_retries
     return entry, display_target, {entry: {"custom_action_param": params}}

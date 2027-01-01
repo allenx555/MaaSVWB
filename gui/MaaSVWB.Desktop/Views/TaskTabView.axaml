@@ -52,12 +52,30 @@
         </StackPanel>
 
         <Border Grid.Row="1" Classes="taskRow" IsVisible="{Binding ShowRunModeSelector}">
-          <Grid ColumnDefinitions="110,*" ColumnSpacing="8">
-            <TextBlock Classes="panelTitle" VerticalAlignment="Center" Text="执行方式" />
-            <ComboBox Grid.Column="1" AutomationProperties.Name="执行方式"
-                      ItemsSource="{Binding RunModes}" IsEnabled="{Binding !IsBusy}"
-                      SelectedItem="{Binding SelectedRunMode, Mode=TwoWay}" />
-          </Grid>
+          <StackPanel Spacing="8" IsEnabled="{Binding !IsBusy}">
+            <Grid ColumnDefinitions="110,*" ColumnSpacing="8">
+              <TextBlock Classes="panelTitle" VerticalAlignment="Center" Text="执行方式" />
+              <ComboBox Grid.Column="1" AutomationProperties.Name="执行方式"
+                        ItemsSource="{Binding RunModes}" SelectedItem="{Binding SelectedRunMode, Mode=TwoWay}" />
+            </Grid>
+            <Grid ColumnDefinitions="110,106,*,Auto" ColumnSpacing="8" IsVisible="{Binding IsPuzzle}">
+              <TextBlock Classes="panelTitle" VerticalAlignment="Center" Text="失败重试次数" />
+              <ComboBox Grid.Column="1" AutomationProperties.Name="失败重试次数"
+                        SelectedIndex="{Binding PuzzleRetries, Mode=TwoWay}"
+                        ToolTip.Tip="每关单独计数，不含首次执行。重试时从列表重新进入本关。">
+                <ComboBoxItem Content="0 次" />
+                <ComboBoxItem Content="1 次" />
+                <ComboBoxItem Content="2 次" />
+                <ComboBoxItem Content="3 次" />
+              </ComboBox>
+              <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8" IsVisible="{Binding ShowSkipFailedPuzzles}"
+                          ToolTip.Tip="重试用尽后，确认返回列表才继续下一关。跳过的关卡不计为通关。">
+                <TextBlock VerticalAlignment="Center" FontSize="13" Text="跳过失败关卡" />
+                <ToggleSwitch IsChecked="{Binding SkipFailedPuzzles, Mode=TwoWay}" MinWidth="0"
+                              VerticalAlignment="Center" OnContent="" OffContent="" AutomationProperties.Name="跳过失败关卡" />
+              </StackPanel>
+            </Grid>
+          </StackPanel>
         </Border>
 
         <ScrollViewer Grid.Row="2" IsVisible="{Binding ShowTaskDetails}"

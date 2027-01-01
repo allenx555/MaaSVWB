@@ -389,6 +389,7 @@ class SolutionRuntimeTests(unittest.TestCase):
             skip_completed=True,
             reset_before_execute=False,
             start_step=1,
+            puzzle_retries=0,
             checkpoint=None,
             before_first_input=ANY,
         )
