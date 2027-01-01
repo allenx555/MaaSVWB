@@ -18,6 +18,7 @@ from pipeline_nodes import (
     TUTORIAL_REWARD,
     TUTORIAL_TIMEOUT_RETRY,
 )
+from runtime.game_text import game_pattern
 from solution_engine.models import SolutionError
 from .paths import find_resource_root
 from .puzzle_identity import catalog_items
@@ -40,7 +41,7 @@ def tutorial_edition(solution_id: str) -> str | None:
     if not any(other["id"] != solution_id and other["series"] == item["series"]
                and other["name"].split(" · ")[0] == title for other in items):
         return None
-    badge = re.search(r"最新弹|第\d+弹", item["name"])
+    badge = game_pattern("tutorial.series").search(item["name"])
     if not badge:
         raise SolutionError(f"同名教程缺少卡包信息：{title}")
     return badge.group()

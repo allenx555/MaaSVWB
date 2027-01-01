@@ -1,27 +1,28 @@
 <UserControl
     x:Class="MaaSVWB.Desktop.Views.AboutView"
     xmlns="https://github.com/avaloniaui"
+    xmlns:loc="clr-namespace:MaaSVWB.Desktop"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <Border Classes="panel">
     <StackPanel Spacing="12">
       <StackPanel Spacing="4">
         <TextBlock Classes="sectionTitle" Text="MaaSVWB" />
-        <TextBlock Classes="hint" Text="影之诗：超凡世界助手 · Avalonia 桌面端" />
+        <TextBlock Classes="hint" Text="{loc:Tr about.shadowverseWorldsBeyondAssistantAvaloniaDesktop}" />
       </StackPanel>
       <Border Height="1" Background="{DynamicResource SvDividerBrush}" />
       <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="10" ColumnSpacing="24">
-        <TextBlock Classes="hint" VerticalAlignment="Center" Text="程序版本" />
+        <TextBlock Classes="hint" VerticalAlignment="Center" Text="{loc:Tr about.appVersion}" />
         <SelectableTextBlock Grid.Column="1" Text="{Binding CurrentVersion}" TextWrapping="Wrap" />
-        <TextBlock Grid.Row="1" Classes="hint" VerticalAlignment="Center" Text="MaaFramework 依赖版本" />
+        <TextBlock Grid.Row="1" Classes="hint" VerticalAlignment="Center" Text="{loc:Tr about.maaframeworkVersion}" />
         <SelectableTextBlock Grid.Row="1" Grid.Column="1" Text="{Binding FrameworkVersion}" />
-        <TextBlock Grid.Row="2" Classes="hint" VerticalAlignment="Center" Text="运行环境" />
+        <TextBlock Grid.Row="2" Classes="hint" VerticalAlignment="Center" Text="{loc:Tr about.runtime}" />
         <SelectableTextBlock Grid.Row="2" Grid.Column="1" Text="{Binding Architecture}" TextWrapping="Wrap" />
-        <TextBlock Grid.Row="3" Classes="hint" VerticalAlignment="Center" Text="开源许可" />
+        <TextBlock Grid.Row="3" Classes="hint" VerticalAlignment="Center" Text="{loc:Tr about.license}" />
         <TextBlock Grid.Row="3" Grid.Column="1" Text="AGPL-3.0-only" />
       </Grid>
       <StackPanel Orientation="Horizontal" Spacing="8">
-        <Button Classes="secondary compact" Content="项目主页" Command="{Binding OpenProject}" />
-        <Button Classes="secondary compact" Content="更新日志" Command="{Binding OpenHistory}" />
+        <Button Classes="secondary compact" Content="{loc:Tr about.projectHome}" Command="{Binding OpenProject}" />
+        <Button Classes="secondary compact" Content="{loc:Tr about.releaseNotes}" Command="{Binding OpenHistory}" />
       </StackPanel>
       <TextBlock Classes="hint" Text="{Binding AboutStatus}" />
     </StackPanel>

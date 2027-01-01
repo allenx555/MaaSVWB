@@ -304,7 +304,7 @@ class BattleRunnerTests(unittest.TestCase):
 
     def test_player_turn_recognition_excludes_generic_turn_label(self) -> None:
         pipeline = json.loads(
-            (PROJECT_ROOT / "assets" / "resource" / "pipeline" / "battle.json")
+            (PROJECT_ROOT / "assets/i18n/game/zh-Hans/pipeline/battle.json")
             .read_text(encoding="utf-8")
         )
 

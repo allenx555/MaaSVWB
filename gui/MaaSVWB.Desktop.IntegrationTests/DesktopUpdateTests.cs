@@ -236,7 +236,9 @@ internal static partial class Program
                     "resource/default_pipeline.json", "catalog/automation_tasks.json", "catalog/puzzle_catalog.json",
                     "catalog/tutorial_catalog.json", "battle/card_catalog.json", "battle/profiles/default.json",
                     "cards/index.json", "README.md", "licenses/license.txt", "runtime/_runner/base_library.zip",
-                    "resource/model/ocr/det.onnx", "resource/model/ocr/rec.onnx", "resource/model/ocr/keys.txt" }) Write(name, version);
+                    "resource/model/ocr/det.onnx", "resource/model/ocr/rec.onnx", "resource/model/ocr/keys.txt",
+                    "i18n/ui/zh-Hans.json", "i18n/game/zh-Hans/pack.json", "i18n/game/zh-Hans/solutions.json",
+                    "i18n/game/zh-Hans/recognition.json", "i18n/game/zh-Hans/pipeline/battle.json" }) Write(name, version);
                 if (extra != null) Write(extra, "extra");
             }
             return output.ToArray();

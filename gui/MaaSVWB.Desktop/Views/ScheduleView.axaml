@@ -1,6 +1,7 @@
 <UserControl
     x:Class="MaaSVWB.Desktop.Views.ScheduleView"
     xmlns="https://github.com/avaloniaui"
+    xmlns:loc="clr-namespace:MaaSVWB.Desktop"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <UserControl.Styles>
     <Style Selector="Button">
@@ -36,11 +37,11 @@
   <StackPanel Spacing="10" IsEnabled="{Binding Idle}">
     <StackPanel IsVisible="{Binding !Editing}" Spacing="8">
       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-        <TextBlock Classes="sectionTitle" VerticalAlignment="Center" Text="定时计划" />
+        <TextBlock Classes="sectionTitle" VerticalAlignment="Center" Text="{loc:Tr daily.schedules}" />
         <TextBlock Grid.Column="1" Classes="note" VerticalAlignment="Center" Text="{Binding CountText}" />
-        <Button Grid.Column="2" Classes="primary" Command="{Binding New}" Content="＋ 新建" />
+        <Button Grid.Column="2" Classes="primary" Command="{Binding New}" Content="{loc:Tr schedule.new}" />
       </Grid>
-      <TextBlock Classes="note" Text="Windows 登录后可在后台执行。未配置 MuMu 启动的计划需提前打开模拟器。" />
+      <TextBlock Classes="note" Text="{loc:Tr schedule.runsBackgroundAfterWindowsSignOpen}" />
       <TextBlock IsVisible="{Binding HasPathWarning}" Classes="hint" Foreground="{DynamicResource SvWarningBrush}"
                  Text="{Binding PathWarning}" />
       <ItemsControl ItemsSource="{Binding Rows}">
@@ -51,9 +52,9 @@
                 <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding Title}"
                            TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}" />
                 <ToggleSwitch Grid.Column="1" IsChecked="{Binding Enabled, Mode=OneWay}" Command="{Binding Toggle}"
-                              OnContent="已启用" OffContent="已停用" MinWidth="0" FontSize="12"
-                              ToolTip.Tip="启用或停用，保留已保存的任务和设备" />
-                <Button Grid.Column="2" Classes="secondary" Command="{Binding Edit}" Content="编辑" />
+                              OnContent="{loc:Tr schedule.enabled}" OffContent="{loc:Tr schedule.disabled}" MinWidth="0" FontSize="12"
+                              ToolTip.Tip="{loc:Tr schedule.enableDisableWithoutChangingSavedTasks}" />
+                <Button Grid.Column="2" Classes="secondary" Command="{Binding Edit}" Content="{loc:Tr schedule.edit}" />
                 <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Text="{Binding Summary}" TextWrapping="Wrap"
                            FontSize="14" Foreground="{DynamicResource SvAccentStrongBrush}" />
                 <TextBlock Grid.Row="2" Grid.ColumnSpan="3" Classes="note" Text="{Binding Target}" />
@@ -66,15 +67,15 @@
 
     <StackPanel IsVisible="{Binding Editing}" Spacing="9">
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-        <TextBox Text="{Binding Name, Mode=TwoWay}" MaxLength="40" Watermark="计划名称"
-                 AutomationProperties.Name="计划名称" />
-        <Button Grid.Column="1" Classes="secondary" Command="{Binding Cancel}" Content="取消" />
+        <TextBox Text="{Binding Name, Mode=TwoWay}" MaxLength="40" Watermark="{loc:Tr schedule.scheduleName}"
+                 AutomationProperties.Name="{loc:Tr schedule.scheduleName}" />
+        <Button Grid.Column="1" Classes="secondary" Command="{Binding Cancel}" Content="{loc:Tr activity.cancel}" />
       </Grid>
       <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="5">
-        <TextBlock Text="重复" FontWeight="SemiBold" VerticalAlignment="Center" />
-        <Button Grid.Column="1" Classes="secondary" Command="{Binding Daily}" Content="每天" ToolTip.Tip="全选或取消全选" />
-        <Button Grid.Column="2" Classes="secondary" Command="{Binding Workdays}" Content="工作日" />
-        <Button Grid.Column="3" Classes="secondary" Command="{Binding Weekend}" Content="周末" />
+        <TextBlock Text="{loc:Tr schedule.repeat}" FontWeight="SemiBold" VerticalAlignment="Center" />
+        <Button Grid.Column="1" Classes="secondary" Command="{Binding Daily}" Content="{loc:Tr schedule.everyDay}" ToolTip.Tip="{loc:Tr schedule.selectClearAll}" />
+        <Button Grid.Column="2" Classes="secondary" Command="{Binding Workdays}" Content="{loc:Tr schedule.weekdays}" />
+        <Button Grid.Column="3" Classes="secondary" Command="{Binding Weekend}" Content="{loc:Tr schedule.weekends}" />
       </Grid>
       <ItemsControl ItemsSource="{Binding Weekdays}" Margin="-2,0">
         <ItemsControl.ItemsPanel>
@@ -87,19 +88,19 @@
         </ItemsControl.ItemTemplate>
       </ItemsControl>
       <Grid ColumnDefinitions="*,Auto">
-        <TextBlock Text="执行时间（最多 12 个）" FontWeight="SemiBold" />
+        <TextBlock Text="{loc:Tr schedule.runTimesUp}" FontWeight="SemiBold" />
         <TextBlock Grid.Column="1" Classes="note" Text="{Binding TimeZoneText}" VerticalAlignment="Center" />
       </Grid>
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
         <TimePicker ClockIdentifier="24HourClock" SelectedTime="{Binding Time, Mode=TwoWay}" MinWidth="0"
-                    HorizontalAlignment="Stretch" AutomationProperties.Name="执行时间" />
-        <Button Grid.Column="1" Classes="secondary" Command="{Binding AddTime}" Content="＋ 添加" />
+                    HorizontalAlignment="Stretch" AutomationProperties.Name="{loc:Tr schedule.runTime}" />
+        <Button Grid.Column="1" Classes="secondary" Command="{Binding AddTime}" Content="{loc:Tr schedule.add}" />
       </Grid>
       <ItemsControl ItemsSource="{Binding Times}" Margin="0,-2,-5,-5">
         <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate>
-            <Button Classes="secondary" Command="{Binding Remove}" Margin="0,0,5,5" ToolTip.Tip="移除此时刻">
+            <Button Classes="secondary" Command="{Binding Remove}" Margin="0,0,5,5" ToolTip.Tip="{loc:Tr schedule.removeTime}">
               <StackPanel Orientation="Horizontal" Spacing="7">
                 <TextBlock Text="{Binding Label}" />
                 <TextBlock Text="×" Foreground="{DynamicResource SvAccentStrongBrush}" />
@@ -110,49 +111,49 @@
       </ItemsControl>
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
         <TextBlock Classes="note" VerticalAlignment="Center" Text="{Binding SnapshotText}" />
-        <Button Grid.Column="1" Classes="secondary" IsVisible="{Binding CanLoad}" Command="{Binding Load}" Content="载入列表" />
+        <Button Grid.Column="1" Classes="secondary" IsVisible="{Binding CanLoad}" Command="{Binding Load}" Content="{loc:Tr daily.load}" />
       </Grid>
       <CheckBox IsVisible="{Binding Existing}" IsChecked="{Binding UseCurrent, Mode=TwoWay}" FontSize="13"
-                Content="改用当前勾选、选项和设备" />
+                Content="{loc:Tr schedule.useCurrentTasksOptionsDevice}" />
       <CheckBox IsVisible="{Binding CanAddEmulator}" IsChecked="{Binding UseEmulator, Mode=TwoWay}" FontSize="13">
         <TextBlock Text="{Binding EmulatorHint}" TextWrapping="Wrap" />
       </CheckBox>
-      <TextBlock Classes="note" Text="运行前请登录 Windows。未授权启动 MuMu 时请提前打开模拟器，未启用游戏自动启动时请停在主页。" />
-      <Expander Classes="inline" Header="高级选项" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+      <TextBlock Classes="note" Text="{loc:Tr schedule.signWindowsFirstOpenMumuUnless}" />
+      <Expander Classes="inline" Header="{loc:Tr schedule.advanced}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
         <StackPanel Spacing="8" Margin="0,8,0,4">
           <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="5" ColumnSpacing="8">
-            <TextBlock Classes="note" Text="UTC 时差（分钟）" />
-            <TextBlock Grid.Column="1" Classes="note" Text="补跑窗口（分钟）" />
+            <TextBlock Classes="note" Text="{loc:Tr schedule.utcOffsetMin}" />
+            <TextBlock Grid.Column="1" Classes="note" Text="{loc:Tr schedule.catchUpWindowMin}" />
             <NumericUpDown Grid.Row="1" Minimum="-720" Maximum="840" Increment="15" FormatString="0"
                            Value="{Binding Offset, Mode=TwoWay}" />
             <NumericUpDown Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="1439" Increment="5" FormatString="0"
                            Value="{Binding Grace, Mode=TwoWay}" />
-            <TextBlock Grid.Row="2" Classes="note" Text="失败补跑次数" />
-            <TextBlock Grid.Row="2" Grid.Column="1" Classes="note" Text="间隔（分钟）" />
+            <TextBlock Grid.Row="2" Classes="note" Text="{loc:Tr schedule.retryCount}" />
+            <TextBlock Grid.Row="2" Grid.Column="1" Classes="note" Text="{loc:Tr schedule.intervalMin}" />
             <ComboBox Grid.Row="3" HorizontalAlignment="Stretch" ItemsSource="{Binding RetryCounts}"
                       SelectedItem="{Binding RetryCount, Mode=TwoWay}" />
             <ComboBox Grid.Row="3" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding RetryDelays}"
                       SelectedItem="{Binding RetryDelayMinutes, Mode=TwoWay}" />
           </Grid>
-          <TextBlock Classes="note" Text="0 次表示关闭。仅在补跑窗口内重试设备忙、离线或截图中断，已尝试领奖、发表情或开局后不再补跑。" />
-          <CheckBox IsChecked="{Binding NotifyResult, Mode=TwoWay}" FontSize="13" Content="执行结束时发送 Windows 通知" />
-          <Button Classes="secondary" IsVisible="{Binding Existing}" Command="{Binding Disable}" Content="停用或重试停用"
-                  ToolTip.Tip="仅停用已保存的计划，不保存编辑内容" />
+          <TextBlock Classes="note" Text="{loc:Tr schedule.setDisableOnlyRetryBusyOffline}" />
+          <CheckBox IsChecked="{Binding NotifyResult, Mode=TwoWay}" FontSize="13" Content="{loc:Tr schedule.notifyMeWindowsWhenFinished}" />
+          <Button Classes="secondary" IsVisible="{Binding Existing}" Command="{Binding Disable}" Content="{loc:Tr schedule.disableRetry}"
+                  ToolTip.Tip="{loc:Tr schedule.disableSavedScheduleWithoutSavingEdits}" />
         </StackPanel>
       </Expander>
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding Existing}">
         <TextBlock Classes="note" VerticalAlignment="Center" Text="{Binding LastResult}" />
-        <Button Grid.Column="1" Classes="secondary" Command="{Binding Refresh}" Content="刷新结果" />
+        <Button Grid.Column="1" Classes="secondary" Command="{Binding Refresh}" Content="{loc:Tr schedule.refreshResults}" />
       </Grid>
       <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding !ConfirmDelete}">
-        <Button IsVisible="{Binding Existing}" Classes="secondary" Foreground="{DynamicResource SvErrorBrush}" Command="{Binding AskDelete}" Content="删除" />
+        <Button IsVisible="{Binding Existing}" Classes="secondary" Foreground="{DynamicResource SvErrorBrush}" Command="{Binding AskDelete}" Content="{loc:Tr daily.delete}" />
         <Button Grid.Column="1" Classes="primary" Command="{Binding Save}" Content="{Binding SaveText}" />
       </Grid>
       <StackPanel Spacing="6" IsVisible="{Binding ConfirmDelete}">
-        <TextBlock Classes="note" Text="确定停用并删除此计划？历史结果会保留。" />
+        <TextBlock Classes="note" Text="{loc:Tr schedule.disableDeleteSchedulePastResultsWill}" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-          <Button Classes="secondary" Command="{Binding Keep}" Content="取消删除" />
-          <Button Classes="primary" Background="{DynamicResource SvDangerFillBrush}" Command="{Binding Delete}" Content="确认删除" />
+          <Button Classes="secondary" Command="{Binding Keep}" Content="{loc:Tr schedule.keepSchedule}" />
+          <Button Classes="primary" Background="{DynamicResource SvDangerFillBrush}" Command="{Binding Delete}" Content="{loc:Tr daily.confirmDeletion}" />
         </StackPanel>
       </StackPanel>
     </StackPanel>

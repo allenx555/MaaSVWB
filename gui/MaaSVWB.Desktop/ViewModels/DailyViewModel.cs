@@ -5,12 +5,24 @@ using MaaSVWB.Desktop.Services;
 
 namespace MaaSVWB.Desktop.ViewModels;
 
-public sealed record DailyRow(string Label, string Status, string Message)
+public sealed record DailyRow(string Label, string Status, string Message, string? ItemId = null, string? State = null,
+    string? MessageKey = null, string[]? MessageArgs = null)
 {
-    public string Tone => Status switch
+    public string DisplayMessage => RenderMessage(Message, MessageKey, MessageArgs);
+
+    // Only archives written before state codes were stored need this mapping.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string ResultState => State ?? Status switch
     {
-        "已核实" or "执行中" => "accent", "未确认" or "需人工" => "warning",
-        "失败" => "error", _ => "muted"
+        "等待" => "pending", "执行中" => "running", "未确认" => "partial", "已核实" => "succeeded",
+        "需人工" => "blocked", "失败" => "failed", "已停止" => "cancelled", "未执行" => "skipped",
+        _ => "unknown"
+    };
+
+    public string Tone => ResultState switch
+    {
+        "succeeded" or "running" => "accent", "partial" or "blocked" => "warning",
+        "failed" => "error", _ => "muted"
     };
 }
 
@@ -21,8 +33,8 @@ public sealed partial class DailyViewModel : ViewModelBase
     private bool _changing = true;
     private bool _idle = true;
     private string _hint = "";
-    private string _heading = "等待运行";
-    private string _summary = "尚未扫描";
+    private string _heading = Tr("daily.waitingRun");
+    private string _summary = Tr("daily.notScanned");
     private DailyRefresh? _strategy;
     private int _maxMatches = 3;
     private int _deckFormatIndex;
@@ -53,15 +65,16 @@ public sealed partial class DailyViewModel : ViewModelBase
     }
     public bool HasHint => !string.IsNullOrEmpty(Hint);
     public string Heading { get => _heading; private set => SetProperty(ref _heading, value); }
+    private MissionSummary? _missionCounts;
     public string Summary { get => _summary; private set => SetProperty(ref _summary, value); }
     public bool Idle { get => _idle; set => SetProperty(ref _idle, value); }
     public bool HasSelection => Items.Any(i => i.Enabled) && !HasEmptyGroup;
     public bool RestoredList { get; }
     public bool HasEmptyGroup => Items.Any(i => i.Enabled && !i.HasOptions);
     public bool MixedOrder => !BuildQueue().Tasks.SequenceEqual(Items.Where(i => i.Enabled).SelectMany(SelectedIds));
-    public string CountText => $"已勾选 {Items.Count(i => i.Enabled)} / {Items.Count(i => i.Available)}";
+    public string CountText => Tr("daily.selected", Items.Count(i => i.Enabled), Items.Count(i => i.Available));
     public string? StrategyLabel => _strategy?.Label;
-    public string MissionOptions => $"{StrategyLabel} · 最多 {MaxMatches} 局 · {RunMinutes} 分钟";
+    public string MissionOptions => Tr("daily.upMatchesMin", StrategyLabel, MaxMatches, RunMinutes);
     public DailyRefresh? SelectedStrategy
     {
         get => _strategy is not null && RefreshStrategies.Contains(_strategy) ? _strategy : null;
@@ -83,26 +96,30 @@ public sealed partial class DailyViewModel : ViewModelBase
         set { if (SetProperty(ref _deckName, value ?? "")) SelectionChanged(); }
     }
     public DungeonDeck PreferredDeck => new(DeckFormatIndex == 1 ? "ranked" : "unlimited", DeckName.Trim());
-    public string DeckSummary => string.IsNullOrWhiteSpace(DeckName) ? "自动选牌" :
-        $"{(DeckFormatIndex == 1 ? "阶位" : "无限制")} · {DeckName.Trim()}";
+    public string DeckSummary => string.IsNullOrWhiteSpace(DeckName) ? Tr("dungeon.autoSelect") :
+        $"{(DeckFormatIndex == 1 ? Tr("deck.ranked") : Tr("hub.unlimited"))} · {DeckName.Trim()}";
     public int RunMinutes
     {
         get => _runMinutes;
         set { if (TimeLimits.Contains(value) && SetProperty(ref _runMinutes, value)) SelectionChanged(); }
     }
 
+    private readonly Func<string> _gameLocale;
+
     public DailyViewModel(string root, Func<DailyQueue, Task> start, RelayCommand stop,
         string? folder = null, RunnerPlatform platform = RunnerPlatform.Android, Func<ScheduleTarget>? target = null,
-        WindowsStartupViewModel? startup = null, Action<int>? switchPlatform = null, Action? saveStartup = null)
+        WindowsStartupViewModel? startup = null, Action<int>? switchPlatform = null, Action? saveStartup = null,
+        Func<string>? gameLocale = null)
     {
         _start = start;
+        _gameLocale = gameLocale ?? (() => Languages.Default);
         Platform = platform;
         var windowsHd = !Android;
         _resolution = windowsHd ? DailyQueue.HdDefault : Resolutions[0];
         _specifyResolution = windowsHd;
         var startupPlatform = Android ? RunnerPlatform.Windows : Platform;
         Startup = startup ?? new WindowsStartupViewModel(new FrontendSettings(), startupPlatform);
-        if (Startup.Platform != startupPlatform) throw new ArgumentException("启动设置与当前客户端不匹配。");
+        if (Startup.Platform != startupPlatform) throw new ArgumentException(Tr("daily.startupSettingsDoNotMatchClient"));
         _closeGame = OnlyNew;
         _switchPlatform = switchPlatform;
         _saveStartup = saveStartup;
@@ -156,7 +173,7 @@ public sealed partial class DailyViewModel : ViewModelBase
                 catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException)
                 {
                     foreach (var item in Items) item.Enabled = false;
-                    Hint = "上次日常列表读取失败，请重新勾选。";
+                    Hint = Tr("daily.couldNotLoadDailyListSelect");
                 }
             }
             Editing = Items.FirstOrDefault(item => item.Weekly && item.Enabled);
@@ -168,8 +185,8 @@ public sealed partial class DailyViewModel : ViewModelBase
             or KeyNotFoundException or InvalidOperationException)
         {
             Hint = Items.Count == 0
-                ? $"无法读取日常任务目录 automation_tasks.json，请检查项目目录 {root}。"
-                : "定时计划读取失败，仍可使用日常任务。";
+                ? Tr("daily.cannotReadAutomationTasksJsonCheck", root)
+                : Tr("daily.couldNotLoadSchedulesDailyRuns");
         }
         RestoreHistory();
         RefreshHistory();
@@ -203,8 +220,8 @@ public sealed partial class DailyViewModel : ViewModelBase
         // Keep old policies as placeholders until the user explicitly chooses a current option.
         var strategy = RefreshStrategies.FirstOrDefault(s => s.Id == queue.RefreshStrategy) ?? queue.RefreshStrategy switch
         {
-            "random_then_win" => new DailyRefresh("random_then_win", "旧版 · 优先阶位对战，其次未开始的胜场任务"),
-            "random_then_low" => new DailyRefresh("random_then_low", "旧版 · 优先阶位对战，其次未开始的 70 金币任务"),
+            "random_then_win" => new DailyRefresh("random_then_win", Tr("daily.legacyRankedFirstThenUnstartedWin")),
+            "random_then_low" => new DailyRefresh("random_then_low", Tr("daily.legacyRankedFirstThenUnstartedGold")),
             _ => null
         };
         if (!queue.Valid(!Android)) return false;
@@ -287,7 +304,7 @@ public sealed partial class DailyViewModel : ViewModelBase
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            Hint = "日常列表未能保存，下次启动可能恢复为原设置。";
+            Hint = Tr("daily.couldNotSaveDailyListPrevious");
         }
     }
 
@@ -306,12 +323,12 @@ public sealed partial class DailyViewModel : ViewModelBase
         if (!Idle) return;
         if (InvalidEmulator)
         {
-            Hint = "请将 MuMu 程序路径与实例编号同时留空或同时填写，等待时间为 10～300 秒。";
+            Hint = Tr("daily.fillBothMumuPathInstanceId");
             return;
         }
         if (!queue.Valid(!Android) || queue.Tasks.Length == 0)
         {
-            Hint = "请至少勾选一个日常任务。";
+            Hint = Tr("daily.selectLeastOneDailyTask");
             return;
         }
         _progress = new();
@@ -320,13 +337,14 @@ public sealed partial class DailyViewModel : ViewModelBase
         Results.Clear();
         Goals.Clear();
         Matches.Clear();
-        Heading = "正在连接设备…";
-        Summary = "尚未扫描";
-        foreach (var id in queue.Tasks) Results.Add(new DailyRow(Label(id), "等待", ""));
+        Heading = Tr("daily.connecting");
+        _missionCounts = null;
+        Summary = Tr("daily.notScanned");
+        foreach (var id in queue.Tasks) Results.Add(Row(id, "pending", ""));
         try { await _start(queue); }
         catch (Exception error)
         {
-            RecordLog($"[错误] {error.Message}");
+            RecordLog(Tr("log.errorLine", error.Message));
             End(-1, error is OperationCanceledException);
         }
     }
@@ -338,6 +356,7 @@ public sealed partial class DailyViewModel : ViewModelBase
     public bool Apply(DailyEvent update)
     {
         var accepted = (update.Platform is null || update.Platform == Platform.CliValue())
+            && (update.GameLocale ?? Languages.Default) == _gameLocale()
             && ValidDetails(update) && _progress.Accept(update);
         lock (_logGate) _capture?.AddEvent(update, accepted);
         if (accepted && update.Event == "game_closed") GameClosed = true;
@@ -347,41 +366,43 @@ public sealed partial class DailyViewModel : ViewModelBase
 
     private string Label(string id) => _options.GetValueOrDefault(id)?.Task.Label ?? id;
 
-    private static DailyRow Row(string label, string? state, string message) =>
-        new(label, state switch
+    private DailyRow Row(string id, string? state, string message, string? messageKey = null,
+        string[]? messageArgs = null, string? legacyLabel = null) =>
+        new(legacyLabel ?? Label(id), state switch
         {
-            "running" => "执行中", "partial" => "未确认", "succeeded" => "已核实",
-            "blocked" => "需人工", "failed" => "失败", "cancelled" => "已停止",
-            "skipped" => "未执行", _ => "未知"
-        }, message);
+            "pending" => Tr("status.pending"), "running" => Tr("status.running"), "partial" => Tr("status.partial"), "succeeded" => Tr("status.succeeded"),
+            "blocked" => Tr("status.blocked"), "failed" => Tr("status.failed"), "cancelled" => Tr("status.cancelled"),
+            "skipped" => Tr("status.skipped"), _ => Tr("status.unknown")
+        }, message, id, state ?? "unknown", messageKey, messageArgs);
 
     private void Show(DailyEvent update)
     {
-        if (update.Event == "run_started") Heading = "正在执行";
+        if (update.Event == "run_started") Heading = Tr("daily.running");
         if (update.Event is "window_state" or "game_closed" or "match_started" or "match_finished" or "missions_rechecked")
-            Heading = update.Message;
+            Heading = update.DisplayMessage;
         if (update.ItemId is { } itemId)
         {
-            var label = Label(itemId);
-            var row = Results.FirstOrDefault(i => i.Label == label);
+            var row = Results.FirstOrDefault(i => i.ItemId == itemId);
             if (row is not null)
-                Results[Results.IndexOf(row)] = Row(label, update.State, update.State == "running" ? "" : update.Message);
+                Results[Results.IndexOf(row)] = update.State == "running" ? Row(itemId, update.State, "")
+                    : Row(itemId, update.State, update.Message, update.MessageKey, update.MessageArgs);
         }
         if (update.MissionSummary is { Total: > 0, Goals: not null } missions)
         {
-            Summary = $"完成 {missions.Complete}/{missions.Total}    未完成 {missions.Manual}    未知 {missions.Unknown}";
+            _missionCounts = missions with { Goals = null };
+            Summary = MissionText(missions);
             Goals.Clear();
             foreach (var goal in missions.Goals)
-                Goals.Add(goal with { Label = $"任务 {Goals.Count + 1}   {goal.Label}" });
+                Goals.Add(goal with { Number = Goals.Count + 1 });
         }
         if (update is { Event: "run_finished", Items: not null })
         {
-            Heading = $"{update.Timestamp.ToLocalTime():MM-dd HH:mm}   {update.Message}";
+            Heading = $"{update.Timestamp.ToLocalTime():MM-dd HH:mm}   {update.DisplayMessage}";
             Matches.Clear();
             foreach (var match in update.Matches ?? []) Matches.Add(match);
             Results.Clear();
             foreach (var (id, result) in update.Items)
-                Results.Add(Row(Label(id), result.State, result.Message));
+                Results.Add(Row(id, result.State, result.Message, result.MessageKey, result.MessageArgs));
         }
     }
 
@@ -393,8 +414,8 @@ public sealed partial class DailyViewModel : ViewModelBase
         {
             Heading = status;
             for (int i = 0; i < Results.Count; i++)
-                if (Results[i].Status is "执行中" or "等待")
-                    Results[i] = Results[i] with { Status = "未确认" };
+                if (Results[i].ResultState is "running" or "pending")
+                    Results[i] = Row(Results[i].ItemId!, "partial", Results[i].Message);
         }
         else
         {
@@ -404,7 +425,7 @@ public sealed partial class DailyViewModel : ViewModelBase
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
             {
-                Hint = "本轮结果未能保存到桌面端。";
+                Hint = Tr("daily.couldNotSaveResultDesktopApp");
             }
         }
         FinishHistory(code, stopped, status);

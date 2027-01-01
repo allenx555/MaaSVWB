@@ -6,12 +6,17 @@ from typing import Any
 from maa.context import ContextEventSink
 from maa.tasker import TaskerEventSink
 
+from runtime.i18n import locale_fields, message_fields, tr
+
 
 EVENT_PREFIX = "@maasvwb-event "
 
 
 def emit_event(event: str, message: str, **details: Any) -> None:
-    payload = {"event": event, "message": message, **details}
+    level = {"failed": "error", "blocked": "warning", "partial": "warning",
+             "succeeded": "success"}.get(str(details.get("state")), "info")
+    payload = {"event": event, "message": message, "level": level, **message_fields(message),
+               **locale_fields(), **details}
     print(EVENT_PREFIX + json.dumps(payload, ensure_ascii=False), flush=True)
 
 
@@ -26,7 +31,7 @@ def emit_deck_update(
     ]
     # Named lower bounds are not additive when one loss has many candidates.
     total = metadata.pop("deck_total", sum(remaining.values()))
-    emit_event("deck_update", f"牌组估计剩余 {total} 张", entries=entries, total=total, **metadata)
+    emit_event("deck_update", tr("runner.estimatedDeckSize", total), entries=entries, total=total, **metadata)
 
 
 class JsonTaskEventSink(TaskerEventSink):
@@ -36,9 +41,9 @@ class JsonTaskEventSink(TaskerEventSink):
         state = msg.rsplit(".", 1)[-1].lower()
         entry = details.get("entry", "")
         labels = {
-            "starting": "Maa 任务开始",
-            "succeeded": "Maa 任务完成",
-            "failed": "Maa 任务失败",
+            "starting": tr("runner.maaTaskStarted"),
+            "succeeded": tr("runner.maaTaskCompleted"),
+            "failed": tr("runner.maaTaskFailed"),
         }
         emit_event("maa_task", labels.get(state, msg), state=state, name=entry)
 

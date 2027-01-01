@@ -121,14 +121,14 @@ class DungeonRunnerTests(unittest.TestCase):
         self.battle.run.assert_not_called()
 
     def test_list_proof_requires_dungeon_title_and_solo_evidence_in_same_frame(self) -> None:
-        pipeline = json.loads((PROJECT_ROOT / "assets/resource/pipeline/dungeon.json").read_text(encoding="utf-8"))
+        pipeline = json.loads((PROJECT_ROOT / "assets/i18n/game/zh-Hans/pipeline/dungeon.json").read_text(encoding="utf-8"))
         self.assertEqual(pipeline[DUNGEON_LIST]["recognition"], "And")
         parts = pipeline[DUNGEON_LIST]["all_of"]
         self.assertIn("识别_地城标题", parts)
         self.assertIn("识别_地城单人模式", parts)
 
     def test_dungeon_period_label_is_not_a_maintenance_warning(self) -> None:
-        pipeline = json.loads((PROJECT_ROOT / "assets/resource/pipeline/battle.json").read_text(encoding="utf-8"))
+        pipeline = json.loads((PROJECT_ROOT / "assets/i18n/game/zh-Hans/pipeline/battle.json").read_text(encoding="utf-8"))
         patterns = pipeline[BATTLE_INTERRUPTION]["expected"]
         for text, blocked in (
             ("开放期间 第12弹维护前", False),

@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 
 from solution_engine.layout import BoardLayout
+from .i18n import game_folder
 
 
 def resolve_project_root() -> Path:
@@ -28,3 +29,8 @@ def find_resource_root(project_root: Path | None = None) -> Path:
 def load_layout(project_root: Path) -> BoardLayout:
     # Each caller owns a snapshot. A long-lived MCP host must see edits between requests.
     return BoardLayout.load(find_resource_root(project_root) / "layouts" / "default.json")
+
+
+def resource_bundles(project_root: Path) -> tuple[Path, Path]:
+    # Load shared layouts, actions and models before the selected OCR rules.
+    return find_resource_root(project_root), game_folder(project_root)

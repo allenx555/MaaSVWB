@@ -21,7 +21,7 @@ public sealed partial class MaintenanceViewModel : ViewModelBase, IDisposable
     private readonly HttpClient? _http;
     private bool _started, _checking, _working, _confirmCleanup;
     private PublishedRelease? _latest;
-    private string _updateStatus = "尚未检查更新", _diagnostics = "", _aboutStatus = "";
+    private string _updateStatus = Tr("maintenance.updatesNotCheckedYet"), _diagnostics = "", _aboutStatus = "";
 
     public MaintenanceViewModel(MaintenanceSettings? settings, string root,
         Func<(string Root, string Runner)> runtime, Func<bool> busy, bool elevated, ActivityViewModel activity,
@@ -83,7 +83,7 @@ public sealed partial class MaintenanceViewModel : ViewModelBase, IDisposable
             Settings.IncludePrereleases = value == 1;
             OnPropertyChanged();
             SetLatest(null);
-            UpdateStatus = "频道已更改，请重新检查。";
+            UpdateStatus = Tr("maintenance.channelChangedCheckAgain");
         }
     }
     public int LogLimit
@@ -154,25 +154,25 @@ public sealed partial class MaintenanceViewModel : ViewModelBase, IDisposable
         if (!CanCheck || _lifetime.IsCancellationRequested) return;
         Checking = true;
         SetLatest(null);
-        UpdateStatus = "正在检查更新…";
+        UpdateStatus = Tr("hub.checking");
         try
         {
             SetLatest(await ReleaseCatalog.LatestAsync(Settings.IncludePrereleases, _lifetime.Token, _http));
-            UpdateStatus = !HasRelease ? "未找到符合当前频道的版本。"
+            UpdateStatus = !HasRelease ? Tr("maintenance.noReleasesOnChannel")
                 : HasUpdate && _latest?.Package is { } package
-                    ? $"发现新版本 {LatestVersion}，适用于 Windows {RuntimeInformation.ProcessArchitecture}，共 {package.Bytes / 1048576d:F1} MiB。"
-                : HasUpdate ? "未找到与当前架构匹配且带校验值的安装包，请打开发布页。"
-                : ReleaseTag.Parse(CurrentVersion) is null ? "当前构建没有可比较的版本号，请手动核对。"
-                : "该频道没有更新的版本。";
+                    ? Tr("maintenance.packageFound", LatestVersion, RuntimeInformation.ProcessArchitecture, package.Bytes / 1048576d)
+                : HasUpdate ? Tr("maintenance.packageUnavailable")
+                : ReleaseTag.Parse(CurrentVersion) is null ? Tr("maintenance.buildHasNoComparableVersionCheck")
+                : Tr("maintenance.noNewerReleasesOnChannel");
         }
-        catch (OperationCanceledException) { UpdateStatus = "检查超时，请稍后重试。"; }
+        catch (OperationCanceledException) { UpdateStatus = Tr("maintenance.checkTimedOutTryAgainLater"); }
         catch (HttpRequestException e)
         {
             UpdateStatus = e.StatusCode is { } code
-                ? $"版本清单不可用，GitHub API 返回 HTTP {(int)code}。请稍后重试或打开发布页。"
-                : "无法连接 GitHub，请检查网络或打开发布页。";
+                ? Tr("maintenance.githubUnavailable", (int)code)
+                : Tr("maintenance.cannotReachGithubCheckConnectionOpen");
         }
-        catch (JsonException) { UpdateStatus = "无法读取版本信息，请打开发布页。"; }
+        catch (JsonException) { UpdateStatus = Tr("maintenance.cannotReadVersionInformationOpenRelease"); }
         finally { Checking = false; }
     }
 
@@ -189,7 +189,7 @@ public sealed partial class MaintenanceViewModel : ViewModelBase, IDisposable
         ResetPrompt();
         if (_busy())
         {
-            Diagnostics = "请等待当前任务或导出完成后再试。";
+            Diagnostics = Tr("maintenance.waitCurrentTaskExportFinish");
             return false;
         }
         Working = true;
@@ -203,13 +203,13 @@ public sealed partial class MaintenanceViewModel : ViewModelBase, IDisposable
         {
             var days = RetentionDays;
             var token = _lifetime.Token;
-            Diagnostics = delete ? "正在清理过期文件…" : "正在检查可清理的文件…";
+            Diagnostics = delete ? Tr("maintenance.removingExpiredFiles") : Tr("maintenance.checkingExpiredFiles");
             var result = await Task.Run(() => DiagnosticRetention.Inspect(_root, days, delete, token), token);
             ConfirmCleanup = !delete && result.Count > 0;
-            Diagnostics = (delete ? "已清理 " : "可清理 ") + result.Summary;
+            Diagnostics = (delete ? Tr("maintenance.cleaned") : Tr("maintenance.available")) + result.Summary;
         }
         catch (OperationCanceledException) { }
-        catch (Exception e) { Diagnostics = $"清理未完成。{e.Message}"; }
+        catch (Exception e) { Diagnostics = Tr("maintenance.cleanupIncomplete", e.Message); }
         finally { Working = false; }
     }
 
@@ -218,7 +218,7 @@ public sealed partial class MaintenanceViewModel : ViewModelBase, IDisposable
     public async Task SelfCheckAsync()
     {
         if (!BeginWork()) return;
-        Diagnostics = "正在检查 OCR 模型、解法、卡牌和运行依赖…";
+        Diagnostics = Tr("maintenance.checkingOcrSolutionsCardsDependencies");
         _check = RuntimeCheck.Unavailable;
         _checkedRuntime = null;
         try
@@ -237,14 +237,14 @@ public sealed partial class MaintenanceViewModel : ViewModelBase, IDisposable
                 cancellationToken: timeout.Token);
             (_check, Diagnostics) = (exit, passed) switch
             {
-                (0, true) => (RuntimeCheck.Passed, "环境自检通过。运行依赖、资源和自定义动作均已加载。"),
-                (0, false) => (RuntimeCheck.Incomplete, "未收到当前项目的完整自检结果，请检查版本和目录。"),
-                _ => (last.StartsWith("[错误] OCR model is missing or empty:", StringComparison.Ordinal)
-                    ? RuntimeCheck.MissingOcr : RuntimeCheck.Failed, $"环境自检失败（退出码 {exit}）。{last}")
+                (0, true) => (RuntimeCheck.Passed, Tr("maintenance.selfCheckPassedDependenciesResourcesCustom")),
+                (0, false) => (RuntimeCheck.Incomplete, Tr("maintenance.incompleteSelfCheckProjectCheckVersion")),
+                _ => (last.StartsWith(Tr("diagnostics.missingOcr"), StringComparison.Ordinal)
+                    ? RuntimeCheck.MissingOcr : RuntimeCheck.Failed, Tr("maintenance.selfCheckFailedExitCode", exit, last))
             };
         }
-        catch (OperationCanceledException) { _check = RuntimeCheck.Interrupted; Diagnostics = "自检已取消或超时。"; }
-        catch (Exception e) { Diagnostics = $"自检未完成。{e.Message}"; }
+        catch (OperationCanceledException) { _check = RuntimeCheck.Interrupted; Diagnostics = Tr("maintenance.selfCheckCancelledTimedOut"); }
+        catch (Exception e) { Diagnostics = Tr("maintenance.selfCheckIncomplete", e.Message); }
         finally { _checkedAt = DateTimeOffset.UtcNow; Working = false; }
     }
 
@@ -264,17 +264,17 @@ public sealed partial class MaintenanceViewModel : ViewModelBase, IDisposable
                 check, check == RuntimeCheck.NotRun ? null : _checkedAt,
                 _activity.BrowsingHistory ? HdrCheck.Unknown : _activity.LastHdr);
             var stream = await open($"MaaSVWB-diagnostic-{now:yyyyMMdd-HHmmss}.txt");
-            if (stream is null) { Diagnostics = "已取消导出。"; return; }
+            if (stream is null) { Diagnostics = Tr("maintenance.exportCancelled"); return; }
             await using (stream)
             {
                 if (stream.CanSeek) stream.SetLength(0);
                 await using var writer = new StreamWriter(stream, leaveOpen: true);
                 await writer.WriteAsync(text);
             }
-            Diagnostics = "已保存可分享诊断报告。";
+            Diagnostics = Tr("maintenance.shareableReportSaved");
         }
-        catch (OperationCanceledException) { Diagnostics = "已取消导出。"; }
-        catch (Exception) { Diagnostics = "诊断报告导出失败，请检查保存位置和写入权限。"; }
+        catch (OperationCanceledException) { Diagnostics = Tr("maintenance.exportCancelled"); }
+        catch (Exception) { Diagnostics = Tr("maintenance.reportExportFailedCheckFolderWrite"); }
         finally { Working = false; }
     }
 
@@ -283,13 +283,13 @@ public sealed partial class MaintenanceViewModel : ViewModelBase, IDisposable
         ResetPrompt();
         Diagnostics = "";
         try { Open(Directory.CreateDirectory(path).FullName, text => Diagnostics = text); }
-        catch (Exception e) { Diagnostics = $"无法打开目录。{e.Message}"; }
+        catch (Exception e) { Diagnostics = Tr("maintenance.cannotOpenFolder", e.Message); }
     }
 
     private static void Open(string target, Action<string> error)
     {
         try { using var process = Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); }
-        catch (Exception e) { error($"无法打开。{e.Message}"); }
+        catch (Exception e) { error(Tr("maintenance.cannotOpen", e.Message)); }
     }
 
     public void Dispose()

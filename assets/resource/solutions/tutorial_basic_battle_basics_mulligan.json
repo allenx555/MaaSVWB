@@ -7,17 +7,18 @@
         720
     ],
     "navigation": {
-        "display_name": "开局重新抽取",
-        "name_pattern": "^开局重新抽取$",
+        "display_name": "$game.title",
+        "name_pattern": "$game.title_pattern",
         "categories": [
             {
-                "display_name": "基础系列",
-                "pattern": "基础系列",
-                "scope": "tab"
+                "scope": "tab",
+                "tab_id": "basic",
+                "display_name": "$game.tab.display_name",
+                "pattern": "$game.tab.pattern"
             },
             {
-                "display_name": "对战的基础",
-                "pattern": "^对战的基础$",
+                "display_name": "$game.category.2",
+                "pattern": "$game.category.2.pattern",
                 "scope": "list"
             }
         ],
@@ -25,7 +26,7 @@
         "search_swipes": 8
     },
     "steps": [
-        {"action": "mulligan", "tutorial_prompt": "将高费用的卡牌移", "choice_indices": [1, 2, 4]},
+        {"action": "mulligan", "tutorial_prompt": "$game.tutorial_prompt.1", "choice_indices": [1, 2, 4]},
         {"action": "confirm_mulligan"}
     ]
 }

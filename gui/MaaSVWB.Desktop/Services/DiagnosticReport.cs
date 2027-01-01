@@ -14,54 +14,52 @@ internal static class DiagnosticReport
         HdrCheck hdr = HdrCheck.Unknown)
     {
         var build = ReleaseTag.Parse(version) is { } tag
-            ? $"v{tag.Number}" + (tag.Suffix.Length > 0 ? "（预发布）" : "")
-            : version == "开发版" ? "开发版" : "未知";
+            ? $"v{tag.Number}" + (tag.Suffix.Length > 0 ? Tr("diagnosticReport.preRelease") : "")
+            : version == Tr("app.devBuild") ? Tr("app.devBuild") : Tr("status.unknown");
         var stage = category switch
         {
-            "probe" => "连接测试", "launch" => "启动检查", "daily" => "日常执行",
-            "scheduled" => "定时日常", "tracker" => "记牌", "dungeon" => "地城",
-            "tutorial" => "教程", "puzzle" => "解谜", _ => "未知"
+            "probe" => Tr("diagnosticReport.connectionTest"), "launch" => Tr("diagnosticReport.startupCheck"), "daily" => Tr("diagnosticReport.dailyRun"),
+            "scheduled" => Tr("diagnosticReport.scheduledRun"), "tracker" => Tr("diagnosticReport.tracking"), "dungeon" => Tr("diagnosticReport.dungeon"),
+            "tutorial" => Tr("diagnosticReport.tutorial"), "puzzle" => Tr("diagnosticReport.puzzle"), _ => Tr("status.unknown")
         };
         var (error, summary) = state switch
         {
-            null => ("未知", "无运行记录"),
-            "succeeded" => ("无", "任务正常结束"),
-            "failed" => ("执行失败", "任务未正常完成"),
-            "blocked" => ("前置条件", "任务受阻，需检查运行条件"),
-            "partial" => ("部分完成", "仍有项目未核实"),
-            "cancelled" => ("取消", "任务已停止"),
-            _ => ("未知", "缺少可确认的结果")
+            null => (Tr("status.unknown"), Tr("diagnosticReport.noRunsRecorded")),
+            "succeeded" => (Tr("diagnosticReport.none"), Tr("diagnosticReport.taskFinishedNormally")),
+            "failed" => (Tr("diagnosticReport.runFailed"), Tr("diagnosticReport.taskDidNotFinishNormally")),
+            "blocked" => (Tr("diagnosticReport.prerequisite"), Tr("diagnosticReport.taskBlockedCheckPrerequisites")),
+            "partial" => (Tr("diagnosticReport.partiallyCompleted"), Tr("diagnosticReport.someTasksStillUnverified")),
+            "cancelled" => (Tr("activity.cancel"), Tr("diagnosticReport.taskStopped")),
+            _ => (Tr("status.unknown"), Tr("diagnosticReport.noConfirmedResult"))
         };
         var result = check switch
         {
-            RuntimeCheck.Passed => "通过，运行依赖、资源加载和动作注册已确认",
-            RuntimeCheck.MissingOcr => "失败，OCR 模型缺失或为空，其余检查未确认",
-            RuntimeCheck.Failed => "失败，依赖与资源未全部确认",
-            RuntimeCheck.Incomplete => "未确认，未收到当前项目的完整结果",
-            RuntimeCheck.Interrupted => "未完成，自检超时或已取消",
-            RuntimeCheck.Unavailable => "未完成，自检无法运行",
-            _ => "未执行，依赖与资源状态未知"
+            RuntimeCheck.Passed => Tr("diagnosticReport.passedDependenciesResourceLoadingActionRegistration"),
+            RuntimeCheck.MissingOcr => Tr("diagnosticReport.failedOcrModelMissingEmptyOther"),
+            RuntimeCheck.Failed => Tr("diagnosticReport.failedCouldNotVerifyAllDependencies"),
+            RuntimeCheck.Incomplete => Tr("diagnosticReport.unconfirmedNoCompleteResultProject"),
+            RuntimeCheck.Interrupted => Tr("diagnosticReport.incompleteTimedOutCancelled"),
+            RuntimeCheck.Unavailable => Tr("diagnosticReport.incompleteCouldNotRunSelfCheck"),
+            _ => Tr("diagnosticReport.notRunDependencyResourceStatusUnknown")
         };
-        var display = platform == RunnerPlatform.Android ? "不适用" : hdr switch
+        var display = platform == RunnerPlatform.Android ? Tr("diagnosticReport.notApplicable") : hdr switch
         {
-            HdrCheck.DisplayOff => "游戏所在屏幕 HDR 已关闭",
-            HdrCheck.AutoOff => "屏幕 HDR 已开启，游戏自动 HDR 已关闭",
-            HdrCheck.Enabled => "屏幕 HDR 和游戏自动 HDR 均已开启，请关闭自动 HDR 后重启游戏",
-            _ => "未检测或无法确认"
+            HdrCheck.DisplayOff => Tr("diagnosticReport.hdrOffOnGameDisplay"),
+            HdrCheck.AutoOff => Tr("diagnosticReport.displayHdrOnAutoHdrOff"),
+            HdrCheck.Enabled => Tr("diagnosticReport.displayHdrAutoHdrOnDisable"),
+            _ => Tr("diagnosticReport.uncheckedUnconfirmed")
         };
-        return $"""
-            MaaSVWB 可分享诊断报告
-            采集时间（UTC）  {collected.UtcDateTime:O}
-            程序版本  {build}
-            系统架构  Windows {RuntimeInformation.OSArchitecture}
-            进程架构  {RuntimeInformation.ProcessArchitecture}
-            运行模式  {platform.Title()}
-            HDR 检查  {display}
-            自检时间（UTC）  {checkedAt?.UtcDateTime.ToString("O") ?? "无"}
-            Runner 离线自检  {result}
-            任务阶段  {(state is null ? "无记录" : stage)}
-            错误类型  {error}
-            摘要  {summary}
-            """;
+        return Tr("diagnostics.report",
+            collected.UtcDateTime,
+            build,
+            RuntimeInformation.OSArchitecture,
+            RuntimeInformation.ProcessArchitecture,
+            platform.Title(),
+            display,
+            checkedAt?.UtcDateTime.ToString("O") ?? Tr("diagnosticReport.none"),
+            result,
+            (state is null ? Tr("diagnosticReport.noRecord") : stage),
+            error,
+            summary);
     }
 }

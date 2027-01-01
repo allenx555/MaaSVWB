@@ -14,6 +14,7 @@ from solution_engine.models import SolutionError
 from solution_engine.repository import SolutionRepository
 
 from .backend import MaaBackend
+from .i18n import tr
 from .puzzle_identity import PuzzleIdentity, puzzle_catalog
 from .puzzle_navigator import (
     LIST_BOTTOM, LIST_CLICK_SETTLE_MS, LIST_OCR_STABLE_MS, LIST_PAGE_SWIPE_PX, LIST_SWIPE_DURATION_MS,
@@ -59,13 +60,13 @@ class PuzzleListScanner:
                 continue
             solution = repository.load(name)
             if not solution.navigation:
-                raise SolutionError(f"解法 {name} 缺少列表导航")
+                raise SolutionError(tr("puzzleBatch.missingNavigation", name))
             categories = solution.navigation["categories"]
             tabs = [c for c in categories if c["scope"] == "tab"]
             group = next((c for c in categories if c["scope"] == "list"), None)
             self.entries[name] = _Entry(PuzzleIdentity.for_solution(solution), tabs, item.get("group", ""), group)
         if set(self.entries) != set(ids):
-            raise SolutionError("批量解法与盘面解密目录不一致")
+            raise SolutionError(tr("puzzleBatch.catalogMismatch"))
 
     def select_first(self, pending: tuple[str, ...]) -> PuzzleListSelection:
         # Series follow the catalog. Within each tab, only screen positions determine order.
@@ -82,12 +83,12 @@ class PuzzleListScanner:
             if self.series != series or self.reset_to_top:
                 if not navigator.series_selected(frame):
                     if not navigator.confirm_categories(first.tabs, self.top, self.bottom, 0):
-                        raise SolutionError(f"未能切换到盘面解密系列 {series}")
+                        raise SolutionError(tr("puzzleBatch.seriesSwitch", series))
                 self.series = series
                 self.expanded = ""
                 frame = self._to_top(navigator, self._settled(navigator))
             elif not navigator.series_selected(frame):
-                raise SolutionError(f"未确认盘面解密列表当前选中系列 {series}")
+                raise SolutionError(tr("puzzleBatch.seriesSelection", series))
             # Completed groups move to the end. Check other tabs for playable
             # puzzles first, then return to verify each row and reward individually.
             can_defer = series not in self.deferred and len(by_series.keys() - self.deferred) > 1
@@ -96,7 +97,7 @@ class PuzzleListScanner:
                 self.reset_to_top = not row.completed
                 return row
             self.deferred.add(series)
-        raise SolutionError("没有可核实的盘面解密关卡")
+        raise SolutionError(tr("puzzleBatch.noStages"))
 
     def _scan(self, navigator: PuzzleNavigator, entries: dict[str, _Entry],
               frame: np.ndarray, can_defer: bool) -> PuzzleListSelection | None:
@@ -152,7 +153,7 @@ class PuzzleListScanner:
             # Overlap pages so clipped headings and completion badges can be read in full.
             frame, moved = self._scroll(navigator, frame, LIST_PAGE_SWIPE_PX)
             stationary = 0 if moved else stationary + 1
-        raise SolutionError(f"未能在{self.series}列表核实剩余 {len(entries)} 关，已停止选关")
+        raise SolutionError(tr("puzzleBatch.remaining", self.series, len(entries)))
 
     def _recover_header(self, navigator: PuzzleNavigator, frame: np.ndarray, group: str,
                         distance: int) -> np.ndarray:
@@ -166,13 +167,13 @@ class PuzzleListScanner:
 
     def _frame(self, *, allow_menu: bool = False) -> np.ndarray:
         if self.backend.is_stopping():
-            raise SolutionError("已停止选关")
+            raise SolutionError(tr("puzzleBatch.stopped"))
         frame = self.backend.capture_frame()
         if frame is not None and self.backend.verify(PUZZLE_LIST, frame):
             return frame
         if frame is not None and allow_menu and open_solo_list(self.backend, frame, PUZZLE_LIST):
             return self._frame()
-        raise SolutionError("未确认盘面解密列表，停止选关")
+        raise SolutionError(tr("puzzleBatch.missingList"))
 
     @staticmethod
     def _unchanged(before: np.ndarray, after: np.ndarray) -> bool:
@@ -189,12 +190,12 @@ class PuzzleListScanner:
             if navigator.series_selected(frame) and self._unchanged(previous, frame):
                 return frame
             previous = frame
-        raise SolutionError(f"未确认{self.series}列表已稳定，停止选关")
+        raise SolutionError(tr("puzzleBatch.unstable", self.series))
 
     def _scroll(self, navigator: PuzzleNavigator, frame: np.ndarray, distance: int) -> tuple[np.ndarray, bool]:
         start = self.bottom if distance > 0 else self.top
         if not self.backend.swipe(*start, start[0], start[1] - distance, LIST_SWIPE_DURATION_MS):
-            raise SolutionError("盘面解密列表滚动失败")
+            raise SolutionError(tr("puzzleBatch.scrollFailed"))
         time.sleep(LIST_SWIPE_SETTLE_MS / 1000)
         after = self._settled(navigator)
         return after, not self._unchanged(frame, after)
@@ -212,12 +213,12 @@ class PuzzleListScanner:
             stationary = 0 if moved else stationary + 1
             if stationary >= 2:
                 return frame
-        raise SolutionError("未能确认盘面解密列表已回到顶部")
+        raise SolutionError(tr("puzzleBatch.top"))
 
     def _headers(self, navigator: PuzzleNavigator, frame: np.ndarray) -> tuple[list[tuple[str | None, Rect]], bool]:
         detail = self.backend.recognize(PUZZLE_CATEGORY, {PUZZLE_CATEGORY: {"expected": ".+"}}, frame=frame)
         if detail is None:
-            raise SolutionError("未能读取盘面解密类别")
+            raise SolutionError(tr("puzzleBatch.categories"))
         groups = {e.group: e.category for e in self.entries.values()
                   if e.identity.series == self.series and e.category}
         catalog = self.catalog_groups.get(self.series, set())
@@ -276,7 +277,7 @@ class PuzzleListScanner:
         params = {"expected": ".+", "roi": [55, top, 490, bottom - top]}
         detail = self.backend.recognize(PUZZLE_NAME, {PUZZLE_NAME: params}, frame=frame)
         if detail is None:
-            raise SolutionError("未能读取盘面解密题名")
+            raise SolutionError(tr("puzzleBatch.titles"))
         matches = []
         for name, entry in entries.items():
             hits = [hit for hit in detail.filtered_results if isinstance(hit, OCRResult)
@@ -288,7 +289,7 @@ class PuzzleListScanner:
             return None
         matches.sort(key=lambda item: item[0])
         if len(matches) > 1 and matches[0][0] == matches[1][0]:
-            raise SolutionError("同一行匹配到多个解法，停止选关")
+            raise SolutionError(tr("puzzleBatch.ambiguous"))
         _, name, box = matches[0]
         completed = navigator.is_puzzle_completed(_ListMatch(box, frame, top, bottom))
         return PuzzleListSelection(name, completed)

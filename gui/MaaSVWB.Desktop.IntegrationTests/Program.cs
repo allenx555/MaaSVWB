@@ -55,6 +55,7 @@ internal static partial class Program
             ("Android MuMu startup and daily advanced options", AndroidDailyOptions),
             ("Android target selection and read-only probes", AndroidSelection),
             ("daily queue, strategy, deduplication and partial outcome", Daily),
+            ("independent language choices, task identity and multilingual history", LanguageTests),
             ("grouped daily options, legacy ordering and launch modes", DailyGroups),
             ("calendar trigger and one batch process", ScheduleAndBatch),
         };
@@ -336,7 +337,10 @@ internal static partial class Program
             var code = await fixture.Service.RunAsync((fixture.Root, _python), target, request, fixture.Output.Enqueue,
                 onDaily: update => progress.Accept(update));
             Check(code == 0 && progress.MatchesExit(code) && progress.Final?.Platform == platform.CliValue()
-                && progress.Final.Region == (target.International ? "global" : "cn"),
+                && progress.Final.Region == (target.International ? "global" : "cn")
+                && progress.Final.UiLocale == MaaSVWB.Desktop.I18n.Locale && progress.Final.GameLocale == "zh-Hans"
+                && progress.Final.Message == MaaSVWB.Desktop.I18n.Tr("run.result.succeeded")
+                && progress.Final.MessageKey == "run.result.succeeded" && progress.Final.Level == "success",
                 $"Platform mismatch for {platform} {string.Join(Environment.NewLine, fixture.Output)}");
         }
     }
@@ -1007,6 +1011,13 @@ internal static partial class Program
         {
             Directory.CreateDirectory(Path.Combine(Root, "tools"));
             File.Copy(Path.Combine(_source, "tests", "fixtures", "automation_child.py"), Path.Combine(Root, "tools", "run_android.py"));
+            var packs = Path.Combine(_source, "assets", "i18n");
+            foreach (var file in Directory.EnumerateFiles(packs, "*.json", SearchOption.AllDirectories))
+            {
+                var target = Path.Combine(Root, "i18n", Path.GetRelativePath(packs, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Copy(file, target);
+            }
             File.WriteAllText(Path.Combine(Root, "source-root.txt"), _source);
             File.WriteAllText(Path.Combine(Root, "mode.txt"), mode);
             Service.TrackerUpdated += (_, snapshot) => Snapshots.Enqueue(snapshot);

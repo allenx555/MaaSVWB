@@ -9,7 +9,7 @@ public sealed record ActivityLine(string Time, string Message, string Tone)
 {
     public DateTimeOffset Timestamp { get; init; }
     // Reuse the time in archived lines and the desktop's start marker.
-    public static ActivityLine Parse(string line, DateTimeOffset time)
+    public static ActivityLine Parse(string line, DateTimeOffset time, string? level = null)
     {
         var clock = time == default ? "" : time.ToString("HH:mm:ss");
         if (line.Length >= 10 && line[0] == '[' && line[3] == ':' && line[6] == ':' && line[9] == ']')
@@ -17,14 +17,23 @@ public sealed record ActivityLine(string Time, string Message, string Tone)
             clock = line[1..9];
             line = line[10..].TrimStart();
         }
-        var state = line.StartsWith("[状态] ", StringComparison.Ordinal);
-        if (state) line = line[5..];
-        var tone = line.StartsWith("[错误]") || line.Contains("失败") ? "error"
-            : line.StartsWith("[警告]") || line.Contains("未确认") || line.Contains("未知") || line.Contains("跳过") || line.Contains("需要人工") ? "warning"
-            : line.Contains("已完成") || line.Contains("正常结束") || line.Contains("测试通过") ? "success"
-            : state || line.StartsWith("开始任务") ? "accent" : "normal";
+        var state = line.StartsWith(Tr("log.statusPrefix"), StringComparison.Ordinal);
+        if (state) line = line[Tr("log.statusPrefix").Length..];
+        var tone = level switch
+        {
+            "error" or "warning" or "success" => level,
+            "info" => "accent",
+            _ => LegacyTone(line, state)
+        };
         return new(clock, line, tone) { Timestamp = time };
     }
+
+    // Plain logs and older Runners do not provide a severity. This only affects the log color.
+    private static string LegacyTone(string line, bool state) =>
+        line.StartsWith(Tr("log.errorPrefix")) || line.Contains(Tr("status.failed")) ? "error"
+            : line.StartsWith(Tr("log.warningPrefix")) || line.Contains(Tr("status.partial")) || line.Contains(Tr("status.unknown")) || line.Contains(Tr("activity.skipped")) || line.Contains(Tr("activity.manualAction")) ? "warning"
+            : line.Contains(Tr("status.completed")) || line.Contains(Tr("activity.finishedNormally")) || line.Contains(Tr("activity.testPassed")) ? "success"
+            : state || line.StartsWith(Tr("activity.startingTask")) ? "accent" : "normal";
 }
 
 public sealed record ActivityRun(DailyHistoryEntry Entry)
@@ -32,7 +41,7 @@ public sealed record ActivityRun(DailyHistoryEntry Entry)
     public string Time => $"{Entry.Started.ToLocalTime():HH:mm:ss} – {Entry.Finished.ToLocalTime():HH:mm:ss}";
     private TimeSpan Elapsed => Entry.Finished - Entry.Started;
     public string Duration => Elapsed > TimeSpan.Zero ? $"{(int)Elapsed.TotalMinutes}:{Elapsed.Seconds:00}" : "—";
-    public string Count => $"{Entry.Results.Count(r => r.Status == "已核实")}/{Entry.Results.Length}";
+    public string Count => $"{Entry.Results.Count(r => r.ResultState == "succeeded")}/{Entry.Results.Length}";
     public string Tone => Entry.State switch
     {
         "succeeded" => "success", "failed" => "error", "cancelled" => "muted", _ => "warning"
@@ -101,11 +110,11 @@ public sealed class ActivityViewModel : ViewModelBase
         OnPropertyChanged(nameof(Days));
     }
 
-    public void Append(DateTimeOffset at, string text)
+    public void Append(DateTimeOffset at, string text, string? level = null)
     {
         if (string.IsNullOrWhiteSpace(text)) return;
         if (Lines.Count >= LogLimit) Lines.RemoveAt(0);
-        Lines.Add(ActivityLine.Parse(text, at));
+        Lines.Add(ActivityLine.Parse(text, at, level));
     }
 
     private bool _expanded = true, _browsingHistory, _exporting;
@@ -163,7 +172,7 @@ public sealed class ActivityViewModel : ViewModelBase
         if (!BrowsingHistory)
         {
             var text = string.Join(Environment.NewLine, Lines.Select(line => $"[{line.Time}] {line.Message}"));
-            var probe = Lines.LastOrDefault(line => line.Message.StartsWith("截图已保存: ", StringComparison.Ordinal));
+            var probe = Lines.LastOrDefault(line => line.Message.StartsWith(Tr("log.screenshotSaved"), StringComparison.Ordinal));
             return new(_projectRoot, Daily.Platform, Lines[0].Timestamp,
                 Daily.Idle ? Lines[^1].Timestamp : DateTimeOffset.Now, text, probe?.Timestamp);
         }
@@ -171,11 +180,11 @@ public sealed class ActivityViewModel : ViewModelBase
         var report = new StringBuilder()
             .AppendLine($"{entry.Started.ToLocalTime():yyyy-MM-dd HH:mm:ss} – {entry.Finished.ToLocalTime():yyyy-MM-dd HH:mm:ss}")
             .AppendLine(entry.Status).AppendLine(entry.Summary);
-        foreach (var row in entry.Results) report.AppendLine($"{row.Label} · {row.Status}  {row.Message}");
+        foreach (var row in entry.Results) report.AppendLine($"{row.Label} · {row.Status}  {row.DisplayMessage}");
         foreach (var goal in entry.Goals) report.AppendLine($"{goal.Title} · {goal.Status}");
         foreach (var match in entry.Matches) report.AppendLine(match.Title).AppendLine(match.Details);
-        report.AppendLine().AppendLine("运行日志")
-            .AppendLine(string.IsNullOrWhiteSpace(entry.LogText) ? "该次运行仅保存了结果，没有逐行日志。" : entry.LogText);
+        report.AppendLine().AppendLine(Tr("activity.liveLog"))
+            .AppendLine(string.IsNullOrWhiteSpace(entry.LogText) ? Tr("activity.onlyResultWasSavedRun") : entry.LogText);
         return new(_projectRoot, Daily.Platform, entry.Started, entry.Finished, report.ToString());
     }
 }

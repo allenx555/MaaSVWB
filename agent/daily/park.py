@@ -4,6 +4,7 @@ from __future__ import annotations
 from daily.observation import Screen
 from routine.device import Blocked, ItemBlocked
 from routine.runner import Outcome
+from runtime.i18n import tr
 from runtime.navigation import Navigator
 
 
@@ -42,21 +43,21 @@ def collect_park_key(nav: Navigator) -> Outcome:
     ledger = nav.journal
     status = ledger.operations().get("park_key")
     if status == "confirmed":
-        return Outcome("succeeded", "本轮已确认乐园钥匙领取完成", "park_recorded", current.frame)
+        return Outcome("succeeded", tr("runner.todaySParkKeyAlready"), "park_recorded", current.frame)
     tasks = open_tasks(nav, current)
 
     if tasks.status == "done":
         ledger.confirm("park_key", f"already complete frame={tasks.frame}")
-        return Outcome("succeeded", "进入乐园已显示完成，未重复领取", "park_already_done", tasks.frame)
+        return Outcome("succeeded", tr("runner.parkVisitAlreadyCompleteNo"), "park_already_done", tasks.frame)
     if status == "pending":
         raise Blocked("上次乐园钥匙领取结果未确认，未重复点击")
     if tasks.status == "visit":
         tasks = visit(nav, tasks)
         if tasks.status == "done":
             ledger.confirm("park_key", f"completed after visit frame={tasks.frame}")
-            return Outcome("succeeded", "进入广场后已显示完成", "park_completed", tasks.frame)
+            return Outcome("succeeded", tr("runner.missionCompleteAfterVisitingPlaza"), "park_completed", tasks.frame)
     if tasks.status != "claimable":
-        return Outcome("partial", "未确认进入乐园的每日钥匙可领，保留待核实", "park_unconfirmed", tasks.frame)
+        return Outcome("partial", tr("runner.dailyParkKeyAvailabilityUnconfirmed"), "park_unconfirmed", tasks.frame)
     nav.input(tasks, "park_key", tasks.button, "park_key")
     result = nav.observe({"park_tasks", "park_receipt"}, extra_reads=6)
     return verify_key(nav, result)
@@ -75,4 +76,4 @@ def verify_key(nav: Navigator, result: Screen) -> Outcome:
     if result.status != "done":
         raise Blocked("点击每日钥匙后未看到完成标记，未重复领取")
     nav.journal.confirm("park_key", f"complete={result.frame}")
-    return Outcome("succeeded", "领取后已确认进入乐园任务完成", "park_claimed", result.frame)
+    return Outcome("succeeded", tr("runner.parkVisitVerifiedAfterClaiming"), "park_claimed", result.frame)

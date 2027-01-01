@@ -14,7 +14,6 @@ if TYPE_CHECKING:
 
 
 Point = tuple[int, int]
-DIALOG_DANGER = re.compile("购买|消费|支付|钥匙|卡包券|钻石|消耗|匹配|阶位|房间|未开放|已结束|付费|金币|水晶|变更券")
 
 
 @dataclass(frozen=True)

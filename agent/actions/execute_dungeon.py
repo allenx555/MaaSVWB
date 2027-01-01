@@ -14,6 +14,7 @@ from battle_engine.repository import CardCatalogRepository
 from routine.config import DungeonDeck
 from routine.journal import interrupt_scheduled_retry
 from runtime.dungeon_runner import run_dungeon
+from runtime.i18n import tr
 from runtime.paths import resolve_project_root
 
 
@@ -42,14 +43,14 @@ class ExecuteDungeon(DeviceAction):
                 catalog = CardCatalogRepository.for_project(resolve_project_root()).load()
                 DeckTracker.from_validated_code(deck_code, catalog)
             print(
-                f"自定义动作开始: dungeon / {profile_id or '自动选牌'} / {battle_count}",
+                tr("runner.customActionStartedDungeon", profile_id or tr("dungeon.autoSelect"), battle_count),
                 flush=True,
             )
             with self.device(context) as device:
                 run_dungeon(context, profile_id, battle_count, deck_code=deck_code, deck=deck,
                             checkpoint=self.lease.checkpoint if self.lease else None,
                             before_first_input=partial(interrupt_scheduled_retry, device))
-            print("自定义动作结束: dungeon", flush=True)
+            print(tr("runner.customActionFinishedDungeon"), flush=True)
             return True
         except Exception:
             LOGGER.exception("地城试炼执行失败，节点=%s", argv.node_name)

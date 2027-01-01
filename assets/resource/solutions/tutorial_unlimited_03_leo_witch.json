@@ -7,35 +7,36 @@
         720
     ],
     "navigation": {
-        "display_name": "莱奥巫师",
-        "name_pattern": "^莱[奥奧]巫师$",
+        "display_name": "$game.title",
+        "name_pattern": "$game.title_pattern",
         "categories": [
             {
-                "display_name": "无限制",
-                "pattern": "无限制",
-                "scope": "tab"
+                "scope": "tab",
+                "tab_id": "unlimited",
+                "display_name": "$game.tab.display_name",
+                "pattern": "$game.tab.pattern"
             }
         ],
         "entry_wait_ms": 2300,
         "search_swipes": 25
     },
     "steps": [
-        {"action": "inspect_card", "tutorial_prompt": "真理的团结者查看能力", "hand_count": 4, "hand_index": 2, "expand_hand": false},
-        {"action": "inspect_card", "tutorial_prompt": "这张虚假的术式", "hand_count": 4, "hand_index": 1, "expand_hand": false},
-        {"action": "play_card", "tutorial_prompt": "使用虚假的术式", "hand_count": 4, "hand_index": 1, "expand_hand": false, "after_ms": 4300},
+        {"action": "inspect_card", "tutorial_prompt": "$game.tutorial_prompt.1", "hand_count": 4, "hand_index": 2, "expand_hand": false},
+        {"action": "inspect_card", "tutorial_prompt": "$game.tutorial_prompt.2", "hand_count": 4, "hand_index": 1, "expand_hand": false},
+        {"action": "play_card", "tutorial_prompt": "$game.tutorial_prompt.3", "hand_count": 4, "hand_index": 1, "expand_hand": false, "after_ms": 4300},
         {"action": "select_hand_card", "hand_count": 2, "hand_index": 1, "source_hand_count": 4},
-        {"action": "play_card", "tutorial_prompt": "使用费用发生变化", "hand_count": 3, "hand_index": 1, "expand_hand": false},
-        {"action": "evolve", "tutorial_prompt": "超进化真理的团结者", "target": {"type": "ally_follower", "count": 3, "index": 1}, "evolution_type": "super"},
-        {"action": "attack", "tutorial_prompt": "进行攻击并打倒对手", "ally_count": 4, "attacker_index": 1, "target": {"type": "enemy_follower", "count": 3, "index": 1}, "after_ms": 4300},
+        {"action": "play_card", "tutorial_prompt": "$game.tutorial_prompt.4", "hand_count": 3, "hand_index": 1, "expand_hand": false},
+        {"action": "evolve", "tutorial_prompt": "$game.tutorial_prompt.5", "target": {"type": "ally_follower", "count": 3, "index": 1}, "evolution_type": "super"},
+        {"action": "attack", "tutorial_prompt": "$game.tutorial_prompt.6", "ally_count": 4, "attacker_index": 1, "target": {"type": "enemy_follower", "count": 3, "index": 1}, "after_ms": 4300},
         {"action": "attack", "ally_count": 4, "attacker_index": 4, "target": {"type": "enemy_follower", "count": 2, "index": 2}, "after_ms": 4300},
         {"action": "attack", "ally_count": 4, "attacker_index": 2, "target": {"type": "enemy_follower", "count": 1, "index": 1}, "after_ms": 4300},
         {"action": "attack", "ally_count": 3, "attacker_index": 2, "target": {"type": "enemy_follower", "count": 1, "index": 1}},
-        {"action": "end_turn", "tutorial_prompt": "结束回合吧"},
-        {"action": "play_card", "tutorial_prompt": "立即使用莱奥吧", "hand_count": 3, "hand_index": 1, "expand_hand": false},
-        {"action": "play_card", "tutorial_prompt": "所以使用绝尽的伪证吧", "hand_count": 2, "hand_index": 1, "expand_hand": false},
-        {"action": "end_turn", "tutorial_prompt": "结束回合吧"},
-        {"action": "inspect_card", "tutorial_prompt": "真理的祈祷者", "hand_count": 2, "hand_index": 2, "expand_hand": false},
-        {"action": "play_card", "tutorial_prompt": "使用变强的真理的祈祷者", "hand_count": 2, "hand_index": 2, "expand_hand": false},
+        {"action": "end_turn", "tutorial_prompt": "$game.tutorial_prompt.7"},
+        {"action": "play_card", "tutorial_prompt": "$game.tutorial_prompt.8", "hand_count": 3, "hand_index": 1, "expand_hand": false},
+        {"action": "play_card", "tutorial_prompt": "$game.tutorial_prompt.9", "hand_count": 2, "hand_index": 1, "expand_hand": false},
+        {"action": "end_turn", "tutorial_prompt": "$game.tutorial_prompt.10"},
+        {"action": "inspect_card", "tutorial_prompt": "$game.tutorial_prompt.11", "hand_count": 2, "hand_index": 2, "expand_hand": false},
+        {"action": "play_card", "tutorial_prompt": "$game.tutorial_prompt.12", "hand_count": 2, "hand_index": 2, "expand_hand": false},
         {"action": "wait_free_play"},
         {"action": "play_card", "hand_count": 3, "hand_index": 3, "after_ms": 7700},
         {"action": "attack", "ally_count": 5, "attacker_index": 3, "target": {"type": "enemy_follower", "count": 2, "index": 1}, "after_ms": 5300},

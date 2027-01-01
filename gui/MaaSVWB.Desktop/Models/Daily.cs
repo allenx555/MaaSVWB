@@ -62,13 +62,20 @@ public sealed record DailyListState(string[] Order, DailyQueue Queue, string[]? 
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool SpecifyOnStart = false,
     bool PreferredRestoreResolution = true, bool? PreferEmulator = null);
 
-public sealed record DailyGoal(string Label, string State, int? Current, int? Total, string Mode)
+public sealed record DailyGoal(string Label, string State, int? Current, int? Total, string Mode, int? Number = null)
 {
-    public string Title => Current.HasValue ? $"{Label}   {Current}/{Total}" : Label;
+    public string Title
+    {
+        get
+        {
+            var label = Number is int index ? Tr("daily.mission", index, Label) : Label;
+            return Current.HasValue ? $"{label}   {Current}/{Total}" : label;
+        }
+    }
     public string Status => State switch
     {
-        "manual" => Mode == "pvp" ? "真人对战 · 跳过" : Mode == "battle" ? "未完成" : "需手动",
-        "complete" => "已完成", "claimable" => "待领取", "claimed" => "已领取", _ => "未知"
+        "manual" => Mode == "pvp" ? Tr("daily.pvpSkipped") : Mode == "battle" ? Tr("daily.incomplete") : Tr("daily.manual"),
+        "complete" => Tr("status.completed"), "claimable" => Tr("daily.readyClaim"), "claimed" => Tr("daily.claimed"), _ => Tr("status.unknown")
     };
 }
 
@@ -83,23 +90,27 @@ public sealed record DailyMatch(int Number, string Outcome, double? DurationSeco
         {
             var result = Outcome switch
             {
-                "victory" => "胜利", "defeat" => "失败", "settled" => "已结算", _ => "结算未确认"
+                "victory" => Tr("daily.victory"), "defeat" => Tr("status.failed"), "settled" => Tr("daily.settled"), _ => Tr("daily.resultUnconfirmed")
             };
-            var duration = DurationSeconds is double seconds ? $" · {seconds:0} 秒" : "";
-            return $"第 {Number} 局 · {result}{duration}";
+            var duration = DurationSeconds is double seconds ? Tr("daily.s", seconds) : "";
+            return Tr("daily.match", Number, result, duration);
         }
     }
 
     [JsonIgnore]
     public string Details => string.Join(Environment.NewLine, (Progress ?? []).Select(change =>
-        $"{change.Label}   {change.Before?.ToString() ?? "?"} → {change.After?.ToString() ?? "未确认"}"));
+        $"{change.Label}   {change.Before?.ToString() ?? "?"} → {change.After?.ToString() ?? Tr("status.partial")}"));
 }
-public sealed record DailyResult(string State, string Message);
+public sealed record DailyResult(string State, string Message, string? MessageKey = null, string[]? MessageArgs = null);
 public sealed record DailyEvent(int Protocol, string RunId, long Seq, string Event, string Message,
     string? State, string? ItemId, MissionSummary? MissionSummary, Dictionary<string, DailyResult>? Items,
     DateTimeOffset Timestamp, DailyMatch[]? Matches = null, long? Hwnd = null, int? Pid = null,
-    string? Platform = null, string? Region = null)
+    string? Platform = null, string? Region = null, string? MessageKey = null, string[]? MessageArgs = null,
+    string? UiLocale = null, string? GameLocale = null, string? Level = null)
 {
+    [JsonIgnore]
+    public string DisplayMessage => RenderMessage(Message, MessageKey, MessageArgs);
+
     public static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
 }
 
@@ -130,15 +141,15 @@ public sealed class DailyProgress
 
     public string Status(int code, bool stopped)
     {
-        if (stopped || code == 130) return "日常已停止";
-        if (Final is null) return "缺少结束记录，结果未确认";
-        if (!MatchesExit(code)) return "退出状态不一致，结果未确认";
+        if (stopped || code == 130) return Tr("daily.dailyRunStopped");
+        if (Final is null) return Tr("daily.missingFinalEventResultUnconfirmed");
+        if (!MatchesExit(code)) return Tr("daily.exitStatusMismatchResultUnconfirmed");
         return Final.State switch
         {
-            "succeeded" => "所选项目已完成",
-            "partial" => "部分项目未确认",
-            "blocked" or "failed" => Final.Message,
-            _ => "日常执行失败"
+            "succeeded" => Tr("daily.selectedTasksCompleted"),
+            "partial" => Tr("daily.someTasksUnconfirmed"),
+            "blocked" or "failed" => Final.DisplayMessage,
+            _ => Tr("daily.dailyRunFailed")
         };
     }
 }

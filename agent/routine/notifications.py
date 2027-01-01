@@ -8,8 +8,9 @@ import os
 from pathlib import Path
 import subprocess
 
-from routine.runner import LABELS, RoutineRunner
+from routine.runner import RoutineRunner, result_label
 from routine.schedule import Schedule, Trigger
+from runtime.i18n import tr
 
 
 # Static script and an environment variable keep all runtime data out of code.
@@ -55,24 +56,24 @@ def _slot_time(schedule: Schedule, trigger: Trigger | None) -> str:
 def report(schedule: Schedule, run: RoutineRunner) -> None:
     """Best effort only. The full result has already been written atomically."""
     done = sum(item.state == "succeeded" for item in run.results.values())
-    label = LABELS[run.state or "failed"]
+    label = result_label(run.state or "failed")
     slot = _slot_time(schedule, run.journal.trigger)
-    summary = f"{slot} 日常 · {label} · 已确认 {done}/{len(run.results)}"
+    summary = tr("notification.summary", slot, label, done, len(run.results))
     if run.state == "blocked":
         # Only use fixed descriptions on the lock screen, never raw error text.
         if run.retryable:
-            summary += " · 请检查设备连接和占用情况"
+            summary += tr("runner.checkDeviceConnectionWhetherBusy")
         elif "登录" in run.reason or "验证" in run.reason:
-            summary += " · 请检查登录或验证提示"
+            summary += tr("runner.checkLoginVerificationPrompts")
     if run.retries:
-        summary += f" · 补跑 {len(run.retries)} 次"
+        summary += tr("runner.retries", len(run.retries))
     finished = datetime.now(timezone.utc).isoformat()
     if schedule.notify_result:
         try:
             notify_windows(summary)
         except (OSError, subprocess.SubprocessError, KeyError):
-            logging.warning("无法请求 Windows 桌面通知")
-            summary += " · 通知请求失败"
+            logging.warning(tr("runner.couldNotRequestWindowsNotification"))
+            summary += tr("runner.notificationRequestFailed")
     try:
         directory = run.journal.folder / "schedule-results"
         directory.mkdir(exist_ok=True)
@@ -82,4 +83,4 @@ def report(schedule: Schedule, run: RoutineRunner) -> None:
         temporary.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         temporary.replace(directory / f"{schedule.id}.json")
     except OSError:
-        logging.warning("未能保存定时计划摘要，完整结果请查看 results 目录")
+        logging.warning(tr("runner.couldNotSaveScheduleSummary"))

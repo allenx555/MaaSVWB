@@ -3,9 +3,9 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
-import re
 
-from daily.screen import DIALOG_DANGER, Screen, Word, unique_button
+from runtime.game_text import game_labels, game_pattern
+from daily.screen import Screen, Word, unique_button
 
 Region = Callable[[str, float], list[Word]]
 _INTRO: dict[tuple[str, ...], str] = {
@@ -21,7 +21,7 @@ def dungeon_intro(base: Screen, region: Region) -> Screen | None:
     title = region("dialog_title", .45)
     lines = sorted(region("panel_footer", .45), key=lambda w: w.center[1])
     page = _INTRO.get(tuple(w.text for w in lines))
-    if (not page or len(title) != 1 or not unique_button(title, {"地城试炼"})
+    if (not page or len(title) != 1 or not unique_button(title, game_labels("dungeon"))
             or abs(title[0].center[0] - 640) > 30 or any(w.score < .95 for w in lines)
             or abs(lines[-1].center[0] - 640) > 30 or abs(lines[-1].center[1] - 634) > 14):
         return None
@@ -50,24 +50,24 @@ def scrolled_list(base: Screen, region: Region) -> Screen:
     """The last floor can be at the far left and the first stage completely off screen."""
     menu = sorted(region("dungeon_menu", .45), key=lambda w: w.center[0])
     if ([w.text for w in menu] != ["玩法", "任务", "商店"] or any(w.score < .95 for w in menu)
-            or not unique_button(region("title", .45), {"地城试炼"})
-            or not unique_button(region("nav_solo", .45), {"单人模式"})
-            or not unique_button(region("nav_home", .45), {"主界面"})):
+            or not unique_button(region("title", .45), game_labels("dungeon"))
+            or not unique_button(region("nav_solo", .45), game_labels("solo"))
+            or not unique_button(region("nav_home", .45), game_labels("home"))):
         return base
     body = "".join(w.text for w in region("panel_body", .45))
-    if DIALOG_DANGER.search(body) or re.search("通关奖励|挑战|确认|取消|确定|关闭|领取|充值|兑换|提示|点击空白", body):
+    if game_pattern("screen.dialogDanger").search(body) or game_pattern("dungeon_pages.controls").search(body):
         return base
 
     # The wide floor strip only permits a drag. Entry still uses the narrow
     # client-specific floor crop and the calibrated positions of stage one.
     stages = sorted((w for w in region("dungeon_stage_row", .95)
-                     if re.fullmatch(r"关卡[1-9][0-9]?|隐藏关卡", w.text)), key=lambda w: w.center[0])
+                     if game_pattern("dungeon_pages.stage").fullmatch(w.text)), key=lambda w: w.center[0])
     if not stages or stages[-1].text == "关卡1":
         return base
     numbers = [_stage_order(w.text) for w in stages]
     if numbers != sorted(set(numbers)):
         return base
-    if len(stages) == 1 and not any(re.fullmatch(r"第[1-9][0-9]?[层層]", w.text)
+    if len(stages) == 1 and not any(game_pattern("dungeon_pages.number").fullmatch(w.text)
                                     for w in region("dungeon_floor_row", .95)):
         return base
     return replace(base, page="dungeon", status="scrolled",

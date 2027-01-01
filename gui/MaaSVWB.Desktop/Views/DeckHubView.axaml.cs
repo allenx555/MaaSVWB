@@ -42,8 +42,8 @@ public partial class DeckHubView : UserControl
         if (Hub is not { Updating: false } hub || TopLevel.GetTopLevel(this) is not { } owner) return;
         var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "导入牌组库",
-            FileTypeFilter = [new FilePickerFileType("牌组库 JSON") { Patterns = ["*.json"] }],
+            Title = Tr("hub.import"),
+            FileTypeFilter = [new FilePickerFileType(Tr("hub.json")) { Patterns = ["*.json"] }],
         });
         if (files.FirstOrDefault()?.TryGetLocalPath() is { } file) await hub.UpdateAsync(file);
     }
@@ -77,7 +77,7 @@ public partial class DeckHubView : UserControl
     private void OnPortal(object? sender, RoutedEventArgs e)
     {
         if (Hub is not { Current: { IsPublic: true } item } hub) return;
-        if (!OpenWebPage(new Uri(item.Portal))) hub.Status = "无法打开官网，请检查默认浏览器。";
+        if (!OpenWebPage(new Uri(item.Portal))) hub.Status = Tr("hub.browserError");
     }
 
     internal static bool OpenWebPage(Uri address)
@@ -95,7 +95,7 @@ public partial class DeckHubView : UserControl
 
     private async void OnCopy(object? sender, RoutedEventArgs e)
     {
-        if (ActionDeck(sender) is { } item) await Copy(item.Code, $"已复制「{item.Name}」的国服长码。");
+        if (ActionDeck(sender) is { } item) await Copy(item.Code, Tr("hub.cnCopied", item.Name));
     }
 
     private async void OnQrCode(object? sender, RoutedEventArgs e)
@@ -106,13 +106,13 @@ public partial class DeckHubView : UserControl
 
     private async void OnShare(object? sender, RoutedEventArgs e)
     {
-        if (Hub?.Current is { } item) await Copy(item.Share, $"已复制「{item.Name}」的分享内容。");
+        if (Hub?.Current is { } item) await Copy(item.Share, Tr("hub.shared", item.Name));
     }
 
     private async Task Copy(string value, string message)
     {
         if (Hub is { } hub)
-            hub.Status = await CopyAsync(this, value) ? message : "剪贴板不可用，请到「攻略」页手动复制长码。";
+            hub.Status = await CopyAsync(this, value) ? message : Tr("hub.noClipboard");
     }
 
     internal static async Task<bool> CopyAsync(Control control, string value)

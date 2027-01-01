@@ -34,7 +34,7 @@ public partial class TrackerView : UserControl
             return;
         var selection = await owner.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
         {
-            Title = "选择本地卡图文件夹",
+            Title = Tr("trackerView.selectLocalCardArtFolder"),
             AllowMultiple = false,
         });
         if (selection.FirstOrDefault()?.TryGetLocalPath() is { } path)
@@ -58,7 +58,7 @@ public partial class TrackerView : UserControl
         // Tie shutdown to the main window, not to the tab's visual lifetime.
         var overlay = new TrackerOverlayWindow { DataContext = model };
         _overlay = overlay;
-        OverlayToggle.Content = "关闭悬浮窗";
+        OverlayToggle.Content = Tr("trackerOverlayWindow.closeOverlay");
         OverlayError.IsVisible = false;
         void CloseWithOwner(object? s, EventArgs e) => overlay.Close();
         owner.Closed += CloseWithOwner;
@@ -66,7 +66,7 @@ public partial class TrackerView : UserControl
         {
             owner.Closed -= CloseWithOwner;
             _overlay = null;
-            OverlayToggle.Content = "打开悬浮窗";
+            OverlayToggle.Content = Tr("tracker.showOverlay");
         };
         overlay.InputModeFailed += message =>
         {

@@ -23,7 +23,7 @@ class SelfCheckTests(unittest.TestCase):
     def packaged_assets(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
-            for source, destination in (("battle", "battle"), ("catalog", "catalog"),
+            for source, destination in (("battle", "battle"), ("catalog", "catalog"), ("i18n", "i18n"),
                                         ("resource/layouts", "resource/layouts"),
                                         ("resource/recordings", "resource/recordings"),
                                         ("resource/solutions", "resource/solutions")):
@@ -43,10 +43,20 @@ class SelfCheckTests(unittest.TestCase):
             self.assertGreater(result["profiles"], 0)
             self.assertGreater(result["solutions"], 0)
             instance = resource.return_value
-            instance.post_bundle.assert_called_once_with(str(root / "resource"))
+            self.assertEqual([call.args[0] for call in instance.post_bundle.call_args_list],
+                             [str(root / "resource"), str(root / "i18n/game/zh-Hans")])
             self.assertEqual({call.args[0] for call in instance.register_custom_action.call_args_list},
                              {"ExecuteSolution", "ExecuteDungeon", "ExecuteDeckTracker", "ExecuteRoutine"})
             emit.assert_called_once()
+
+    def test_missing_packaged_translation_fails_without_falling_back_to_checkout(self):
+        for locale in ("en", "ja"):
+            with (self.subTest(locale=locale), self.packaged_assets() as root,
+                  patch("runtime.self_check.Resource") as resource):
+                (root / f"i18n/ui/{locale}.json").unlink()
+                with self.assertRaisesRegex(RuntimeError, f"Missing UI language resource: {locale}"):
+                    check_runtime(root, "runner")
+                resource.assert_not_called()
 
     def test_broken_tutorial_recording_fails_instead_of_using_the_checkout(self):
         name = "tutorial_spec_latest_barbaros.mmor"

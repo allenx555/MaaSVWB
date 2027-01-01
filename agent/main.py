@@ -1,5 +1,8 @@
+import os
 import sys
 from pathlib import Path
+
+from runtime.i18n import DEFAULT, configure, select_game, tr
 
 
 def configure_utf8_stdio() -> None:
@@ -11,14 +14,20 @@ def configure_utf8_stdio() -> None:
 
 def main():
     configure_utf8_stdio()
+    configure(os.environ.get("MAASVWB_UI_LOCALE"))
+    try:
+        select_game(os.environ.get("MAASVWB_GAME_LOCALE", DEFAULT))
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return 2
     if sys.argv[1:] == ["--self-check"]:
         from runtime.paths import resolve_project_root
         from runtime.self_check import check_runtime
         check_runtime(resolve_project_root(), "agent")
         return 0
     if len(sys.argv) < 2:
-        print("用法: MaaSVWB.Agent <socket_id>")
-        print("socket_id 由 MaaFramework 通用 UI 注入。")
+        print(tr("runner.usageMaasvwbAgentSocketId"))
+        print(tr("runner.maaframeworkClientSuppliesSocketId"))
         return 1
 
     from maa.agent.agent_server import AgentServer

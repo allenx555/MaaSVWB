@@ -25,6 +25,6 @@ public static class DesktopNotification
             ArgumentList = { "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script }
         };
         info.Environment["MAASVWB_NOTICE"] = summary;
-        using var process = Process.Start(info) ?? throw new InvalidOperationException("通知服务不可用");
+        using var process = Process.Start(info) ?? throw new InvalidOperationException(Tr("desktopNotification.notificationsUnavailable"));
     }
 }

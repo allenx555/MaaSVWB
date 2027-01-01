@@ -39,7 +39,7 @@ def install_resource():
 
     ensure_ocr_model()
 
-    for folder in ("resource", "catalog", "battle"):
+    for folder in ("resource", "catalog", "battle", "i18n"):
         for source, name in release_files(working_dir / "assets" / folder, prefix=folder):
             target = install_path / name
             target.parent.mkdir(parents=True, exist_ok=True)

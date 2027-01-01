@@ -1,0 +1,116 @@
+{
+    "识别_对战教程列表": {
+        "recognition": "OCR",
+        "roi": [45, 20, 230, 55],
+        "expected": ["对战教程", "對戰教程"],
+        "threshold": 0.3
+    },
+    "识别_对战教程决定": {
+        "recognition": "OCR",
+        "roi": [1030, 380, 210, 210],
+        "expected": ["决定", "決定"],
+        "threshold": 0.3
+    },
+    "识别_学习巴巴洛丝皇家护卫提示": {
+        "recognition": "OCR",
+        "roi": [490, 370, 320, 50],
+        "expected": ".*学习巴巴洛[丝斯]皇家护卫.*",
+        "threshold": 0.25,
+        "only_rec": true
+    },
+    "识别_对战教程奖励": {
+        "recognition": "OCR",
+        "roi": [430, 73, 420, 56],
+        "expected": "已领取.*教程奖",
+        "threshold": 0.45
+    },
+    "识别_教程结算超时重试": {
+        "recognition": "And",
+        "all_of": [
+            { "recognition": "OCR", "roi": [700, 505, 140, 56], "expected": "^重试$", "threshold": 0.93 },
+            { "recognition": "OCR", "roi": [565, 142, 150, 60], "expected": "^超时$", "threshold": 0.75 },
+            { "recognition": "OCR", "roi": [460, 315, 360, 65], "expected": "^已超时[。.]?$", "threshold": 0.8 },
+            { "recognition": "OCR", "roi": [390, 505, 240, 56], "expected": "^返回标题画面$", "threshold": 0.9 }
+        ],
+        "box_index": 0
+    },
+    "识别_教程稍后挑战": {
+        "recognition": "OCR",
+        "roi": [385, 510, 250, 95],
+        "expected": "^稍后挑战$",
+        "threshold": 0.6
+    },
+    "识别_教程换牌决定可用": {
+        "recognition": "And",
+        "all_of": [
+            {
+                "recognition": "ColorMatch",
+                "roi": [1095, 300, 110, 122],
+                "method": 4,
+                "lower": [0, 70, 130],
+                "upper": [120, 255, 255],
+                "count": 2200,
+                "connected": false
+            },
+            {
+                "recognition": "OCR",
+                "roi": [1090, 295, 130, 125],
+                "expected": "^(决定|決定)$",
+                "threshold": 0.7
+            }
+        ],
+        "box_index": 1
+    },
+    "识别_教程进化按钮": {
+        "recognition": "Or",
+        "any_of": [
+            { "recognition": "OCR", "roi": [20, 135, 220, 425], "expected": "^进化$|^進化$", "threshold": 0.3 },
+            { "recognition": "OCR", "roi": [845, 135, 215, 465], "expected": "^进化$|^進化$", "threshold": 0.3 }
+        ]
+    },
+    "识别_教程超进化按钮": {
+        "recognition": "Or",
+        "any_of": [
+            { "recognition": "OCR", "roi": [220, 135, 240, 465], "expected": "^超进化$|^超進化$", "threshold": 0.3 },
+            { "recognition": "OCR", "roi": [1050, 135, 215, 465], "expected": "^超进化$|^超進化$", "threshold": 0.3 }
+        ]
+    },
+    "识别_教程启动按钮": {
+        "recognition": "Or",
+        "any_of": [
+            "识别_启动按钮",
+            { "recognition": "OCR", "roi": [845, 175, 420, 410], "expected": "^启动$|^啟動$", "threshold": 0.3 }
+        ]
+    },
+    "识别_教程融合按钮": {
+        "recognition": "Or",
+        "any_of": [
+            "识别_融合按钮",
+            { "recognition": "OCR", "roi": [845, 175, 420, 410], "expected": "^融合$", "threshold": 0.3 }
+        ]
+    },
+    "识别_教程融合选牌": {
+        "recognition": "OCR",
+        "roi": [415, 80, 445, 68],
+        "expected": "选择.*融合.*卡牌",
+        "threshold": 0.35
+    },
+    "识别_教程说明确认": {
+        "recognition": "OCR",
+        "roi": [475, 550, 330, 143],
+        "expected": "^好的$",
+        "threshold": 0.65
+    },
+    "识别_教程战斗详细信息": {
+        "recognition": "OCR",
+        "roi": [510, 75, 145, 49],
+        "expected": "^详细信息$",
+        "threshold": 0.45
+    },
+    "识别_教程显示增幅数": {
+        "recognition": "OCR",
+        "roi": [26, 610, 193, 52],
+        "expected": "^显示增幅数$",
+        "threshold": 0.45
+    }
+}

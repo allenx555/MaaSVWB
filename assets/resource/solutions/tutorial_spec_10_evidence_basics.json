@@ -7,17 +7,18 @@
         720
     ],
     "navigation": {
-        "display_name": "证据的基础",
-        "name_pattern": "^证据的基础$",
+        "display_name": "$game.title",
+        "name_pattern": "$game.title_pattern",
         "categories": [
             {
-                "display_name": "指定系列",
-                "pattern": "指定系列",
-                "scope": "tab"
+                "scope": "tab",
+                "tab_id": "rotation",
+                "display_name": "$game.tab.display_name",
+                "pattern": "$game.tab.pattern"
             },
             {
-                "display_name": "证据的精髓",
-                "pattern": "^证据的精[髓赔随融]$",
+                "display_name": "$game.category.2",
+                "pattern": "$game.category.2.pattern",
                 "scope": "list"
             }
         ],
@@ -25,10 +26,10 @@
         "search_swipes": 25
     },
     "steps": [
-        {"action": "play_card", "tutorial_prompt": "物证的法术使用", "hand_count": 1, "hand_index": 1, "expand_hand": false},
-        {"action": "inspect_card", "tutorial_prompt": "神域的物证", "target": {"type": "ally_follower", "count": 1, "index": 1}},
-        {"action": "confirm_activation", "tutorial_prompt": "快启动一下吧"},
-        {"action": "play_card", "tutorial_prompt": "接下来再使用", "hand_count": 2, "hand_index": 2, "expand_hand": false},
-        {"action": "play_card", "tutorial_prompt": "使用神域的物证", "hand_count": 2, "hand_index": 2, "expand_hand": false}
+        {"action": "play_card", "tutorial_prompt": "$game.tutorial_prompt.1", "hand_count": 1, "hand_index": 1, "expand_hand": false},
+        {"action": "inspect_card", "tutorial_prompt": "$game.tutorial_prompt.2", "target": {"type": "ally_follower", "count": 1, "index": 1}},
+        {"action": "confirm_activation", "tutorial_prompt": "$game.tutorial_prompt.3"},
+        {"action": "play_card", "tutorial_prompt": "$game.tutorial_prompt.4", "hand_count": 2, "hand_index": 2, "expand_hand": false},
+        {"action": "play_card", "tutorial_prompt": "$game.tutorial_prompt.5", "hand_count": 2, "hand_index": 2, "expand_hand": false}
     ]
 }

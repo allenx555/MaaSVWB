@@ -1,7 +1,6 @@
 """Offline catalog and solution validation shared by the server and the worker."""
 from __future__ import annotations
 
-import json
 from typing import Any
 
 from tools.validate_content import load_catalog, validate_document
@@ -31,7 +30,7 @@ def catalog(category: str | None = None) -> dict:
 
 def get_solution(solution_id: str) -> dict[str, Any]:
     solution = SOLUTIONS.load(solution_id)
-    return json.loads((SOLUTIONS.root / f"{solution.id}.json").read_text(encoding="utf-8"))
+    return SOLUTIONS.document(solution.id)
 
 
 _REQUIRED = {

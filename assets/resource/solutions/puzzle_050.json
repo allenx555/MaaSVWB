@@ -4,12 +4,12 @@
     "category": "puzzle",
     "reference_resolution": [1280, 720],
     "navigation": {
-        "display_name": "无法停下的破坏",
-        "name_pattern": ".*无法停下的破坏.*",
+        "display_name": "$game.title",
+        "name_pattern": "$game.title_pattern",
         "categories": [
             {
-                "display_name": "解谜",
-                "pattern": "^解(谜|密|謎)$",
+                "display_name": "$game.category.1",
+                "pattern": "$game.category.1.pattern",
                 "scope": "tab"
             }
         ],

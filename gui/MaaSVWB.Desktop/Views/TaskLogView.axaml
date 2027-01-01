@@ -1,19 +1,20 @@
 <UserControl
     x:Class="MaaSVWB.Desktop.Views.TaskLogView"
     xmlns="https://github.com/avaloniaui"
+    xmlns:loc="clr-namespace:MaaSVWB.Desktop"
     xmlns:views="clr-namespace:MaaSVWB.Desktop.Views"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <Border Classes="panel">
     <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="9">
       <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-        <TextBlock Classes="panelTitle" Text="运行日志" VerticalAlignment="Center" />
-        <Button Grid.Column="1" Classes="secondary compact" x:Name="ExportButton" Content="导出" IsEnabled="{Binding CanExportTaskLog}"
-                AutomationProperties.Name="导出运行日志" ToolTip.Tip="导出当前日志，可附带调试截图">
+        <TextBlock Classes="panelTitle" Text="{loc:Tr activity.liveLog}" VerticalAlignment="Center" />
+        <Button Grid.Column="1" Classes="secondary compact" x:Name="ExportButton" Content="{loc:Tr taskLog.export}" IsEnabled="{Binding CanExportTaskLog}"
+                AutomationProperties.Name="{loc:Tr activityView.exportRunLog}" ToolTip.Tip="{loc:Tr taskLog.exportHint}">
           <Button.Flyout>
             <views:LogExportFlyout />
           </Button.Flyout>
         </Button>
-        <Button Grid.Column="2" Classes="secondary compact" Command="{Binding ClearLogCommand}" Content="清空"
+        <Button Grid.Column="2" Classes="secondary compact" Command="{Binding ClearLogCommand}" Content="{loc:Tr taskTab.clear}"
                 IsEnabled="{Binding LogText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
       </Grid>
       <Border Grid.Row="1" CornerRadius="6" Background="{DynamicResource SvAccentLightBrush}" Padding="10,7">
@@ -23,7 +24,7 @@
       <ThemeVariantScope Grid.Row="2" RequestedThemeVariant="Dark">
         <Border Background="{DynamicResource SvLogBackgroundBrush}" CornerRadius="8" Padding="14,14,4,14">
           <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" ScrollChanged="FollowLog">
-            <SelectableTextBlock x:Name="LogBox" AutomationProperties.Name="运行日志" Margin="0,0,10,0"
+            <SelectableTextBlock x:Name="LogBox" AutomationProperties.Name="{loc:Tr activity.liveLog}" Margin="0,0,10,0"
                                  Inlines="{Binding LogText, Converter={x:Static views:LogInlines.FromText}}"
                                  FontFamily="Cascadia Mono, Consolas, Microsoft YaHei UI" FontSize="12" LineHeight="19"
                                  TextWrapping="Wrap" Foreground="{DynamicResource SvLogTextBrush}"
@@ -35,7 +36,7 @@
         <TextBlock Classes="hint" Text="{Binding TaskLogNotice}" LineHeight="19" MaxLines="3"
                    TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding TaskLogNotice}"
                    IsVisible="{Binding TaskLogNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-        <TextBlock Classes="hint" Text="解密、教程和地城共用运行日志。清空不会删除本地日志文件。" />
+        <TextBlock Classes="hint" Text="{loc:Tr taskLog.sharedHint}" />
       </StackPanel>
     </Grid>
   </Border>

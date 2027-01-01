@@ -1,43 +1,44 @@
 <Window xmlns="https://github.com/avaloniaui"
+    xmlns:loc="clr-namespace:MaaSVWB.Desktop"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="MaaSVWB.Desktop.Views.DeckSubmissionWindow"
-        Icon="/Assets/AppIcon.ico" Title="牌组投稿 · MaaSVWB" Width="640" Height="690"
+        Icon="/Assets/AppIcon.ico" Title="{loc:Tr hub.submissionTitle}" Width="640" Height="690"
         MinWidth="500" MinHeight="460" WindowStartupLocation="CenterOwner">
   <Grid RowDefinitions="*,Auto" Margin="16" RowSpacing="12">
     <Border Classes="panel">
       <ScrollViewer HorizontalScrollBarVisibility="Disabled">
         <StackPanel Spacing="8" Margin="2,0,12,4">
-          <TextBlock Classes="sectionTitle" Text="投稿一副牌组" />
-          <TextBlock Classes="hint" Text="填写带 * 的项目。赛制和职业从长码自动识别。只提交预览内容，不附加对局记录或配置。" />
-          <TextBox Watermark="* 粘贴游戏分享文本、40 张长码或官网牌组链接" MaxLength="8192"
+          <TextBlock Classes="sectionTitle" Text="{loc:Tr hub.submission}" />
+          <TextBlock Classes="hint" Text="{loc:Tr hub.submissionHint}" />
+          <TextBox Watermark="{loc:Tr hub.paste}" MaxLength="8192"
                    AcceptsReturn="True" TextWrapping="Wrap" Height="76" Text="{Binding Input, Mode=TwoWay}" />
           <TextBlock Text="{Binding Details}" TextWrapping="Wrap" Foreground="{DynamicResource SvAccentStrongBrush}" />
           <TextBlock Text="{Binding Warning}" Foreground="{DynamicResource SvWarningBrush}" TextWrapping="Wrap" />
-          <Expander Classes="inline" Header="核对牌表">
+          <Expander Classes="inline" Header="{loc:Tr hub.review}">
             <TextBlock Classes="hint" Text="{Binding CardList}" />
           </Expander>
           <Grid ColumnDefinitions="1.4*,*" ColumnSpacing="8">
-            <TextBox Watermark="* 牌组名称" MaxLength="48" Text="{Binding Name, Mode=TwoWay}" />
-            <TextBox Grid.Column="1" Watermark="投稿署名（默认匿名）" MaxLength="40" Text="{Binding Author, Mode=TwoWay}" />
+            <TextBox Watermark="{loc:Tr hub.deckName}" MaxLength="48" Text="{Binding Name, Mode=TwoWay}" />
+            <TextBox Grid.Column="1" Watermark="{loc:Tr hub.author}" MaxLength="40" Text="{Binding Author, Mode=TwoWay}" />
           </Grid>
           <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="4">
-            <TextBlock Classes="caption" Text="风格（选填）" />
-            <TextBlock Grid.Column="1" Classes="caption" Text="已验证区服" />
-            <TextBlock Grid.Column="2" Classes="caption" Text="游戏版本" />
+            <TextBlock Classes="caption" Text="{loc:Tr hub.optionalStyle}" />
+            <TextBlock Grid.Column="1" Classes="caption" Text="{loc:Tr hub.verifiedRegion}" />
+            <TextBlock Grid.Column="2" Classes="caption" Text="{loc:Tr hub.gameVersion}" />
             <ComboBox Grid.Row="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Styles}"
-                      SelectedIndex="{Binding Style, Mode=TwoWay}" AutomationProperties.Name="风格" />
+                      SelectedIndex="{Binding Style, Mode=TwoWay}" AutomationProperties.Name="{loc:Tr hub.style}" />
             <ComboBox Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Regions}"
-                      SelectedIndex="{Binding Region, Mode=TwoWay}" AutomationProperties.Name="区服" />
-            <TextBox Grid.Row="1" Grid.Column="2" Watermark="可选" MaxLength="32" Text="{Binding Game, Mode=TwoWay}" />
+                      SelectedIndex="{Binding Region, Mode=TwoWay}" AutomationProperties.Name="{loc:Tr hub.region}" />
+            <TextBox Grid.Row="1" Grid.Column="2" Watermark="{loc:Tr hub.optional}" MaxLength="32" Text="{Binding Game, Mode=TwoWay}" />
           </Grid>
-          <TextBox Watermark="* 简介，推荐给谁、适合什么场景" MaxLength="300" MinHeight="58"
+          <TextBox Watermark="{loc:Tr hub.description}" MaxLength="300" MinHeight="58"
                    AcceptsReturn="True" TextWrapping="Wrap" Text="{Binding Summary, Mode=TwoWay}" />
-          <TextBox Watermark="起手留牌" MaxLength="500" TextWrapping="Wrap" AcceptsReturn="True"
+          <TextBox Watermark="{loc:Tr hub.opening}" MaxLength="500" TextWrapping="Wrap" AcceptsReturn="True"
                    Text="{Binding Opening, Mode=TwoWay}" />
-          <TextBox Watermark="攻略、对局思路与可替换卡" MaxLength="4000" AcceptsReturn="True"
+          <TextBox Watermark="{loc:Tr hub.strategy}" MaxLength="4000" AcceptsReturn="True"
                    TextWrapping="Wrap" MinHeight="85" Text="{Binding Guide, Mode=TwoWay}" />
-          <TextBox Watermark="出处、原作者、相关链接或待修订的 SV 编号" MaxLength="500" Text="{Binding Credit, Mode=TwoWay}" />
-          <Expander Classes="inline" Header="预览投稿内容">
+          <TextBox Watermark="{loc:Tr hub.credits}" TextWrapping="Wrap" MaxLength="500" Text="{Binding Credit, Mode=TwoWay}" />
+          <Expander Classes="inline" Header="{loc:Tr hub.preview}">
             <TextBox Text="{Binding Body, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" />
           </Expander>
         </StackPanel>
@@ -45,12 +46,14 @@
     </Border>
     <StackPanel Grid.Row="1" Spacing="7">
       <TextBlock Classes="hint" Text="{Binding Message}" Foreground="{DynamicResource SvAccentStrongBrush}" />
-      <CheckBox IsChecked="{Binding Consent, Mode=TwoWay}" Content="我确认有权公开分享以上内容，并同意审核后收录。" />
-      <TextBlock Classes="hint" Text="GitHub 将收到预填内容，仍需你在网页确认提交。长稿会先复制到剪贴板，请在网页粘贴。" />
+      <CheckBox IsChecked="{Binding Consent, Mode=TwoWay}">
+        <TextBlock Text="{loc:Tr hub.consent}" TextWrapping="Wrap" />
+      </CheckBox>
+      <TextBlock Classes="hint" Text="{loc:Tr hub.githubHint}" />
       <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
-        <Button Classes="secondary compact" Content="关闭" Click="OnClose" />
-        <Button Grid.Column="2" Classes="secondary compact" Content="复制投稿内容" IsEnabled="{Binding CanSubmit}" Click="OnCopy" />
-        <Button Grid.Column="3" Classes="primary compact" Content="打开 GitHub 投稿" IsEnabled="{Binding CanSubmit}" Click="OnGitHub" />
+        <Button Classes="secondary compact" Content="{loc:Tr hub.close}" Click="OnClose" />
+        <Button Grid.Column="2" Classes="secondary compact" Content="{loc:Tr hub.copyDraft}" IsEnabled="{Binding CanSubmit}" Click="OnCopy" />
+        <Button Grid.Column="3" Classes="primary compact" Content="{loc:Tr hub.openForm}" IsEnabled="{Binding CanSubmit}" Click="OnGitHub" />
       </Grid>
     </StackPanel>
   </Grid>

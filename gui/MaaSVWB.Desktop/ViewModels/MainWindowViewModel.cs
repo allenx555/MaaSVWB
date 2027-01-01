@@ -32,7 +32,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private readonly Queue<(DateTimeOffset Time, string Text)> _logLines = new();
     private DateTimeOffset _platformSince;
     private bool _logRefreshPending;
-    private string _statusText = "准备就绪";
+    private string _statusText = Tr("mainWindow.ready");
     private bool _isBusy;
     private CancellationTokenSource? _adminRestart;
     public MainWindowViewModel(bool windowsProfile = false, bool launchOnOpen = false, bool elevated = false)
@@ -40,6 +40,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _windowsProfile = windowsProfile;
         IsElevated = elevated;
         var settings = SettingsStore.Load(windowsProfile, elevated);
+        Language = SettingsStore.LoadLanguages();
         _platform = windowsProfile ? RunnerPlatform.Windows : settings.SelectedPlatform;
         _hdStartup = new WindowsStartupViewModel(settings);
         _steamStartup = new WindowsStartupViewModel(settings, RunnerPlatform.Steam);
@@ -75,13 +76,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 var registration = DesktopStartup.Registration();
                 _oldLoginPath = registration == LoginState.Moved;
                 _loginStartup = registration is LoginState.Current or LoginState.Moved;
-                if (_oldLoginPath) LoginHint = "登录启动指向旧目录。保存后会改用当前助手，取消勾选则移除启动项。";
-                if (registration == LoginState.Occupied) LoginHint = "同名启动项已被其他程序使用，无法设置登录启动。";
+                if (_oldLoginPath) LoginHint = Tr("mainWindow.signStartupPointsOldFolderSave");
+                if (registration == LoginState.Occupied) LoginHint = Tr("mainWindow.anotherAppUsesStartupNameCannot");
             }
-            catch (Exception e) { LoginHint = $"无法读取登录启动项，{e.Message}"; }
+            catch (Exception e) { LoginHint = Tr("mainWindow.cannotReadSignStartupSettings", e.Message); }
         }
         ResetLayout = new RelayCommand(() => ResetLayoutRequested?.Invoke());
-        TestNotification = new RelayCommand(() => SendNotification("测试通知，MaaSVWB 已就绪。"));
+        TestNotification = new RelayCommand(() => SendNotification(Tr("mainWindow.testNotificationMaasvwbReady")));
         Maintenance = new(settings.Maintenance, _catalogRoot, () => Runtime, () => IsBusy || Activity.Exporting, IsElevated, Activity)
         {
             WindowsProfile = windowsProfile
@@ -115,17 +116,17 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         Puzzle = new TaskTabViewModel(
             this,
             new TaskDefinition(
-                "盘面解密",
-                "从列表定位指定关卡，并按人工录入的固定解法自动操作。",
-                "可从游戏主页或盘面解密列表开始。若停在其他关卡列表，助手会先返回主页再选关。请保持 16:9 横屏、无黑边。",
+                Tr("desktopOptions.puzzles"),
+                Tr("mainWindow.locateStageListFollowItsRecorded"),
+                Tr("mainWindow.openPuzzleListGameLandscapeWithout"),
                 "puzzle",
-                "选择类别",
-                "选择具体解密",
-                "解密",
+                Tr("mainWindow.chooseCategory"),
+                Tr("mainWindow.choosePuzzle"),
+                Tr("mainWindow.puzzles"),
                 [
-                    new TaskRunMode("all_incomplete", "自动完成所有未完成的解密"),
-                    new TaskRunMode("multiple", "多选盘面解密"),
-                    new TaskRunMode("specific", "选择盘面解密"),
+                    new TaskRunMode("all_incomplete", Tr("mainWindow.solveAllUnfinishedPuzzles")),
+                    new TaskRunMode("multiple", Tr("mainWindow.multiPuzzles")),
+                    new TaskRunMode("specific", Tr("mainWindow.selectPuzzle")),
                 ]),
             SolutionCatalog.Load(_catalogRoot, "puzzle"))
         {
@@ -135,21 +136,21 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         Tutorial = new TaskTabViewModel(
             this,
             new TaskDefinition(
-                "对战教程",
-                "识别教程对话、说明弹窗和可操作状态，自动完成已录入流程。",
-                "可从游戏主页或对战教程列表开始。若停在其他关卡列表，助手会先返回主页。保持 16:9 横屏、无黑边。批量执行会重玩已完成的教程。",
+                Tr("desktopOptions.battleTutorials"),
+                Tr("mainWindow.followTutorialDialogueInstructionsAvailableActions"),
+                Tr("mainWindow.openBattleTutorialListLandscapeWithout"),
                 "tutorial",
-                "选择系列 / 分类",
-                "选择具体教程",
-                "教程",
+                Tr("mainWindow.seriesGroup"),
+                Tr("mainWindow.chooseTutorial"),
+                Tr("diagnosticReport.tutorial"),
                 [
-                    new TaskRunMode("all_incomplete", "依次执行已录入的教程"),
-                    new TaskRunMode("multiple", "多选对战教程"),
-                    new TaskRunMode("specific", "选择对战教程"),
+                    new TaskRunMode("all_incomplete", Tr("mainWindow.playAllRecordedTutorialsOrder")),
+                    new TaskRunMode("multiple", Tr("mainWindow.multiTutorials")),
+                    new TaskRunMode("specific", Tr("mainWindow.selectTutorial")),
                 ]),
             SolutionCatalog.Load(_catalogRoot, "tutorial"));
 
-        AppendLog($"MaaSVWB 前端已启动，项目目录：{ProjectRoot}");
+        AppendLog(Tr("mainWindow.maasvwbStartedProjectFolder", ProjectRoot));
         // The Runner checks this exact target under its device lock, even if ADB is initially offline.
         var startMuMu = StandardProfile && Preferences.RunDailyOnLaunch && Daily.RestoredList &&
             Daily.HasSelection && Daily.StartEmulator && !Daily.InvalidEmulator && AndroidEmulator.ValidSerial(DeviceSerial);
@@ -186,7 +187,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             var runtime = Runtime;
             return new ScheduleTarget(runtime.Root, runtime.Runner, ResolveAdbPath(), DeviceSerial);
         }, startup: Startup, switchPlatform: _windowsProfile ? null : SwitchDailyPlatform,
-            saveStartup: SaveDailyStartup);
+            saveStartup: SaveDailyStartup, gameLocale: () => Language.Game(_platform));
 
     private void SwitchDailyPlatform(int index)
     {
@@ -211,7 +212,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         var settings = SettingsStore.ReadStored(_windowsProfile);
         SaveClients(settings);
         SettingsStore.Save(settings, _windowsProfile);
-        StatusText = "启动设置已保存";
+        StatusText = Tr("mainWindow.startupSettingsSaved");
     }
 
     public ObservableCollection<string> Devices { get; } = [];
@@ -228,13 +229,24 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         RunnerPlatform.Epic => _epicStartup,
         _ => _hdStartup
     };
+    public Languages Language { get; }
+    public string[] GameNames => [.. I18n.Packs.Games.Values];
+    public int GameIndex
+    {
+        get => Array.IndexOf(I18n.Packs.Games.Keys.ToArray(), Language.Game(_platform));
+        set
+        {
+            if ((uint)value < GameNames.Length && !IsBusy)
+                Language.GameLocales[_platform.CliValue()] = I18n.Packs.Games.Keys.ElementAt(value);
+        }
+    }
     public bool CanChangePlatform => !_windowsProfile && !IsBusy;
     public bool IsElevated { get; }
     public string WindowTitle => WindowsHdAdmin.Title(_windowsProfile, IsElevated, WindowsHd ? ClientName : null);
-    public string RefreshLabel => WindowsHd ? "刷新窗口" : "刷新设备";
+    public string RefreshLabel => WindowsHd ? Tr("mainWindow.refreshWindows") : Tr("mainWindow.refreshDevices");
     public string SettingsHint => _windowsProfile
-        ? "本次使用独立的 settings.windows.json，不会改动安卓版设置。"
-        : "设置保存在当前 Windows 用户的 AppData/Roaming/MaaSVWB/settings.json。";
+        ? Tr("mainWindow.windowUsesSettingsWindowsJsonKeeps")
+        : Tr("mainWindow.settingsSavedUnderAppdataRoamingMaasvwb");
     public int PlatformIndex
     {
         get => (int)_platform;
@@ -262,6 +274,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             OnPropertyChanged(nameof(WindowsHd));
             OnPropertyChanged(nameof(International));
             OnPropertyChanged(nameof(NetEaseHd));
+            OnPropertyChanged(nameof(GameIndex));
             OnPropertyChanged(nameof(Startup));
             OnPropertyChanged(nameof(WindowTitle));
             OnPropertyChanged(nameof(RefreshLabel));
@@ -279,7 +292,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private string _connectionStatus = "未连接";
+    private string _connectionStatus = Tr("mainWindow.disconnected");
     private bool _connectionVerified;
     public string ConnectionStatus
     {
@@ -297,7 +310,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         ConnectionVerified = false;
         ConnectionStatus = status ?? ((WindowsHd ? SelectedWindow is not null : SelectedDevice is not null)
-            ? "已选择 · 未测试" : "未连接");
+            ? Tr("mainWindow.selectedUntested") : Tr("mainWindow.disconnected"));
     }
 
     private Lazy<TrackerViewModel> CurrentTracker => _platform switch
@@ -387,7 +400,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     }
 
     public string DungeonBattleCountText =>
-        $"目标 {DungeonBattleCount} 胜 · 失败不计入胜场";
+        Tr("mainWindow.targetWinsLossesDoNotCount", DungeonBattleCount);
 
     public IReadOnlyList<DungeonProfile> DungeonProfiles { get; }
     public bool HasDungeonProfiles => DungeonProfile.SupportsAutomaticSelection(DungeonProfiles);
@@ -423,7 +436,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         var finished = IsBusy ? DateTimeOffset.Now : _logLines.Last().Time;
         if (first.Text is null) return new(null, _platform, _logLines.Peek().Time, finished, LogText);
         var probe = _logLines.LastOrDefault(line => line.Time >= _platformSince
-            && line.Text.StartsWith("截图已保存: ", StringComparison.Ordinal));
+            && line.Text.StartsWith(Tr("log.screenshotSaved"), StringComparison.Ordinal));
         return new(_catalogRoot, _platform, first.Time, finished, LogText, probe.Text is null ? null : probe.Time);
     }
 
@@ -480,25 +493,25 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         var configured = solutions.Where(solution => solution.HasScript).ToArray();
         if (configured.Length == 0)
         {
-            StatusText = $"没有已配置的{batchNoun}";
-            AppendLog($"当前没有可检查的{batchNoun}配置。");
+            StatusText = Tr("mainWindow.noConfigured", batchNoun);
+            AppendLog(Tr("mainWindow.noConfigurationAvailableCheck", batchNoun));
             return;
         }
 
         if (configured.Any(item => item.Category != configured[0].Category))
         {
-            StatusText = "请选择同一类别的解法";
+            StatusText = Tr("mainWindow.chooseSolutionsSameType");
             return;
         }
         SaveSettings();
-        AppendLog(puzzleListOrder
-            ? $"按游戏列表从上到下查找未完成的解密，共 {configured.Length} 关。"
-            : $"批量{batchNoun}共 {configured.Length} 关，按目录顺序执行，共用一次连接。");
         var puzzle = configured[0].Category == "puzzle";
+        AppendLog(puzzle
+            ? Tr("mainWindow.scanPuzzlesInOrder", configured.Length)
+            : Tr("mainWindow.runStagesUsingOneConnection", configured.Length, batchNoun));
         await RunAutomationAsync(new AutomationRequest.Execute(configured[0].Category,
             Batch: configured.Select(item => item.Id).ToArray(), PuzzleListOrder: puzzleListOrder,
             PuzzleRetries: puzzle ? Puzzle.PuzzleRetries : 0, SkipFailedPuzzles: puzzle && Puzzle.SkipFailedPuzzles),
-            $"批量{batchNoun}");
+            Tr("mainWindow.batch", batchNoun));
     }
 
     private async Task RefreshWindowsAsync(CancellationToken cancellationToken = default)
@@ -541,9 +554,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 if (!Devices.Contains(DeviceSerial)) Devices.Add(DeviceSerial);
                 OnPropertyChanged(nameof(SelectedDevice));
                 ConnectionVerified = true;
-                ConnectionStatus = "已连接";
+                ConnectionStatus = Tr("mainWindow.connected");
             }
-            else if (update.Event == "game_closed") ResetConnection("游戏已关闭");
+            else if (update.Event == "game_closed") ResetConnection(Tr("mainWindow.gameClosed"));
             return;
         }
         if (update is { Event: "window_state", State: "connected", Hwnd: > 0, Pid: > 0 })
@@ -552,13 +565,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             if (!Windows.Contains(connected)) Windows.Add(connected);
             SelectedWindow = connected;
             ConnectionVerified = true;
-            ConnectionStatus = "已连接";
+            ConnectionStatus = Tr("mainWindow.connected");
         }
         else if (update.Event == "game_closed" || update is { Event: "window_state", State: "restarting" })
         {
             if (SelectedWindow is { } old)
                 UpdateGameWindows(Windows.Where(window => window != old).ToArray());
-            ResetConnection(Daily.GameClosed ? "游戏已关闭" : "正在重新连接…");
+            ResetConnection(Daily.GameClosed ? Tr("mainWindow.gameClosed") : Tr("mainWindow.reconnecting"));
         }
     }
 
@@ -569,23 +582,23 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _discovering = discovery;
         _operation = "refresh";
         IsBusy = true;
-        ResetConnection("正在查找…");
+        ResetConnection(Tr("mainWindow.searching"));
         try
         {
             if (WindowsHd)
             {
-                StatusText = $"正在查找{ClientName}…";
+                StatusText = Tr("mainWindow.looking", ClientName);
                 await RefreshWindowsAsync(discovery.Token);
-                ResetConnection(Windows.Count > 0 && SelectedWindow is null ? "请选择窗口" : null);
-                StatusText = Windows.Count == 0 ? (Startup.CanLaunchGame ? $"等待启动{ClientName}" : $"未发现{ClientName}")
-                    : $"已发现 {Windows.Count} 个{ClientName}窗口";
+                ResetConnection(Windows.Count > 0 && SelectedWindow is null ? Tr("mainWindow.selectWindow") : null);
+                StatusText = Windows.Count == 0 ? (Startup.CanLaunchGame ? Tr("mainWindow.waitingStart", ClientName) : Tr("mainWindow.notFound", ClientName))
+                    : Tr("mainWindow.foundWindows", Windows.Count, ClientName);
                 AppendLog(Windows.Count == 0
-                    ? International ? $"未发现国际服-{_platform} 窗口，请登录 {_platform} 并启动简体中文版游戏。"
-                            : "未发现游戏本体。测试连接将只读检查已打开的官方启动器。"
-                    : $"{ClientName}窗口 {string.Join("，", Windows)}");
+                    ? International ? Tr("mainWindow.storeNotFound", _platform)
+                            : Tr("mainWindow.gameNotFoundConnectionTestWill")
+                    : Tr("mainWindow.windows", ClientName, string.Join("，", Windows)));
                 return;
             }
-            StatusText = "正在查找模拟器…";
+            StatusText = Tr("mainWindow.lookingEmulators");
             var devices = await AdbService.FindDevicesAsync(ResolveAdbPath(refresh: true), discovery.Token);
             var selected = AdbService.SelectDevice(devices, DeviceSerial);
             Devices.Clear();
@@ -596,18 +609,18 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             if (selected is not null) DeviceSerial = selected;
             OnPropertyChanged(nameof(SelectedDevice));
             ResetConnection(selected is not null ? null :
-                !string.IsNullOrWhiteSpace(DeviceSerial) ? "设备离线" : devices.Count == 0 ? "未发现设备" : "请选择设备");
-            StatusText = selected is not null ? $"已选择 {selected}"
-                : Daily.StartEmulator && AndroidEmulator.ValidSerial(DeviceSerial) ? $"设备 {DeviceSerial} 离线，开始日常时将检查 MuMu"
-                : !string.IsNullOrWhiteSpace(DeviceSerial) ? $"原设备 {DeviceSerial} 已离线，请重新连接或选择设备"
-                : devices.Count == 0 ? "未发现设备" : $"发现 {devices.Count} 台设备，请选择";
+                !string.IsNullOrWhiteSpace(DeviceSerial) ? Tr("mainWindow.deviceOffline") : devices.Count == 0 ? Tr("mainWindow.noDevices") : Tr("mainWindow.selectDevice"));
+            StatusText = selected is not null ? Tr("mainWindow.selected", selected)
+                : Daily.StartEmulator && AndroidEmulator.ValidSerial(DeviceSerial) ? Tr("mainWindow.deviceOfflineMumuWillBeChecked", DeviceSerial)
+                : !string.IsNullOrWhiteSpace(DeviceSerial) ? Tr("mainWindow.deviceOfflineReconnectChooseAnotherDevice", DeviceSerial)
+                : devices.Count == 0 ? Tr("mainWindow.noDevices") : Tr("mainWindow.foundDevicesSelectOne", devices.Count);
             AppendLog(devices.Count == 0
-                ? "未发现处于 device 状态的 ADB 设备。"
-                : $"发现设备：{string.Join(", ", devices)}");
+                ? Tr("mainWindow.noAdbDevicesDeviceState")
+                : Tr("mainWindow.foundDevices", string.Join(", ", devices)));
         }
         catch (OperationCanceledException)
         {
-            StatusText = _cancelStartup ? "已停止设备查找" : "设备查找超时";
+            StatusText = _cancelStartup ? Tr("mainWindow.deviceSearchStopped") : Tr("mainWindow.deviceSearchTimedOut");
             _cancelStartup = true;
             ResetConnection(StatusText);
             AppendLog(StatusText);
@@ -621,9 +634,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 OnPropertyChanged(nameof(SelectedDevice));
             }
             StatusText = !WindowsHd && exception is System.ComponentModel.Win32Exception { NativeErrorCode: 2 or 3 }
-                ? "未找到 ADB，请检查 adb.exe 路径" : "设备发现失败";
+                ? Tr("mainWindow.adbMissing") : Tr("mainWindow.deviceSearchFailed");
             ResetConnection(StatusText);
-            AppendLog($"[错误] {exception.Message}");
+            AppendLog(Tr("log.errorLine", exception.Message));
         }
         finally
         {
@@ -637,13 +650,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         if (!NetEaseHd || IsBusy || IsElevated) return;
         if (Activity.Exporting)
         {
-            StatusText = "正在导出日志，请在导出完成后重启助手。";
+            StatusText = Tr("mainWindow.exportBusy");
             return;
         }
         using var restart = new CancellationTokenSource();
         _adminRestart = restart;
         _operation = "restart";
-        StatusText = "正在等待管理员助手就绪…";
+        StatusText = Tr("mainWindow.waitingAdmin");
         IsBusy = true;
         var exit = false;
         try
@@ -651,9 +664,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             using var handoff = new DesktopRestart();
             var result = await request(handoff, restart.Token);
             restart.Token.ThrowIfCancellationRequested();
-            if (result == 1223) StatusText = "已取消管理员启动，当前窗口保持不变";
-            else if (result != 0) StatusText = $"管理员启动失败，错误码 {result}";
-            else if (Activity.Exporting) StatusText = "正在导出日志，已保留当前窗口。";
+            if (result == 1223) StatusText = Tr("mainWindow.administratorLaunchCancelledCurrentWindowUnchanged");
+            else if (result != 0) StatusText = Tr("mainWindow.adminFailed", result);
+            else if (Activity.Exporting) StatusText = Tr("mainWindow.exportKept");
             else
             {
                 handoff.Accept();
@@ -662,11 +675,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
         catch (OperationCanceledException) when (restart.IsCancellationRequested)
         {
-            StatusText = "已取消管理员启动，当前窗口保持不变";
+            StatusText = Tr("mainWindow.administratorLaunchCancelledCurrentWindowUnchanged");
         }
         catch (Exception e)
         {
-            StatusText = $"管理员启动失败，{e.Message}";
+            StatusText = Tr("mainWindow.administratorLaunchFailed", e.Message);
         }
         finally
         {
@@ -686,16 +699,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         Activity.LastHdr = HdrCheck.Unknown;
         try
         {
-            StatusText = $"正在启动并检查{ClientName}标题页…";
+            StatusText = Tr("mainWindow.startingCheckingTitleScreen", ClientName);
             ForegroundTask = new AutomationRequest.Launch().UsesForeground(new(Platform: _platform, Startup: startup));
             var (code, scene) = await _automation.LaunchAsync(Runtime, _platform, startup, IsElevated,
-                AppendLog, state => Activity.LastHdr = state);
+                AppendLog, state => Activity.LastHdr = state, Language.Game(_platform));
             var stopped = _automation.WasStopped;
             if (!ShowHdrWarning(stopped))
             {
                 Activity.LastRequest = ("launch", stopped || code == 130 ? "cancelled"
                     : code != 0 ? "failed" : scene is null ? "unknown" : "succeeded");
-                StatusText = stopped || code == 130 ? "已停止启动" : scene ?? "未确认游戏已就绪，请查看日志";
+                StatusText = stopped || code == 130 ? Tr("mainWindow.launchStopped") : scene ?? Tr("mainWindow.gameReadinessUnconfirmedCheckLog");
             }
             else Activity.LastRequest = ("launch", "blocked");
             AppendLog(StatusText);
@@ -703,7 +716,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
         catch (Exception e)
         {
-            StatusText = $"{ClientName}启动检查失败，{e.Message}";
+            StatusText = Tr("mainWindow.startupCheckFailed", ClientName, e.Message);
             AppendLog(StatusText);
         }
         finally
@@ -716,15 +729,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private bool ShowHdrWarning(bool stopped)
     {
         if (stopped || Activity.LastHdr != HdrCheck.Enabled) return false;
-        ResetConnection("自动 HDR 已开启");
-        StatusText = "请关闭游戏的自动 HDR，重启游戏后再运行。";
+        ResetConnection(Tr("mainWindow.autoHdrOn"));
+        StatusText = Tr("mainWindow.turnOffAutoHdrGameRestart");
         return true;
     }
 
     private async Task TestConnectionAsync()
     {
         SaveSettings();
-        await RunAutomationAsync(new AutomationRequest.Probe(), "连接与截图测试");
+        await RunAutomationAsync(new AutomationRequest.Probe(), Tr("mainWindow.connectionCaptureTest"));
     }
 
     private async Task RunAutomationAsync(AutomationRequest request, string displayName)
@@ -740,7 +753,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         var startup = windowsDaily ? Startup.ForDaily(request is AutomationRequest.Execute { DailyQueue.CloseGame: true }) : null;
         if (!WindowsHd && execute && string.IsNullOrWhiteSpace(DeviceSerial))
         {
-            StatusText = "请先选择安卓设备。";
+            StatusText = Tr("automationRequest.selectAndroidDeviceFirst");
             AppendLog(StatusText);
             if (category == "daily") Daily.End(-1, false);
             NotifyTask(category, false);
@@ -748,7 +761,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
         if (WindowsHd && !windowsDaily && SelectedWindow is null && (execute || International || Windows.Count != 0))
         {
-            StatusText = Windows.Count == 0 ? "请刷新窗口" : "请选择游戏窗口";
+            StatusText = Windows.Count == 0 ? Tr("mainWindow.refreshWindowsFirst") : Tr("mainWindow.selectGameWindow");
             AppendLog(StatusText);
             if (execute) NotifyTask(category, false);
             return;
@@ -764,41 +777,41 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
         _operation = category ?? "probe";
         IsBusy = true;
-        if (!execute) ResetConnection("正在测试…");
-        else if (!WindowsHd && category == "daily") ResetConnection("正在连接…");
-        StatusText = execute ? $"正在执行：{displayName}" : "正在测试连接";
+        if (!execute) ResetConnection(Tr("mainWindow.testing"));
+        else if (!WindowsHd && category == "daily") ResetConnection(Tr("mainWindow.connecting"));
+        StatusText = execute ? Tr("mainWindow.running", displayName) : Tr("mainWindow.testingConnection");
         AppendLog(string.Empty);
-        AppendLog($"[{DateTime.Now:HH:mm:ss}] {(execute ? "开始任务" : "连接测试")}：{displayName}");
+        AppendLog($"[{DateTime.Now:HH:mm:ss}] {(execute ? Tr("activity.startingTask") : Tr("diagnosticReport.connectionTest"))}：{displayName}");
         try
         {
             ForegroundTask = request.UsesForeground(new(Platform: _platform, Startup: startup));
             if (windowsDaily)
             {
-                ResetConnection("正在刷新窗口…");
-                AppendLog("正在刷新游戏窗口");
+                ResetConnection(Tr("mainWindow.refreshingWindows"));
+                AppendLog(Tr("mainWindow.refreshingGameWindows"));
                 await RefreshDailyWindowsAsync();
                 if (SelectedWindow is null && Windows.Count != 0)
-                    throw new InvalidOperationException("请在连接设置中选择游戏窗口。");
+                    throw new InvalidOperationException(Tr("mainWindow.selectGameWindowConnectionSettings"));
                 if (SelectedWindow is null && startup is null or { Route: "running" })
-                    throw new InvalidOperationException("未发现游戏窗口，请打开游戏或选择自动启动方式。");
-                ResetConnection(SelectedWindow is null ? "正在启动游戏…" : "正在连接…");
-                AppendLog(SelectedWindow is null ? "未发现游戏窗口，按日常启动设置启动游戏。"
-                    : $"正在连接游戏窗口 {SelectedWindow}");
+                    throw new InvalidOperationException(Tr("mainWindow.noGameWindowFoundOpenGame"));
+                ResetConnection(SelectedWindow is null ? Tr("mainWindow.startingGame") : Tr("mainWindow.connecting"));
+                AppendLog(SelectedWindow is null ? Tr("mainWindow.noGameWindowFoundUsingDaily")
+                    : Tr("mainWindow.connectingGameWindow", SelectedWindow));
             }
             string? probe = null;
             var batch = request is AutomationRequest.Execute { Batch: not null } ? new DailyProgress() : null;
             var target = WindowsHd ? new RunnerTarget(Platform: _platform, Window: SelectedWindow, Startup: startup)
                                    : new RunnerTarget(ResolveAdbPath(), DeviceSerial);
-            var exitCode = await _automation.RunAsync(Runtime, target, request, AppendLog, SaveDraw,
+            var exitCode = await _automation.RunAsync(Runtime, target with { GameLocale = Language.Game(_platform) }, request, AppendLog, SaveDraw,
                 onDaily: update => Dispatcher.UIThread.Invoke(() => ApplyDailyEvent(update)),
                 onBatch: batch is null ? null : update => batch.Accept(update),
                 onProbe: summary => probe = summary, trackerPack: Tracker.ActivePack,
-                onHdr: state => Activity.LastHdr = state);
+                onHdr: state => Activity.LastHdr = state, onEventLine: AppendLog);
             if (category == "daily")
             {
                 var stopped = _automation.WasStopped;
                 if (!Daily.GameClosed && (!ConnectionVerified || stopped || exitCode == 130))
-                    ResetConnection(stopped || exitCode == 130 ? "连接已停止" : "未确认连接");
+                    ResetConnection(stopped || exitCode == 130 ? Tr("mainWindow.connectionStopped") : Tr("mainWindow.connectionUnconfirmed"));
                 StatusText = Daily.End(exitCode, stopped);
                 ShowHdrWarning(stopped);
                 Activity.LastRequest = null; // Daily.End records the verified outcome in history.
@@ -810,7 +823,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                     // Complete the result/history writes and unwind the busy state before desktop shutdown.
                     Dispatcher.UIThread.Post(() =>
                     {
-                        if (Activity.Exporting) AppendLog("日志正在导出，已保留助手窗口。");
+                        if (Activity.Exporting) AppendLog(Tr("mainWindow.exportProgressAppWillStayOpen"));
                         else if (!IsBusy) ExitRequested?.Invoke();
                     });
                 }
@@ -822,10 +835,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                     try { await RefreshDailyWindowsAsync(); }
                     catch (Exception error)
                     {
-                        if (!Daily.GameClosed) ResetConnection("未确认连接");
+                        if (!Daily.GameClosed) ResetConnection(Tr("mainWindow.connectionUnconfirmed"));
                         AppendLog(error is OperationCanceledException
-                            ? _cancelStartup ? "已停止刷新游戏窗口" : "刷新游戏窗口超时"
-                            : $"刷新游戏窗口失败：{error.Message}");
+                            ? _cancelStartup ? Tr("mainWindow.windowRefreshStopped") : Tr("mainWindow.windowRefreshTimedOut")
+                            : Tr("mainWindow.windowRefreshFailed", error.Message));
                     }
                     finally { StatusText = result; }
                 }
@@ -841,9 +854,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 ? "cancelled" : exitCode == 0 ? "succeeded" : "failed");
             if (_automation.WasStopped || exitCode == 130)
             {
-                if (!execute) ResetConnection("测试已停止");
-                StatusText = "任务已停止";
-                AppendLog("任务已停止。");
+                if (!execute) ResetConnection(Tr("mainWindow.testStopped"));
+                StatusText = Tr("diagnosticReport.taskStopped");
+                AppendLog(Tr("mainWindow.taskStopped"));
                 return;
             }
             if (!execute)
@@ -857,10 +870,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                     return;
                 }
                 ConnectionVerified = exitCode == 0;
-                ConnectionStatus = !ConnectionVerified ? "连接失败" :
-                    WindowsHd && SelectedWindow is null ? "启动器测试通过" : "连接测试通过";
-                StatusText = ConnectionVerified ? probe ?? ConnectionStatus : $"连接失败（退出码 {exitCode}）";
-                AppendLog(ConnectionVerified ? ConnectionStatus : $"[错误] {StatusText}");
+                ConnectionStatus = !ConnectionVerified ? Tr("mainWindow.connectionFailed") :
+                    WindowsHd && SelectedWindow is null ? Tr("mainWindow.launcherTestPassed") : Tr("mainWindow.connectionTestPassed");
+                StatusText = ConnectionVerified ? probe ?? ConnectionStatus : Tr("mainWindow.connectionFailedExitCode", exitCode);
+                AppendLog(ConnectionVerified ? ConnectionStatus : Tr("log.errorLine", StatusText));
                 return;
             }
             // Use only this run's matching result. Argument errors also exit with 2.
@@ -870,19 +883,19 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             if (exitCode == 2 && skipped > 0)
             {
                 Activity.LastRequest = ("puzzle", "partial");
-                StatusText = $"执行结束，已跳过 {skipped} 个失败关卡";
+                StatusText = Tr("mainWindow.skippedPuzzles", skipped);
                 AppendLog(StatusText);
                 NotifyTask(category, false);
                 return;
             }
-            StatusText = batchResult is { State: "failed" or "blocked" } ? batchResult.Message
-                : exitCode == 0 ? "执行完成" : $"执行失败（退出码 {exitCode}）";
+            StatusText = batchResult is { State: "failed" or "blocked" } ? batchResult.DisplayMessage
+                : exitCode == 0 ? Tr("mainWindow.runComplete") : Tr("mainWindow.runFailedExitCode", exitCode);
             NotifyTask(category, exitCode == 0);
-            AppendLog(exitCode == 0 ? "任务正常结束。" : $"[错误] 进程退出码：{exitCode}");
+            AppendLog(exitCode == 0 ? Tr("mainWindow.taskFinishedNormally") : Tr("mainWindow.errorProcessExitedWithCode", exitCode));
         }
         catch (OperationCanceledException) when (windowsDaily)
         {
-            var reason = _cancelStartup ? "已停止刷新游戏窗口" : "刷新游戏窗口超时";
+            var reason = _cancelStartup ? Tr("mainWindow.windowRefreshStopped") : Tr("mainWindow.windowRefreshTimedOut");
             Activity.LastRequest = ("daily", _cancelStartup ? "cancelled" : "failed");
             ResetConnection(reason);
             AppendLog(reason);
@@ -891,9 +904,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         catch (Exception exception)
         {
             Activity.LastRequest = (category ?? "probe", "failed");
-            AppendLog($"[错误] {exception.Message}");
-            if (!execute || category == "daily") ResetConnection("连接失败");
-            StatusText = category == "daily" ? Daily.End(-1, false, exception.Message) : execute ? "执行失败" : ConnectionStatus;
+            AppendLog(Tr("log.errorLine", exception.Message));
+            if (!execute || category == "daily") ResetConnection(Tr("mainWindow.connectionFailed"));
+            StatusText = category == "daily" ? Daily.End(-1, false, exception.Message) : execute ? Tr("diagnosticReport.runFailed") : ConnectionStatus;
             if (execute) NotifyTask(category, false);
         }
         finally
@@ -911,27 +924,27 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private async Task RunDailyAsync(DailyQueue queue)
     {
         SaveSettings();
-        await RunAutomationAsync(new AutomationRequest.Execute("daily", DailyQueue: queue), "日常任务");
+        await RunAutomationAsync(new AutomationRequest.Execute("daily", DailyQueue: queue), Tr("daily.dailyTasks"));
     }
 
     private async Task RunDungeonAsync()
     {
         if (!HasDungeonProfiles) return;
         SaveSettings();
-        await RunAutomationAsync(DungeonRequest, $"地城试炼（目标 {DungeonBattleCount} 场胜利）");
+        await RunAutomationAsync(DungeonRequest, Tr("mainWindow.dungeonTargetWins", DungeonBattleCount));
     }
 
     private async Task RunTrackerAsync(string code)
     {
         SaveSettings();
-        await RunAutomationAsync(new AutomationRequest.Execute("tracker", DeckCode: code), "独立记牌（只读监听）");
+        await RunAutomationAsync(new AutomationRequest.Execute("tracker", DeckCode: code), Tr("mainWindow.trackerReadOnly"));
     }
 
     private void Stop()
     {
         _ = RequestStopAsync();
-        StatusText = "正在停止…";
-        AppendLog("已请求停止当前任务。");
+        StatusText = Tr("mainWindow.stopping");
+        AppendLog(Tr("mainWindow.stopRequestedCurrentTask"));
     }
 
     private Task RequestStopAsync()
@@ -968,17 +981,19 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         SettingsStore.Save(settings, _windowsProfile);
         Tracker.SavePreferences();
         StatusText = string.Equals(ProjectRoot, _catalogRoot, StringComparison.OrdinalIgnoreCase)
-            ? "设置已保存" : "项目目录已保存，请重启助手以加载新目录。";
+            ? Tr("mainWindow.settingsSaved") : Tr("mainWindow.projectFolderSavedRestartLoadNew");
     }
 
-    private void AppendLog(string line)
+    private void AppendLog(string line) => AppendLog(line, null);
+
+    private void AppendLog(string line, string? level)
     {
         var time = DateTimeOffset.Now;
         var daily = Daily;
         daily.RecordLog(line);
         Dispatcher.UIThread.Post(() =>
         {
-            if (Daily == daily) Activity.Append(time, line);
+            if (Daily == daily) Activity.Append(time, line, level);
             _logLines.Enqueue((time, line));
             while (_logLines.Count > Activity.LogLimit) _logLines.Dequeue();
             // Lay out the task log once for a burst of lines, including a complete traceback.
@@ -1005,7 +1020,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         foreach (var tracker in new[] { _cnTracker, _steamTracker, _epicTracker })
         {
             if (!tracker.IsValueCreated) continue;
-            tracker.Value.End("应用关闭");
+            tracker.Value.End(Tr("mainWindow.appClosed"));
             tracker.Value.StopResourceUpdates();
             tracker.Value.SavePreferences();
         }

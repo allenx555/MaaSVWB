@@ -19,8 +19,8 @@ public sealed partial class TrackerViewModel
     public bool HasResourceUpdate => _available != null && _available.Version > InstalledVersion;
     public string CardSnapshot => _library.Snapshot;
     public string ResourceInfo => ActivePack is { } pack
-        ? $"{pack.ArtVersion} · {pack.ImageCount:N0} 张图 · 覆盖 {pack.CoveredImageCount:N0} 个图片 ID · 包 {pack.Version}"
-        : "未安装资源包，可使用本地卡图";
+        ? Tr("tracker.imagesImageIdsPack", pack.ArtVersion, pack.ImageCount, pack.CoveredImageCount, pack.Version)
+        : Tr("tracker.noPackInstalledLocalCardArt");
     public bool ResourceBusy { get => _resourceBusy; private set => SetProperty(ref _resourceBusy, value); }
     public string ResourceStatus { get => _resourceStatus; private set => SetProperty(ref _resourceStatus, value); }
     public bool CheckCardUpdates
@@ -38,7 +38,7 @@ public sealed partial class TrackerViewModel
     {
         await ResourceOperationAsync(async token =>
         {
-            ResourceStatus = "正在载入卡牌资源…";
+            ResourceStatus = Tr("tracker.loadingCardResources");
             var index = TrackerLibrary.IndexPath(_root);
             var bundled = Path.Combine(Path.GetDirectoryName(index)!, "cards.zip");
             if (!File.Exists(bundled) && index == Path.Combine(_root, "assets", "cards", "index.json"))
@@ -46,25 +46,25 @@ public sealed partial class TrackerViewModel
             var pack = await Task.Run(() => CardResourcePack.Latest(_cache, bundled, File.ReadAllBytes(index)), token);
             token.ThrowIfCancellationRequested();
             if (pack != null) ActivatePack(pack);
-            else ResourceStatus = File.Exists(bundled) ? "内置包不可用，已保留原卡牌索引。" : "可导入 cards.zip 或检查更新。";
+            else ResourceStatus = File.Exists(bundled) ? Tr("tracker.bundledPackUnavailablePreviousIndexKept") : Tr("tracker.importCardsZipCheckUpdates");
         });
         if (CheckCardUpdates) await CheckResourcesAsync(AutoDownloadCards);
     }
 
     public Task CheckResourcesAsync(bool autoDownload) => ResourceOperationAsync(async token =>
     {
-        ResourceStatus = "正在检查卡牌资源…";
+        ResourceStatus = Tr("tracker.checkingCardResources");
         _available = null;
         OnPropertyChanged(nameof(HasResourceUpdate));
         var release = await _feed.CheckAsync(token);
         _available = release;
         OnPropertyChanged(nameof(HasResourceUpdate));
         if (!HasResourceUpdate)
-            ResourceStatus = "已安装的卡牌资源无需更新。";
+            ResourceStatus = Tr("tracker.cardResourcesUpDate");
         else if (autoDownload && CheckCardUpdates && AutoDownloadCards)
             await FetchAndInstallAsync(release, token);
         else
-            ResourceStatus = $"发现资源包 {release.Version}，含 {release.ImageCount:N0} 张卡图，{release.Bytes / 1048576.0:F1} MiB。";
+            ResourceStatus = Tr("tracker.packAvailableWithImagesMib", release.Version, release.ImageCount, release.Bytes / 1048576.0);
     });
 
     public Task DownloadResourcesAsync() => ResourceOperationAsync(token =>
@@ -72,7 +72,7 @@ public sealed partial class TrackerViewModel
 
     private async Task FetchAndInstallAsync(CardResourceRelease release, CancellationToken token)
     {
-        ResourceStatus = "正在下载卡牌资源…";
+        ResourceStatus = Tr("tracker.downloadingCardResources");
         var data = await _feed.DownloadAsync(release, token);
         await InstallAsync(data, release, token);
     }
@@ -80,10 +80,10 @@ public sealed partial class TrackerViewModel
     public Task ImportResourcesAsync(string path) => ResourceOperationAsync(async token =>
     {
         if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\") || path.StartsWith("//"))
-            throw new InvalidDataException("请选择本机的 ZIP 文件。");
+            throw new InvalidDataException(Tr("tracker.selectLocalZipFile"));
         using var stream = File.OpenRead(path);
         if (stream.Length is <= 0 or > CardResourcePack.MaxBytes)
-            throw new InvalidDataException("请选择不超过 32 MiB 的卡牌资源包。");
+            throw new InvalidDataException(Tr("tracker.chooseCardPackUpMib"));
         var bytes = new byte[stream.Length];
         await stream.ReadExactlyAsync(bytes, token);
         await InstallAsync(bytes, null, token);
@@ -91,7 +91,7 @@ public sealed partial class TrackerViewModel
 
     private async Task InstallAsync(byte[] bytes, CardResourceRelease? release, CancellationToken token)
     {
-        ResourceStatus = "正在校验索引和卡图…";
+        ResourceStatus = Tr("tracker.verifyingIndexCardArt");
         var current = InstalledVersion;
         var pack = await Task.Run(() => CardResourcePack.Install(bytes, _cache,
             File.ReadAllBytes(TrackerLibrary.IndexPath(_root)), current, release: release), token);
@@ -105,7 +105,7 @@ public sealed partial class TrackerViewModel
         if (_active)
         {
             _pendingPack = pack;
-            ResourceStatus = $"资源包 {pack.Version} 已就绪，本次监听结束后切换。";
+            ResourceStatus = Tr("tracker.packReadyWillSwitchWhenTracking", pack.Version);
         }
         else
         {
@@ -118,7 +118,7 @@ public sealed partial class TrackerViewModel
             OnPropertyChanged(nameof(ResourceInfo));
             RefreshSnapshot();
             if (CardQuery.Length > 0) RefreshChoices();
-            ResourceStatus = "已载入卡牌资源。手选目录中的图片优先显示。";
+            ResourceStatus = Tr("tracker.cardResourcesLoadedImagesSelectedFolder");
         }
         OnPropertyChanged(nameof(HasResourceUpdate));
     }
@@ -128,11 +128,11 @@ public sealed partial class TrackerViewModel
         if (ResourceBusy || _resourceLifetime.IsCancellationRequested) return;
         ResourceBusy = true;
         try { await action(_resourceLifetime.Token); }
-        catch (OperationCanceledException) { ResourceStatus = "卡牌资源请求超时或已取消。"; }
+        catch (OperationCanceledException) { ResourceStatus = Tr("tracker.cardResourceRequestTimedOutCancelled"); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
             or HttpRequestException or JsonException or NotSupportedException or ArgumentException)
         {
-            ResourceStatus = $"卡牌资源未更新，{error.Message}";
+            ResourceStatus = Tr("tracker.cardResourcesUnchanged", error.Message);
         }
         finally { ResourceBusy = false; }
     }

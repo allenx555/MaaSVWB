@@ -1,0 +1,262 @@
+{
+    "识别_盘面解密列表": {
+        "recognition": "OCR",
+        "roi": [70, 20, 230, 55],
+        "expected": [
+            "盘面解密",
+            "盘面解谜",
+            "盤面解密",
+            "盤面解謎"
+        ],
+        "threshold": 0.3
+    },
+    "识别_盘面解密目标提示": {
+        "recognition": "OCR",
+        "roi": [500, 345, 280, 65],
+        "expected": ["目.*标", "目.*標"],
+        "threshold": 0.3
+    },
+    "识别_盘面解密能力说明": {
+        "recognition": "OCR",
+        "roi": [490, 590, 300, 95],
+        "expected": ["下一页", "下一頁", "关闭", "關閉", "好的", "确定", "確定"],
+        "threshold": 0.3
+    },
+    "识别_盘面解密重置": {
+        "recognition": "OCR",
+        "roi": [22, 183, 174, 70],
+        "expected": ["重置", "重設"],
+        "threshold": 0.3
+    },
+    "识别_盘面解密可操作": {
+        "recognition": "And",
+        "all_of": ["识别_盘面解密重置", "识别_盘面解密左上题名"]
+    },
+    "识别_返回选择解谜": {
+        "recognition": "And",
+        "all_of": [
+            {
+                "recognition": "OCR",
+                "roi": [576, 66, 126, 39],
+                "expected": "^对战菜单$",
+                "only_rec": true,
+                "threshold": 0.8
+            },
+            {
+                "recognition": "OCR",
+                "roi": [553, 128, 172, 37],
+                "expected": "^返回选择解[谜密]$",
+                "only_rec": true,
+                "threshold": 0.8
+            }
+        ],
+        "box_index": 1
+    },
+    "识别_返回选择解谜确认": {
+        "recognition": "And",
+        "all_of": [
+            {
+                "recognition": "OCR",
+                "roi": [570, 151, 140, 43],
+                "expected": "^盘面解[谜密]$",
+                "only_rec": true,
+                "threshold": 0.8
+            },
+            {
+                "recognition": "OCR",
+                "roi": [490, 329, 300, 40],
+                "expected": "^要返回选择解[谜密]的画面吗[？?]?$",
+                "only_rec": true,
+                "threshold": 0.8
+            },
+            {
+                "recognition": "OCR",
+                "roi": [726, 515, 84, 40],
+                "expected": "^返回$",
+                "only_rec": true,
+                "threshold": 0.8
+            }
+        ],
+        "box_index": 2
+    },
+    "识别_盘面解密开场": {
+        "recognition": "Or",
+        "any_of": ["识别_盘面解密目标提示", "识别_盘面解密可操作"]
+    },
+    "识别_盘面解密奖励领取": {
+        "recognition": "OCR",
+        "roi": [500, 20, 280, 70],
+        "expected": [
+            "领取结果",
+            "領取結果"
+        ],
+        "threshold": 0.3
+    },
+    "识别_进化按钮": {
+        "recognition": "OCR",
+        "roi": [20, 180, 220, 380],
+        "expected": "^进化$|^進化$",
+        "threshold": 0.3
+    },
+    "识别_超进化按钮": {
+        "recognition": "OCR",
+        "roi": [220, 180, 240, 420],
+        "expected": "^超进化$|^超進化$",
+        "threshold": 0.3
+    },
+    "识别_融合按钮": {
+        "recognition": "OCR",
+        "roi": [20, 175, 445, 411],
+        "expected": "^融合$",
+        "threshold": 0.3
+    },
+    "识别_指定卡牌融合按钮": {
+        "recognition": "And",
+        "all_of": ["识别_融合主体名称", "识别_教程融合按钮"],
+        "box_index": 1
+    },
+    "识别_弃牌提示": {
+        "recognition": "And",
+        "all_of": [
+            {
+                "recognition": "OCR",
+                "roi": [20, 320, 266, 190],
+                "expected": "[选選][择擇]自己的[1１一][张張]",
+                "threshold": 0.7
+            },
+            {
+                "recognition": "OCR",
+                "roi": [20, 320, 266, 190],
+                "expected": "[舍捨][弃棄][该該]",
+                "threshold": 0.7
+            }
+        ]
+    },
+    "识别_手牌多选提示": {
+        "recognition": "OCR",
+        "roi": [20, 350, 264, 108],
+        "expected": ["[选選][择擇].*手牌.*[张張]"],
+        "threshold": 0.3
+    },
+    "识别_选牌决定": {
+        "recognition": "OCR",
+        "roi": [465, 552, 350, 130],
+        "expected": "^(决定|決定|确定|確定)$",
+        "threshold": 0.3
+    },
+    "识别_选牌决定可用": {
+        "recognition": "And",
+        "all_of": [
+            "识别_选牌决定",
+            {
+                "recognition": "ColorMatch",
+                "roi": [546, 618, 184, 31],
+                "method": 4,
+                "lower": [0, 120, 175],
+                "upper": [255, 255, 255],
+                "count": 3500,
+                "connected": false
+            }
+        ],
+        "box_index": 0
+    },
+    "识别_启动按钮": {
+        "recognition": "OCR",
+        "roi": [20, 180, 460, 300],
+        "expected": "^启动$|^啟動$",
+        "threshold": 0.3
+    },
+    "识别_护符启动问句": {
+        "recognition": "OCR",
+        "roi": [410, 185, 460, 300],
+        "expected": "^是否(启动|啟動)[？?]?$",
+        "threshold": 0.8
+    },
+    "识别_护符启动取消": {
+        "recognition": "OCR",
+        "roi": [458, 505, 108, 55],
+        "expected": "^取消$",
+        "threshold": 0.8,
+        "only_rec": true
+    },
+    "识别_护符弹窗启动按钮": {
+        "recognition": "OCR",
+        "roi": [714, 505, 108, 55],
+        "expected": "^(启动|啟動)$",
+        "threshold": 0.7,
+        "only_rec": true
+    },
+    "识别_护符启动确认": {
+        "recognition": "Or",
+        "any_of": ["识别_护符弹窗启动按钮", "识别_护符启动取消", "识别_护符启动问句"]
+    },
+    "识别_护符启动确认完整": {
+        "recognition": "And",
+        "all_of": ["识别_护符启动问句", "识别_护符启动取消", "识别_护符弹窗启动按钮"],
+        "box_index": 2
+    },
+    "识别_右侧卡牌职业": {
+        "recognition": "OCR",
+        "roi": [852, 84, 152, 40],
+        "expected": "^(中立|精灵|皇家护卫|巫师|龙族|梦[魇魘]|主教|超越者)",
+        "threshold": 0.7
+    },
+    "识别_卡牌信息遮挡结束回合": {
+        "recognition": "And",
+        "all_of": ["识别_结束回合区域变暗", "识别_右侧卡牌职业"]
+    },
+    "识别_战斗右侧卡牌信息": {
+        "recognition": "And",
+        "all_of": [
+            {
+                "recognition": "ColorMatch",
+                "roi": [839, 20, 425, 4],
+                "method": 4,
+                "lower": [105, 90, 50],
+                "upper": [240, 225, 195],
+                "count": 400,
+                "connected": true
+            },
+            "识别_盘面解密菜单按钮",
+            "识别_右侧卡牌职业",
+            {
+                "recognition": "Or",
+                "any_of": ["识别_结束回合区域变暗", "识别_基础战斗玩家回合"]
+            }
+        ]
+    },
+    "识别_战斗左侧卡牌信息": {
+        "recognition": "And",
+        "all_of": [
+            "识别_教程主战者框可操作",
+            "识别_基础战斗玩家回合",
+            {
+                "recognition": "OCR",
+                "roi": [28, 84, 152, 40],
+                "expected": "^(中立|精灵|皇家护卫|巫师|龙族|梦[魇魘]|主教|超越者)",
+                "threshold": 0.7
+            }
+        ]
+    },
+    "识别_盘面解密完成标记": {
+        "recognition": "OCR",
+        "roi": [55, 190, 105, 80],
+        "expected": ["完成"],
+        "threshold": 0.3
+    },
+    "识别_盘面解密已领取": {
+        "recognition": "OCR",
+        "roi": [390, 190, 130, 80],
+        "expected": ["已领取", "已領取"],
+        "threshold": 0.3
+    },
+    "识别_盘面解密决定": {
+        "recognition": "OCR",
+        "roi": [1030, 390, 210, 210],
+        "expected": [
+            "决定",
+            "決定"
+        ],
+        "threshold": 0.3
+    }
+}

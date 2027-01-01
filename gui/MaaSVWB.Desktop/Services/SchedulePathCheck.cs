@@ -40,6 +40,6 @@ public static class SchedulePathCheck
             changed.Add(string.IsNullOrWhiteSpace(plan.Name) ? $"{plan.Hour:00}:{plan.Minute:00}" : plan.Name);
         }
         return changed.Count == 0 ? "" :
-            $"系统计划缺失、已停用或运行路径不同：{string.Join("、", changed)}。核对当前安装目录后，编辑并重新保存对应计划。";
+            Tr("schedulePathCheck.windowsTasksMissingDisabledPointingElsewhere", string.Join("、", changed));
     }
 }

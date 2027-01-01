@@ -31,16 +31,16 @@ public sealed class CardResourcePack
         CheckSize(content.Length);
         Sha256 = Convert.ToHexStringLower(SHA256.HashData(content));
         if (expectedHash is not null && !Sha256.Equals(expectedHash, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("卡牌资源包 SHA-256 校验失败。");
+            throw new InvalidDataException(Tr("cardResourcePack.cardPackShaVerificationFailed"));
 
         try
         {
             using var zip = new ZipArchive(new MemoryStream(content, writable: false), ZipArchiveMode.Read);
             if (zip.Entries.Count is < 3 or > MaxImages + 3 || zip.Entries.Sum(e => e.Length) > 48 * 1024 * 1024)
-                throw new InvalidDataException("卡牌资源包文件数量或解压大小不符合要求。");
+                throw new InvalidDataException(Tr("cardResourcePack.unexpectedFileCountExtractedSizeCard"));
             var entries = zip.Entries.ToDictionary(e => e.FullName, StringComparer.Ordinal);
             if (!entries.Remove("resource.json", out var manifest) || !entries.Remove("index.json", out var index))
-                throw new InvalidDataException("卡牌资源包缺少清单或索引。");
+                throw new InvalidDataException(Tr("cardResourcePack.cardPackManifestIndexMissing"));
             entries.Remove("art-map.json", out var map);
             ImageCount = entries.Count;
 
@@ -54,11 +54,11 @@ public sealed class CardResourcePack
                 || (expectedVersion.HasValue && Version != expectedVersion)
                 || ImageCount is < 1 or > MaxImages || root.GetProperty("image_count").GetInt32() != ImageCount
                 || !ValidLabel(Snapshot) || !ValidLabel(ArtVersion))
-                throw new InvalidDataException("卡牌资源包版本、快照或卡图数量不符合要求。");
+                throw new InvalidDataException(Tr("cardResourcePack.invalidCardPackVersionSnapshotImage"));
 
             Index = ReadEntry(index, 4 * 1024 * 1024);
             if (TrackerLibrary.ValidateIndex(Index, baseline) != Snapshot)
-                throw new InvalidDataException("卡牌索引与资源包快照不一致。");
+                throw new InvalidDataException(Tr("cardResourcePack.cardIndexResourcePackSnapshotsDiffer"));
             using var catalog = JsonDocument.Parse(Index, options);
             var ids = catalog.RootElement.GetProperty("cards").EnumerateArray()
                 .Select(card => card.GetProperty("image_id").GetString()!).ToHashSet(StringComparer.Ordinal);
@@ -72,10 +72,10 @@ public sealed class CardResourcePack
                     if (!ids.Contains(pair.Name) || target is not { Length: > 0 and <= 16 }
                         || !target.All(char.IsAsciiDigit) || !entries.ContainsKey($"art/{target}.webp")
                         || entries.ContainsKey($"art/{pair.Name}.webp"))
-                        throw new InvalidDataException("共用卡图映射无效。");
+                        throw new InvalidDataException(Tr("cardResourcePack.invalidSharedCardArtMapping"));
                     aliases.Add(pair.Name, target);
                 }
-                if (aliases.Count == 0) throw new InvalidDataException("共用卡图映射为空。");
+                if (aliases.Count == 0) throw new InvalidDataException(Tr("cardResourcePack.emptySharedCardArtMapping"));
             }
             var targets = aliases.Values.ToHashSet(StringComparer.Ordinal);
             using var pixels = new SKBitmap(120, 65);
@@ -83,10 +83,10 @@ public sealed class CardResourcePack
             {
                 if (name.Length is < 10 or > 25 || !name.StartsWith("art/", StringComparison.Ordinal)
                     || !name.EndsWith(".webp", StringComparison.Ordinal))
-                    throw new InvalidDataException("卡牌资源包中包含未允许的文件。");
+                    throw new InvalidDataException(Tr("cardResourcePack.cardPackContainsUnsupportedFile"));
                 var id = name[4..^5];
                 if (!id.All(char.IsAsciiDigit) || !(ids.Contains(id) || targets.Contains(id)))
-                    throw new InvalidDataException("卡图文件名无效或索引中不存在对应的图片 ID。");
+                    throw new InvalidDataException(Tr("cardResourcePack.invalidCardImageNameMissingImage"));
                 var image = ReadEntry(entry, 64 * 1024);
                 ValidateWebP(image, pixels);
                 _art.Add(id, image);
@@ -97,7 +97,7 @@ public sealed class CardResourcePack
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or ArgumentException
             or InvalidOperationException or OverflowException or FormatException or IOException or NotSupportedException)
         {
-            throw new InvalidDataException("卡牌资源包损坏、格式错误或文件名重复。", ex);
+            throw new InvalidDataException(Tr("cardResourcePack.cardPackDamagedMalformedContainsDuplicate"), ex);
         }
     }
 
@@ -106,7 +106,7 @@ public sealed class CardResourcePack
 
     private static void CheckSize(long length)
     {
-        if (length is <= 0 or > MaxBytes) throw new InvalidDataException("卡牌资源包为空或超过 32 MiB。");
+        if (length is <= 0 or > MaxBytes) throw new InvalidDataException(Tr("cardResourcePack.cardPackEmptyExceedsMib"));
     }
 
     // ZipArchive does not verify entry checksums on read. Python's zipfile does,
@@ -122,14 +122,14 @@ public sealed class CardResourcePack
     private static byte[] ReadEntry(ZipArchiveEntry entry, int limit)
     {
         if (entry.Length <= 0 || entry.Length > limit)
-            throw new InvalidDataException("卡牌资源包中存在空文件或过大的文件。");
+            throw new InvalidDataException(Tr("cardResourcePack.cardPackContainsEmptyOversizedFile"));
         using var stream = entry.Open();
         var data = new byte[entry.Length];
         stream.ReadExactly(data);
-        if (stream.ReadByte() != -1) throw new InvalidDataException("卡牌资源包文件长度不符。");
+        if (stream.ReadByte() != -1) throw new InvalidDataException(Tr("cardResourcePack.cardPackFileLengthMismatch"));
         var crc = uint.MaxValue;
         foreach (var b in data) crc = (crc >> 8) ^ CrcTable[(crc ^ b) & 255];
-        if (~crc != entry.Crc32) throw new InvalidDataException("卡牌资源包文件校验失败。");
+        if (~crc != entry.Crc32) throw new InvalidDataException(Tr("cardResourcePack.cardPackFileVerificationFailed"));
         return data;
     }
 
@@ -138,13 +138,13 @@ public sealed class CardResourcePack
         if (image.Length < 12 || !image.AsSpan(0, 4).SequenceEqual("RIFF"u8)
             || BinaryPrimitives.ReadUInt32LittleEndian(image.AsSpan(4)) != image.Length - 8
             || !image.AsSpan(8, 4).SequenceEqual("WEBP"u8))
-            throw new InvalidDataException("卡图必须为完整的 WebP 文件。");
+            throw new InvalidDataException(Tr("cardResourcePack.cardArtRequiresCompleteWebpFiles"));
         using var data = SKData.CreateCopy(image);
         using var codec = SKCodec.Create(data);
         if (codec is null || codec.EncodedFormat != SKEncodedImageFormat.Webp || codec.FrameCount > 1
             || codec.Info.Width != pixels.Width || codec.Info.Height != pixels.Height
             || codec.GetPixels(pixels.Info, pixels.GetPixels()) != SKCodecResult.Success)
-            throw new InvalidDataException("卡图损坏或尺寸不符，需要 120×65 静态 WebP 图片。");
+            throw new InvalidDataException(Tr("cardResourcePack.invalidCardArtUseStaticWebp"));
     }
 
     public static CardResourcePack Read(string path, byte[] baseline) => Read(path, baseline, null, null);
@@ -166,8 +166,8 @@ public sealed class CardResourcePack
             || release.Bytes != content.Length || release.Sha256 != pack.Sha256
             || release.Snapshot != pack.Snapshot || release.ArtVersion != pack.ArtVersion
             || release.ImageCount != pack.ImageCount))
-            throw new InvalidDataException("卡牌资源包与发布清单不符。");
-        if (pack.Version <= currentVersion) throw new InvalidDataException("卡牌资源包版本必须高于当前版本。");
+            throw new InvalidDataException(Tr("cardResourcePack.cardPackDoesNotMatchRelease"));
+        if (pack.Version <= currentVersion) throw new InvalidDataException(Tr("cardResourcePack.cardPackMustBeNewerThan"));
         var directory = Directory.CreateDirectory(cacheDir).FullName;
         var name = FormattableString.Invariant($"{Prefix}{pack.Version}-{pack.Sha256}.zip");
         pack.Path = IOPath.Combine(directory, name);

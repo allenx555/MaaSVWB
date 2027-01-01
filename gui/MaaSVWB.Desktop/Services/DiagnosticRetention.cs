@@ -4,8 +4,8 @@ namespace MaaSVWB.Desktop.Services;
 
 public sealed record CleanupResult(int Count, long Bytes, int Skipped)
 {
-    public string Summary => $"{Count} 个文件，共 {Bytes / 1048576d:0.##} MB"
-        + (Skipped > 0 ? $"，跳过 {Skipped} 个占用或无权访问的文件" : "");
+    public string Summary => Tr("diagnosticRetention.filesMb", Count, Bytes / 1048576d)
+        + (Skipped > 0 ? Tr("diagnosticRetention.skippedBusyInaccessibleFiles", Skipped) : "");
 }
 
 public static partial class DiagnosticRetention
@@ -28,7 +28,7 @@ public static partial class DiagnosticRetention
     {
         if (days is < 1 or > 365) throw new ArgumentOutOfRangeException(nameof(days));
         if (!Path.IsPathFullyQualified(root) || root.StartsWith(@"\\", StringComparison.Ordinal))
-            throw new IOException("清理仅适用于本机项目目录。");
+            throw new IOException(Tr("diagnosticRetention.cleanupLimitedLocalProjectFolders"));
         var cutoff = DateTime.UtcNow.AddDays(-days);
         int count = 0, skipped = 0;
         long bytes = 0;

@@ -1,9 +1,10 @@
 <Window
     x:Class="MaaSVWB.Desktop.Views.TrackerOverlayWindow"
     xmlns="https://github.com/avaloniaui"
+    xmlns:loc="clr-namespace:MaaSVWB.Desktop"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:views="clr-namespace:MaaSVWB.Desktop.Views"
-    Title="MaaSVWB 记牌器" Width="306" Height="624" MinWidth="246" MinHeight="190"
+    Title="{loc:Tr trackerOverlayWindow.maasvwbTracker}" Width="306" Height="624" MinWidth="246" MinHeight="190"
     Topmost="True" ShowActivated="False" ShowInTaskbar="False"
     CanResize="True" SystemDecorations="None" WindowStartupLocation="Manual"
     RequestedThemeVariant="Dark" TransparencyLevelHint="Transparent" Background="Transparent">
@@ -28,17 +29,17 @@
         <Border Background="Transparent" PointerPressed="DragHeader" Cursor="SizeAll">
           <StackPanel Spacing="3" VerticalAlignment="Center">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="7">
-              <TextBlock Foreground="{DynamicResource SvTextBrush}" Text="我的牌库" FontWeight="SemiBold" />
-              <TextBlock Grid.Column="1" Text="{Binding Total, StringFormat='估计 {0} 张'}"
+              <TextBlock Foreground="{DynamicResource SvTextBrush}" Text="{loc:Tr trackerOverlayWindow.myDeck}" FontWeight="SemiBold" />
+              <TextBlock Grid.Column="1" Text="{Binding Total, StringFormat={loc:Tr trackerOverlayWindow.estCards}}"
                          Foreground="{DynamicResource SvAccentStrongBrush}" FontWeight="SemiBold" />
             </Grid>
             <TextBlock Foreground="{DynamicResource SvMutedBrush}" FontSize="11" Text="{Binding Status}" TextTrimming="CharacterEllipsis" />
           </StackPanel>
         </Border>
-        <Button Grid.Column="1" Content="×" FontSize="17" Padding="8,1" Click="CloseOverlay" ToolTip.Tip="关闭悬浮窗" />
+        <Button Grid.Column="1" Content="×" FontSize="17" Padding="8,1" Click="CloseOverlay" ToolTip.Tip="{loc:Tr trackerOverlayWindow.closeOverlay}" />
       </Grid>
       <Grid Grid.Row="1">
-        <TextBlock Text="请在记牌器页面载入牌组" Foreground="{DynamicResource SvMutedBrush}" HorizontalAlignment="Center"
+        <TextBlock Text="{loc:Tr trackerOverlayWindow.loadDeckTracker}" Foreground="{DynamicResource SvMutedBrush}" HorizontalAlignment="Center"
                    IsVisible="{Binding !#OverlayRows.ItemCount}" VerticalAlignment="Center" FontSize="13" />
         <ScrollViewer>
           <ItemsControl x:Name="OverlayRows" ItemsSource="{Binding Entries}">
@@ -64,11 +65,11 @@
       </Grid>
       <Grid Grid.Row="2" ColumnDefinitions="*,Auto,22" ColumnSpacing="4" Margin="10,5,0,5">
         <TextBlock Foreground="{DynamicResource SvMutedBrush}" VerticalAlignment="Center" FontSize="12" IsVisible="{Binding !ClickThrough}"
-                   Text="{Binding LiveTurn, StringFormat='第 {0} 回合'}" />
-        <Button Grid.Column="1" IsVisible="{Binding !ClickThrough}" Content="鼠标穿透" Click="EnableClickThrough"
-                ToolTip.Tip="请在记牌器页面取消鼠标穿透" />
+                   Text="{Binding LiveTurn, StringFormat={loc:Tr trackerOverlayWindow.turn}}" />
+        <Button Grid.Column="1" IsVisible="{Binding !ClickThrough}" Content="{loc:Tr trackerOverlayWindow.clickThrough}" Click="EnableClickThrough"
+                ToolTip.Tip="{loc:Tr trackerOverlayWindow.turnOffClickThroughTracker}" />
         <TextBlock Grid.ColumnSpan="2" Foreground="{DynamicResource SvAccentStrongBrush}" FontSize="12" IsVisible="{Binding ClickThrough}"
-                   VerticalAlignment="Center" Text="已穿透 · 在记牌器页面恢复操作" />
+                   VerticalAlignment="Center" Text="{loc:Tr trackerOverlayWindow.clickThroughOnDisableTracker}" />
         <Border Grid.Column="2" Cursor="BottomRightCorner" Background="Transparent" PointerPressed="ResizeHandle">
           <Path Data="M 0,10 L 10,0 M 5,10 L 10,5" Stroke="{DynamicResource SvMutedBrush}" StrokeThickness="1.5"
                 HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,2" />

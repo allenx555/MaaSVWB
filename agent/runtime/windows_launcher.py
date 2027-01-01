@@ -21,6 +21,7 @@ from routine import Platform
 from routine.config import data_directory
 from routine.device import Blocked, Cancelled, device_lock
 from runtime import windows_hd as hd
+from runtime.i18n import tr
 from runtime.mumu import MuMuInstance, instance_lock, validate_target
 from runtime.mumu_discovery import detect_hd_mumu
 from runtime.session import create_tasker
@@ -176,16 +177,16 @@ def wait_for_foreground(window: hd.GameWindow, image, point: tuple[int, int], st
         pause(0.25, stopped)
         hd.check_window(window)
         if unobstructed(window, image, point):
-            print("已确认启动器位于前台，按钮未被遮挡。", flush=True)
+            print(tr("runner.launcherForegroundButtonUnobstructed"), flush=True)
             return
         if attempt == 1 and user.GetForegroundWindow() != window.hwnd:
             if find_launcher() != window or hd.game_windows():
                 raise Blocked("启动器状态已变化，未发送点击。")
             check_stop(stopped)
             if focus_window(window):
-                print("已通过 UI Automation 请求启动器焦点，正在核对窗口。", flush=True)
+                print(tr("runner.requestedLauncherFocusViaUi"), flush=True)
         if attempt == 4:
-            print("等待官方启动器处于前台且按钮未被遮挡。", flush=True)
+            print(tr("runner.waitingVisibleLauncherButtonForeground"), flush=True)
     raise Blocked("启动器未取得前台或按钮被遮挡，未发送点击。")
 
 
@@ -233,11 +234,10 @@ def invoke_pattern(window: hd.GameWindow, x: int, y: int) -> Any:
                     and item.CurrentIsEnabled and not item.CurrentIsOffscreen):
                 raise Blocked("按钮位置上的可调用控件不符合启动条件，未发送请求。")
             matches.append(item)
-        print(f"UI Automation · {root.CurrentFrameworkId} · 控件 {items.Length} · 可 Invoke {invokable}"
-              f" · 匹配开始游戏 {len(matches)}", flush=True)
+        print(tr("runner.uiAutomationControlsInvokableStart", root.CurrentFrameworkId, items.Length, invokable, len(matches)), flush=True)
         if not matches:
             if artwork == {"image", "label"}:
-                print("已定位 imgBtnMain 图片与 lblBtnText 开始游戏文字，两者均不支持 Invoke。", flush=True)
+                print(tr("runner.foundImgbtnmainLblbtntextNeitherSupports"), flush=True)
             return None
         if len(matches) == 1:
             return matches[0].GetCurrentPattern(uia.UIA_InvokePatternId).QueryInterface(uia.IUIAutomationInvokePattern)
@@ -257,8 +257,7 @@ def start_once(root: Path, window: hd.GameWindow, *, click: bool, foreground: bo
     if click and not hd.input_allowed(window):
         raise Blocked("启动器权限高于 Runner 或无法确认权限，未发送点击。")
     if click:
-        print(f"启动器 PID {window.pid} · 完整性级别 Runner {hd.integrity_level(os.getpid())}，"
-              f"目标 {hd.integrity_level(window.pid)}", flush=True)
+        print(tr("runner.launcherPidIntegrityLevelsRunner", window.pid, hd.integrity_level(os.getpid()), hd.integrity_level(window.pid)), flush=True)
     controller = hd.connect_windows(window, mouse=hd.Input.Seize if click and foreground else hd.Input.SendMessage,
                                     print_first=click)
     tasker = create_tasker(root, controller, extra_actions={})
@@ -279,7 +278,7 @@ def start_once(root: Path, window: hd.GameWindow, *, click: bool, foreground: bo
             hd.check_window(window)
             image = controller.post_screencap().wait().get()
     if not click:
-        print("已识别官方启动器的“开始游戏”按钮，仅检查，不点击。")
+        print(tr("runner.officialStartButtonDetectedNo"))
         return False
     check_stop(stopped)
     hd.check_window(window)
@@ -296,7 +295,7 @@ def start_once(root: Path, window: hd.GameWindow, *, click: bool, foreground: bo
         if pattern is None:
             if invoke_only:
                 raise Blocked("未取得开始游戏的 Invoke 接口，未发送窗口消息或鼠标输入。")
-            print("未取得启动器自动化按钮，将使用已核对位置的窗口消息。")
+            print(tr("runner.noAutomationButtonAvailableUsing"))
     if hd.game_windows():
         return False
     hd.check_window(window)
@@ -304,12 +303,12 @@ def start_once(root: Path, window: hd.GameWindow, *, click: bool, foreground: bo
         raise Blocked("启动器状态已变化，未发送点击。")
     check_stop(stopped)
     if pattern is None:
-        print(f"已复核开始游戏按钮，正在使用 {'Seize' if foreground else 'SendMessage'} 请求启动。", flush=True)
+        print(tr("runner.startButtonVerifiedRequestingLaunch", 'Seize' if foreground else 'SendMessage'), flush=True)
         if not controller.post_click(*point).wait().succeeded:
             raise Blocked("官方启动器点击未完成。")
     else:
         try:
-            print("已复核开始游戏按钮，正在使用 UI Automation 请求启动。", flush=True)
+            print(tr("runner.startButtonVerifiedRequestingLaunchDetail"), flush=True)
             pattern.Invoke()
         except (OSError, _COM_ERROR) as exc:
             raise Blocked("无法确认启动器调用的结果，不重复点击。") from exc
@@ -357,15 +356,15 @@ def acquire(root: Path, config: Startup, hwnd: int | None, pid: int | None,
         try:
             os.startfile(STORE_URIS[platform])
         except OSError as exc:
-            raise Blocked(f"无法启动 {store}，请确认已安装 {store} 并可正常启动游戏。") from exc
-        print(f"已通过 {store} 请求启动国际服，正在等待游戏窗口。", flush=True)
+            raise Blocked(tr("runner.storeStartError", store)) from exc
+        print(tr("runner.storeLaunched", store), flush=True)
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
             check_stop(stopped)
             if hd.game_windows(platform=platform):
                 return hd.choose_window(platform=platform), True
             pause(0.5, stopped)
-        raise Blocked(f"等待{platform.label} 窗口超时，请检查 {store} 登录、安装和更新状态。")
+        raise Blocked(tr("runner.storeTimeout", platform.label, store))
     if hwnd is not None or config.route == "running" or hd.game_windows():
         return hd.choose_window(hwnd, pid), False
     if not find_launcher():
@@ -388,7 +387,7 @@ def acquire(root: Path, config: Startup, hwnd: int | None, pid: int | None,
                 requested = start_once(root, target, click=True, foreground=config.foreground, stopped=stopped,
                                        invoke_only=config.invoke_only)
                 if requested:
-                    print("已发送启动请求，等待官方高清版游戏窗口。", flush=True)
+                    print(tr("runner.launchRequestedWaitingOfficialHd"), flush=True)
         pause(0.5, stopped)
     raise Blocked("等待高清版游戏窗口超时，请检查启动器是否要求更新、登录或人工操作。")
 

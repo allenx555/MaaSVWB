@@ -22,6 +22,7 @@ from daily.session import (
 from routine.device import Blocked, DeviceLease
 from runtime import windows_hd as hd
 from runtime import windows_hdr
+from runtime.i18n import tr
 from runtime.paths import find_resource_root
 from runtime.session import create_tasker
 from runtime.windows_foreground import GameMouse, restore_game
@@ -33,6 +34,20 @@ from solution_engine.layout import Rect
 NETEASE_LOGIN = "网易登录窗口"
 PLATFORM = "平台选择"
 READY_TIMEOUT = 120
+
+
+# Scene names are recognition identifiers. Translate only when presenting them.
+_SCENE_KEYS = {
+    TITLE: "scene.title", ACCOUNT_LINK: "scene.account_link", DOWNLOAD: "scene.download",
+    OPTIMIZE: "scene.optimize", RESTART: "scene.restart", LOGIN: "scene.login", BLOCKED: "scene.blocked",
+    READY: "scene.ready", RECONNECT: "scene.reconnect", UNKNOWN: "scene.unknown",
+    NETEASE_LOGIN: "scene.netease_login", PLATFORM: "scene.platform",
+}
+
+
+def scene_label(name: str) -> str:
+    key = _SCENE_KEYS.get(name)
+    return tr(key) if key else name
 
 
 def check_no_login(window: hd.GameWindow) -> None:
@@ -132,12 +147,12 @@ def wait_for_daily(observe: Callable[[], Scene], click: Callable[[Point], bool |
         # regardless of whether the login dialog appeared before or after it.
         if sent_title and current.name in (TITLE, UNKNOWN):
             if previous is None or previous.name not in (TITLE, UNKNOWN):
-                status("已点击「开始游戏」，等待游戏加载完成")
+                status(tr("runner.waitTitleLoad"))
             previous = current
             pause(0.6, stopped)
             continue
         if previous is None or current.name != previous.name:
-            status(current.name)
+            status(scene_label(current.name))
         if current.name == NETEASE_LOGIN:
             if not on_login:
                 raise Blocked(NETEASE_LOGIN)
@@ -154,15 +169,15 @@ def wait_for_daily(observe: Callable[[], Scene], click: Callable[[Point], bool |
                 return False
             if current.name in (TITLE, PLATFORM, RESTART, RECONNECT, ACCOUNT_LINK):
                 if current.name == PLATFORM and sent_platform:
-                    raise Blocked("平台选择窗口仍未关闭，未确认进入游戏，不重复点击。")
+                    raise Blocked(tr("runner.platformStillOpen"))
                 if current.name == ACCOUNT_LINK and sent_link:
-                    raise Blocked("账号关联提示仍未关闭，请手动处理后再运行。")
+                    raise Blocked(tr("runner.linkStillOpen"))
                 if current.name == RECONNECT and reconnects >= 2:
-                    raise Blocked("游戏重连次数已用完，请检查网络。")
+                    raise Blocked(tr("runner.reconnectLimit"))
                 if current.name == RESTART and not can_restart:
-                    raise Blocked("游戏有更新请重启。当前窗口未获自动重启授权或已重启一次。")
+                    raise Blocked(tr("runner.restartLimit"))
                 if not current.button or time.monotonic() - captured > 4:
-                    raise Blocked("按钮不唯一或画面已过期，未发送输入。")
+                    raise Blocked(tr("runner.buttonAmbiguous"))
                 check_stop(stopped)
                 if click(current.button) is False:
                     # A dialog or a foreground recovery invalidated the observation pair.
@@ -174,10 +189,10 @@ def wait_for_daily(observe: Callable[[], Scene], click: Callable[[Point], bool |
                     reconnects += 1
                 elif current.name == PLATFORM:
                     sent_platform = True
-                    status(f"已点击登录平台 · {current.page}")
+                    status(tr("runner.platformSelected", current.page))
                 elif current.name == ACCOUNT_LINK:
                     sent_link = True
-                    status("已选择稍后设置，跳过账号关联")
+                    status(tr("runner.linkDeferred"))
                 else:
                     sent_title = True
                     deadline = time.monotonic() + READY_TIMEOUT
@@ -187,8 +202,8 @@ def wait_for_daily(observe: Callable[[], Scene], click: Callable[[Point], bool |
         previous = current
         pause(2 if current.name in (DOWNLOAD, OPTIMIZE) else 0.2 if current.name == TITLE else 0.6, stopped)
     if sent_title and previous and previous.name == TITLE:
-        raise Blocked("等待游戏就绪超时，仍显示标题页，未重复点击「开始游戏」。")
-    raise Blocked(f"等待游戏就绪超时，当前状态为{previous.name if previous else UNKNOWN}。")
+        raise Blocked(tr("runner.titleStillOpen"))
+    raise Blocked(tr("runner.gameTimeout", scene_label(previous.name if previous else UNKNOWN)))
 
 
 def connect_for_start(window: hd.GameWindow, stopped: Callable[[], bool], *, for_input: bool = False):
@@ -230,12 +245,12 @@ def scene_reader(root: Path, window: hd.GameWindow, controller, login_platform: 
             return Scene(NETEASE_LOGIN)
         frame = controller.post_screencap().wait()
         if not frame.succeeded:
-            raise Blocked("等待游戏时截图失败。")
+            raise Blocked(tr("runner.gameWaitCaptureFailed"))
         image = frame.get()
         if not hd.valid_frame(image):
             return Scene(UNKNOWN)
         if image.shape[:2] != (720, 1280):
-            raise Blocked("游戏画面比例已变化，请将客户区设为 16:9。")
+            raise Blocked(tr("runner.gameRatio"))
         words = words_on_screen(tasker, page_ocr_image(image, reader))
         if hd.login_window(window):
             return Scene(NETEASE_LOGIN)
@@ -254,7 +269,7 @@ def wait_for_title(observe: Callable[[], Scene], stopped: Callable[[], bool]) ->
         current = observe()
         check_stop(stopped)
         if previous is None or current.name != previous.name:
-            print(f"游戏画面 · {current.name}", flush=True)
+            print(tr("runner.gameScreen", scene_label(current.name)), flush=True)
         if current.name in (NETEASE_LOGIN, LOGIN, BLOCKED):
             return current
         if current.name != UNKNOWN and current.matches(previous):
@@ -263,7 +278,7 @@ def wait_for_title(observe: Callable[[], Scene], stopped: Callable[[], bool]) ->
         # The title text fades in and out. Confirm within the same visible
         # interval instead of repeatedly sampling on the alternating phase.
         pause(0.2 if current.name == TITLE else 0.8, stopped)
-    raise Blocked("已发现游戏窗口，但未确认标题页。未向游戏发送输入。")
+    raise Blocked(tr("runner.titleUnconfirmed"))
 
 
 def prepare_game(root: Path, window: hd.GameWindow, controller, stopped: Callable[[], bool],
@@ -295,10 +310,10 @@ def prepare_game(root: Path, window: hd.GameWindow, controller, stopped: Callabl
             raise
         check_stop(stopped)
         if not controller.post_click(*point).wait().succeeded:
-            raise Blocked("未能向游戏窗口发送点击。")
+            raise Blocked(tr("runner.gameClickFailed"))
         return True
 
-    status("游戏会尝试自动切回前台并占用鼠标，请暂停操作")
+    status(tr("runner.focusWarning"))
     mouse.focus()
     return wait_for_daily(observe, click, stopped, status, can_restart, login if on_login else None)
 

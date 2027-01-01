@@ -15,7 +15,7 @@ public static class AdbService
     {
         if (string.IsNullOrWhiteSpace(adbPath))
         {
-            throw new InvalidOperationException("请先填写 adb.exe 路径。");
+            throw new InvalidOperationException(Tr("adbService.enterPathAdbExeFirst"));
         }
 
         var startInfo = new ProcessStartInfo
@@ -30,7 +30,7 @@ public static class AdbService
         startInfo.ArgumentList.Add("-l");
 
         using var process = Process.Start(startInfo)
-            ?? throw new InvalidOperationException("无法启动 ADB。");
+            ?? throw new InvalidOperationException(Tr("adbService.couldNotStartAdb"));
         var outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
         var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
         try { await process.WaitForExitAsync(cancellationToken); }
@@ -47,7 +47,7 @@ public static class AdbService
         if (process.ExitCode != 0)
         {
             throw new InvalidOperationException(
-                string.IsNullOrWhiteSpace(error) ? "ADB 设备发现失败。" : error.Trim());
+                string.IsNullOrWhiteSpace(error) ? Tr("adbService.adbDeviceDiscoveryFailed") : error.Trim());
         }
 
         return output

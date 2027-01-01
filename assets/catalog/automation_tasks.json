@@ -1,20 +1,20 @@
 {
     "schema_version": 1,
     "tasks": [
-        { "id": "login_rewards", "label": "登录奖励", "enabled": true, "description": "核对登录奖励提示，识别今日免费卡包入口" },
-        { "id": "daily_free_pack", "label": "每日免费包", "enabled": true, "description": "只开登录奖励免费包，跳过付费和用券入口" },
-        { "id": "park_key", "label": "乐园广场每日钥匙", "enabled": true, "description": "进入广场，领取「进入乐园」的 1 把宝箱钥匙" },
-        { "id": "gift_box", "label": "礼物箱", "enabled": false, "description": "只领取可直接领取的礼物，自选或用途不明时提醒" },
-        { "id": "free_pass", "label": "通行证奖励", "enabled": true, "default_check": true, "description": "只领取明确属于免费档的奖励，跳过升级和购买入口" },
-        { "id": "advance_solo_missions", "label": "完成每日任务", "enabled": true, "description": "扫描常规任务，按策略变更目标，逐局通过地城推进" },
-        { "id": "dungeon_once", "label": "地城试炼", "enabled": false, "description": "赢得 1 局地城，完成每日任务时取得的地城胜利也计入" },
-        { "id": "park_guild_emote", "label": "发送公会表情", "enabled": false, "description": "仅在乐园消息周任务未完成时，向已加入的公会发送一次问候表情" },
-        { "id": "park_spectate", "label": "乐园观战", "enabled": false, "description": "仅在观战周任务未完成时观看一场对战，不参与匹配" },
-        { "id": "park_oz", "label": "乐园欧丝对战", "enabled": false, "available": false, "description": "暂未开放。仅识别每周任务卡，不会开战" }
+        { "id": "login_rewards", "label": "$catalog.login_rewards.label", "enabled": true, "description": "$catalog.login_rewards.description" },
+        { "id": "daily_free_pack", "label": "$catalog.daily_free_pack.label", "enabled": true, "description": "$catalog.daily_free_pack.description" },
+        { "id": "park_key", "label": "$catalog.park_key.label", "enabled": true, "description": "$catalog.park_key.description" },
+        { "id": "gift_box", "label": "$catalog.gift_box.label", "enabled": false, "description": "$catalog.gift_box.description" },
+        { "id": "free_pass", "label": "$catalog.free_pass.label", "enabled": true, "default_check": true, "description": "$catalog.free_pass.description" },
+        { "id": "advance_solo_missions", "label": "$catalog.advance_solo_missions.label", "enabled": true, "description": "$catalog.advance_solo_missions.description" },
+        { "id": "dungeon_once", "label": "$catalog.dungeon_once.label", "enabled": false, "description": "$catalog.dungeon_once.description" },
+        { "id": "park_guild_emote", "label": "$catalog.park_guild_emote.label", "enabled": false, "description": "$catalog.park_guild_emote.description" },
+        { "id": "park_spectate", "label": "$catalog.park_spectate.label", "enabled": false, "description": "$catalog.park_spectate.description" },
+        { "id": "park_oz", "label": "$catalog.park_oz.label", "enabled": false, "available": false, "description": "$catalog.park_oz.description" }
     ],
     "refresh_strategies": [
-        { "id": "random_only", "label": "刷新阶位对战的任务" },
-        { "id": "low_coins", "label": "刷新寻找高价值任务" },
-        { "id": "never", "label": "不进行刷新" }
+        { "id": "random_only", "label": "$catalog.random_only.label" },
+        { "id": "low_coins", "label": "$catalog.low_coins.label" },
+        { "id": "never", "label": "$catalog.never.label" }
     ]
 }

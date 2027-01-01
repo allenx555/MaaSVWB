@@ -8,6 +8,7 @@ import sqlite3
 from routine.device import Blocked, Cancelled
 from routine.runner import RoutineRunner, failure_reason
 from runtime import android_session, windows_ready, windows_resolution
+from runtime.i18n import tr
 
 
 class DailyGameSession:
@@ -28,7 +29,7 @@ class DailyGameSession:
         if size := self.run.plan.resolution:
             width, height = size.split("x")
             fallback = (int(width), int(height))
-            self.run.event("window_state", "正在核对游戏显示尺寸")
+            self.run.event("window_state", tr("runner.checkingGameDisplaySize"))
             if self.windows:
                 self.effective_size, original = windows_resolution.apply_resolution(self.device, fallback, self.run.stopped)
             else:
@@ -45,9 +46,8 @@ class DailyGameSession:
                     # __exit__ does not run if __enter__ fails.
                     self._undo_size()
                     raise
-            message = "已调整游戏显示尺寸为" if original is not None else "已保留当前游戏显示尺寸"
-            w, h = self.effective_size
-            self.run.event("window_state", f"{message} {w}×{h}")
+            key = "runner.displayChanged" if original is not None else "runner.displayKept"
+            self.run.event("window_state", tr(key, *self.effective_size))
         return self
 
     def _recover_interrupted(self) -> None:
@@ -60,16 +60,16 @@ class DailyGameSession:
             if not self.run.plan.restore_resolution:
                 raise Blocked("已关闭自动恢复，未修改显示设置")
             size, data = pending
-            self.run.event("window_state", f"上次调整至 {size} 后恢复未确认，正在核对设备和当前尺寸")
+            self.run.event("window_state", tr("runner.restoreUnconfirmedAfterSwitchingChecking", size))
             width, height = size.split("x")
             api = windows_resolution if self.windows else android_session
             api.recover_resolution(self.device, data, (int(width), int(height)))
         except (Blocked, KeyError, TypeError, ValueError, AttributeError, OSError, RuntimeError) as error:
             # A later coincidental match must never resurrect a stale recovery.
             journal.forget_display(address)
-            raise Blocked(f"上次分辨率恢复待手动核对。{error}") from error
+            raise Blocked(tr("runner.displayRecovery", error)) from error
         journal.forget_display(address)
-        self.run.event("window_state", "已核实上次运行前的显示尺寸")
+        self.run.event("window_state", tr("runner.verifiedDisplaySizeBeforeLast"))
 
     def _restore(self) -> None:
         if not self.run.plan.restore_resolution or self._undo_size is None:
@@ -77,7 +77,7 @@ class DailyGameSession:
         undo, self._undo_size = self._undo_size, None
         # Even after stop, finish undoing our size change while the host still
         # holds the SQLite device lock. The helpers check identity and size again.
-        self.run.event("control", "正在核对并恢复显示尺寸", state="cleaning")
+        self.run.event("control", tr("runner.checkingRestoringDisplaySize"), state="cleaning")
         try:
             undo()
         except Blocked as error:
@@ -88,7 +88,7 @@ class DailyGameSession:
                 raise Blocked(f"{self.run.reason} · 未能恢复原分辨率，请手动核对。{failure_reason(error)}") from error
             raise
         self.run.journal.forget_display(self.device.address)
-        self.run.event("window_state", "已恢复本轮调整前的分辨率")
+        self.run.event("window_state", tr("runner.originalResolutionRestored"))
 
     def complete(self, code: int, *, close: bool) -> None:
         run = self.run
@@ -99,11 +99,11 @@ class DailyGameSession:
             return
         if not close:
             if run.plan.close_game:
-                run.event("window_state", "复用了原有游戏窗口，按设置保留游戏")
+                run.event("window_state", tr("runner.reusedExistingWindowKeepingGame"))
             return
         if run.stopped():
             raise Cancelled()
-        run.event("window_state", "正在关闭本轮使用的影之诗")
+        run.event("window_state", tr("runner.closingGameUsedRun"))
         if self.windows:
             closed = windows_ready.close_started_game(self.device, run.stopped)
         elif self.close_target is not None:
@@ -115,7 +115,7 @@ class DailyGameSession:
         if not closed:
             raise Blocked("日常任务已完成，但未能确认游戏退出，请手动核对")
         self.game_closed = True
-        run.event("game_closed", "已确认影之诗关闭")
+        run.event("game_closed", tr("runner.gameClosedVerified"))
 
     def __exit__(self, exc_type, exc, traceback):
         if self.restarting:
@@ -127,7 +127,7 @@ class DailyGameSession:
         try:
             self._restore()
         except (Blocked, OSError, RuntimeError, sqlite3.Error) as error:
-            warning = f"未能恢复原分辨率，请手动核对。{failure_reason(error)}"
+            warning = tr("runner.couldNotRestoreResolutionCheck", failure_reason(error))
             self.run.event("window_state", warning)
             self.run.retryable = False
             if not isinstance(exc, (Cancelled, KeyboardInterrupt)):

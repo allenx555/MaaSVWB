@@ -49,7 +49,7 @@ public static class DesktopStartup
     {
         if (!Path.IsPathFullyQualified(path) || path.Contains('"') ||
             !Path.GetFileName(path).Equals("MaaSVWB.exe", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("请使用 MaaSVWB.exe 配置登录时启动。");
+            throw new InvalidOperationException(Tr("desktopStartup.useMaasvwbExeSetUpLaunch"));
         return $"\"{path}\" --login";
     }
 
@@ -79,7 +79,7 @@ public static class DesktopStartup
         var current = Environment.ProcessPath ?? "";
         var existing = Identify(key.GetValue(Entry), current);
         if (existing == LoginState.Occupied)
-            throw new InvalidOperationException("同名登录启动项已被占用，未修改。");
+            throw new InvalidOperationException(Tr("desktopStartup.anotherStartupEntryUsesNameNo"));
         if (enabled) key.SetValue(Entry, LoginCommand(current));
         else if (existing != LoginState.Disabled) key.DeleteValue(Entry, false);
     }

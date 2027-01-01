@@ -105,8 +105,8 @@ public partial class MainWindow : Window
         catch (FormatException e) { _model.ShortcutStatus = e.Message; }
         if (_model.Preferences.MinimizeToTray && _tray is null)
         {
-            var show = new NativeMenuItem("显示助手");
-            var quit = new NativeMenuItem("退出");
+            var show = new NativeMenuItem(Tr("mainWindow.showApp"));
+            var quit = new NativeMenuItem(Tr("mainWindow.exit"));
             show.Click += (_, _) => Restore();
             quit.Click += (_, _) => { Restore(); RequestExit(); };
             _tray = new TrayIcon { Icon = Icon, ToolTipText = _model.WindowTitle,
@@ -177,17 +177,17 @@ public partial class MainWindow : Window
         {
             if (_model.Activity.Exporting)
             {
-                await Ask("正在导出日志，请在导出完成后退出。", false);
+                await Ask(Tr("mainWindow.waitLogExportFinishBeforeExiting"), false);
                 return;
             }
             if (_model.IsBusy && _model.Preferences.ConfirmExit &&
-                !await Ask("退出将停止当前任务。要先停止任务，再退出助手吗？", true)) return;
+                !await Ask(Tr("mainWindow.exitingWillStopCurrentTaskStop"), true)) return;
             if (_model.IsBusy) await _model.StopAndWaitAsync().WaitAsync(TimeSpan.FromSeconds(15));
             if (_model.Activity.Exporting || _model.IsBusy) return;
             _exiting = true;
             Close();
         }
-        catch (Exception) { await Ask("尚未确认任务已停止，已保留助手窗口。请检查运行日志。", false); }
+        catch (Exception) { await Ask(Tr("mainWindow.stopUnconfirmedAppWillStayOpen"), false); }
         finally { _prompting = false; }
     }
 
@@ -227,10 +227,10 @@ public partial class MainWindow : Window
 
     private Task<bool> Ask(string message, bool canQuit)
     {
-        var dialog = new Window { Title = "退出 MaaSVWB", Width = 388, SizeToContent = SizeToContent.Height,
+        var dialog = new Window { Title = Tr("mainWindow.exitMaasvwb"), Width = 388, SizeToContent = SizeToContent.Height,
             CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false };
-        var cancel = new Button { Content = canQuit ? "取消" : "知道了", IsCancel = true, Classes = { "secondary" } };
-        var quit = new Button { Content = "停止并退出", IsVisible = canQuit, Classes = { "primary" } };
+        var cancel = new Button { Content = canQuit ? Tr("activity.cancel") : Tr("mainWindow.ok"), IsCancel = true, Classes = { "secondary" } };
+        var quit = new Button { Content = Tr("mainWindow.stopExit"), IsVisible = canQuit, Classes = { "primary" } };
         cancel.Click += (_, _) => dialog.Close(false);
         quit.Click += (_, _) => dialog.Close(true);
         dialog.Content = new StackPanel { Margin = new Thickness(22), Spacing = 22, Children =

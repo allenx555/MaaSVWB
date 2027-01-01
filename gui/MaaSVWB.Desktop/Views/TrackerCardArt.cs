@@ -15,7 +15,7 @@ public sealed class TrackerCardArt : Border
     private readonly Image _image = new() { Stretch = Stretch.UniformToFill };
     private readonly TextBlock _fallback = new()
     {
-        Text = "无图", FontSize = 11,
+        Text = Tr("trackerCardArt.noArt"), FontSize = 11,
         HorizontalAlignment = HorizontalAlignment.Center,
         VerticalAlignment = VerticalAlignment.Center,
     };

@@ -8,22 +8,22 @@
     ],
     "navigation": {
         "opening": { "enemy_followers": 5 },
-        "display_name": "熟练运用【协作】吧！",
-        "name_pattern": ".*熟练运用.*协作.*.*",
+        "display_name": "$game.title",
+        "name_pattern": "$game.title_pattern",
         "categories": [
             {
-                "display_name": "盘面解谜",
-                "pattern": "盘面解(密|谜)|盤面解(密|謎)",
+                "display_name": "$game.category.1",
+                "pattern": "$game.category.1.pattern",
                 "scope": "tab"
             },
             {
-                "display_name": "指定系列",
-                "pattern": "指定系列",
+                "display_name": "$game.category.2",
+                "pattern": "$game.category.2.pattern",
                 "scope": "tab"
             },
             {
-                "display_name": "协作①",
-                "pattern": "^协作$",
+                "display_name": "$game.category.3",
+                "pattern": "$game.category.3.pattern",
                 "suffix_pattern": ".*(1|①)$",
                 "scope": "list"
             }

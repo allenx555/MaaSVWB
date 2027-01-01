@@ -7,17 +7,18 @@
         720
     ],
     "navigation": {
-        "display_name": "进化",
-        "name_pattern": "^进化$",
+        "display_name": "$game.title",
+        "name_pattern": "$game.title_pattern",
         "categories": [
             {
-                "display_name": "基础系列",
-                "pattern": "基础系列",
-                "scope": "tab"
+                "scope": "tab",
+                "tab_id": "basic",
+                "display_name": "$game.tab.display_name",
+                "pattern": "$game.tab.pattern"
             },
             {
-                "display_name": "对战的基础",
-                "pattern": "^对战的基础$",
+                "display_name": "$game.category.2",
+                "pattern": "$game.category.2.pattern",
                 "scope": "list"
             }
         ],
@@ -25,8 +26,8 @@
         "search_swipes": 8
     },
     "steps": [
-        {"action": "play_card", "tutorial_prompt": "首先使用这个随从", "hand_count": 1, "hand_index": 1, "expand_hand": false},
-        {"action": "evolve", "tutorial_prompt": "想要进化的随从", "evolution_type": "normal", "target": {"type": "ally_follower", "count": 1, "index": 1}},
-        {"action": "attack", "tutorial_prompt": "就可以攻击对手", "ally_count": 1, "attacker_index": 1, "target": {"type": "enemy_follower", "count": 1, "index": 1}}
+        {"action": "play_card", "tutorial_prompt": "$game.tutorial_prompt.1", "hand_count": 1, "hand_index": 1, "expand_hand": false},
+        {"action": "evolve", "tutorial_prompt": "$game.tutorial_prompt.2", "evolution_type": "normal", "target": {"type": "ally_follower", "count": 1, "index": 1}},
+        {"action": "attack", "tutorial_prompt": "$game.tutorial_prompt.3", "ally_count": 1, "attacker_index": 1, "target": {"type": "enemy_follower", "count": 1, "index": 1}}
     ]
 }

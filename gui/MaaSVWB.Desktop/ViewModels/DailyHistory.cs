@@ -6,9 +6,9 @@ namespace MaaSVWB.Desktop.ViewModels;
 
 public sealed record DailyHistoryEntry(string RunId, DateTimeOffset Started, DateTimeOffset Finished,
     string State, string Status, string Summary, string LogText, DailyRow[] Results, DailyGoal[] Goals,
-    DailyMatch[] Matches, bool Scheduled = false)
+    DailyMatch[] Matches, bool Scheduled = false, MissionSummary? MissionCounts = null)
 {
-    public string Title => $"{Started.ToLocalTime():MM-dd HH:mm:ss} · {(Scheduled ? "定时 · " : "")}{Results.Length} 项";
+    public string Title => Tr("history.title", Started.ToLocalTime(), (Scheduled ? Tr("history.scheduled") : ""), Results.Length);
 }
 
 public sealed partial class DailyViewModel
@@ -35,19 +35,19 @@ public sealed partial class DailyViewModel
         public void AddEvent(DailyEvent update, bool accepted = true)
         {
             // Even rejected events are echoed by FormatOutputLine as plain [状态] messages.
-            _echo = update.Message;
+            _echo = update.DisplayMessage;
             if (!accepted) return;
             RunId = update.RunId;
-            if (_last != update.Message)
-                Append($"[状态] {update.Message}", update.Timestamp == default ? DateTimeOffset.Now : update.Timestamp.ToLocalTime());
-            _last = update.Message;
+            if (_last != update.DisplayMessage)
+                Append(Tr("log.statusLine", update.DisplayMessage), update.Timestamp == default ? DateTimeOffset.Now : update.Timestamp.ToLocalTime());
+            _last = update.DisplayMessage;
         }
 
         public void Add(string line, DateTimeOffset at)
         {
             if (string.IsNullOrWhiteSpace(line)) return;
             var message = Stamped(line) ? line[10..].TrimStart() : line;
-            if (message.StartsWith("[状态] ", StringComparison.Ordinal)) message = message[5..];
+            if (message.StartsWith(Tr("log.statusPrefix"), StringComparison.Ordinal)) message = message[Tr("log.statusPrefix").Length..];
             if (_echo == message) { _echo = null; return; }
             _last = message;
             Append(line, at);
@@ -96,17 +96,32 @@ public sealed partial class DailyViewModel
         try { WriteResult(HistoryPath, new HistoryArchive(_clearedAt, [.. History]), HistoryJson); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
-            HistoryWarning("本轮历史未能保存，仍可在本次会话查看。");
+            HistoryWarning(Tr("dailyHistory.couldNotSaveRunRemainsAvailable"));
         }
+    }
+
+    private static string MissionText(MissionSummary missions) =>
+        Tr("daily.summary", missions.Complete, missions.Total, missions.Manual, missions.Unknown);
+
+    private static string VerifiedCount(DailyRow[] rows) =>
+        Tr("history.verifiedCount", rows.Count(row => row.ResultState == "succeeded"), rows.Length);
+
+    private static string RestoredStatus(DailyHistoryEntry entry)
+    {
+        // Match only known desktop summaries. Keep custom errors and diagnostic details verbatim.
+        foreach (var key in new[] { "daily.selectedTasksCompleted", "daily.someTasksUnconfirmed", "daily.dailyRunFailed",
+            "daily.dailyRunStopped", "daily.missingFinalEventResultUnconfirmed", "daily.exitStatusMismatchResultUnconfirmed" })
+            if (I18n.Matches(key, entry.Status)) return Tr(key);
+        return entry.Status;
     }
 
     private DailyHistoryEntry SnapshotEntry(RunLog log, DateTimeOffset finished, string state, string status, bool trusted)
     {
-        var rows = Results.Select(row => !trusted && row.Status == "已核实"
-            ? row with { Status = "未确认" } : row).ToArray();
-        var summary = $"已核实 {rows.Count(row => row.Status == "已核实")}/{rows.Length}";
+        var rows = Results.Select(row => !trusted && row.ResultState == "succeeded"
+            ? Row(row.ItemId!, "partial", row.Message, row.MessageKey, row.MessageArgs) : row).ToArray();
+        var summary = VerifiedCount(rows);
         if (Goals.Count != 0) summary += $" · {Summary}";
-        return new(log.RunId, log.Started, finished, state, status, summary, log.Text, rows, [.. Goals], [.. Matches]);
+        return new(log.RunId, log.Started, finished, state, status, summary, log.Text, rows, [.. Goals], [.. Matches], MissionCounts: _missionCounts);
     }
 
     public void ClearHistory()
@@ -122,7 +137,7 @@ public sealed partial class DailyViewModel
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
-            HistoryWarning("保存清空操作失败，原历史记录已保留。");
+            HistoryWarning(Tr("dailyHistory.couldNotClearHistoryPreviousRecords"));
         }
     }
 
@@ -142,7 +157,7 @@ public sealed partial class DailyViewModel
         && !string.IsNullOrWhiteSpace(entry.Status) && entry.Summary is not null
         && entry.LogText is not null && entry.LogText.Count(c => c == '\n') < LogLimit
         && entry.Results is not null && entry.Results.All(row => row is { Label: not null, Status: not null })
-        && (entry.State != "succeeded" || (entry.Results.Length > 0 && entry.Results.All(row => row.Status == "已核实")))
+        && (entry.State != "succeeded" || (entry.Results.Length > 0 && entry.Results.All(row => row.ResultState == "succeeded")))
         && entry.Goals is not null && entry.Goals.All(goal => goal is not null)
         && entry.Matches is not null && ValidMatches(entry.Matches);
 
@@ -206,13 +221,14 @@ public sealed partial class DailyViewModel
                         remaining--;
                         continue;
                     }
-                    var rows = run.Items.Select(pair => Row(Label(pair.Key), pair.Value.State, pair.Value.Message)).ToArray();
+                    var rows = run.Items.Select(pair => Row(pair.Key, pair.Value.State, pair.Value.Message,
+                        pair.Value.MessageKey, pair.Value.MessageArgs)).ToArray();
                     var state = run.State switch
                     {
-                        "succeeded" => "已完成", "partial" => "部分项目未确认", "cancelled" => "已停止",
-                        "blocked" => "需要人工检查", "failed" => "执行失败", _ => "未确认"
+                        "succeeded" => Tr("status.completed"), "partial" => Tr("daily.someTasksUnconfirmed"), "cancelled" => Tr("status.cancelled"),
+                        "blocked" => Tr("dailyHistory.manualCheckRequired"), "failed" => Tr("diagnosticReport.runFailed"), _ => Tr("status.partial")
                     };
-                    var source = run.ScheduleId is null ? "本地运行记录" : "定时运行";
+                    var source = run.ScheduleId is null ? Tr("dailyHistory.localRun") : Tr("dailyHistory.scheduledRun");
                     var entry = new DailyHistoryEntry(id, run.Started, run.Finished, run.State, $"{source} · {state}",
                         run.Reason ?? "", "", rows, run.MissionSummary?.Goals ?? [], run.Matches ?? [], run.ScheduleId is not null);
                     if (!ValidEntry(entry)) continue;
@@ -224,13 +240,13 @@ public sealed partial class DailyViewModel
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
                 {
-                    HistoryWarning("部分本地运行记录无法读取，已跳过。");
+                    HistoryWarning(Tr("dailyHistory.skippedUnreadableLocalRuns"));
                 }
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            HistoryWarning("无法读取本地运行记录目录。");
+            HistoryWarning(Tr("dailyHistory.couldNotReadLocalRunsFolder"));
         }
     }
 
@@ -251,12 +267,12 @@ public sealed partial class DailyViewModel
                 {
                     var log = new RunLog { Started = last.Timestamp };
                     log.AddEvent(last);
-                    History.Add(SnapshotEntry(log, last.Timestamp, last.State, last.Message, true) with { LogText = "" });
+                    History.Add(SnapshotEntry(log, last.Timestamp, last.State, last.DisplayMessage, true) with { LogText = "" });
                 }
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
             {
-                HistoryWarning("上次运行结果读取失败。");
+                HistoryWarning(Tr("dailyHistory.couldNotReadLastResult"));
             }
         }
         if (!File.Exists(HistoryPath)) return;
@@ -277,17 +293,24 @@ public sealed partial class DailyViewModel
                     if (entry is null || !ValidEntry(entry)) throw new JsonException();
                     // Old archives could cache imported batch results without a plan.
                     if (entry.LogText.Length == 0 && entry.Results.Length > 0 && entry.Results.All(row =>
-                        row.Label.StartsWith("puzzle_", StringComparison.Ordinal)
-                        || row.Label.StartsWith("tutorial_", StringComparison.Ordinal))) continue;
-                    History.Add(entry);
+                        (row.ItemId ?? row.Label).StartsWith("puzzle_", StringComparison.Ordinal)
+                        || (row.ItemId ?? row.Label).StartsWith("tutorial_", StringComparison.Ordinal))) continue;
+                    var rows = entry.Results.Select(row => Row(row.ItemId ?? "", row.ResultState,
+                        row.Message, row.MessageKey, row.MessageArgs, string.IsNullOrEmpty(row.ItemId) ? row.Label : null)).ToArray();
+                    var summary = entry.Summary;
+                    if (entry.MissionCounts is { } counts)
+                        summary = $"{VerifiedCount(rows)} · {MissionText(counts)}";
+                    else if (entry.LogText.Length > 0 && entry.Goals.Length == 0)
+                        summary = VerifiedCount(rows);
+                    History.Add(entry with { Results = rows, Status = RestoredStatus(entry), Summary = summary });
                     if (History.Count == HistoryLimit) break;
                 }
-                catch (JsonException) { HistoryWarning("部分历史记录无效，已跳过。"); }
+                catch (JsonException) { HistoryWarning(Tr("dailyHistory.skippedInvalidHistoryEntries")); }
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
-            HistoryWarning("历史记录读取失败，仍可运行日常。");
+            HistoryWarning(Tr("dailyHistory.cannotReadHistoryDailyRunsStill"));
         }
     }
 

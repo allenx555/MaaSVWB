@@ -17,7 +17,7 @@ public sealed partial class MainWindowViewModel
     private string _shortcutStatus = "", _noticeStatus = "";
     private DesktopShortcuts? _shortcuts;
     private bool _foregroundTask;
-    private string _foregroundStopLabel = "停止";
+    private string _foregroundStopLabel = Tr("tracker.stop");
     public DesktopPreferences Preferences { get; }
     public MaintenanceViewModel Maintenance { get; }
     public WindowLayout? Layout { get; }
@@ -56,7 +56,7 @@ public sealed partial class MainWindowViewModel
     {
         if (_shortcuts is null) return;
         var (key, message) = _shortcuts.SetForegroundStop(ForegroundTask);
-        ForegroundStopLabel = key == null ? "停止" : $"停止 · {key}";
+        ForegroundStopLabel = key == null ? Tr("tracker.stop") : Tr("mainWindow.stopWithKey", key);
         if (ForegroundTask) AppendLog(message);
     }
 
@@ -68,11 +68,12 @@ public sealed partial class MainWindowViewModel
             if (StandardProfile && Preferences.RunDailyOnLaunch)
             {
                 if (!Daily.HasSelection || Daily.InvalidEmulator || !WindowsHd && string.IsNullOrWhiteSpace(DeviceSerial))
-                    throw new InvalidOperationException("启用自动执行前，请选择日常任务并确认设备设置。");
+                    throw new InvalidOperationException(Tr("desktopOptions.selectDailyTasksConfirmDeviceSettings"));
                 Daily.SelectionChanged();
                 if (Daily.HasHint) throw new InvalidOperationException(Daily.Hint);
             }
             SaveSettings(savePreferences: true);
+            SettingsStore.SaveLanguages(Language);
             PreferencesSaved?.Invoke();
             if (StandardProfile && (_loginChanged || _oldLoginPath))
             {
@@ -84,14 +85,14 @@ public sealed partial class MainWindowViewModel
                 }
                 catch (Exception error)
                 {
-                    LoginHint = $"登录启动项保存失败，{error.Message}";
-                    StatusText = $"其他设置已保存。{LoginHint}";
+                    LoginHint = Tr("desktopOptions.couldNotSaveSignStartup", error.Message);
+                    StatusText = Tr("desktopOptions.otherSettingsSaved", LoginHint);
                 }
             }
         }
         catch (Exception error)
         {
-            StatusText = $"设置保存失败，{error.Message}";
+            StatusText = Tr("desktopOptions.couldNotSaveSettings", error.Message);
             if (error is FormatException) ShortcutStatus = error.Message;
         }
     }
@@ -102,7 +103,7 @@ public sealed partial class MainWindowViewModel
         {
             SettingsStore.SaveLayout(layout, _windowsProfile);
         }
-        catch (Exception error) { StatusText = $"窗口布局保存失败，{error.Message}"; }
+        catch (Exception error) { StatusText = Tr("desktopOptions.couldNotSaveWindowLayout", error.Message); }
     }
 
     public async Task RunOnLaunchAsync()
@@ -116,7 +117,7 @@ public sealed partial class MainWindowViewModel
         if (_initialPlatform != PlatformIndex || !WindowsHd && (string.IsNullOrWhiteSpace(_initialSerial)
                 || DeviceSerial != _initialSerial) || !Daily.RestoredList || !Daily.HasSelection || Daily.InvalidEmulator)
         {
-            StatusText = "启动后未执行日常，请核对已保存的设备和任务列表。";
+            StatusText = Tr("desktopOptions.dailyTasksDidNotStartCheck");
             AppendLog(StatusText);
             return;
         }
@@ -143,10 +144,10 @@ public sealed partial class MainWindowViewModel
         if (!Preferences.ShouldNotify(success)) return;
         var name = category switch
         {
-            "daily" => "日常", "puzzle" => "盘面解密", "tutorial" => "对战教程",
-            "dungeon" => "地城试炼", "tracker" => "记牌器", _ => "任务"
+            "daily" => Tr("mainWindow.daily"), "puzzle" => Tr("desktopOptions.puzzles"), "tutorial" => Tr("desktopOptions.battleTutorials"),
+            "dungeon" => Tr("catalog.dungeon_once.label"), "tracker" => Tr("mainWindow.tracker"), _ => Tr("common.task")
         };
-        SendNotification(name + (success ? "已完成" : "未全部完成，请查看运行结果。"));
+        SendNotification(Tr(success ? "notice.completed" : "notice.incomplete", name));
     }
 
     private void SendNotification(string message)
@@ -154,11 +155,11 @@ public sealed partial class MainWindowViewModel
         try
         {
             DesktopNotification.Show(message);
-            NoticeStatus = "已请求发送 Windows 通知";
+            NoticeStatus = Tr("desktopOptions.requestedWindowsNotification");
         }
         catch (Exception error) when (error is Win32Exception or IOException or InvalidOperationException)
         {
-            NoticeStatus = $"通知请求失败，{error.Message}";
+            NoticeStatus = Tr("desktopOptions.notificationFailed", error.Message);
             AppendLog(NoticeStatus);
         }
     }

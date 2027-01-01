@@ -15,7 +15,7 @@ public partial class AndroidStartupView : UserControl
             TopLevel.GetTopLevel(this) is not { } window) return;
         var files = await window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "选择安卓 MuMu 模拟器启动程序",
+            Title = Tr("androidStartupView.selectMumuLauncherAndroid"),
             FileTypeFilter = [new FilePickerFileType("MuMu CLI") { Patterns = ["mumu-cli.exe"] }]
         });
         if (files.FirstOrDefault()?.TryGetLocalPath() is { } path && view == DataContext && view.Idle)

@@ -20,8 +20,15 @@ public static class ProjectLocator
             || data.Tasks.DistinctBy(t => t.Id).Count() != data.Tasks.Length
             || data.RefreshStrategies.Any(s => s is null || string.IsNullOrWhiteSpace(s.Id) || string.IsNullOrWhiteSpace(s.Label))
             || data.RefreshStrategies.DistinctBy(s => s.Id).Count() != data.RefreshStrategies.Length)
-            throw new JsonException("日常任务目录或刷新策略不兼容。");
-        return (data.Tasks, data.RefreshStrategies);
+            throw new JsonException(Tr("projectLocator.incompatibleDailyCatalogRefreshStrategies"));
+        return (data.Tasks.Select(t => t with
+        {
+            Label = I18n.Catalog($"catalog.{t.Id}.label", t.Label),
+            Description = I18n.Catalog($"catalog.{t.Id}.description", t.Description)
+        }).ToArray(), data.RefreshStrategies.Select(s => s with
+        {
+            Label = I18n.Catalog($"catalog.{s.Id}.label", s.Label)
+        }).ToArray());
     }
 
     private static bool SameDirectory(string first, string second) =>
@@ -91,7 +98,7 @@ public static class ProjectLocator
     public static (string Root, string Runner) ActiveRuntime(string catalogRoot, string projectRoot, string pythonPath)
     {
         if (!SameDirectory(catalogRoot, projectRoot))
-            throw new InvalidOperationException("项目目录已更改，请保存设置并重启助手后再运行或创建计划。");
+            throw new InvalidOperationException(Tr("projectLocator.projectFolderChangedSaveRestartBefore"));
         return (catalogRoot, pythonPath);
     }
 

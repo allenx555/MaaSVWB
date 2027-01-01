@@ -7,17 +7,18 @@
         720
     ],
     "navigation": {
-        "display_name": "圣德芬的能力",
-        "name_pattern": "^圣德芬的能力$",
+        "display_name": "$game.title",
+        "name_pattern": "$game.title_pattern",
         "categories": [
             {
-                "display_name": "无限制",
-                "pattern": "无限制",
-                "scope": "tab"
+                "scope": "tab",
+                "tab_id": "unlimited",
+                "display_name": "$game.tab.display_name",
+                "pattern": "$game.tab.pattern"
             },
             {
-                "display_name": "进化的精髓",
-                "pattern": "^进化的精[髓赔随融]$",
+                "display_name": "$game.category.2",
+                "pattern": "$game.category.2.pattern",
                 "scope": "list"
             }
         ],
@@ -25,18 +26,18 @@
         "search_swipes": 25
     },
     "steps": [
-        {"action": "open_battle_record", "tutorial_prompt": "打开对战记录"},
-        {"action": "show_battle_info", "tutorial_prompt": "查看详细信息"},
-        {"action": "inspect_invocation", "tutorial_prompt": "请点击查看能力", "card_name": "圣德芬"},
-        {"action": "end_turn", "tutorial_prompt": "请注意下回合开始时"},
-        {"action": "play_card", "tutorial_prompt": "通过纹章的能力使其进化", "hand_count": 7, "hand_index": 4, "expand_hand": false},
-        {"action": "play_card", "tutorial_prompt": "进化能力的碧", "hand_count": 6, "hand_index": 3, "expand_hand": false},
-        {"action": "play_card", "tutorial_prompt": "也使用妖精后", "hand_count": 5, "hand_index": 2, "expand_hand": false, "after_ms": 4300},
+        {"action": "open_battle_record", "tutorial_prompt": "$game.tutorial_prompt.1"},
+        {"action": "show_battle_info", "tutorial_prompt": "$game.tutorial_prompt.2"},
+        {"action": "inspect_invocation", "tutorial_prompt": "$game.tutorial_prompt.3", "card_name": "$game.card_name.1"},
+        {"action": "end_turn", "tutorial_prompt": "$game.tutorial_prompt.4"},
+        {"action": "play_card", "tutorial_prompt": "$game.tutorial_prompt.5", "hand_count": 7, "hand_index": 4, "expand_hand": false},
+        {"action": "play_card", "tutorial_prompt": "$game.tutorial_prompt.6", "hand_count": 6, "hand_index": 3, "expand_hand": false},
+        {"action": "play_card", "tutorial_prompt": "$game.tutorial_prompt.7", "hand_count": 5, "hand_index": 2, "expand_hand": false, "after_ms": 4300},
         {"action": "evolve", "target": {"type": "ally_follower", "count": 3, "index": 3}, "evolution_type": "normal"},
-        {"action": "attack", "tutorial_prompt": "使用进化后的晧曜", "ally_count": 3, "attacker_index": 1, "target": {"type": "enemy_follower", "count": 3, "index": 2}, "after_ms": 4300},
+        {"action": "attack", "tutorial_prompt": "$game.tutorial_prompt.8", "ally_count": 3, "attacker_index": 1, "target": {"type": "enemy_follower", "count": 3, "index": 2}, "after_ms": 4300},
         {"action": "attack", "ally_count": 3, "attacker_index": 1, "target": {"type": "enemy_follower", "count": 2, "index": 1}},
-        {"action": "end_turn", "tutorial_prompt": "结束回合吧"},
-        {"action": "play_card", "tutorial_prompt": "使用丘比丹吧", "hand_count": 5, "hand_index": 2, "expand_hand": false},
-        {"action": "play_card", "tutorial_prompt": "使用圣德芬", "hand_count": 4, "hand_index": 2, "expand_hand": false}
+        {"action": "end_turn", "tutorial_prompt": "$game.tutorial_prompt.9"},
+        {"action": "play_card", "tutorial_prompt": "$game.tutorial_prompt.10", "hand_count": 5, "hand_index": 2, "expand_hand": false},
+        {"action": "play_card", "tutorial_prompt": "$game.tutorial_prompt.11", "hand_count": 4, "hand_index": 2, "expand_hand": false}
     ]
 }

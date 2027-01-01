@@ -1,33 +1,34 @@
 <UserControl
     x:Class="MaaSVWB.Desktop.Views.DungeonDeckView"
     xmlns="https://github.com/avaloniaui"
+    xmlns:loc="clr-namespace:MaaSVWB.Desktop"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     IsEnabled="{Binding Idle}">
   <StackPanel Spacing="7">
-    <TextBlock FontSize="13" FontWeight="Medium" Text="优先牌组" />
+    <TextBlock FontSize="13" FontWeight="Medium" Text="{loc:Tr deck.preferred}" />
     <Grid ColumnDefinitions="112,*" ColumnSpacing="8">
       <ComboBox SelectedIndex="{Binding DeckFormatIndex, Mode=TwoWay}" HorizontalAlignment="Stretch"
-                AutomationProperties.Name="优先牌组赛制">
-        <ComboBoxItem Content="无限制" />
-        <ComboBoxItem Content="阶位" />
+                AutomationProperties.Name="{loc:Tr deck.format}">
+        <ComboBoxItem Content="{loc:Tr hub.unlimited}" />
+        <ComboBoxItem Content="{loc:Tr deck.ranked}" />
       </ComboBox>
       <TextBox Grid.Column="1" Text="{Binding DeckName, Mode=TwoWay}" MaxLength="32"
-               Watermark="输入完整牌组名，留空自动选择" AutomationProperties.Name="优先牌组名" />
+               Watermark="{loc:Tr deck.nameHint}" AutomationProperties.Name="{loc:Tr deck.name}" />
     </Grid>
     <StackPanel Spacing="4">
       <TextBlock Classes="caption" TextWrapping="Wrap"
-                 Text="日常和「地城试炼」页签共用此设置。「阶位」对应游戏内的「指定系列」，只在地城对战。" />
+                 Text="{loc:Tr deck.scope}" />
       <TextBlock Classes="hint" TextWrapping="Wrap"
-                 Text="先按赛制和完整名称查找。留空或找不到时，优先选无限制「快梦」。没有可用的「快梦」时，先选第一副可用的无限制牌组，再找阶位牌组。" />
+                 Text="{loc:Tr deck.order}" />
       <TextBlock Classes="hint" TextWrapping="Wrap"
-                 Text="只看各赛制当前页，跳过缺卡牌组。只有实际选中无限制「快梦」时才用快攻梦魇策略，其他牌组用通用中速策略。" />
+                 Text="{loc:Tr deck.strategy}" />
     </StackPanel>
     <WrapPanel ItemSpacing="6" LineSpacing="5">
-      <TextBlock FontSize="13" VerticalAlignment="Center" Text="推荐牌组 · 无限制快梦" />
-      <Button Classes="secondary compact" Click="CopyDeck" Content="复制国服码" MinWidth="85"
-              ToolTip.Tip="在国服「卡牌 → 新牌组 → 使用牌组码」粘贴，保存时请保留名称「快梦」。" />
-      <Button Classes="secondary compact" Click="ShowQrCode" Content="国际服二维码"
-              ToolTip.Tip="查看或保存快梦二维码，导入国际服后请将牌组命名为「快梦」。" />
+      <TextBlock FontSize="13" VerticalAlignment="Center" Text="{loc:Tr deck.recommended}" />
+      <Button Classes="secondary compact" Click="CopyDeck" Content="{loc:Tr hub.copyCn}" MinWidth="85"
+              ToolTip.Tip="{loc:Tr deck.cnPaste}" />
+      <Button Classes="secondary compact" Click="ShowQrCode" Content="{loc:Tr hub.qr}"
+              ToolTip.Tip="{loc:Tr deck.qrPaste}" />
     </WrapPanel>
   </StackPanel>
 </UserControl>

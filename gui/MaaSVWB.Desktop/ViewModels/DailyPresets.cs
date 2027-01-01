@@ -47,7 +47,7 @@ public sealed partial class DailyViewModel
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
         {
             _presetsInvalid = true;
-            PresetStatus = "预设文件无法读取，已保留原文件。";
+            PresetStatus = Tr("dailyPresets.couldNotReadPresetsOriginalFile");
             return [];
         }
     }
@@ -56,22 +56,22 @@ public sealed partial class DailyViewModel
     {
         if (!Idle) return;
         var name = PresetName.Trim();
-        if (name.Length is < 1 or > 40) { PresetStatus = "请填写 1～40 字的预设名称。"; return; }
+        if (name.Length is < 1 or > 40) { PresetStatus = Tr("dailyPresets.enterPresetNameCharacters"); return; }
         var old = Presets.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
         if (old is not null)
         {
-            PresetStatus = "该名称已存在，请换一个名称另存。";
+            PresetStatus = Tr("dailyPresets.thatNameTakenChooseAnother");
             return;
         }
         DailyPreset saved;
         if (copy)
         {
-            if (SelectedPreset is null) { PresetStatus = "请先选择要复制的预设。"; return; }
+            if (SelectedPreset is null) { PresetStatus = Tr("dailyPresets.selectPresetDuplicate"); return; }
             saved = SelectedPreset with { Name = name };
         }
         else
         {
-            if (!HasSelection) { PresetStatus = "请先勾选日常任务和子项。"; return; }
+            if (!HasSelection) { PresetStatus = Tr("dailyPresets.selectDailyTasksSubtasksFirst"); return; }
             var queue = Snapshot();
             var tasks = new DailyQueue(queue.Tasks, queue.RefreshStrategy, queue.MaxMatches, queue.RunMinutes,
                 RecoveryAttempts: queue.RecoveryAttempts, Finish: queue.Finish,
@@ -85,13 +85,13 @@ public sealed partial class DailyViewModel
     public void LoadPreset()
     {
         if (!Idle) return;
-        if (SelectedPreset is not { } preset) { PresetStatus = "请先选择预设。"; return; }
+        if (SelectedPreset is not { } preset) { PresetStatus = Tr("dailyPresets.selectPresetFirst"); return; }
         if (!LoadQueue(preset.Queue, preset.Order, preset.Inactive, tasksOnly: true))
         {
-            PresetStatus = "此预设中的任务或选项已不可用。";
+            PresetStatus = Tr("dailyPresets.presetContainsUnavailableTasksOptions");
             return;
         }
-        PresetStatus = HasHint ? Hint : $"已载入「{preset.Name}」，未执行任务。";
+        PresetStatus = HasHint ? Hint : Tr("dailyPresets.loadedNoTasksStarted", preset.Name);
     }
 
     public void DeletePreset()
@@ -110,11 +110,11 @@ public sealed partial class DailyViewModel
             _presets = next;
             OnPropertyChanged(nameof(Presets));
             SelectedPreset = selected;
-            PresetStatus = selected is null ? "已删除预设，当前列表保持不变。" : $"已保存「{selected.Name}」。";
+            PresetStatus = selected is null ? Tr("dailyPresets.presetDeletedCurrentListUnchanged") : Tr("dailyPresets.saved", selected.Name);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            PresetStatus = "预设保存失败，请检查配置目录。";
+            PresetStatus = Tr("dailyPresets.couldNotSavePresetCheckSettings");
         }
     }
 }

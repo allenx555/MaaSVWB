@@ -1,18 +1,19 @@
 {
     "interface_version": 2,
     "name": "MaaSVWB",
-    "label": "影之诗：超凡世界助手",
+    "label": "$pi.label",
     "icon": "./icon.png",
-    "description": "基于 MaaFramework 的安卓模拟器教程与盘面解密自动操作工具。",
+    "description": "$pi.description",
     "license": "AGPL-3.0-only",
     "github": "https://github.com/allenx555/MaaSVWB",
-    "welcome": "请保持游戏画面为 16:9 横屏、无黑边。MaaFramework 会将截图缩放到 1280×720 进行识别，游戏可以使用更高的分辨率。MaaSVWB 桌面端会在“解密与教程”页列出已收录的关卡。",
+    "welcome": "$pi.welcome",
     "version": "0.1.0",
     "controller": [
         {
             "name": "安卓模拟器",
             "type": "Adb",
-            "display_short_side": 720
+            "display_short_side": 720,
+            "label": "$pi.android"
         }
     ],
     "resource": [
@@ -23,7 +24,8 @@
             ],
             "controller": [
                 "安卓模拟器"
-            ]
+            ],
+            "label": "$pi.resources"
         }
     ],
     "agent": {

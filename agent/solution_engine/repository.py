@@ -4,6 +4,8 @@ import json
 import re
 from pathlib import Path
 
+from runtime.game_text import solution_text, tutorial_tabs
+
 from .models import Solution, SolutionError
 
 
@@ -27,7 +29,7 @@ class SolutionRepository:
                 return cls(candidate)
         raise SolutionError("找不到解法目录（assets/resource/solutions 或 resource/solutions）")
 
-    def load(self, solution_id: str) -> Solution:
+    def document(self, solution_id: str) -> dict:
         if not isinstance(solution_id, str) or not VALID_ID.fullmatch(solution_id):
             raise SolutionError(f"非法解法 ID: {solution_id!r}")
 
@@ -38,11 +40,37 @@ class SolutionRepository:
             raise SolutionError(f"找不到解法文件: {path.name}")
 
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
+            source = path.read_text(encoding="utf-8")
+            strings = None
+
+            def translate(fields: dict) -> dict:
+                nonlocal strings
+                for key, value in fields.items():
+                    if isinstance(value, str) and value.startswith("$game."):
+                        if key not in {"display_name", "name_pattern", "pattern", "tutorial_prompt",
+                                       "material_prompt", "card_name"}:
+                            raise ValueError(f"Unexpected game text field: {key}")
+                        if value.startswith("$game.tab."):
+                            tab_id = fields.get("tab_id")
+                            if (fields.get("scope") != "tab" or not isinstance(tab_id, str)
+                                    or key not in ("display_name", "pattern") or value != f"$game.tab.{key}"):
+                                raise ValueError(f"Invalid tutorial tab reference: {value}")
+                            text = tutorial_tabs(self.root.parent.parent).get(tab_id, {}).get(key)
+                        else:
+                            if strings is None:
+                                strings = solution_text(self.root.parent.parent, solution_id)
+                            text = strings.get(value.removeprefix("$game."))
+                        if not isinstance(text, str) or not text.strip():
+                            raise ValueError(f"Missing game text: {value}")
+                        fields[key] = text
+                return fields
+
+            return json.loads(source, object_hook=translate)
+        except (OSError, ValueError) as exc:
             raise SolutionError(f"无法读取解法 {solution_id}: {exc}") from exc
 
-        solution = Solution.from_dict(data)
+    def load(self, solution_id: str) -> Solution:
+        solution = Solution.from_dict(self.document(solution_id))
         if solution.id != solution_id:
             raise SolutionError(
                 f"文件名对应 ID {solution_id!r}，但文件内 ID 为 {solution.id!r}"

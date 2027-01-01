@@ -22,7 +22,7 @@ from runtime.dungeon_selection import matched_policy, select_deck
 from runtime.dungeon_session import DungeonSession
 from runtime.events import emit_event
 from runtime.navigation import LiveScreen, Navigator, Replay
-from runtime.paths import find_resource_root, load_layout, resolve_project_root
+from runtime.paths import load_layout, resolve_project_root, resource_bundles
 
 
 def _first_stage(nav: Navigator) -> Screen:
@@ -75,9 +75,10 @@ class _ReplaySettlement:
     def __init__(self, io: Replay, root: Path):
         self.io = io
         self.nodes = {}
-        for name in ("battle", "dungeon"):
-            path = find_resource_root(root) / "pipeline" / f"{name}.json"
-            self.nodes.update(json.loads(path.read_text(encoding="utf-8")))
+        for folder in resource_bundles(root):
+            for name in ("battle", "dungeon"):
+                path = folder / "pipeline" / f"{name}.json"
+                self.nodes.update(json.loads(path.read_text(encoding="utf-8")))
         self.words = [Word.from_ocr(*entry) for entry in io.steps[0]["ocr"]]
 
     def _hit(self, node: str) -> Point | None:

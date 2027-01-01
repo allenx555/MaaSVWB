@@ -18,7 +18,10 @@ from solution_engine.layout import BoardLayout
 from solution_engine.repository import SolutionRepository
 from .backend import MaaBackend
 from .events import emit_event
-from .paths import find_resource_root
+from .game_text import recognition
+from .i18n import tr
+from .languages import interface_languages
+from .paths import resource_bundles
 
 
 def check_runtime(project_root: Path, role: str) -> dict:
@@ -29,7 +32,8 @@ def check_runtime(project_root: Path, role: str) -> dict:
         with Image.open(stream) as image:
             if image.convert("RGB").getpixel((0, 0)) != (1, 2, 3):
                 raise RuntimeError("PNG round trip failed")
-    resource_root = find_resource_root(root)
+    resource_root, game = resource_bundles(root)
+    recognition(game)
     for name in ("det.onnx", "rec.onnx", "keys.txt"):
         path = resource_root / "model" / "ocr" / name
         if not path.is_file() or path.stat().st_size == 0:
@@ -61,6 +65,15 @@ def check_runtime(project_root: Path, role: str) -> dict:
     interface = json.loads(interface_path.read_text(encoding="utf-8"))
     if not interface.get("task"):
         raise RuntimeError("Project Interface contains no tasks")
+    languages = interface_languages(interface_path.parent / "i18n")
+    for key, relative in interface.get("languages", {}).items():
+        if languages.get(key) != relative:
+            raise RuntimeError(f"Missing UI language resource: {Path(relative).stem}")
+        strings = json.loads((interface_path.parent / relative).read_text(encoding="utf-8-sig"))
+        if not strings.get("pi.label") or not strings.get("run.started"):
+            raise RuntimeError(f"Invalid UI language resource: {Path(relative).stem}")
+    if not interface.get("languages"):
+        raise RuntimeError("Missing interface languages")
     catalog_root = root / "catalog" if (root / "catalog").is_dir() else root / "assets" / "catalog"
     for category in ("puzzle", "tutorial"):
         data = json.loads((catalog_root / f"{category}_catalog.json").read_text(encoding="utf-8"))
@@ -73,8 +86,9 @@ def check_runtime(project_root: Path, role: str) -> dict:
     actions = instances()
     if role == "runner":
         resource = Resource()
-        if not resource.post_bundle(str(resource_root)).wait().succeeded:
-            raise RuntimeError("MaaFramework could not load the resource bundle")
+        for folder in resource_root, game:
+            if not resource.post_bundle(str(folder)).wait().succeeded:
+                raise RuntimeError(f"MaaFramework could not load the resource bundle: {folder}")
         for name, action in actions.items():
             if not resource.register_custom_action(name, action):
                 raise RuntimeError(f"Could not register resource action: {name}")
@@ -93,5 +107,5 @@ def check_runtime(project_root: Path, role: str) -> dict:
               "profiles": len(profile_files), "solutions": len(solution_files),
               "cards": len(catalog.cards), "actions": sorted(actions),
               "native_check": "resource_registration" if role == "runner" else "agent_library_load"}
-    emit_event("self_check", "Runtime self-check passed (no device operations)", **result)
+    emit_event("self_check", tr("runner.runtimeReady"), **result)
     return result

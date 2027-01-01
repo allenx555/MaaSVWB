@@ -134,6 +134,11 @@
       <Setter Property="MinHeight" Value="53" />
       <Setter Property="Foreground" Value="{DynamicResource SvMutedBrush}" />
     </Style>
+    <!-- Keep the stop shortcut visible at minimum window width in all UI languages. -->
+    <Style Selector="TabControl.mainTabs.foreground > TabItem">
+      <Setter Property="Padding" Value="5,0" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
     <Style Selector="TabControl.mainTabs > TabItem:selected">
       <Setter Property="Foreground" Value="{DynamicResource SvAccentStrongBrush}" />
       <Setter Property="FontWeight" Value="SemiBold" />

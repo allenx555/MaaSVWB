@@ -48,10 +48,10 @@ public sealed class DeckHubViewModel : ViewModelBase
     public bool HasStatus => Status.Length > 0;
     public DeckItem? CopySource { get; private set; }
     public string CopyName { get => _copyName; set => SetProperty(ref _copyName, value ?? ""); }
-    public string[] Sections { get; } = ["全部牌组", "我的收藏", "本地牌组"];
-    public string[] Leaders { get; } = ["全部职业", .. DeckCatalog.Classes];
-    public string[] Formats { get; } = ["全部赛制", .. DeckCatalog.Formats];
-    public string DateOrder => _oldestFirst ? "最早 ↑" : "最新 ↓";
+    public string[] Sections { get; } = [Tr("hub.all"), Tr("hub.favorites"), Tr("hub.localDecks")];
+    public string[] Leaders { get; } = [Tr("hub.allClasses"), .. DeckCatalog.Classes.Select(DeckLabels.Display)];
+    public string[] Formats { get; } = [Tr("hub.allFormats"), .. DeckCatalog.Formats.Select(DeckLabels.Display)];
+    public string DateOrder => _oldestFirst ? Tr("hub.oldest") : Tr("hub.newest");
     public int Section
     {
         get => _section;
@@ -77,16 +77,16 @@ public sealed class DeckHubViewModel : ViewModelBase
     internal DeckItem? DeckForAction(DeckItem? row) => row != null && row != Selected ? row : Current;
     public PublishedDeck[] Revisions { get; private set; } = [];
     public bool HasDeck => Current != null;
-    public string OpeningText => Current?.Entry?.Opening is { Length: > 0 } text ? text : "未提供留牌建议。";
-    public string GuideText => Current?.Entry?.Guide is { Length: > 0 } text ? text : "未提供详细攻略。";
-    public string CreditText => Current?.Entry?.Credit is { Length: > 0 } text ? text : "未填写";
+    public string OpeningText => Current?.Entry?.Opening is { Length: > 0 } text ? text : Tr("hub.noOpening");
+    public string GuideText => Current?.Entry?.Guide is { Length: > 0 } text ? text : Tr("hub.noGuide");
+    public string CreditText => Current?.Entry?.Credit is { Length: > 0 } text ? text : Tr("hub.empty");
     public string EmptyText { get; private set; } = "";
     public string ResultInfo
     {
         get
         {
             var n = _published.Count(d => d.Updated);
-            return $"{Results.Length} 套" + (n > 0 ? $" · {n} 套收藏有更新" : "");
+            return Tr("hub.count", Results.Length) + (n > 0 ? Tr("hub.updates", n) : "");
         }
     }
     public long Version => _catalog?.Version ?? 0;
@@ -105,7 +105,7 @@ public sealed class DeckHubViewModel : ViewModelBase
         _initialized = true;
         try { _favorites = _store.Read<Dictionary<string, int>>("deck-favorites") ?? []; }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
-        { Status = "收藏读取失败，请检查本机记牌器配置。"; }
+        { Status = Tr("hub.readFailed"); }
         LoadCatalog();
     }
 
@@ -117,7 +117,7 @@ public sealed class DeckHubViewModel : ViewModelBase
             FeedStatus = $"{status} · {Version}";
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or JsonException or UnauthorizedAccessException)
-        { FeedStatus = $"无法加载牌组库，{ex.Message}"; }
+        { FeedStatus = Tr("hub.loadFailed", ex.Message); }
         Rebuild();
     }
 
@@ -129,7 +129,7 @@ public sealed class DeckHubViewModel : ViewModelBase
         Updating = true;
         OnPropertyChanged(nameof(Updating));
         Refresh.RaiseCanExecuteChanged();
-        FeedStatus = localPath == null ? "正在检查更新…" : "正在校验牌组库…";
+        FeedStatus = localPath == null ? Tr("hub.checking") : Tr("hub.validating");
         try
         {
             var next = localPath == null ? await _feed.RefreshAsync(Tracker.Library, _catalog, _lifetime)
@@ -139,12 +139,12 @@ public sealed class DeckHubViewModel : ViewModelBase
                 _catalog = next;
                 Rebuild();
             }
-            FeedStatus = next == null ? $"未发现更高版本 · {Version}" : $"已载入牌组库 · {Version}";
+            FeedStatus = next == null ? Tr("hub.current", Version) : Tr("hub.loaded", Version);
         }
-        catch (OperationCanceledException) { FeedStatus = $"请求超时或已取消 · {Version}"; }
+        catch (OperationCanceledException) { FeedStatus = Tr("hub.timeout", Version); }
         catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or JsonException
             or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-        { FeedStatus = $"保留 {Version} · {(ex is InvalidDataException ? ex.Message : "未能更新牌组库")}"; }
+        { FeedStatus = Tr("hub.kept", Version, (ex is InvalidDataException ? ex.Message : Tr("hub.updateFailed"))); }
         finally
         {
             Updating = false;
@@ -197,15 +197,15 @@ public sealed class DeckHubViewModel : ViewModelBase
         };
         EmptyText = Section switch
         {
-            1 when !_published.Any(d => d.Favorite) => "暂无收藏。在公开牌组详情中点「☆ 收藏」。",
-            2 when _local.Length == 0 => "暂无可预览的本地牌组。粘贴长码后可保存，也可从记牌器添加。",
-            _ => "没有匹配的牌组，请修改搜索条件或重置筛选。",
+            1 when !_published.Any(d => d.Favorite) => Tr("hub.noFavorites"),
+            2 when _local.Length == 0 => Tr("hub.noLocal"),
+            _ => Tr("hub.noMatch"),
         };
         if (Regex.IsMatch(query, @"(?:^|\s)\d+\.\d+\.") || query.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
         {
             var parsed = DeckCatalog.Parse(Tracker.Library, query);
             EmptyText = parsed.Message;
-            items = parsed.Valid ? [new DeckItem(Tracker, parsed, "临时牌组", null, _profiles)] : [];
+            items = parsed.Valid ? [new DeckItem(Tracker, parsed, Tr("hub.temporary"), null, _profiles)] : [];
         }
         else if (Regex.IsMatch(query, @"^SV-[0-9]{4,8}(?:@[0-9]{1,5})?$", RegexOptions.IgnoreCase))
         {
@@ -216,8 +216,8 @@ public sealed class DeckHubViewModel : ViewModelBase
         }
         else
         {
-            items = items.Where(d => (Format == 0 || d.Format == Formats[Format]) &&
-                (Leader == 0 || d.Leader == Leaders[Leader]) && (query.Length == 0 || d.Matches(query)));
+            items = items.Where(d => (Format == 0 || d.Format == DeckCatalog.Formats[Format - 1]) &&
+                (Leader == 0 || d.Leader == DeckCatalog.Classes[Leader - 1]) && (query.Length == 0 || d.Matches(query)));
             if (ShowSort)
             {
                 // IDs are allocated sequentially and can grow past four digits on the same date.
@@ -271,9 +271,9 @@ public sealed class DeckHubViewModel : ViewModelBase
         else favorites[deck.Id] = Revisions.Max(d => d.Revision);
         try { _store.Save("deck-favorites", favorites); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        { Status = "无法保存收藏，请检查配置目录权限。"; return; }
+        { Status = Tr("hub.saveFailed"); return; }
         _favorites = favorites;
-        Status = acknowledge ? "已查看新版，本地副本保持原样。" : item.Favorite ? "已取消收藏。" : "已收藏，更新时会提示。";
+        Status = acknowledge ? Tr("hub.acknowledged") : item.Favorite ? Tr("hub.removed") : Tr("hub.added");
         Rebuild();
     }
 
@@ -294,7 +294,7 @@ public sealed class DeckHubViewModel : ViewModelBase
     public void SaveCopy()
     {
         if ((CopySource ?? Current) is not { } source) return;
-        Status = string.IsNullOrWhiteSpace(CopyName) ? "请填写本地牌组名称。" : Tracker.SaveFromHub(CopyName.Trim(), source.Code);
+        Status = string.IsNullOrWhiteSpace(CopyName) ? Tr("hub.enterName") : Tracker.SaveFromHub(CopyName.Trim(), source.Code);
     }
 
     public bool LoadTracker() => Current != null && Tracker.PreviewFromHub(Current.Name, Current.Code);

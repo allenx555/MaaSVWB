@@ -16,7 +16,7 @@ public sealed partial class TrackerViewModel
     private readonly HashSet<string> _retired = [];
     private bool _active, _standalone, _isBusy;
     private TrackerSnapshot? _snapshot;
-    private string _status = "牌组预览，尚未开始监听";
+    private string _status = Tr("tracker.deckPreviewTrackingHasNotStarted");
     private string _deckCode, _deckName = "", _artDirectory, _cardQuery = "";
     private int _sortIndex;
     private double _opacity;
@@ -120,9 +120,9 @@ public sealed partial class TrackerViewModel
     public int Total => _snapshot?.Total ?? _preview.Counts.Values.Sum();
     public string PendingText => _snapshot switch
     {
-        { PendingLoss: > 0, PendingGain: > 0 } s => $"减少 {s.PendingLoss} 张 · 增加 {s.PendingGain} 张待确认",
-        { PendingLoss: > 0 } s => $"少 {s.PendingLoss} 张待确认 · 点 − 标记离库",
-        { PendingGain: > 0 } s => $"多 {s.PendingGain} 张待确认 · 点 + 标记入库",
+        { PendingLoss: > 0, PendingGain: > 0 } s => Tr("tracker.confirmCards", s.PendingLoss, s.PendingGain),
+        { PendingLoss: > 0 } s => Tr("tracker.confirmFewerUseMarkCardsOut", s.PendingLoss),
+        { PendingGain: > 0 } s => Tr("tracker.confirmExtraUseMarkCards", s.PendingGain),
         _ => "",
     };
     public string OpponentHint => _library.Find(_snapshot?.OpponentHint ?? "")?.Title ?? "";
@@ -170,7 +170,7 @@ public sealed partial class TrackerViewModel
         _active = true;
         _standalone = standalone;
         SelectedRecord = Live;
-        Status = "正在连接，等待对局识别…";
+        Status = Tr("tracker.connectingWaitingMatch");
         RefreshSnapshot();
     }
 
@@ -202,7 +202,7 @@ public sealed partial class TrackerViewModel
     {
         if (!_active) return;
         _active = false;
-        Status = $"{message} · 已保留最后一次记录";
+        Status = Tr("tracker.lastRecordKept", message);
         if (_snapshot != null) Archive(_snapshot);
         if (_pendingPack != null) ActivatePack(_pendingPack);
         RefreshCommands();
@@ -212,14 +212,14 @@ public sealed partial class TrackerViewModel
     private void Send(string kind, string id = "", string code = "")
     {
         if (_snapshot is null || !_active || !_standalone) return;
-        if (!_send(new(_snapshot.SessionId, kind, id, code))) Status = "未送达，监听已停止或连接已断开";
+        if (!_send(new(_snapshot.SessionId, kind, id, code))) Status = Tr("tracker.notSentTrackingStoppedDisconnected");
     }
 
     private void Preview()
     {
         _snapshot = null;
         _preview = _library.Parse(DeckCode);
-        Status = "牌组预览，尚未开始监听";
+        Status = Tr("tracker.deckPreviewTrackingHasNotStarted");
         OnPropertyChanged(nameof(ParseStatus));
         RefreshSnapshot();
     }
@@ -287,7 +287,7 @@ public sealed partial class TrackerViewModel
         try { return _store.Read<T>(name); }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
         {
-            Status = $"无法读取记牌数据 {name}，{e.Message}";
+            Status = Tr("tracker.cannotReadTrackerData", name, e.Message);
             return default;
         }
     }
@@ -297,7 +297,7 @@ public sealed partial class TrackerViewModel
         try { _store.Save(name, data); return true; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            Status = $"记牌数据保存失败，{e.Message}";
+            Status = Tr("tracker.couldNotSaveTrackerData", e.Message);
             return false;
         }
     }

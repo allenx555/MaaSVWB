@@ -9,8 +9,7 @@ internal sealed record UpdateNotice(string Previous, string Tag, string Notes)
 {
     internal const string Variable = "MAASVWB_UPDATE_NOTICE";
     private static readonly Version LastDrawingsOffByDefault = new(0, 27, 0);
-    private const string DrawingNotice = "「保存识别调试图」现已默认开启。即使在旧版中关闭过此项，本次更新也会重新开启。" +
-        "图片保存在本机，可能包含账号信息并占用较多磁盘空间。如不需要，请在「设置 → 调试」中关闭此项并点击「保存设置」。";
+    private static string DrawingNotice => Tr("updates.debugImages");
 
     internal void Attach(ProcessStartInfo start) => start.Environment[Variable] = JsonSerializer.Serialize(this);
 

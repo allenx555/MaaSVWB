@@ -33,11 +33,11 @@ public sealed class DailyItem : ViewModelBase
     public bool Available => Options.Any(o => o.Task.Available);
     public bool HasOptions => Options.Any(o => o.Selected);
     public string Summary => IsMissions ? Owner.MissionOptions
-        : IsDungeon ? $"本轮 1 胜 · {Owner.DeckSummary}"
+        : IsDungeon ? Tr("dailyItem.dungeonGoal", Owner.DeckSummary)
         : !IsGroup ? Options[0].Task.Description
-        : !HasOptions ? "请展开选择子项"
+        : !HasOptions ? Tr("dailyItem.expandSelectTasks")
         : Weekly ? string.Join(" · ", Options.Where(o => o.Selected).Select(o => o.Task.Label))
-        : $"{Options.Count(o => o.Selected)} 项已选";
+        : Tr("dailyItem.selected", Options.Count(o => o.Selected));
     public RelayCommand MoveUp { get; }
     public RelayCommand MoveDown { get; }
     public RelayCommand Configure { get; }
@@ -67,7 +67,7 @@ public sealed class DailyItem : ViewModelBase
     {
         Owner = owner;
         Id = id;
-        Label = id switch { "rewards" => "领取奖励", "park_weekly" => "乐园周常", _ => tasks[0].Label };
+        Label = id switch { "rewards" => Tr("dailyItem.claimRewards"), "park_weekly" => Tr("dailyItem.weeklyParkTasks"), _ => tasks[0].Label };
         bool IsDefault(DailyDefinition task) => !owner.International && task.Available &&
             (task.Id is "park_guild_emote" or "park_spectate" ||
              (owner.Android ? task.Enabled : task.Id is "login_rewards" or "free_pass"));

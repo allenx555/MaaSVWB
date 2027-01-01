@@ -9,6 +9,7 @@ from routine.device import Blocked, Cancelled, DeviceLease, Transient, device_lo
 from routine.notifications import report
 from routine.runner import RoutineRunner, failure_reason
 from routine.schedule import Schedule
+from runtime.i18n import tr
 
 
 def _check_schedule(schedule: Schedule, run: RoutineRunner, *, ahead: int = 0) -> None:
@@ -29,7 +30,7 @@ def _check_schedule(schedule: Schedule, run: RoutineRunner, *, ahead: int = 0) -
 def _wait(schedule: Schedule, run: RoutineRunner) -> None:
     minutes = schedule.retry_delay_minutes
     _check_schedule(schedule, run, ahead=minutes)
-    run.event("schedule_wait", f"{run.reason}，{minutes} 分钟后补跑", delay_minutes=minutes)
+    run.event("schedule_wait", tr("runner.retryingMinutes", run.reason, minutes), delay_minutes=minutes)
     until = time.monotonic() + minutes * 60
     while (left := until - time.monotonic()) > 0:
         time.sleep(min(1, left))

@@ -1,0 +1,406 @@
+{
+  "labels": {
+    "arena": [
+      "对战区域"
+    ],
+    "back": [
+      "关闭",
+      "返回",
+      "返回主界面"
+    ],
+    "battleGuide": [
+      "对战指南",
+      "對戰指南"
+    ],
+    "buy": [
+      "购买"
+    ],
+    "buyFree": [
+      "免费购买"
+    ],
+    "cancel": [
+      "取消"
+    ],
+    "challenge": [
+      "挑战"
+    ],
+    "chestKey": [
+      "宝箱钥匙"
+    ],
+    "claim": [
+      "领取",
+      "领取奖励"
+    ],
+    "claimAll": [
+      "一键领取",
+      "全部领取"
+    ],
+    "claimFree": [
+      "免费奖励一键领取",
+      "领取免费奖励",
+      "领取全部免费奖励"
+    ],
+    "claimGift": [
+      "直接领取",
+      "领取",
+      "领取礼物"
+    ],
+    "claimSingle": [
+      "领取"
+    ],
+    "close": [
+      "关闭"
+    ],
+    "closeOrHome": [
+      "关闭",
+      "返回主页"
+    ],
+    "computer": [
+      "电脑对战",
+      "电脑對战"
+    ],
+    "deckUnlimited": [
+      "无限制",
+      "無限制"
+    ],
+    "defer": [
+      "以后再说",
+      "以後再說",
+      "晚点再说",
+      "晚點再說",
+      "暂不检测",
+      "暫不檢測",
+      "稍后",
+      "稍后再试",
+      "稍后再说",
+      "稍后检测",
+      "稍後",
+      "稍後再試",
+      "稍後再說",
+      "稍後檢測"
+    ],
+    "details": [
+      "详情"
+    ],
+    "dismiss": [
+      "下一步",
+      "下一頁",
+      "下一页",
+      "关闭",
+      "好的",
+      "我知道了",
+      "知道了",
+      "确定",
+      "確定",
+      "繼續",
+      "继续",
+      "關閉"
+    ],
+    "dismissReward": [
+      "关闭",
+      "好的"
+    ],
+    "dungeon": [
+      "地城试炼"
+    ],
+    "editList": [
+      "编辑列表"
+    ],
+    "end": [
+      "结束"
+    ],
+    "exit": [
+      "退出"
+    ],
+    "freeRefresh": [
+      "免费变更"
+    ],
+    "freeStart": [
+      "免费开始",
+      "免费挑战"
+    ],
+    "go": [
+      "立刻前往"
+    ],
+    "guild": [
+      "公会"
+    ],
+    "home": [
+      "主界面"
+    ],
+    "loginReward": [
+      "登录奖励"
+    ],
+    "ok": [
+      "好的"
+    ],
+    "oncePerDay": [
+      "1天1次"
+    ],
+    "onePack": [
+      "限购1包"
+    ],
+    "park": [
+      "乐园"
+    ],
+    "parkMissions": [
+      "乐园任务"
+    ],
+    "practice": [
+      "练习",
+      "练习对战"
+    ],
+    "puzzles": [
+      "盘面解密",
+      "盘面解谜",
+      "盤面解密",
+      "盤面解謎"
+    ],
+    "quest": [
+      "单人任务",
+      "Quest"
+    ],
+    "ranked": [
+      "指定系列"
+    ],
+    "refresh": [
+      "变更"
+    ],
+    "returnHome": [
+      "返回主界面"
+    ],
+    "returnSolo": [
+      "返回单人模式"
+    ],
+    "shop": [
+      "商店"
+    ],
+    "solo": [
+      "单人模式"
+    ],
+    "stage1": [
+      "关卡1"
+    ],
+    "stage2": [
+      "关卡2"
+    ],
+    "stage3": [
+      "关卡3"
+    ],
+    "stopWatching": [
+      "结束观战"
+    ],
+    "tap": [
+      "点击"
+    ],
+    "ticket": [
+      "用卡包券购买"
+    ],
+    "tutorials": [
+      "对战教程",
+      "對戰教程"
+    ],
+    "unlimited": [
+      "无限制"
+    ],
+    "unlock": [
+      "完成上一关卡后解锁"
+    ],
+    "watch": [
+      "准备观战"
+    ]
+  },
+  "patterns": {
+    "backend.energy": "(?:能量点)?(\\d+)\\s*[+＋]\\s*1\\s*/\\s*(\\d+)",
+    "dungeon_deck.alias": "^梦魔(?=\\(\\d+\\)$|$)",
+    "dungeon_deck.className": "(精灵|皇家护卫|巫师|龙族|梦魇|主教|超越者)(?:\\(\\d+\\))?",
+    "dungeon_deck.dialog": "取消|决定|确认|选择|变更|关闭|编辑|充值|兑换|挑战|返回|关卡",
+    "dungeon_deck.format": "(指定系列|无限制|基础系列)[0-9０-９]*",
+    "dungeon_deck.safeNames": "(?:水晶教|阶位法)(?:\\(\\d+\\))?",
+    "dungeon_deck.unavailable": "未持有|未拥有|不足|不可|无法|不能|不符合|不完整|未解锁|已过期|禁用|缺少|缺卡|缺牌|新牌组",
+    "dungeon_pages.controls": "通关奖励|挑战|确认|取消|确定|关闭|领取|充值|兑换|提示|点击空白",
+    "dungeon_pages.number": "第[1-9][0-9]?[层層]",
+    "dungeon_pages.stage": "关卡[1-9][0-9]?|隐藏关卡",
+    "menu.floor": "第\\d+[层層]",
+    "menu.overlay": "确认|取消|关闭|确定|是否|退出|保存|支付|充值|消耗|匹配|等待对手|加入房间|重新连接|点击空白|弹窗|提示|公告|维护中|登录奖励|重试|返回标题|放弃对战|结束回合|再战",
+    "observation.actionDialog": "确认|取消|关闭|决定|充值|兑换",
+    "observation.beginnerDanger": "退出|取消|是否|确认|確認|确定要|確定要|購買|消費|付費|鑽石|金幣|兌換|花费|花費",
+    "observation.beginnerTask": "完成这些新手任务|完成這些新手任務",
+    "observation.calendarDanger": "取消|确认|确定|领取|退出|充值",
+    "observation.calendarDay": "第\\d{1,2}天",
+    "observation.campaignReward": "[奖獎][励勵]",
+    "observation.cancel": "取消|确认|关闭|退出",
+    "observation.checkout": "确认|取消|充值|支付|消耗",
+    "observation.claimConflict": "取消|确认|关闭|消耗|购买",
+    "observation.coins": "\\d{1,3}金币",
+    "observation.done": "[✓✔√]?(?:已?完成|已领取)",
+    "observation.freeConflict": "取消|确认|关闭|购买|消耗|退出",
+    "observation.freeMarker": "免|费|登|奖",
+    "observation.freePack": "可以免费购买1包[一-龥·]{2,16}卡包。",
+    "observation.legacyCheck": "是否[检檢][测測][怀懷][旧舊]服[进進]度[?？]?",
+    "observation.legacyClient": "[怀懷][旧舊]服",
+    "observation.lockedStage": "解锁|通关奖励|挑战",
+    "observation.manualLogin": "账号验证|安全验证|重新登录|验证码|确认购买|是否|网络异常|连接失败|发生错误",
+    "observation.missionAction": "对战|胜利|使用|完成|进行|获胜|卡包|造成|破坏|通关|练习|地城|Quest|进化|抽|胜场",
+    "observation.multiplayer": "随机对战|阶位|自由对战|房间|匹配|好友|竞技场|玩家|排位|对人|公会",
+    "observation.objective": "使用|进化|对战|胜利|获胜|造成|破坏|抽|胜场",
+    "observation.packConflict": "取消|确认|确定|支付|消费|消耗|充值|钻石|水晶|金币|卢比|卡包券|收费|付费|扣除|花费|点券",
+    "observation.packCost": "消耗|购买|支付|兑换|钻石|取消|开启宝箱",
+    "observation.parkGoal": "对战|宝箱开启|开启宝箱|购买|消耗|支付|兑换|钻石",
+    "observation.payment": "消费|支付|消耗|充值|确认购买|确定匹配|匹配中|开始匹配|加入房间",
+    "observation.prebuiltDeck": "卡牌预组|卡牌預組|不要忘了",
+    "observation.promotionDialog": "账号|登录|验证|是否|同意|退出|决定|领取|兑换|提示|重试|维护|关闭|错误|异常|失败",
+    "observation.prompt": "确认|取消|关闭|注意事项|登录奖励|点击空白|公告|维护中|重新连接",
+    "observation.purchase": "用卡包券购买|购买|消费|1天1次|限购1包|\\d{1,5}",
+    "observation.refresh": "变更|更换|消耗|消费|确认|购买|钻石|已领取|重置",
+    "observation.refreshDanger": "消耗|消费|购买|钻石|支付|兑换|卡包券|取消|确认|充值",
+    "observation.returnDialog": "确认|取消|关闭|注意事项|公告|维护中|重新连接",
+    "observation.reward": "奖励|獎勵",
+    "observation.rewardAction": "取消|确认|确定|领取|退出|充值|兑换",
+    "observation.rewardDanger": "购买|券|消费|消耗|限购|钻石|水晶|金币|卢比|付费|价格|[0-9]",
+    "observation.shopDanger": "购买|消费|支付|钥匙|卡包券|钻石|消耗|匹配|阶位|房间|未开放|已结束",
+    "observation.solo": "Quest|单人任务",
+    "observation.stageNumber": "关卡\\d+",
+    "observation.stageReward": "通关奖励|挑战",
+    "observation.stageRow": "关卡\\d+",
+    "observation.tapHint": "心?点击心?",
+    "observation.ticketCost": "卢比|收费|扣除|兑换|花费|点券|付出",
+    "observation.vials": "乙太\\d{1,4}个",
+    "page.avatarIntro": "在影之诗乐园中创建您的分身吧[!！]",
+    "page.battleEntry": "对战入口",
+    "page.battleIntro": "可以打开乐园卡牌对战画面。",
+    "page.beginner": "新手任务",
+    "page.beginnerReward": "完成所有任务可获得1套卡牌套装和价值5包卡包的奖励[!！]",
+    "page.beginnerTitle": "完成任务[，,]获得虹卡吧[!！]",
+    "page.body": "体型",
+    "page.cancel": "取消",
+    "page.cards": "获得卡牌",
+    "page.center": ".{2,}",
+    "page.chest": "打开乐园宝箱",
+    "page.chestKey": "宝箱钥匙(?:[×xX]?1把?)?",
+    "page.claimed": "今日已领取|已获得今日登录奖励|今日登录奖励已领取",
+    "page.clearReward": "通关奖励",
+    "page.collection": "收藏等级",
+    "page.computer": "电脑[对對]战",
+    "page.confirmDeck": "确认牌组",
+    "page.cosmetics": "装饰商店",
+    "page.createAvatar": "创建虚拟形象",
+    "page.daily": "每日任务",
+    "page.dailyPack": "每日免费卡包",
+    "page.decide": "决定",
+    "page.deckPrompt": "使用以下牌组进行对战。?",
+    "page.details": "详情",
+    "page.dungeon": "地城试炼",
+    "page.editAvatar": "编辑虚拟形象",
+    "page.entryIntro": "首先是“对战入口”。从这里",
+    "page.exitPark": "要退出影之诗乐园并返回主界面吗[?？]",
+    "page.expiry": "开放期限[：:]\\d{4}/\\d{1,2}/\\d{1,2}(?:[01]\\d|2[0-3]):[0-5]\\d为止",
+    "page.floor": "第\\d+[层層]",
+    "page.floorOne": "第1层",
+    "page.freePack": "获取今天的免费卡包吧[！!]",
+    "page.guide": "[对對][战戰]指南",
+    "page.guildLounge": "公会休闲区",
+    "page.guildNotice": "提升公会等级后，可解锁户外运动区域。",
+    "page.home": "主界面",
+    "page.homeMenu": "主界面菜单",
+    "page.lobbies": "广场一览",
+    "page.login": "(每日)?登录奖励",
+    "page.loginBonus": "特[别別]登录奖励",
+    "page.loginReceipt": "登录奖励|每日登录奖励",
+    "page.messages": "消息",
+    "page.missions": "任务",
+    "page.next": "下一页",
+    "page.nextMission": "离下一个任务更新还有.*",
+    "page.notice": "游戏公告|更新公告",
+    "page.ok": "好的",
+    "page.onePack": "限购1包",
+    "page.otherMenu": "其他菜单",
+    "page.packOpened": "今日免费卡包已开启|今日免费开包资格已用",
+    "page.packs": "购买卡包",
+    "page.park": "影之诗乐园",
+    "page.parkMissions": "乐园任务",
+    "page.parkTab": "乐园",
+    "page.pass": "对战通行证.*",
+    "page.plaza": "广场",
+    "page.plazaIntro": "在【广场】中可以操作虚拟形象",
+    "page.private": "私人",
+    "page.refresh": "变更任务|任务变更",
+    "page.regular": "常规",
+    "page.result": "开包结果|获得卡牌",
+    "page.returnHome": "返回主界面",
+    "page.reward": "获得奖励|获得道具|领取奖励",
+    "page.selectDeck": "选择牌组[·・]?地城试炼",
+    "page.shop": "商店",
+    "page.skin": "肤色",
+    "page.solo": "单人模式",
+    "page.stageClear": "完成",
+    "page.stageOne": "关卡1",
+    "page.todayReward": "今日登录奖励|今日奖励",
+    "page.unlock": ".*解锁.*",
+    "page.useTicket": "用?卡包券购买",
+    "park_board.count": "(\\d+)(?:天|次)",
+    "park_board.days": "(?:([0-6])天)?(?:(\\d{1,3})小时)?(?:\\d{1,2}分(?:钟)?)?(?:\\d{1,2}秒)?",
+    "park_board.entry": "进入乐园",
+    "park_board.friends": "与好友或公会成员在对战台对战\\(不可初期弃权\\)",
+    "park_board.keys": "宝箱钥匙\\d{1,2}把",
+    "park_board.matches": "在乐园的随机对战或对战台进行\\d+次对战\\(不可初期弃权\\)",
+    "park_board.park_guild_emote": "向好友或公会成员发送消息",
+    "park_board.park_oz": "在广场中与欧丝对战\\(不可弃权\\)",
+    "park_board.park_spectate": "在乐园中观看对战",
+    "park_board.points": "\\d{1,3}点",
+    "park_board.progress": "(?:进度[:：]?)?(\\d{1,3})/(\\d{1,3})",
+    "park_board.remaining": "剩余时间[♀:：]?((?:\\d{1,3}(?:天|小时|分钟|分|秒)){1,4})",
+    "park_board.table": "通过对战台进行对战\\(不可初期弃权\\)",
+    "park_board.visits": "进入乐园\\d+天",
+    "park_pages.finishWatching": "确定结束观战吗[?？]",
+    "park_pages.noBattle": "没有.*对战|暂无|没有.*观战",
+    "planner.playTarget": "使用(?:\\d+次)?(随从|法术|护符|卡牌)",
+    "planner.win": "胜利|获胜|胜场|赢得",
+    "puzzle_navigator.locked": "完成[后後]解[锁鎖]",
+    "reward_pages.accept": "[.。]?好的[：:]?",
+    "reward_pages.bingo": "宾果卡|宾果奖励|连线奖励|达成宾果|宾果一览|宾果任务一览|已结束|剩余时间",
+    "reward_pages.choice": "自选|请选择|选择奖励|选择礼物|任选|已过期|无法领取|超出上限|容量不足|库存已满|兑换|钻石|水晶|点券|价格|收费|需要购买|购买后|解锁后",
+    "reward_pages.claim": "领取|领取礼物|领取奖励|直接领取|全部领取|一键领取|领取.*免费奖励|免费奖励一键领取",
+    "reward_pages.claimConflict": "领取|购买|取消|确认|解锁|升级|付费|钻石",
+    "reward_pages.confirm": "取消|确认|确定|领取|钻石|价格",
+    "reward_pages.dismiss": "心?点击心?",
+    "reward_pages.expiry": "(?:剩余时间|剩余|还剩|领取期限|距离结束|活动剩余时间)[:：♀]?((?:\\d{1,3}(?:天|小时|分钟|分)){1,3}|\\d{1,2}[/月]\\d{1,2}日?(?:\\d{1,2}:\\d{2})?)",
+    "reward_pages.freeTrack": "免费奖励|普通奖励|免费通行证|第[0-9]+赛季",
+    "reward_pages.giftExpiry": "领取期限|收取期限|礼物一览|礼物列表|领取记录|领取履历",
+    "reward_pages.pass": "对战通行证(?:第[0-9]+赛季)?",
+    "reward_pages.payment": "支付|消耗|消费|花费|充值|扣除|确定购买|确认领取|确认升级|购买确认|确认支付",
+    "reward_pages.premium": "购买|付费|升级|有偿|价格",
+    "reward_pages.premiumTier": "付费|购买|高级|豪华|升级|白金|有偿|解锁|钻石",
+    "reward_pages.season": "第[0-9]+赛季",
+    "reward_pages.seasonBanner": "对战通行证第(\\d+)赛季开启[!！]",
+    "reward_pages.selection": "自选|购买|取消|付费|升级|选择",
+    "reward_pages.tapConflict": "购买|兑换|取消|确认|确定|开启宝箱|打开宝箱|钻石",
+    "screen.dialogDanger": "购买|消费|支付|钥匙|卡包券|钻石|消耗|匹配|阶位|房间|未开放|已结束|付费|金币|水晶|变更券",
+    "session.cancel": "取消|确定|同意|确认|维护|网络异常|连接失败|关闭|下载|公告|购买|支付|好的|消费|充值|领取|教程",
+    "session.disconnected": "网络异常|连接失败|连接中断|网络错误|网络连接已断开|重新连接|断线重连",
+    "session.launcher": "用户中心|平台选择|扫一扫",
+    "session.linkAccount": "账号关联|关联账号|数据继承|稍后设置",
+    "session.linkHint": "关联账号后[，,]?可以通过登录已关联的账号恢复《?影之诗[：:]?超凡世界》?的游戏数据[，,]?以继续游戏[。.]?",
+    "session.login": "账号登录|手机登录|验证码|扫码登录|重新登录|登录失效|实名认证|账号验证|安全验证|密码登录|其他设备登录|账号切换|退出账号|用户协议|隐私政策",
+    "session.payment": "购买|充值|支付|消费|消耗|取消|同意|匹配|对战(?!通行证)|领取|维护|退出|切换",
+    "session.reconnect": "(?:网络(?:连接)?(?:异常|失败|中断|已断开|错误)|与服务器的连接中断|连接失败)[，,。！!]?请?(?:检查网络后)?(?:重新连接|重试)?[。！!]?",
+    "session.restart": "游戏有更新.*重启",
+    "session.transfer": "数据继承|充值|兑换|同意|确认|取消|切换|退出|维护|重试|重连",
+    "session.updateConflict": "购买|支付|消费|取消|充值|花费|同意|退出账号",
+    "tutorial.series": "最新弹|第\\d+弹"
+  },
+  "tutorial_tabs": {
+    "basic": {
+      "display_name": "基础系列",
+      "pattern": "基础系列"
+    },
+    "rotation": {
+      "display_name": "指定系列",
+      "pattern": "指定系列"
+    },
+    "unlimited": {
+      "display_name": "无限制",
+      "pattern": "无限制"
+    }
+  }
+}

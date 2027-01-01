@@ -5,6 +5,7 @@ from dataclasses import replace
 import re
 from typing import Callable
 
+from runtime.game_text import game_labels, game_pattern
 from daily.screen import Point, Screen, Word, unique_button
 
 Region = Callable[[str, float], list[Word]]
@@ -15,7 +16,7 @@ def _chat(base: Screen, region: Region, points: dict, cues: frozenset[str]) -> S
         return replace(base, page="park_chat", status=status, button=button,
                        options=(("back", points["leave_park_tasks"]),))
 
-    badge = unique_button(region("guild_badge", 0.90), {"公会"})
+    badge = unique_button(region("guild_badge", 0.90), game_labels("guild"))
     guilds = [m[1] for w in region("guild_label", 0.95) if
               (m := re.fullmatch(r"(.{1,16})[(（]\d{1,3}[)）]", w.text))]
     if not badge or len(guilds) != 1:
@@ -46,14 +47,14 @@ def read_activity(base: Screen, region: Region, points: dict, cues: frozenset[st
         return _chat(base, region, points, cues)
     if "对战入口" in title and {"快速游戏", "回放"} <= labels("battle_tabs"):
         tabs = region("battle_tabs", 0.95)
-        area = unique_button(tabs, {"对战区域"})
+        area = unique_button(tabs, game_labels("arena"))
         if not area:
             return None
         header = labels("spectate_header")
         if {"对战区域", "当前所选类别", "筛选类别"} <= header:
             watch = [w for w in region("spectate_list", 0.96) if w.text == "观战"]
             point = min(watch, key=lambda w: w.center[1]).center if watch else None
-            empty = any(re.search("没有.*对战|暂无|没有.*观战", w.text) for w in region("panel_body", 0.95))
+            empty = any(game_pattern("park_pages.noBattle").search(w.text) for w in region("panel_body", 0.95))
             if empty and point:
                 return replace(base, page="unknown", status="loading")
             return replace(base, page="park_spectators", status="available" if point else "empty" if empty else "unknown",
@@ -63,22 +64,22 @@ def read_activity(base: Screen, region: Region, points: dict, cues: frozenset[st
     if "私人对战" in labels("title", 0.93) and {"公开观战", "观战人数"} <= labels("spectate_status"):
         if "退出房间" in dialog and "确定要退出房间吗?" in {
                 w.text.replace("？", "?") for w in region("dialog_text", 0.94)} and "取消" in labels("dialog_action"):
-            return replace(base, page="park_room_exit", button=unique_button(actions, {"退出"}))
+            return replace(base, page="park_room_exit", button=unique_button(actions, game_labels("exit")))
         if "取消" in labels("dialog_action") or "退出房间" in dialog:
             return replace(base, page="blocked")
-        ready = unique_button(region("spectate_ready", 0.95), {"准备观战"})
+        ready = unique_button(region("spectate_ready", 0.95), game_labels("watch"))
         if ready and "开始对战" in labels("spectate_ready", 0.45):
             return replace(base, page="unknown", status="loading")
         playing = [w for w in region("panel_header", 0.95) if w.text == "正在对战"]
         return replace(base, page="park_spectator_room", status="ready" if ready and len(playing) == 2 else "idle",
                        button=ready if len(playing) == 2 else None)
     if "对战菜单" in dialog and "返回对战" in labels("dialog_text"):
-        end = unique_button(region("dialog_title", 0.95), {"结束观战"})
+        end = unique_button(region("dialog_title", 0.95), game_labels("stopWatching"))
         if end:
             return replace(base, page="park_spectator_menu", button=end)
     if "结束观战" in dialog and "取消" in labels("dialog_action") and any(
-            re.fullmatch("确定结束观战吗[?？]", w.text) for w in region("dialog_text", 0.95)):
-        return replace(base, page="park_spectator_end", button=unique_button(actions, {"结束"}))
+            game_pattern("park_pages.finishWatching").fullmatch(w.text) for w in region("dialog_text", 0.95)):
+        return replace(base, page="park_spectator_end", button=unique_button(actions, game_labels("end")))
     turn = labels("spectate_turn")
     if ("回合" in turn and turn & {"房主", "访客"} and
             all(any(s.startswith("能量点") for s in labels(k, 0.87))

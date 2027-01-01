@@ -1,6 +1,7 @@
 <UserControl
     x:Class="MaaSVWB.Desktop.Views.ActivityView"
     xmlns="https://github.com/avaloniaui"
+    xmlns:loc="clr-namespace:MaaSVWB.Desktop"
     xmlns:views="clr-namespace:MaaSVWB.Desktop.Views"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13">
@@ -25,7 +26,7 @@
                 <TextBlock Text="{Binding Label}" LineHeight="21" FontWeight="SemiBold" TextWrapping="Wrap" />
                 <TextBlock Grid.Column="1" Text="{Binding Status}" LineHeight="21" Classes="status" Tag="{Binding Tone}" />
                 <SelectableTextBlock Grid.Row="1" Grid.ColumnSpan="2" Foreground="{DynamicResource SvMutedBrush}" LineHeight="20" TextWrapping="Wrap"
-                                     Text="{Binding Message}" IsVisible="{Binding Message, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                     Text="{Binding DisplayMessage}" IsVisible="{Binding DisplayMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
               </Grid>
             </DataTemplate>
           </ItemsControl.ItemTemplate>
@@ -127,7 +128,7 @@
       <!-- Keep the native chevron. The tabs and actions are siblings, so clicks never toggle the header. -->
       <Expander IsExpanded="{Binding Expanded, Mode=TwoWay}" Height="44" MinHeight="44" MinWidth="0"
                 CornerRadius="7" Background="{DynamicResource SvSurfaceBrush}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-                Padding="0" BorderThickness="0" AutomationProperties.Name="运行日志与历史记录">
+                Padding="0" BorderThickness="0" AutomationProperties.Name="{loc:Tr activity.liveLogHistory}">
         <Expander.Resources>
           <Thickness x:Key="ExpanderChevronMargin">8,0,10,0</Thickness>
           <x:Double x:Key="ExpanderChevronButtonSize">20</x:Double>
@@ -137,32 +138,32 @@
       <Grid Margin="12,0,40,0" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="4" VerticalAlignment="Center">
         <Border Background="{DynamicResource SvWindowBrush}" Padding="2" CornerRadius="6" VerticalAlignment="Center">
           <StackPanel Orientation="Horizontal" Spacing="2">
-            <RadioButton Classes="tab" Content="运行日志" IsChecked="True" x:Name="LiveTab" />
-            <RadioButton Classes="tab" Content="历史记录" x:Name="HistoryTab" Click="RefreshHistory"
+            <RadioButton Classes="tab" Content="{loc:Tr activity.liveLog}" IsChecked="True" x:Name="LiveTab" />
+            <RadioButton Classes="tab" Content="{loc:Tr activity.history}" x:Name="HistoryTab" Click="RefreshHistory"
                          IsChecked="{Binding BrowsingHistory, Mode=TwoWay}" />
           </StackPanel>
         </Border>
         <Button Grid.Column="2" Classes="icon" x:Name="ExportButton" IsEnabled="{Binding CanExport}"
-                AutomationProperties.Name="导出日志或诊断包" ToolTip.Tip="导出当前日志或选中的历史详情">
+                AutomationProperties.Name="{loc:Tr activity.exportLogsDiagnostics}" ToolTip.Tip="{loc:Tr activity.exportCurrentLogSelectedRun}">
           <Button.Flyout>
             <views:LogExportFlyout />
           </Button.Flyout>
           <Path Classes="icon" Data="M8,1 V10 M4.5,6.5 L8,10 11.5,6.5 M2,10 V14 H14 V10" />
         </Button>
         <Button Grid.Column="3" Classes="icon" Click="ClearLogs" IsEnabled="{Binding !!Lines.Count}"
-                IsVisible="{Binding #LiveTab.IsChecked}" AutomationProperties.Name="清空日志" ToolTip.Tip="清空日志">
+                IsVisible="{Binding #LiveTab.IsChecked}" AutomationProperties.Name="{loc:Tr activity.clearLog}" ToolTip.Tip="{loc:Tr activity.clearLog}">
           <Path Classes="icon" Data="M2,10 L10,2 15,7 8,14 H6 Z M5,7 L10,12 M8,14 H15" />
         </Button>
         <Button Grid.Column="3" x:Name="HistoryClearButton" Classes="icon" IsVisible="{Binding #HistoryTab.IsChecked}"
-                IsEnabled="{Binding !!Daily.History.Count}" AutomationProperties.Name="清空历史记录" ToolTip.Tip="清空历史记录">
+                IsEnabled="{Binding !!Daily.History.Count}" AutomationProperties.Name="{loc:Tr activity.clearHistory}" ToolTip.Tip="{loc:Tr activity.clearHistory}">
           <Button.Flyout>
             <Flyout Placement="BottomEdgeAlignedRight">
               <StackPanel Spacing="12">
-                <TextBlock Text="清空当前平台的日常历史和归档日志？" />
-                <TextBlock Classes="hint" Text="上次结果与独立的运行记录文件仍会保留。" />
+                <TextBlock Text="{loc:Tr activity.clearDailyHistoryArchivedLogsClient}" />
+                <TextBlock Classes="hint" Text="{loc:Tr activity.lastResultIndividualRunFilesWill}" />
                 <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
-                  <Button Classes="secondary compact" Content="取消" Click="CancelClear" />
-                  <Button Classes="primary compact" Background="{DynamicResource SvDangerFillBrush}" Content="确认清空" Click="ClearHistory" />
+                  <Button Classes="secondary compact" Content="{loc:Tr activity.cancel}" Click="CancelClear" />
+                  <Button Classes="primary compact" Background="{DynamicResource SvDangerFillBrush}" Content="{loc:Tr activity.clear}" Click="ClearHistory" />
                 </StackPanel>
               </StackPanel>
             </Flyout>
@@ -181,7 +182,7 @@
               <ItemsControl ItemsSource="{Binding Lines}" ItemTemplate="{StaticResource LogLine}" Margin="0,0,6,0" />
             </ScrollViewer>
             <TextBlock Classes="caption" IsVisible="{Binding !Lines.Count}" VerticalAlignment="Center"
-                       HorizontalAlignment="Center" Text="暂无日志" />
+                       HorizontalAlignment="Center" Text="{loc:Tr activity.noLogEntries}" />
           </Grid>
           <ScrollViewer IsVisible="{Binding #ReportSwitch.IsChecked}" VerticalScrollBarVisibility="Auto"
                         HorizontalScrollBarVisibility="Disabled" Margin="4">
@@ -195,8 +196,8 @@
                           BorderThickness="0" CornerRadius="5" FontSize="12" Padding="8,6">
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                 <TextBlock Text="{Binding Daily.Heading}" ToolTip.Tip="{Binding Daily.Heading}" TextTrimming="CharacterEllipsis" />
-                <TextBlock Grid.Column="1" Text="运行结果  ›" IsVisible="{Binding !#ReportSwitch.IsChecked}" />
-                <TextBlock Grid.Column="1" Text="返回日志" IsVisible="{Binding #ReportSwitch.IsChecked}" />
+                <TextBlock Grid.Column="1" Text="{loc:Tr activity.results}" IsVisible="{Binding !#ReportSwitch.IsChecked}" />
+                <TextBlock Grid.Column="1" Text="{loc:Tr activity.backLog}" IsVisible="{Binding #ReportSwitch.IsChecked}" />
               </Grid>
             </ToggleButton>
           </Border>
@@ -204,7 +205,7 @@
 
         <Grid Grid.Row="2" Margin="8" IsVisible="{Binding #HistoryTab.IsChecked}">
           <TextBlock Classes="caption" IsVisible="{Binding !Daily.History.Count}" VerticalAlignment="Center"
-                     HorizontalAlignment="Center" Text="暂无日常运行记录" />
+                     HorizontalAlignment="Center" Text="{loc:Tr activity.noDailyRunsYet}" />
           <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding !HasSelection}">
             <ItemsControl ItemsSource="{Binding Days}">
               <ItemsControl.ItemTemplate>
@@ -221,10 +222,10 @@
                                 <Path Data="{Binding Mark}" Stroke="{Binding #RunState.Foreground}" StrokeThickness="1.5" StrokeLineCap="Round" />
                               </Grid>
                               <TextBlock Grid.Column="1" Classes="clock" Text="{Binding Time}" TextWrapping="Wrap" LineHeight="19" />
-                              <TextBlock Grid.Column="2" Classes="clock" Foreground="{DynamicResource SvMutedBrush}" Text="{Binding Duration}" ToolTip.Tip="耗时（分:秒）" />
+                              <TextBlock Grid.Column="2" Classes="clock" Foreground="{DynamicResource SvMutedBrush}" Text="{Binding Duration}" ToolTip.Tip="{loc:Tr activity.durationMinSec}" />
                               <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Entry.Status}" x:Name="RunState" Classes="status" Tag="{Binding Tone}"
                                          TextWrapping="Wrap" LineHeight="19" MaxLines="2" TextTrimming="CharacterEllipsis" />
-                              <TextBlock Grid.Row="1" Grid.Column="2" Classes="clock" Foreground="{DynamicResource SvMutedBrush}" Text="{Binding Count}" ToolTip.Tip="已核实项 / 全部项目" />
+                              <TextBlock Grid.Row="1" Grid.Column="2" Classes="clock" Foreground="{DynamicResource SvMutedBrush}" Text="{Binding Count}" ToolTip.Tip="{loc:Tr activity.verifiedTotal}" />
                               <Path Grid.Column="3" Grid.RowSpan="2" Classes="icon" Data="M6,4 L10,8 6,12" />
                             </Grid>
                           </Button>
@@ -239,12 +240,12 @@
           <Grid RowDefinitions="Auto,*" IsVisible="{Binding HasSelection}">
             <Border BorderBrush="{DynamicResource SvDividerBrush}" BorderThickness="0,0,0,1" Padding="0,0,0,5">
               <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
-                <Button Classes="icon" Click="BackToHistory" ToolTip.Tip="返回历史记录" AutomationProperties.Name="返回历史记录">
+                <Button Classes="icon" Click="BackToHistory" ToolTip.Tip="{loc:Tr activity.backHistory}" AutomationProperties.Name="{loc:Tr activity.backHistory}">
                   <Path Classes="icon" Data="M14,8 H2 M7,3 L2,8 7,13" />
                 </Button>
                 <TextBlock Grid.Column="1" Text="{Binding Selected.Entry.Title}" VerticalAlignment="Center"
                            TextWrapping="Wrap" LineHeight="21" FontWeight="Medium" />
-                <TextBlock Grid.Column="2" Classes="clock" Text="{Binding Selected.Duration}" ToolTip.Tip="耗时（分:秒）" />
+                <TextBlock Grid.Column="2" Classes="clock" Text="{Binding Selected.Duration}" ToolTip.Tip="{loc:Tr activity.durationMinSec}" />
               </Grid>
             </Border>
             <ScrollViewer Grid.Row="1" x:Name="RecordScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -253,9 +254,9 @@
                            FontWeight="SemiBold" LineHeight="21" TextWrapping="Wrap" />
                 <ContentControl Content="{Binding Selected.Entry}" ContentTemplate="{StaticResource Report}" HorizontalContentAlignment="Stretch" />
                 <Border BorderBrush="{DynamicResource SvBorderBrush}" BorderThickness="0,1,0,0" Margin="6,0" Padding="0,8,0,3">
-                  <TextBlock Classes="caption" Text="运行日志" />
+                  <TextBlock Classes="caption" Text="{loc:Tr activity.liveLog}" />
                 </Border>
-                <TextBlock Classes="hint" Text="该次运行仅保存了结果，没有逐行日志。" Margin="7,6" IsVisible="{Binding !ArchivedLines.Length}" />
+                <TextBlock Classes="hint" Text="{loc:Tr activity.onlyResultWasSavedRun}" Margin="7,6" IsVisible="{Binding !ArchivedLines.Length}" />
                 <ItemsControl ItemsSource="{Binding ArchivedLines}" ItemTemplate="{StaticResource LogLine}" />
               </StackPanel>
             </ScrollViewer>

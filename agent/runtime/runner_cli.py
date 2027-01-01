@@ -2,15 +2,17 @@
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 import sys
 
 from battle_engine.models import DEFAULT_DUNGEON_PROFILE
 from routine import Platform
 from routine.config import (
-    DECK_FORMATS, PUZZLE_RETRY_COUNTS, REFRESH_STRATEGIES, RESOLUTIONS, WINDOWS_RESOLUTIONS, DungeonDeck, Plan,
+    DECK_FORMATS, PUZZLE_RETRY_COUNTS, REFRESH_STRATEGIES, RESOLUTIONS, WINDOWS_RESOLUTIONS, DungeonDeck, Plan, data_directory,
 )
 from runtime import windows_launcher
+from runtime.i18n import DEFAULT, GAME_LOCALES, UI_LOCALES, configure, scheduled_languages, select_game, tr
 from runtime.mumu import AndroidEmulator
 
 
@@ -20,135 +22,150 @@ def windows_startup(args: argparse.Namespace) -> windows_launcher.Startup:
 
 
 def parse_args() -> argparse.Namespace:
+    # The help text must use the selected language even when --help comes first.
+    options = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    options.add_argument("--ui-locale", choices=UI_LOCALES)
+    requested, _ = options.parse_known_args()
+    scheduled = any(arg.partition("=")[0] == "--schedule" for arg in sys.argv[1:])
+    ui, game = scheduled_languages(data_directory()) if scheduled else (DEFAULT, DEFAULT)
+    configure(requested.ui_locale or os.environ.get("MAASVWB_UI_LOCALE", ui))
+
     def file_path(value: str) -> Path:
         if not value.strip() or Path(value).is_dir():
-            raise argparse.ArgumentTypeError("请指定文件路径，不能使用空值或目录")
+            raise argparse.ArgumentTypeError(tr("cli.filePath"))
         return Path(value)
 
-    parser = argparse.ArgumentParser(description="连接国服安卓、国服高清客户端或国际服 Steam / Epic（简中）",
+    parser = argparse.ArgumentParser(description=tr("cli.description"),
                                      allow_abbrev=False)
+    parser.add_argument("--ui-locale", choices=UI_LOCALES, help=tr("cli.help.ui_locale"))
+    parser.add_argument("--game-locale", choices=GAME_LOCALES, help=tr("cli.help.game_locale"))
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--self-check", action="store_true", help="检查运行依赖和资源，不发现或连接设备")
+    mode.add_argument("--self-check", action="store_true", help=tr("cli.help.self_check"))
     parser.add_argument("--platform", choices=tuple(p.value for p in Platform))
-    mode.add_argument("--list-windows", action="store_true", help="只列出所选客户端的游戏窗口")
-    mode.add_argument("--probe-launcher", action="store_true", help="只读检查已经打开的官方启动器")
-    parser.add_argument("--hwnd", type=lambda value: int(value, 0), help="游戏窗口句柄，支持十进制或 0x 前缀")
-    parser.add_argument("--window-pid", type=int, help="核对所选游戏窗口的进程")
+    mode.add_argument("--list-windows", action="store_true", help=tr("cli.help.list_windows"))
+    mode.add_argument("--probe-launcher", action="store_true", help=tr("cli.help.probe_launcher"))
+    parser.add_argument("--hwnd", type=lambda value: int(value, 0), help=tr("cli.help.hwnd"))
+    parser.add_argument("--window-pid", type=int, help=tr("cli.help.window_pid"))
     parser.add_argument("--windows-start", choices=windows_launcher.ROUTES,
-                        help="指定 Windows 启动方式，国际服启动方式须与所选商店一致")
+                        help=tr("cli.help.windows_start"))
     parser.add_argument("--windows-entry", type=Path, default=argparse.SUPPRESS,
-                        help="仅供高清版指定本机 mumu-cli.exe 完整路径")
+                        help=tr("cli.help.windows_entry"))
     parser.add_argument("--mumu-index", type=int, default=argparse.SUPPRESS,
-                        help="高清版使用的 MuMu 实例编号，和 --windows-entry 同时指定")
-    parser.add_argument("--launcher-foreground", action="store_true", help="允许官方启动器短暂使用前台鼠标")
-    parser.add_argument("--windows-restart", action="store_true", help="允许确认游戏更新并重新连接一次")
+                        help=tr("cli.help.mumu_index"))
+    parser.add_argument("--launcher-foreground", action="store_true", help=tr("cli.help.launcher_foreground"))
+    parser.add_argument("--windows-restart", action="store_true", help=tr("cli.help.windows_restart"))
     parser.add_argument("--windows-login-platform", choices=("current", "android", "ios"),
-                        help="高清版自动日常遇到平台选择时使用的区服，默认沿用本次登录平台")
-    parser.add_argument("--windows-close", action="store_true", help="日常全部成功后正常关闭本次启动的游戏")
-    parser.add_argument("--adb", type=file_path, help="模拟器 adb.exe 的完整路径")
-    parser.add_argument("--serial", help="设备地址/序列号；仅发现一台设备时可以省略")
+                        help=tr("cli.help.windows_login_platform"))
+    parser.add_argument("--windows-close", action="store_true", help=tr("cli.help.windows_close"))
+    parser.add_argument("--adb", type=file_path, help=tr("cli.help.adb"))
+    parser.add_argument("--serial", help=tr("cli.help.serial"))
     parser.add_argument(
         "--task",
         choices=("tutorial", "puzzle", "dungeon", "tracker", "daily", "launch"),
-        help="执行的任务类型",
+        help=tr("cli.help.task"),
     )
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--preset", help=argparse.SUPPRESS)
-    selection.add_argument("--schedule", help="按已保存的定时计划触发一次日常")
-    parser.add_argument("--batch", help="同类解法 ID 列表，逗号分隔，共用一个连接")
-    parser.add_argument("--puzzle-list-order", action="store_true", help="批量盘面解密按游戏列表从上到下选关")
-    parser.add_argument("--puzzle-retries", type=int, choices=PUZZLE_RETRY_COUNTS, help="每关失败后额外重试次数，默认 0")
-    parser.add_argument("--skip-failed-puzzles", action="store_true", help="批量盘面解密重试用尽后跳过失败关卡")
-    selection.add_argument("--daily-tasks", help="按顺序选择日常任务 ID，逗号分隔")
-    parser.add_argument("--refresh-strategy", choices=REFRESH_STRATEGIES, help="每日任务的变更策略")
-    parser.add_argument("--max-matches", type=int, choices=range(1, 11), help="本轮地城对局上限")
-    parser.add_argument("--deck-format", choices=DECK_FORMATS, help="日常和地城的优先赛制，默认无限制，ranked 对应指定系列")
-    parser.add_argument("--deck-name", help="地城优先使用的完整牌组名，留空自动选牌并匹配策略")
-    parser.add_argument("--run-minutes", type=int, choices=range(1, 31), help="日常时限（分钟）")
-    parser.add_argument("--recovery-attempts", type=int, choices=range(6), help="日常单轮重连或读图恢复次数")
-    parser.add_argument("--finish", choices=("home", "stay"), help="日常结束后返回主页或停留当前页面")
-    parser.add_argument("--auto-start", action="store_true", help="在已连接的安卓设备上启动影之诗并沿用当前登录")
+    selection.add_argument("--schedule", help=tr("cli.help.schedule"))
+    parser.add_argument("--batch", help=tr("cli.help.batch"))
+    parser.add_argument("--puzzle-list-order", action="store_true", help=tr("cli.help.puzzle_list_order"))
+    parser.add_argument("--puzzle-retries", type=int, choices=PUZZLE_RETRY_COUNTS, help=tr("cli.help.puzzle_retries"))
+    parser.add_argument("--skip-failed-puzzles", action="store_true", help=tr("cli.help.skip_failed_puzzles"))
+    selection.add_argument("--daily-tasks", help=tr("cli.help.daily_tasks"))
+    parser.add_argument("--refresh-strategy", choices=REFRESH_STRATEGIES, help=tr("cli.help.refresh_strategy"))
+    parser.add_argument("--max-matches", type=int, choices=range(1, 11), help=tr("cli.help.max_matches"))
+    parser.add_argument("--deck-format", choices=DECK_FORMATS, help=tr("cli.help.deck_format"))
+    parser.add_argument("--deck-name", help=tr("cli.help.deck_name"))
+    parser.add_argument("--run-minutes", type=int, choices=range(1, 31), help=tr("cli.help.run_minutes"))
+    parser.add_argument("--recovery-attempts", type=int, choices=range(6), help=tr("cli.help.recovery_attempts"))
+    parser.add_argument("--finish", choices=("home", "stay"), help=tr("cli.help.finish"))
+    parser.add_argument("--auto-start", action="store_true", help=tr("cli.help.auto_start"))
     emulator = parser.add_mutually_exclusive_group()
-    emulator.add_argument("--detect-mumu", action="store_true", help="按所选 ADB 地址匹配 MuMu，连接失败且实例未运行时启动")
-    emulator.add_argument("--android-mumu-cli", help="安卓日常启动模拟器使用的本机 mumu-cli.exe")
-    parser.add_argument("--android-mumu-index", type=int, help="安卓日常专用 MuMu 实例编号")
-    parser.add_argument("--emulator-timeout", type=int, help="等待 MuMu 和 ADB 就绪的秒数（默认 120）")
-    parser.add_argument("--close-emulator", action="store_true", help="成功关闭游戏后仅关闭本轮启动的 MuMu")
+    emulator.add_argument("--detect-mumu", action="store_true", help=tr("cli.help.detect_mumu"))
+    emulator.add_argument("--android-mumu-cli", help=tr("cli.help.android_mumu_cli"))
+    parser.add_argument("--android-mumu-index", type=int, help=tr("cli.help.android_mumu_index"))
+    parser.add_argument("--emulator-timeout", type=int, help=tr("cli.help.emulator_timeout"))
+    parser.add_argument("--close-emulator", action="store_true", help=tr("cli.help.close_emulator"))
     parser.add_argument("--resolution", choices=sorted(set(RESOLUTIONS) | set(WINDOWS_RESOLUTIONS)),
-                        help="自动启动时仅在尺寸不受支持时调整，1600x900 限安卓，2560x1440 限 Windows 客户端")
-    parser.add_argument("--close-game", action="store_true", help="日常全部成功后关闭所选游戏")
-    parser.add_argument("--restore-resolution", action="store_true", help="日常结束时恢复本轮调整前的游戏尺寸")
-    mode.add_argument("--plan-only", type=Path, help="使用现有 OCR 回放文件推演日常，不连接设备")
-    parser.add_argument("--solution", help="解法 ID；盘面解密默认使用 puzzle_001")
-    parser.add_argument("--profile", help=f"地城对战策略 ID，默认 {DEFAULT_DUNGEON_PROFILE}（通用中速）")
-    parser.add_argument("--battle-count", type=int, help="地城目标胜利场数")
-    parser.add_argument("--deck-code", help="独立记牌必填，地城可选，需完整的 40 张牌组长码")
+                        help=tr("cli.help.resolution"))
+    parser.add_argument("--close-game", action="store_true", help=tr("cli.help.close_game"))
+    parser.add_argument("--restore-resolution", action="store_true", help=tr("cli.help.restore_resolution"))
+    mode.add_argument("--plan-only", type=Path, help=tr("cli.help.plan_only"))
+    parser.add_argument("--solution", help=tr("cli.help.solution"))
+    parser.add_argument("--profile", help=tr("cli.help.profile", DEFAULT_DUNGEON_PROFILE))
+    parser.add_argument("--battle-count", type=int, help=tr("cli.help.battle_count"))
+    parser.add_argument("--deck-code", help=tr("cli.help.deck_code"))
     mode.add_argument(
         "--execute",
         action="store_true",
-        help="启动任务（tracker 仅截图识别）；不加此参数时只连接并截图",
+        help=tr("cli.help.execute"),
     )
     parser.add_argument(
         "--skip-completed",
         action="store_true",
-        help="从列表启动时跳过已完成的解谜，常规盘面还需显示已领取",
+        help=tr("cli.help.skip_completed"),
     )
     parser.add_argument(
         "--reset-before-execute",
         action="store_true",
-        help="调试用：当前在关卡内时先点击左侧重置按钮",
+        help=tr("cli.help.reset_before_execute"),
     )
     parser.add_argument(
         "--start-step",
         type=int,
-        help="调试用：从解法的指定步骤开始执行（从 1 开始）",
+        help=tr("cli.help.start_step"),
     )
-    parser.add_argument("--stop-file", type=file_path, help="前端用于请求优雅停止的控制文件")
+    parser.add_argument("--stop-file", type=file_path, help=tr("cli.help.stop_file"))
     parser.add_argument(
         "--save-draw",
         action="store_true",
-        help="保存 Maa 识别绘制图到 debug/vision",
+        help=tr("cli.help.save_draw"),
     )
     args = parser.parse_args()
     # No option is repeatable. Never let the last target or queue silently win.
     flags = [arg.partition("=")[0] for arg in sys.argv[1:] if arg.startswith("--")]
     if len(flags) != len(set(flags)):
-        parser.error("同一选项不能重复指定")
+        parser.error(tr("cli.duplicateOptionsNotAllowed"))
     # Check explicit choices before filling in defaults. Zero and empty strings
     # are supplied values, even when they are invalid for the requested task.
     supplied = {key for key, value in vars(args).items() if value is not None and value is not False}
+    supplied.difference_update(("ui_locale", "game_locale"))
+    args.game_locale = args.game_locale or os.environ.get("MAASVWB_GAME_LOCALE", game)
+    if args.game_locale not in GAME_LOCALES or (scheduled and game not in GAME_LOCALES):
+        parser.error(tr("settings.unsupportedLanguage"))
+    select_game(args.game_locale)
     args.platform = Platform(args.platform or Platform.ANDROID)
     args.task = args.task or "puzzle"
     windows = args.platform.pc
     international = args.platform.international
     if international:
         if args.probe_launcher or args.windows_start not in (None, args.platform.value):
-            parser.error(f"{args.platform.label} 只能通过对应商店启动")
+            parser.error(tr("cli.storeMismatch", args.platform.label))
         if args.task == "launch":
             args.windows_start = args.platform.value
     elif args.windows_start in windows_launcher.STORE_URIS:
-        parser.error("需要指定与启动方式匹配的国际服客户端")
+        parser.error(tr("cli.selectStore"))
     if windows and args.resolution is not None and args.resolution not in WINDOWS_RESOLUTIONS:
-        parser.error("1600x900 仅用于安卓模拟器")
+        parser.error(tr("cli.xOnlyAvailableAndroidEmulators"))
     if not windows and args.resolution is not None and args.resolution not in RESOLUTIONS:
-        parser.error("2560x1440 仅用于 Windows 客户端")
+        parser.error(tr("cli.xOnlyAvailableWindowsClients"))
     allowed = {"platform", "task"}
     if args.self_check:
         allowed = {"self_check"}
     elif args.list_windows or args.probe_launcher:
         if not windows or args.task != "puzzle":
-            parser.error("窗口列表和启动器检查仅用于 Windows 只读查询")
+            parser.error(tr("cli.listingWindowsProbingLauncherRead"))
         allowed.update(("list_windows", "probe_launcher"))
     elif args.plan_only:
         if args.task != "daily":
-            parser.error("--plan-only 仅用于离线日常回放")
+            parser.error(tr("cli.planOnlyRequiresOfflineDaily"))
         allowed.add("plan_only")
     else:
         if args.execute:
             allowed.update(("execute", "stop_file"))
         if args.task == "launch":
             if not windows or not args.execute:
-                parser.error("只启动游戏需要 --platform windows、steam 或 epic，并指定 --task launch --execute")
+                parser.error(tr("cli.launchingOnlyRequiresPlatformWindows"))
         elif args.schedule is None:
             allowed.update(("hwnd", "window_pid") if windows else ("adb", "serial"))
             allowed.add("save_draw")
@@ -211,9 +228,9 @@ def parse_args() -> argparse.Namespace:
                 allowed.update(("windows_restart", "windows_close"))
 
     if args.close_game and args.windows_close:
-        parser.error("请选择一种关闭游戏的方式")
+        parser.error(tr("cli.chooseOnlyOneWayClose"))
     if invalid := supplied - allowed:
-        parser.error("当前模式不接受 " + " ".join("--" + key.replace("_", "-") for key in sorted(invalid)))
+        parser.error(tr("cli.unsupportedOptions") + " ".join("--" + key.replace("_", "-") for key in sorted(invalid)))
     args.emulator = None
     if args.detect_mumu or args.android_mumu_cli is not None:
         try:
@@ -227,17 +244,17 @@ def parse_args() -> argparse.Namespace:
             parser.error(str(error))
     if args.windows_start:
         if args.task == "launch" and args.windows_start not in windows_launcher.TITLE_ROUTES:
-            parser.error("所选方式不支持只启动到标题页")
+            parser.error(tr("cli.launchMethodCannotStopTitle"))
         try:
             windows_startup(args).validate()
         except ValueError as error:
             parser.error(str(error))
     if args.serial is not None and not args.serial.strip():
-        parser.error("--serial 不能为空")
+        parser.error(tr("cli.serialCannotBeBlank"))
     if args.hwnd is not None and args.hwnd <= 0:
-        parser.error("--hwnd 必须是正整数")
+        parser.error(tr("cli.hwndMustBePositiveInteger"))
     if args.window_pid is not None and (args.hwnd is None or args.window_pid <= 0):
-        parser.error("--window-pid 需要正整数和对应的 --hwnd")
+        parser.error(tr("cli.windowPidRequiresPositiveInteger"))
     if args.start_step is None:
         args.start_step = 1
     if args.puzzle_retries is None:
@@ -260,11 +277,11 @@ def task_entry(args: argparse.Namespace, solution_id: str | None, plan: Plan | N
         params = {"tasks": list(plan.tasks)}
     elif args.task == "tracker":
         entry = "运行记牌器"
-        display_target = "独立只读记牌"
+        display_target = tr("runner.readOnlyDeckTracking")
         params = {"deck_code": args.deck_code}
     elif args.task == "dungeon":
         entry = "执行地城试炼"
-        display_target = f"{args.profile or '自动选牌'} / {args.battle_count} 场胜利"
+        display_target = tr("runner.wins", args.profile or tr("dungeon.autoSelect"), args.battle_count)
         if args.deck_format is not None:
             params = {"deck_format": args.deck_format, "deck_name": args.deck_name, "battle_count": args.battle_count}
         else:

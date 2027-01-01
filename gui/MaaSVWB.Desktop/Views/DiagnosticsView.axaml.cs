@@ -16,7 +16,7 @@ public partial class DiagnosticsView : UserControl
         {
             using var file = await window.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
-                Title = "保存可分享诊断报告", SuggestedFileName = name,
+                Title = Tr("diagnosticsView.saveShareableDiagnosticReport"), SuggestedFileName = name,
                 DefaultExtension = "txt", FileTypeChoices = [FilePickerFileTypes.TextPlain]
             });
             return file is null ? null : await file.OpenWriteAsync();

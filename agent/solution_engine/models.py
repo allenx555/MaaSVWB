@@ -4,6 +4,8 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from runtime.languages import TUTORIAL_TAB_IDS
+
 from .actions import SUPPORTED_ACTIONS
 
 
@@ -215,6 +217,11 @@ class Solution:
                     raise SolutionError(
                         "navigation.categories[].scope 只能是 tab 或 list"
                     )
+                if "tab_id" in category_item and (
+                    category != "tutorial" or category_item["scope"] != "tab"
+                    or category_item["tab_id"] not in TUTORIAL_TAB_IDS
+                ):
+                    raise SolutionError("教程 tab_id 只能是 rotation、unlimited 或 basic")
                 suffix_pattern = category_item.get("suffix_pattern")
                 if suffix_pattern is not None and (
                     category_item["scope"] != "list"

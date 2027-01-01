@@ -1,15 +1,16 @@
 <UserControl
     x:Class="MaaSVWB.Desktop.Views.DungeonView"
     xmlns="https://github.com/avaloniaui"
+    xmlns:loc="clr-namespace:MaaSVWB.Desktop"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:views="clr-namespace:MaaSVWB.Desktop.Views">
   <Grid ColumnDefinitions="1.42*,*">
     <Border Classes="workspace">
       <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
         <StackPanel Orientation="Horizontal" Spacing="10">
-          <TextBlock Classes="sectionTitle" VerticalAlignment="Center" Text="地城试炼" />
+          <TextBlock Classes="sectionTitle" VerticalAlignment="Center" Text="{loc:Tr catalog.dungeon_once.label}" />
           <Border Background="{DynamicResource SvAccentLightBrush}" CornerRadius="6" Padding="8,3" VerticalAlignment="Center">
-            <TextBlock FontSize="12" Foreground="{DynamicResource SvAccentStrongBrush}" Text="单人对战 · 自动选牌" />
+            <TextBlock FontSize="12" Foreground="{DynamicResource SvAccentStrongBrush}" Text="{loc:Tr dungeon.soloAuto}" />
           </Border>
         </StackPanel>
 
@@ -21,30 +22,30 @@
             <Expander Classes="inline" IsExpanded="True">
               <Expander.Header>
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
-                  <TextBlock FontWeight="SemiBold" VerticalAlignment="Center" Text="战斗次数" />
+                  <TextBlock FontWeight="SemiBold" VerticalAlignment="Center" Text="{loc:Tr dungeon.matches}" />
                   <TextBlock Grid.Column="1" Classes="hint" VerticalAlignment="Center"
                              Text="{Binding DungeonBattleCountText}" />
                 </Grid>
               </Expander.Header>
               <Grid ColumnDefinitions="*,128" ColumnSpacing="12">
-                <TextBlock VerticalAlignment="Center" Text="目标胜场（1–99）" />
+                <TextBlock VerticalAlignment="Center" Text="{loc:Tr dungeon.targetWins}" />
                 <NumericUpDown Grid.Column="1" Minimum="1" Maximum="99" Increment="1" FormatString="0"
                                Value="{Binding DungeonBattleCount, Mode=TwoWay}" IsEnabled="{Binding !IsBusy}"
-                               HorizontalAlignment="Stretch" AutomationProperties.Name="地城试炼目标胜场" />
+                               HorizontalAlignment="Stretch" AutomationProperties.Name="{loc:Tr dungeon.dungeonWinTarget}" />
               </Grid>
             </Expander>
             <Border Background="{DynamicResource SvAccentLightBrush}" CornerRadius="8" Padding="12,10" Margin="0,4,0,0">
               <StackPanel Spacing="5">
-                <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource SvAccentStrongBrush}" Text="可从游戏主页或地城试炼关卡列表开始" />
-                <TextBlock Classes="hint" Text="若停在解密或教程列表，助手会先返回主页再进入地城。" />
-                <TextBlock Classes="hint" IsVisible="{Binding !WindowsHd}" Text="请保持游戏画面为 16:9 横屏、无黑边。" />
-                <TextBlock Classes="hint" IsVisible="{Binding WindowsHd}" Text="请保持游戏画面为 16:9 横屏、无黑边，运行期间不要最小化窗口。" />
+                <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource SvAccentStrongBrush}" Text="{loc:Tr dungeon.startFromDungeonStageList}" />
+                <TextBlock Classes="hint" Text="{loc:Tr dungeon.returnHomeFirst}" />
+                <TextBlock Classes="hint" IsVisible="{Binding !WindowsHd}" Text="{loc:Tr dungeon.useLandscapeViewWithoutBlackBars}" />
+                <TextBlock Classes="hint" IsVisible="{Binding WindowsHd}" Text="{loc:Tr dungeon.useLandscapeViewWithoutBlackBars2}" />
               </StackPanel>
             </Border>
-            <Expander Classes="inline" Header="结算与再战" IsExpanded="True">
+            <Expander Classes="inline" Header="{loc:Tr dungeon.resultsRetries}" IsExpanded="True">
               <StackPanel Spacing="5">
-                <TextBlock Classes="hint" Text="每次获胜都会清零连败次数，达到目标胜场后返回地城。" />
-                <TextBlock Classes="hint" Text="失败后自动再战。连续失败 3 次或无法确认结算结果时停止。" />
+                <TextBlock Classes="hint" Text="{loc:Tr dungeon.winsCountFromFirstMatchEach}" />
+                <TextBlock Classes="hint" Text="{loc:Tr dungeon.retryAfterLossStopAfterConsecutive}" />
               </StackPanel>
             </Expander>
           </StackPanel>
@@ -53,13 +54,13 @@
         <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource SvBorderBrush}" Padding="0,12,0,0">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
             <TextBlock Classes="hint" VerticalAlignment="Center" IsVisible="{Binding HasDungeonProfiles}"
-                       Text="自动记牌只跟踪牌库剩余张数。" />
+                       Text="{loc:Tr dungeon.trackerRemaining}" />
             <TextBlock Classes="hint" VerticalAlignment="Center" IsVisible="{Binding !HasDungeonProfiles}"
-                       Text="请检查快攻梦魇和通用中速的策略文件。" />
+                       Text="{loc:Tr dungeon.checkStrategies}" />
             <Button Grid.Column="1" Classes="primary" IsVisible="{Binding !IsBusy}"
-                    Command="{Binding DungeonRunCommand}" Content="开始地城试炼" />
+                    Command="{Binding DungeonRunCommand}" Content="{loc:Tr dungeon.startDungeon}" />
             <Button Grid.Column="1" Classes="secondary" IsVisible="{Binding IsBusy}"
-                    Command="{Binding StopCommand}" Content="停止运行" />
+                    Command="{Binding StopCommand}" Content="{loc:Tr daily.stop}" />
           </Grid>
         </Border>
       </Grid>
@@ -68,12 +69,12 @@
     <Grid Grid.Column="1" RowDefinitions="Auto,*" RowSpacing="12" Margin="14">
       <Border Classes="panel">
         <StackPanel Spacing="9">
-          <TextBlock Classes="panelTitle" Text="对战策略" />
-          <TextBlock Classes="hint" Text="按开局前确认的牌组自动匹配。再战沿用同一副牌组和策略。" />
-          <TextBlock FontWeight="SemiBold" Text="无限制「快梦」 · 快攻梦魇" />
-          <TextBlock Classes="hint" Text="认出留牌名单中的一费牌就全留，否则换掉已确认可用的起手牌。优先斩杀，尽量用满费用。" />
-          <TextBlock FontWeight="SemiBold" Text="其他牌组 · 通用中速" />
-          <TextBlock Classes="hint" Text="保留起手。优先寻找斩杀机会，否则按当前费用优先打出随从。" />
+          <TextBlock Classes="panelTitle" Text="{loc:Tr dungeon.strategy}" />
+          <TextBlock Classes="hint" Text="{loc:Tr dungeon.matched}" />
+          <TextBlock FontWeight="SemiBold" Text="{loc:Tr dungeon.aggro}" />
+          <TextBlock Classes="hint" Text="{loc:Tr dungeon.aggroPlan}" />
+          <TextBlock FontWeight="SemiBold" Text="{loc:Tr dungeon.otherDecks}" />
+          <TextBlock Classes="hint" Text="{loc:Tr dungeon.midPlan}" />
         </StackPanel>
       </Border>
       <views:TaskLogView Grid.Row="1" />

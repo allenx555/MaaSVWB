@@ -19,6 +19,7 @@ import install  # noqa: E402
 from battle_engine.models import CardCatalog  # noqa: E402
 from battle_engine.repository import CardCatalogRepository  # noqa: E402
 from card_data import build_tracker_catalog, load_tracker_catalog  # noqa: E402
+from runtime.i18n import UI_LOCALES  # noqa: E402
 from sync_cards import INDEX, MAPPING_PATH, generate_index  # noqa: E402
 from tracker import DeckTracker  # noqa: E402
 
@@ -68,15 +69,18 @@ class TrackerIndexTests(unittest.TestCase):
 
     def test_install_includes_only_card_metadata_and_loads_without_external_sources(self) -> None:
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        for sub in ("catalog", "resource", "battle", "cards"):
+        for sub in ("catalog", "resource", "battle", "cards", "i18n/ui"):
             (root / "assets" / sub).mkdir(parents=True)
-        for file in ("battle/card_catalog.json", "cards/index.json"):
+        translations = [f"i18n/ui/{locale}.json" for locale in UI_LOCALES]
+        for file in ("battle/card_catalog.json", "cards/index.json", *translations):
             shutil.copyfile(ROOT / "assets" / file, root / "assets" / file)
         (root / "assets/cards/art.png").write_bytes(b"private artwork")
         package = root / "install"
         with (patch.object(install, "working_dir", root), patch.object(install, "install_path", package),
               patch.object(install, "ensure_ocr_model"), patch.object(install, "build_interface", return_value={})):
             install.install_resource()
+        for file in translations:
+            self.assertEqual((package / file).read_bytes(), (ROOT / "assets" / file).read_bytes())
         self.assertEqual([p.name for p in (package / "cards").iterdir()], ["index.json"])
         self.assertEqual(load_tracker_catalog(package).by_deck_code, load_tracker_catalog(ROOT).by_deck_code)
 

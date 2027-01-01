@@ -226,6 +226,11 @@ def main():
         help="Directories containing resource files to validate (default: assets/resource)",
     )
     parser.add_argument(
+        "--i18n-dir",
+        type=Path,
+        help="Also validate pipelines from enabled game language packs",
+    )
+    parser.add_argument(
         "--exclude-dirs",
         type=str,
         nargs="*",
@@ -294,6 +299,14 @@ def main():
 
     print("Validating pipeline resources...")
     # 验证 pipeline 资源文件
+    if args.i18n_dir:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent"))
+        from runtime.languages import DEFAULT, game_packs
+
+        packs = game_packs(args.i18n_dir)
+        if DEFAULT not in packs:
+            parser.error(f"Missing game language resource: {DEFAULT}")
+        args.resource_dirs.extend(str(folder / "pipeline") for folder in packs.values())
     for resource_dir in args.resource_dirs:
         resource_path = Path(resource_dir)
         if not resource_path.exists():

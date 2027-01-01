@@ -21,7 +21,7 @@ public sealed record DailySchedule(string Id, string Preset, string Serial, stri
     public const int MaxTimes = 12;
     public IEnumerable<int> Times() => (ExtraTimes ?? []).Prepend(Hour * 60 + Minute);
     public override string ToString() =>
-        $"{Hour:00}:{Minute:00}  {(Queue is null ? "旧计划" : $"{Queue.Tasks.Length} 项")}  {Serial}  {(Enabled ? "" : "已停用")}";
+        $"{Hour:00}:{Minute:00}  {(Queue is null ? Tr("dailyScheduler.legacySchedule") : Tr("dailyScheduler.tasks", Queue.Tasks.Length))}  {Serial}  {(Enabled ? "" : Tr("schedule.disabled"))}";
     public static bool ValidId(string id) => id != null && Regex.IsMatch(id, @"^schedule_[0-9a-f]{32}\z");
     public bool Valid() => SchemaVersion == 1 && ValidId(Id)
         && !string.IsNullOrWhiteSpace(Serial) && !string.IsNullOrEmpty(Preset)
@@ -55,19 +55,19 @@ public static class DailyScheduler
         catch (Exception e) when (e.HResult == unchecked((int)0x80070002)) { return false; }
         if (delete)
         {
-            if (task.Enabled) throw new IOException("系统任务已重新启用。");
+            if (task.Enabled) throw new IOException(Tr("dailyScheduler.windowsTaskWasEnabledAgain"));
             folder.DeleteTask(name, 0);
             return true;
         }
         if (task.Enabled) task.Enabled = false;
-        if (folder.GetTask(name).Enabled) throw new IOException("系统任务仍处于启用状态。");
+        if (folder.GetTask(name).Enabled) throw new IOException(Tr("dailyScheduler.windowsTaskStillEnabled"));
         return true;
     }
 
     public static async Task<DisableResult> DisableAsync(string folder, string id,
         Func<string, bool>? disableTask = null)
     {
-        if (!DailySchedule.ValidId(id)) throw new ArgumentException("计划 ID 无效。");
+        if (!DailySchedule.ValidId(id)) throw new ArgumentException(Tr("dailyScheduler.invalidScheduleId"));
         var file = Path.Combine(folder, $"{id}.json");
         DailySchedule? plan = null;
         var localDisabled = false;
@@ -82,13 +82,13 @@ public static class DailyScheduler
             catch (DirectoryNotFoundException) { current = null; }
             if (current is null)
             {
-                if (File.Exists(file)) throw new InvalidDataException("计划内容为空。");
-                local = "本地计划已不存在";
+                if (File.Exists(file)) throw new InvalidDataException(Tr("dailyScheduler.emptySchedule"));
+                local = Tr("dailyScheduler.localScheduleAlreadyRemoved");
             }
             else
             {
                 if (current["id"]?.GetValue<string>() != id)
-                    throw new InvalidDataException("计划 ID 与文件名不符。");
+                    throw new InvalidDataException(Tr("dailyScheduler.scheduleIdFilenameDiffer"));
                 current["enabled"] = false;
                 var temp = Path.Combine(folder, $"{Guid.NewGuid():N}.tmp");
                 try
@@ -97,23 +97,23 @@ public static class DailyScheduler
                     File.Move(temp, file, true);
                 }
                 finally { File.Delete(temp); }
-                local = "本地计划已停用";
+                local = Tr("dailyScheduler.localScheduleDisabled");
                 plan = current.Deserialize<DailySchedule>(DailyEvent.Json);
             }
             localDisabled = true;
         }
-        catch (Exception error) { local = $"本地停用未确认（{error.Message}）"; }
+        catch (Exception error) { local = Tr("dailyScheduler.localDisableUnconfirmed", error.Message); }
 
         var taskDisabled = false;
         string system;
         try
         {
             var found = await Task.Run(() => (disableTask ?? (name => ChangeTask(name, false)))($"MaaSVWB-{id}"));
-            system = found ? "系统任务已停用" : "系统任务已不存在";
+            system = found ? Tr("dailyScheduler.windowsTaskDisabled") : Tr("dailyScheduler.windowsTaskAlreadyRemoved");
             taskDisabled = true;
         }
-        catch (Exception error) { system = $"系统停用未确认（{error.Message}）"; }
-        var retry = localDisabled && taskDisabled ? "" : "，请重试停用。";
+        catch (Exception error) { system = Tr("dailyScheduler.windowsTaskDisableUnconfirmed", error.Message); }
+        var retry = localDisabled && taskDisabled ? "" : Tr("dailyScheduler.tryDisablingAgain");
         return new(plan, localDisabled, taskDisabled, $"{local}，{system}{retry}");
     }
 
@@ -124,7 +124,7 @@ public static class DailyScheduler
     {
         var stopped = await DisableAsync(folder, id, disableTask);
         if (!stopped.LocalDisabled || !stopped.TaskDisabled)
-            return new(false, stopped.Plan, $"未删除计划。{stopped.Message}");
+            return new(false, stopped.Plan, Tr("schedule.deleteFailed", stopped.Message));
         try
         {
             // Keep the disabled file available for retries if Windows denies deletion.
@@ -134,17 +134,17 @@ public static class DailyScheduler
             {
                 var current = JsonNode.Parse(File.ReadAllText(file));
                 if (current?["id"]?.GetValue<string>() != id || current?["enabled"]?.GetValue<bool>() != false)
-                    throw new IOException("计划已更改，请重新检查。");
+                    throw new IOException(Tr("dailyScheduler.scheduleChangedCheckAgain"));
                 File.Delete(file);
             }
-            return new(true, null, "已删除计划，历史结果已保留。");
+            return new(true, null, Tr("dailyScheduler.scheduleDeletedPastResultsKept"));
         }
-        catch (Exception error) { return new(false, stopped.Plan, $"删除未完成，请重试。{error.Message}"); }
+        catch (Exception error) { return new(false, stopped.Plan, Tr("dailyScheduler.couldNotDeleteTryAgain", error.Message)); }
     }
 
     public static string TaskXml(DailySchedule plan, ScheduleTarget target)
     {
-        if (!plan.Valid()) throw new ArgumentException("请检查计划、设备和时间。");
+        if (!plan.Valid()) throw new ArgumentException(Tr("dailyScheduler.checkScheduleDeviceTime"));
         var root = Path.GetFullPath(target.Root);
         var runner = Path.GetFullPath(target.Runner);
         var bundled = Path.GetFileNameWithoutExtension(runner).Equals("MaaSVWB.Runner", StringComparison.OrdinalIgnoreCase);
@@ -180,7 +180,7 @@ public static class DailyScheduler
 
     public static async Task SaveAsync(string folder, DailySchedule plan, ScheduleTarget target)
     {
-        if (!OperatingSystem.IsWindows() || !plan.Valid()) throw new InvalidOperationException("计划参数无效。");
+        if (!OperatingSystem.IsWindows() || !plan.Valid()) throw new InvalidOperationException(Tr("dailyScheduler.invalidScheduleParameters"));
         var file = Path.Combine(folder, $"{plan.Id}.json");
         var temp = Path.Combine(folder, $"{Guid.NewGuid():N}.tmp");
         void Write(DailySchedule value)
@@ -197,11 +197,11 @@ public static class DailyScheduler
             return;
         }
         if (!Path.IsPathFullyQualified(target.Runner) || !File.Exists(target.Runner))
-            throw new InvalidOperationException("请在设置中选择 Python 或 Runner 的完整路径。");
+            throw new InvalidOperationException(Tr("dailyScheduler.setFullPathPythonRunnerSettings"));
         if (!string.IsNullOrEmpty(plan.Adb) && (!Path.IsPathFullyQualified(plan.Adb) || !File.Exists(plan.Adb)))
-            throw new InvalidOperationException("请检查 ADB 路径。");
+            throw new InvalidOperationException(Tr("dailyScheduler.checkAdbPath"));
         if (plan.Queue?.Emulator is { AutoDetect: false } emulator && !File.Exists(emulator.Cli))
-            throw new InvalidOperationException("请检查安卓 MuMu 启动程序 mumu-cli.exe 的完整路径。");
+            throw new InvalidOperationException(Tr("dailyScheduler.checkFullPathMumuCliExe"));
         var xml = TaskXml(plan, target);
         Directory.CreateDirectory(folder);
         var taskFile = temp + ".xml";
@@ -220,10 +220,10 @@ public static class DailyScheduler
                 info.ArgumentList.Add(arg);
             try
             {
-                using var process = Process.Start(info) ?? throw new IOException("无法启动任务计划程序。");
+                using var process = Process.Start(info) ?? throw new IOException(Tr("dailyScheduler.couldNotStartTaskScheduler"));
                 var error = await process.StandardError.ReadToEndAsync();
                 await process.WaitForExitAsync();
-                if (process.ExitCode != 0) throw new IOException($"计划注册失败。{error.Trim()}");
+                if (process.ExitCode != 0) throw new IOException(Tr("dailyScheduler.couldNotRegisterSchedule", error.Trim()));
             }
             catch
             {

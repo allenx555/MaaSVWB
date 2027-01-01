@@ -8,7 +8,7 @@ namespace MaaSVWB.Desktop.Services;
 public sealed record CardInfo(string Id, string DeckCodeId, [property: JsonRequired] string? Name,
     [property: JsonRequired] int BaseCost, string ImageId, string[] Aliases, string Type)
 {
-    public string Title => Name ?? $"未命名 · {DeckCodeId}";
+    public string Title => Name ?? Tr("trackerLibrary.untitled", DeckCodeId);
 }
 
 public sealed record DeckPreview(string Code, Dictionary<string, int> Counts, string Message, bool Valid);
@@ -35,11 +35,11 @@ public sealed class TrackerLibrary
             using var document = JsonDocument.Parse(index ?? File.ReadAllBytes(IndexPath(project)));
             var root = document.RootElement;
             if (!root.GetProperty("schema_version").TryGetInt32(out var schema) || schema != 1)
-                throw new JsonException("不支持的卡牌索引版本");
+                throw new JsonException(Tr("trackerLibrary.unsupportedCardIndexVersion"));
             _version = root.GetProperty("snapshot").GetString() ?? "";
-            if (string.IsNullOrWhiteSpace(_version) || _version.Length > 128) throw new JsonException("无效的卡牌版本");
+            if (string.IsNullOrWhiteSpace(_version) || _version.Length > 128) throw new JsonException(Tr("trackerLibrary.invalidCardVersion"));
             var cards = root.GetProperty("cards").Deserialize<CardInfo[]>(TrackerSnapshot.Json);
-            if (cards is not { Length: > 0 }) throw new JsonException("卡牌目录为空");
+            if (cards is not { Length: > 0 }) throw new JsonException(Tr("trackerLibrary.emptyCardLibrary"));
             foreach (var card in cards)
             {
                 if (card is not { Id.Length: > 0 and <= 16, DeckCodeId.Length: 4 or 5, Aliases: not null,
@@ -50,13 +50,13 @@ public sealed class TrackerLibrary
                     || card.Aliases.Any(string.IsNullOrWhiteSpace) || card.Aliases.Contains(card.Name)
                     || card.Aliases.Distinct().Count() != card.Aliases.Length
                     || !_byCode.TryAdd(card.DeckCodeId, card))
-                    throw new JsonException("重复或无效的卡牌短码");
+                    throw new JsonException(Tr("trackerLibrary.duplicateInvalidCardShortCode"));
                 if (!_byId.TryAdd(card.Id, card))
                 {
                     var other = _byId[card.Id];
                     if (other.Name != card.Name || other.Type != card.Type || other.BaseCost != card.BaseCost
                         || !other.Aliases.SequenceEqual(card.Aliases))
-                        throw new JsonException("同一基础卡的名称、别名、类型或费用不一致");
+                        throw new JsonException(Tr("trackerLibrary.nameAliasesTypeCostDifferSame"));
                 }
             }
         }
@@ -65,7 +65,7 @@ public sealed class TrackerLibrary
         {
             _byCode.Clear();
             _byId.Clear();
-            _version = $"卡牌目录加载失败，{ex.Message}";
+            _version = Tr("trackerLibrary.couldNotLoadCardLibrary", ex.Message);
         }
     }
 
@@ -76,7 +76,7 @@ public sealed class TrackerLibrary
         var original = new TrackerLibrary("", baseline);
         if (original._byCode.Count == 0 || original._byCode.Any(pair =>
                 updated._byCode.GetValueOrDefault(pair.Key)?.Id != pair.Value.Id))
-            throw new InvalidDataException("资源包遗漏或更改了已有的卡牌短码。");
+            throw new InvalidDataException(Tr("trackerLibrary.packRemovedChangedExistingCardShort"));
         return updated.Snapshot;
     }
 
@@ -90,7 +90,7 @@ public sealed class TrackerLibrary
         // A game version such as 11.11.0 also matches CodePattern. Keep partial previews for a lone
         // token, but disambiguate shares by the two header fields and 40 card IDs before parsing.
         if (codes.Length > 1) codes = codes.Where(t => t.Count(c => c == '.') == 41).Take(2).ToArray();
-        if (codes.Length != 1) return new("", [], "请粘贴一份完整的 40 张牌组码", false);
+        if (codes.Length != 1) return new("", [], Tr("trackerLibrary.pasteCompleteCardDeckCode"), false);
         var parts = codes[0].Split('.')[2..];
         Dictionary<string, int> counts = [];
         HashSet<string> missing = [];
@@ -103,10 +103,10 @@ public sealed class TrackerLibrary
             var id = card?.Id ?? "?" + code;
             counts[id] = counts.GetValueOrDefault(id) + 1;
         }
-        var message = $"{parts.Length} 张 · {counts.Count} 种";
-        if (parts.Length != 40) message += " · 需要 40 张";
-        if (missing.Count != 0) message += $" · 未收录 {string.Join("、", missing.Take(5))}";
-        if (unnamed != 0) message += $" · {unnamed} 张缺少名称，无法按卡名识别";
+        var message = Tr("trackerLibrary.cardsDistinct", parts.Length, counts.Count);
+        if (parts.Length != 40) message += Tr("trackerLibrary.required");
+        if (missing.Count != 0) message += Tr("trackerLibrary.missing", string.Join("、", missing.Take(5)));
+        if (unnamed != 0) message += Tr("trackerLibrary.cardsHaveNoNameCannotBe", unnamed);
         return new(codes[0], counts, $"{message} · {_version}", parts.Length == 40 && missing.Count == 0);
     }
 

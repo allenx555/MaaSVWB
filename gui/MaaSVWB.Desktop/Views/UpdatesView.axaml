@@ -1,29 +1,30 @@
 <UserControl
     x:Class="MaaSVWB.Desktop.Views.UpdatesView"
     xmlns="https://github.com/avaloniaui"
+    xmlns:loc="clr-namespace:MaaSVWB.Desktop"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <StackPanel Spacing="10">
     <Border Classes="panel">
       <StackPanel Spacing="12">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
           <StackPanel VerticalAlignment="Center" Spacing="4">
-            <TextBlock Classes="panelTitle" Text="更新频道" />
-            <TextBlock Classes="hint" Text="测试版频道也会检查正式版。" />
+            <TextBlock Classes="panelTitle" Text="{loc:Tr updates.updateChannel}" />
+            <TextBlock Classes="hint" Text="{loc:Tr updates.betaChannelAlsoChecksStableReleases}" />
           </StackPanel>
           <ComboBox Grid.Column="1" Width="160" VerticalAlignment="Center" IsEnabled="{Binding CanCheck}"
-                    AutomationProperties.Name="更新频道" SelectedIndex="{Binding Channel, Mode=TwoWay}">
-            <ComboBoxItem Content="正式版" />
-            <ComboBoxItem Content="测试版" />
+                    AutomationProperties.Name="{loc:Tr updates.updateChannel}" SelectedIndex="{Binding Channel, Mode=TwoWay}">
+            <ComboBoxItem Content="{loc:Tr updates.stable}" />
+            <ComboBoxItem Content="{loc:Tr updates.beta}" />
           </ComboBox>
         </Grid>
         <Border Height="1" Background="{DynamicResource SvDividerBrush}" />
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
           <StackPanel VerticalAlignment="Center" Spacing="4">
-            <TextBlock FontWeight="SemiBold" Text="启动时检查更新" />
-            <TextBlock Classes="hint" Text="从 GitHub 查询发布版本。下载和安装由你决定。" />
+            <TextBlock FontWeight="SemiBold" Text="{loc:Tr updates.checkUpdatesOnStartup}" />
+            <TextBlock Classes="hint" Text="{loc:Tr updates.checksReleasesOnGithubYouChoose}" />
           </StackPanel>
           <ToggleSwitch Grid.Column="1" IsChecked="{Binding CheckOnStartup, Mode=TwoWay}" MinWidth="0"
-                        OnContent="" OffContent="" VerticalAlignment="Center" AutomationProperties.Name="启动时检查更新" />
+                        OnContent="" OffContent="" VerticalAlignment="Center" AutomationProperties.Name="{loc:Tr updates.checkUpdatesOnStartup}" />
         </Grid>
       </StackPanel>
     </Border>
@@ -31,11 +32,11 @@
       <StackPanel Spacing="12">
         <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
           <StackPanel Spacing="3">
-            <TextBlock Classes="caption" Text="当前版本" />
+            <TextBlock Classes="caption" Text="{loc:Tr updates.currentVersion}" />
             <TextBlock FontWeight="SemiBold" Text="{Binding CurrentVersion}" TextWrapping="Wrap" />
           </StackPanel>
           <StackPanel Grid.Column="1" Spacing="3">
-            <TextBlock Classes="caption" Text="频道最新版本" />
+            <TextBlock Classes="caption" Text="{loc:Tr updates.latestOnChannel}" />
             <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource SvAccentStrongBrush}"
                        Text="{Binding LatestVersion}" TextWrapping="Wrap" />
           </StackPanel>
@@ -46,18 +47,18 @@
           <TextBlock Grid.Column="1" Text="{Binding Percent, StringFormat='{}{0}%'}" />
         </Grid>
         <TextBlock Classes="hint" IsVisible="{Binding ReadyToInstall}" TextWrapping="Wrap"
-                   Text="请先保存设置。确认后助手将在原目录更新并重启，这次不会自动执行日常。旧版保存在程序目录下以 backup- 开头的文件夹中。" />
+                   Text="{loc:Tr updates.installHint}" />
         <StackPanel Orientation="Horizontal" Spacing="9">
-          <Button Classes="primary compact" Content="下载更新" Command="{Binding DownloadUpdate}" IsVisible="{Binding CanDownload}" />
-          <Button Classes="secondary compact" Content="取消下载" Command="{Binding CancelUpdate}" IsVisible="{Binding Downloading}" />
-          <Button Classes="primary compact" Content="安装并重启" Command="{Binding InstallUpdate}" IsVisible="{Binding ReadyToInstall}" />
-          <Button Classes="secondary compact" Content="放弃更新" Command="{Binding CancelUpdate}" IsVisible="{Binding ReadyToInstall}" />
-          <Button Classes="secondary compact" Content="检查更新" Command="{Binding CheckNow}" IsVisible="{Binding CanCheck}" />
-          <Button Classes="secondary compact" Content="打开发布页" Command="{Binding OpenRelease}" />
+          <Button Classes="primary compact" Content="{loc:Tr updates.download}" Command="{Binding DownloadUpdate}" IsVisible="{Binding CanDownload}" />
+          <Button Classes="secondary compact" Content="{loc:Tr updates.cancelDownload}" Command="{Binding CancelUpdate}" IsVisible="{Binding Downloading}" />
+          <Button Classes="primary compact" Content="{loc:Tr updates.restart}" Command="{Binding InstallUpdate}" IsVisible="{Binding ReadyToInstall}" />
+          <Button Classes="secondary compact" Content="{loc:Tr updates.discard}" Command="{Binding CancelUpdate}" IsVisible="{Binding ReadyToInstall}" />
+          <Button Classes="secondary compact" Content="{loc:Tr updates.checkUpdates}" Command="{Binding CheckNow}" IsVisible="{Binding CanCheck}" />
+          <Button Classes="secondary compact" Content="{loc:Tr updates.viewRelease}" Command="{Binding OpenRelease}" />
         </StackPanel>
         <StackPanel IsVisible="{Binding HasRelease}" Spacing="8">
           <Border Height="1" Background="{DynamicResource SvDividerBrush}" />
-          <TextBlock Classes="panelTitle" Text="更新日志" />
+          <TextBlock Classes="panelTitle" Text="{loc:Tr about.releaseNotes}" />
           <SelectableTextBlock FontSize="13" TextWrapping="Wrap" Text="{Binding Notes}" />
         </StackPanel>
       </StackPanel>

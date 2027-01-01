@@ -45,7 +45,7 @@ public sealed record DeckCatalog(int Schema, long Version, PublishedDeck[] Decks
     // A portal URL can be inspected offline. Only extract its hash, never request a pasted URL.
     public static DeckPreview Parse(TrackerLibrary cards, string input)
     {
-        if (input.Length > 8192) return new("", [], "分享内容过长，请只粘贴一份牌组。", false);
+        if (input.Length > 8192) return new("", [], Tr("hub.pasteTooLong"), false);
         var text = input.Trim();
         if (Uri.TryCreate(text, UriKind.Absolute, out var uri) && uri.Scheme == "https" &&
             uri.Host == "shadowverse-wb.com" && uri.AbsolutePath.EndsWith("/deck/detail/", StringComparison.Ordinal))
@@ -56,9 +56,9 @@ public sealed record DeckCatalog(int Schema, long Version, PublishedDeck[] Decks
         var parsed = cards.Parse(text);
         if (!parsed.Valid) return parsed;
         if (!Regex.IsMatch(parsed.Code, @"^[12]\.[1-7]\."))
-            return parsed with { Valid = false, Message = "暂不支持这份牌组的赛制或职业。" };
+            return parsed with { Valid = false, Message = Tr("hub.unsupported") };
         if (parsed.Counts.Values.Any(n => n > 3))
-            return parsed with { Valid = false, Message = "同一张牌合并异画后超过 3 张。" };
+            return parsed with { Valid = false, Message = Tr("hub.tooMany") };
         return parsed;
     }
 
@@ -73,10 +73,10 @@ public sealed record DeckCatalog(int Schema, long Version, PublishedDeck[] Decks
     // revision history must still be available when a newer card cannot be previewed here.
     internal static DeckCatalog ReadSnapshot(byte[] bytes)
     {
-        if (bytes.Length > MaxBytes) throw new InvalidDataException("牌组文件超过 2 MB。");
+        if (bytes.Length > MaxBytes) throw new InvalidDataException(Tr("hub.fileLimit"));
         var data = JsonSerializer.Deserialize<DeckCatalog>(bytes, Json);
         if (data is not { Schema: 1, Version: > 0, Decks.Length: > 0 and <= 3000 })
-            throw new InvalidDataException("牌组库版本或条目数量无效。");
+            throw new InvalidDataException(Tr("hub.badCatalog"));
 
         var revisions = new HashSet<(string, int)>();
         foreach (var deck in data.Decks)
@@ -88,9 +88,9 @@ public sealed record DeckCatalog(int Schema, long Version, PublishedDeck[] Decks
                 !Text(deck.Guide, 4000, true) || !Text(deck.Credit, 500, true) || !Text(deck.Changes, 300, true) ||
                 !Regions.Contains(deck.Region) || (deck.Style != "" && !Styles.Contains(deck.Style)) ||
                 (deck.SourceTag != "" && !SourceTags.Contains(deck.SourceTag)))
-                throw new InvalidDataException($"牌组 {deck?.Id} 的编号、版本或内容无效。");
+                throw new InvalidDataException(Tr("hub.badEntry", deck?.Id));
             if (!IsLongCode(deck.Code))
-                throw new InvalidDataException($"{deck.Id} 需要一份完整的 40 张牌组长码。");
+                throw new InvalidDataException(Tr("hub.fullCode", deck.Id));
         }
         return data;
     }
@@ -102,10 +102,10 @@ public sealed record DeckCatalog(int Schema, long Version, PublishedDeck[] Decks
         {
             var preview = Parse(cards, deck.Code);
             if (!preview.Valid || preview.Code != deck.Code)
-                throw new InvalidDataException($"{deck.Id} 长码无效，请核对牌表或更新卡牌资源。{preview.Message}");
+                throw new InvalidDataException(Tr("hub.badCode", deck.Id, preview.Message));
             var key = Fingerprint(preview);
             if (lists.TryGetValue(key, out var previous) && previous != deck.Id)
-                throw new InvalidDataException($"{deck.Id} 与 {previous} 的牌表相同。");
+                throw new InvalidDataException(Tr("hub.duplicate", deck.Id, previous));
             lists[key] = deck.Id;
         }
     }

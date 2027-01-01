@@ -5,9 +5,13 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import stat
+import sys
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from setup_ocr import OCR_SHA256
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent"))
+from runtime.languages import LOCALE  # noqa: E402
 
 
 def executable_paths() -> tuple[str, ...]:
@@ -29,6 +33,15 @@ def release_group(name: str) -> str:
         return "Desktop assets"
     if path.parent == PurePosixPath("licenses") and path.suffix in (".md", ".txt"):
         return "Licenses"
+    if path.parent == PurePosixPath("i18n/ui") and path.suffix == ".json" and LOCALE.fullmatch(path.stem):
+        return "Desktop assets"
+    if path.parts[:2] == ("i18n", "game") and len(path.parts) >= 4 and LOCALE.fullmatch(path.parts[2]):
+        if len(path.parts) == 4 and path.name in {
+                "pack.json", "recognition.json", "solutions.json", "ocr_aliases.json"}:
+            return "Game resources"
+        if (len(path.parts) == 5 and path.parts[3] == "pipeline"
+                and path.suffix == ".json" and path.stem.isidentifier()):
+            return "Game resources"
     if name in ("cards/index.json", "cards/cards.zip"):
         return "Cards"
     if path.parent == PurePosixPath("resource/model/ocr") and path.name in OCR_SHA256:
@@ -41,7 +54,7 @@ def release_group(name: str) -> str:
         return "Game resources"
     if path.parent == PurePosixPath("resource/recordings") and path.suffix == ".mmor":
         return "Game resources"
-    if name.startswith("runtime/_runner/"):
+    if name.startswith("runtime/_runner/") and len(path.parts) >= 3:
         package = path.parts[2]
         if package == "MaaAgentBinary" and path.name in {
             "LICENSE", "README.md", "maatouch", "minicap", "minicap-nopie", "minicap.so", "minitouch", "minitouch-nopie",

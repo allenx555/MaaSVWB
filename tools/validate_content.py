@@ -133,7 +133,7 @@ def main() -> int:
         raise ValueError("未找到解法文件")
     for path in files:
         validate_document(
-            json.loads(path.read_text(encoding="utf-8")),
+            repository.document(path.stem),
             "solution.schema.json",
             path,
         )

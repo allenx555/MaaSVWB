@@ -32,6 +32,19 @@ class ArchiveReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "resource/model/backup.bak"):
                 release_files(source, prefix="resource")
 
+    def test_language_pack_files_can_be_staged_without_unrelated_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("i18n/ui/ja.json", "i18n/game/zh-Hans/ocr_aliases.json",
+                         "i18n/game/zh-Hant/ocr_aliases.json", "i18n/game/zh-Hans/pipeline/tutorial.json"):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("{}", encoding="utf-8")
+                self.assertIn((path, name), release_files(root))
+            (root / "i18n/game/zh-Hans/debug.json").touch()
+            with self.assertRaisesRegex(ValueError, "debug.json"):
+                release_files(root)
+
     def test_final_archive_survives_transport_and_keeps_package_layout(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

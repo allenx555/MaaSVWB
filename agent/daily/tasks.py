@@ -13,6 +13,7 @@ from daily.park import collect_park_key
 from daily.park_activities import run_activity
 from daily.rewards import collect_reward
 from runtime.battle_runner import BattleOutcome
+from runtime.i18n import tr
 from runtime.solo import available_modes, play_one
 from routine.device import Blocked, ItemBlocked
 from routine.runner import Outcome, RoutineRunner
@@ -37,34 +38,34 @@ class DailyTasks:
         ledger = self.journal.operations()
         if (screen.page, screen.status) in {("login", "pack_link"), ("packs", "login_pack")}:
             if ledger.get("login") == "pending" or ledger.get("free_pack") == "pending":
-                raise Blocked("上次登录奖励或免费包结果待核对，未继续操作")
+                raise Blocked(tr("runner.loginPending"))
             # Checking the link is part of login. Only daily_free_pack may open it.
             if screen.page == "login":
                 self.nav.input(screen, "visit_pack", screen.button)
                 screen = self.nav.observe({"packs"})
                 if screen.status != "login_pack":
-                    raise ItemBlocked("登录提示与卡包页不一致，未开包")
-            return Outcome("succeeded", "已核对登录奖励的免费包入口", "login_pack_link", screen.frame)
+                    raise ItemBlocked(tr("runner.loginMismatch"))
+            return Outcome("succeeded", tr("runner.confirmedTodaySLoginReward"), "login_pack_link", screen.frame)
         if screen.page == "login":
             if screen.status == "available":
                 if not self.nav.io.supports("login"):
-                    raise Blocked("检测到登录奖励提示，请手动处理后再运行")
+                    raise Blocked(tr("runner.handleLogin"))
                 self._reward(screen, "login", screen.button)
                 screen = self.nav.observe({"login"})
             if screen.status not in ("received", "received_with_pack"):
-                raise Blocked("未看到登录奖励到账结果")
+                raise Blocked(tr("runner.noRewardResult"))
             if screen.status == "received_with_pack":
                 self.journal.confirm("free_pack", f"login receipt frame={screen.frame}")
             self.journal.confirm("login", f"receipt frame={screen.frame}")
             self.nav.input(screen, "close_login", screen.button)
             self.nav.observe({"home"})
-            return Outcome("succeeded", "已核对登录奖励结果", "login_received", screen.frame)
+            return Outcome("succeeded", tr("runner.loginRewardVerified"), "login_received", screen.frame)
         if ledger.get("login") == "pending":
-            raise Blocked("上次登录领奖结果待核对")
+            raise Blocked(tr("runner.verifyLogin"))
         home = screen if screen.page == "home" else self.nav.goto("home")
         if ledger.get("login") == "confirmed":
-            return Outcome("succeeded", "本轮已确认登录奖励", "already_received", home.frame)
-        return Outcome("partial", "未看到登录奖励结果，无法确认是否已领", "login_unknown", home.frame)
+            return Outcome("succeeded", tr("runner.todaySLoginRewardAlready"), "already_received", home.frame)
+        return Outcome("partial", tr("runner.loginRewardResultMissingClaim"), "login_unknown", home.frame)
 
     def _observe_missions(self, screen: Screen | None = None) -> Screen:
         screen = screen or self.nav.goto("missions")
@@ -73,47 +74,47 @@ class DailyTasks:
             screen = self.nav.observe({"missions"})
         summary = mission_summary(screen)
         self.run.missions = summary
-        self.run.event("missions_observed", f"常规目标完成 {summary['complete']}/{summary['total']}",
+        self.run.event("missions_observed", tr("missions.progress", summary['complete'], summary['total']),
                        mission_summary=summary)
         return screen
 
     def scan_missions(self) -> Outcome:
         screen = self._observe_missions()
         if self.run.missions["unknown"]:
-            return Outcome("partial", "部分常规任务无法识别", "scan_incomplete", screen.frame)
-        return Outcome("succeeded", "已读取三个常规任务格", "scanned", screen.frame)
+            return Outcome("partial", tr("runner.someRegularMissionsWereNot"), "scan_incomplete", screen.frame)
+        return Outcome("succeeded", tr("missions.scanned"), "scanned", screen.frame)
 
     def daily_free_pack(self) -> Outcome:
         if (self.run.plan.open_login_pack and self.nav.session_confirmed
                 and self.journal.operations().get("free_pack") == "confirmed"):
-            return Outcome("succeeded", "本轮已确认免费包开启", "already_opened")
+            return Outcome("succeeded", tr("runner.todaySFreePackAlready"), "already_opened")
         screen = self.nav.goto("packs")
         status = self.journal.operations().get("free_pack")
         if screen.status == "used":
             self.journal.confirm("free_pack", f"used frame={screen.frame}")
-            return Outcome("succeeded", "今日免费资格已用", "pack_used", screen.frame)
+            return Outcome("succeeded", tr("runner.todaySFreePackAlreadyDetail"), "pack_used", screen.frame)
         if status == "pending":
-            raise Blocked("上次免费包结果待核对，未重复点击")
+            raise Blocked(tr("runner.packPending"))
         if status == "confirmed":
-            return Outcome("succeeded", "本轮已确认免费包开启", "already_opened", screen.frame)
+            return Outcome("succeeded", tr("runner.todaySFreePackAlready"), "already_opened", screen.frame)
         if screen.status == "login_pack" and self.run.plan.open_login_pack:
             return self._open_login_pack(screen)
         if screen.status == "login_pack":
-            return Outcome("partial", "有登录免费包，本轮仅检查", "pack_manual", screen.frame)
+            return Outcome("partial", tr("runner.freeLoginPackAvailableCheck"), "pack_manual", screen.frame)
         if screen.status != "available":
             paid = screen.status in {"paid", "regular_purchase"}
-            return Outcome("partial", "检测到付费或用券入口，无法确认免费包是否已领，未开包" if paid else "免费资格不明，未开包",
+            return Outcome("partial", tr("runner.paidTicketOfferDetectedPack") if paid else tr("runner.freeOfferUnclearPackLeft"),
                            "paid_offer" if paid else "unknown_offer", screen.frame)
         if not self.nav.io.supports("free_pack"):
-            return Outcome("partial", "发现免费包提示，开包待校准，请手动核对", "pack_manual", screen.frame)
+            return Outcome("partial", tr("runner.freePackPromptDetectedCheck"), "pack_manual", screen.frame)
         self._reward(screen, "free_pack", screen.button)
         result = self.nav.observe({"pack_result"})
         self.nav.input(result, "close_pack_result", result.button)
         checked = self.nav.goto("packs")
         if checked.status != "used":
-            raise Blocked("未能确认免费资格已用，禁止重复开包")
+            raise Blocked(tr("runner.packConsumed"))
         self.journal.confirm("free_pack", f"result={result.frame} used={checked.frame}")
-        return Outcome("succeeded", "已开包并核实免费资格已用", "pack_verified", checked.frame)
+        return Outcome("succeeded", tr("runner.packOpenedFreeOfferVerified"), "pack_verified", checked.frame)
 
     def _open_login_pack(self, offer: Screen) -> Outcome:
         self.nav.input(offer, "login_pack_offer", offer.button)
@@ -133,15 +134,15 @@ class DailyTasks:
         self.nav.input(result, "close_login_pack", result.button)
         checked = self.nav.observe({"packs"})
         if checked.status not in {"regular_purchase", "used"}:
-            raise Blocked("已看到获得卡牌，免费入口消失情况待核对")
+            raise Blocked(tr("runner.packDisappeared"))
         evidence = f"cards={result.frame} rechecked={checked.frame}"
         self.journal.confirm("free_pack", evidence)
         self.journal.confirm("login", evidence)
         previous = self.run.results.get("login_rewards")
         if previous and previous.state == "partial" and previous.reason == "login_unknown":
-            self.run.record("login_rewards", Outcome("succeeded", "已通过免费包领取结果核实登录奖励",
+            self.run.record("login_rewards", Outcome("succeeded", tr("runner.confirmedByPack"),
                                                      "login_pack_verified", checked.frame))
-        return Outcome("succeeded", "已获得登录奖励卡牌并核对免费入口消失", "login_pack_verified", checked.frame)
+        return Outcome("succeeded", tr("runner.loginCardsReceivedFreeEntry"), "login_pack_verified", checked.frame)
 
     def _reconcile_match(self, screen: Screen) -> None:
         pending = self.journal.pending_match()
@@ -153,7 +154,7 @@ class DailyTasks:
             if current and current.confidence >= 0.88 and current.current is not None and current.current > value:
                 self.journal.end_match(attempt, "reconciled", {"frame": screen.frame, "target": key})
                 return
-        raise Blocked("上一局结果未确认，未重新开局")
+        raise Blocked(tr("runner.previousMatch"))
 
     def _refresh_mission(self, screen: Screen) -> Screen:
         # One attempt across all slots in this run.
@@ -161,9 +162,9 @@ class DailyTasks:
         status = self.journal.operations().get(operation)
         if status == "pending":
             if refresh_result(self.journal.pending_evidence(operation), screen.missions) != "changed":
-                raise Blocked("上次任务变更结果待核对，未重复变更")
+                raise Blocked(tr("runner.priorRefresh"))
             self.journal.confirm(operation, f"reconciled frame={screen.frame}")
-            self.run.event("missions_rechecked", "已从任务页核对上次变更，未重复点击")
+            self.run.event("missions_rechecked", tr("runner.verifiedPreviousMissionRefreshWithout"))
             return screen
         before = mission_keys(screen.missions)
         if status or not self.nav.io.supports(operation) or not before:
@@ -188,20 +189,20 @@ class DailyTasks:
         outcome = refresh_result(evidence, screen.missions)
         if outcome == "unchanged":
             self.journal.mark_attempted(operation)
-            self.run.event("missions_rechecked", "任务未变，本轮不再变更")
+            self.run.event("missions_rechecked", tr("runner.missionUnchangedNoMoreRefreshes"))
         elif outcome == "changed":
             self.journal.confirm(operation, f"replaced frame={screen.frame}")
-            self.run.event("missions_rechecked", f"已确认替换「{goal.label}」")
+            self.run.event("missions_rechecked", tr("runner.confirmedReplacement", goal.label))
         else:
-            raise Blocked("无法核对被替换的任务，未重复变更")
+            raise Blocked(tr("runner.unconfirmedReplace"))
         return screen
 
     def _match_limit(self, screen: Screen) -> Outcome | None:
         matches = self.run.matches
         if len(matches) >= self.run.plan.max_matches:
-            return Outcome("partial", "已达本轮地城局数上限", "match_limit", screen.frame)
+            return Outcome("partial", tr("runner.dungeonMatchLimitReached"), "match_limit", screen.frame)
         if matches and self.nav.remaining_seconds <= matches[-1]["duration_seconds"]:
-            return Outcome("partial", "剩余时间不足以再打一局，未再开局", "match_time_limit", screen.frame)
+            return Outcome("partial", tr("runner.notEnoughTimeAnotherMatch"), "match_time_limit", screen.frame)
         return None
 
     def _play(self, screen: Screen, choice: MatchChoice) -> dict:
@@ -222,8 +223,8 @@ class DailyTasks:
         def on_started() -> None:
             entry["attempt_id"] = attempt
             self.run.matches.append(entry)
-            title = "、".join(g.label for g in choice.targets) or "取得 1 场胜利"
-            self.run.event("match_started", f"地城试炼 · 第 {number} 局 · {title}", **entry)
+            title = "、".join(g.label for g in choice.targets) or tr("missions.oneWin")
+            self.run.event("match_started", tr("runner.dungeonMatch", number, title), **entry)
 
         def on_settled(outcome: BattleOutcome) -> None:
             # Credit the result before any return click, navigation or mission recheck can fail.
@@ -234,31 +235,32 @@ class DailyTasks:
             if (mode == "dungeon" and outcome == BattleOutcome.VICTORY and targets
                     and "dungeon_once" in self.run.plan.tasks and (not previous or previous.state == "partial")):
                 self.run.record("dungeon_once", Outcome(
-                    "succeeded", "完成每日任务时已取得地城胜利", "dungeon_credited", self.nav.last_frame))
+                    "succeeded", tr("missions.dungeonWin"), "dungeon_credited", self.nav.last_frame))
 
         outcome = play_one(self.nav, mode, before_start, on_started=on_started,
                            on_settled=on_settled, goals=goals)
         if outcome == BattleOutcome.UNKNOWN:
-            raise Blocked("单局结束未确认，停止后续操作")
+            raise Blocked(tr("runner.matchResult"))
         return entry
 
     def dungeon_once(self) -> Outcome:
         screen = self.nav.observe()
         if self.journal.dungeon_completed():
-            return Outcome("succeeded", "本轮已有地城胜场，无需再战", "dungeon_credited", screen.frame)
+            return Outcome("succeeded", tr("runner.dungeonWinAlreadyRecordedToday"), "dungeon_credited", screen.frame)
         if self.journal.pending_match():
-            raise Blocked("上一局结果未确认，未重新开局")
+            raise Blocked(tr("runner.previousMatch"))
         while True:
             self.nav.check()
             if any(m["mode"] == "dungeon" and m["outcome"] == BattleOutcome.SETTLED for m in self.run.matches):
-                return Outcome("partial", "地城已结算，未确认胜负，本轮不再补打", "dungeon_unconfirmed", screen.frame)
+                return Outcome("partial", tr("runner.matchSettledButOutcomeUnconfirmed"), "dungeon_unconfirmed", screen.frame)
             if limit := self._match_limit(screen):
                 return limit
             entry = self._play(screen, MatchChoice("dungeon", ()))
-            result = {BattleOutcome.VICTORY: "胜利", BattleOutcome.DEFEAT: "失败"}.get(entry["outcome"], "胜负未确认")
-            self.run.event("match_finished", f"地城第 {entry['number']} 局 · {result}", **entry)
+            result = tr({BattleOutcome.VICTORY: "daily.victory", BattleOutcome.DEFEAT: "status.failed"}.get(
+                entry["outcome"], "missions.unconfirmed"))
+            self.run.event("match_finished", tr("missions.dungeonResult", entry['number'], result), **entry)
             if entry["outcome"] == BattleOutcome.VICTORY:
-                return Outcome("succeeded", "本轮地城已取得 1 场胜利",
+                return Outcome("succeeded", tr("runner.oneDungeonWinToday"),
                                "dungeon_played", self.nav.last_frame)
             screen = self.nav.observe()
 
@@ -276,18 +278,17 @@ class DailyTasks:
         while True:
             self.nav.check()
             if any(g.state == "unknown" for g in screen.missions):
-                return Outcome("partial", "任务信息不完整，未继续开局", "missions_unknown", screen.frame)
+                return Outcome("partial", tr("runner.incompleteMissionDetailsNoMatch"), "missions_unknown", screen.frame)
             choice = choose_match(screen.missions, plan.allowed_modes, available, excluded)
             if not choice:
                 if any(g.state == "manual" and g.mode != "pvp" for g in screen.missions):
-                    message = ("复查后未确认进展，已停用该玩法" if excluded
-                               else "暂无已校准的适用玩法，请手动完成剩余目标")
+                    message = tr("missions.noProgress") if excluded else tr("missions.noMode")
                     return Outcome("partial", message, "no_progress" if excluded else "no_verified_mode", screen.frame)
                 skipped = sum(g.state == "manual" and g.mode == "pvp" for g in screen.missions)
                 if self.journal.operations().get("change_random") == "attempted":
-                    return Outcome("partial", f"变更未确认，跳过 {skipped} 项多人目标，本轮不再变更",
+                    return Outcome("partial", tr("runner.refreshUnconfirmedSkippedMultiplayerGoals", skipped),
                                    "refresh_unconfirmed", screen.frame)
-                return Outcome("succeeded", f"已复查单人目标，执行 {played} 局，跳过 {skipped} 项多人目标",
+                return Outcome("succeeded", tr("runner.recheckedSoloGoalsPlayedMatches", played, skipped),
                                "solo_checked", screen.frame)
             if limit := self._match_limit(screen):
                 return limit
@@ -304,7 +305,7 @@ class DailyTasks:
             entry.update(after_frame=screen.frame, progressed=list(changes), progress=details)
             summary = "、".join(f"{d['label']} {d['before']}→{d['after'] if d['after'] is not None else '?'}"
                                for d in details)
-            self.run.event("match_finished", f"第 {entry['number']} 局 · {summary}", **entry)
+            self.run.event("match_finished", tr("runner.match", entry['number'], summary), **entry)
             if not changes:
                 excluded.add(choice.mode)
 
@@ -317,9 +318,9 @@ class DailyTasks:
         if (not self.nav.session_confirmed or self.journal.pending_match()
                 or "pending" in self.journal.operations().values()):
             return False
-        self.run.event("window_state", "当前任务未完成，正在返回主页")
+        self.run.event("window_state", tr("runner.taskIncompleteCheckingAccountReturning"))
         self.nav.goto("home")
-        self.run.event("window_state", "已确认返回主页，继续下一项")
+        self.run.event("window_state", tr("runner.homeScreenConfirmedContinuing"))
         return True
 
 

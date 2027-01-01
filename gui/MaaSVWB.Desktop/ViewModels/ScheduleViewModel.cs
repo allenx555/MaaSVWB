@@ -9,7 +9,8 @@ public sealed class ScheduleDay(int number) : ViewModelBase
 {
     private bool _active = true;
     public int Number { get; } = number;
-    public string Label => "一二三四五六日"[Number - 1].ToString();
+    public string Label => LabelForDay(Number);
+    internal static string LabelForDay(int day) => Tr("schedule.dayNames").Split('|')[day - 1];
     public bool Active { get => _active; set => SetProperty(ref _active, value); }
 }
 
@@ -53,16 +54,16 @@ public sealed class ScheduleViewModel : ViewModelBase
         }
         catch (Exception)
         {
-            if (request == _checkId) PathWarning = "未能核对 Windows 计划运行路径，请检查任务计划程序和当前项目目录。";
+            if (request == _checkId) PathWarning = Tr("schedule.couldNotVerifyWindowsTaskPath");
         }
     }
     public IEnumerable<ScheduleRow> Rows => Plans.OrderBy(p => p.Times().Min()).Select(plan => new ScheduleRow(
-        string.IsNullOrWhiteSpace(plan.Name) ? "日常计划" : plan.Name,
+        string.IsNullOrWhiteSpace(plan.Name) ? Tr("schedule.dailySchedule") : plan.Name,
         $"{Repeat(plan.Weekdays)} · {string.Join("、", plan.Times().Order().Select(Clock))}",
         $"{Zone(plan.UtcOffsetMinutes)} · {Describe(plan)}", plan.Enabled,
         new RelayCommand(() => Selected = plan), new AsyncCommand(() => Apply(Action.Toggle, plan))));
     public int EnabledCount => Plans.Count(plan => plan.Enabled);
-    public string CountText => $"已启用 {EnabledCount} / {Plans.Count}";
+    public string CountText => Tr("schedule.enabled2", EnabledCount, Plans.Count);
     public ScheduleDay[] Weekdays { get; } = Enumerable.Range(1, 7).Select(d => new ScheduleDay(d)).ToArray();
     public IEnumerable<ScheduleTime> Times => _times.Select(t => new ScheduleTime(Clock(t), new RelayCommand(() =>
     {
@@ -100,9 +101,9 @@ public sealed class ScheduleViewModel : ViewModelBase
     public bool UseEmulator { get => _useEmulator; set => SetProperty(ref _useEmulator, value); }
     public bool CanAddEmulator => (!Existing || UseCurrent) && _owner.StartEmulator;
     public string EmulatorHint => (_owner.EmulatorIndex is { } index
-        ? $"允许本计划在连接失败时启动 MuMu 实例 {index}"
-        : "允许本计划在连接失败时自动检测并启动对应的 MuMu 实例")
-        + (_owner.CloseEmulator ? "，成功后仅关闭本轮启动的实例" : "");
+        ? Tr("schedule.allowScheduleStartMumuInstanceConnection", index)
+        : Tr("schedule.allowScheduleFindStartMatchingMumu"))
+        + (_owner.CloseEmulator ? Tr("schedule.closingOnlyNewlyStartedInstanceOn") : "");
     public string LastResult { get => _lastResult; private set => SetProperty(ref _lastResult, value); }
     public string Name { get => _name; set => SetProperty(ref _name, value); }
     public TimeSpan? Time { get => _time; set => SetProperty(ref _time, value); }
@@ -112,7 +113,7 @@ public sealed class ScheduleViewModel : ViewModelBase
         set { if (SetProperty(ref _offset, value)) OnPropertyChanged(nameof(TimeZoneText)); }
     }
     public int? Grace { get => _grace; set => SetProperty(ref _grace, value); }
-    public string TimeZoneText => Offset is int value ? Zone(value) : "请选择时差";
+    public string TimeZoneText => Offset is int value ? Zone(value) : Tr("schedule.selectUtcOffset");
     public string Status { get => _status; private set => SetProperty(ref _status, value); }
     public bool Idle { get => _idle; private set => SetProperty(ref _idle, value); }
     public bool Editing { get => _editing; private set => SetProperty(ref _editing, value); }
@@ -123,17 +124,17 @@ public sealed class ScheduleViewModel : ViewModelBase
     }
     public bool Existing => Selected is not null;
     public bool CanLoad => Selected?.Queue is not null;
-    public string SaveText => Existing ? "保存更改" : "保存并启用";
+    public string SaveText => Existing ? Tr("schedule.saveChanges") : Tr("schedule.saveEnable");
     public string SnapshotText => Selected is { } plan
-        ? $"{(plan.Enabled ? "" : "已停用 · ")}{Describe(plan)}"
-        : "保存当前勾选顺序、选项和设备。";
+        ? $"{(plan.Enabled ? "" : Tr("schedule.disabled2"))}{Describe(plan)}"
+        : Tr("schedule.saveCurrentTaskOrderOptionsDevice");
     public DailySchedule? Selected
     {
         get => _selected;
         set
         {
             _selected = value;
-            Name = value?.Name ?? $"计划 {Plans.Count + 1}";
+            Name = value?.Name ?? Tr("schedule.schedule", Plans.Count + 1);
             _times.Clear();
             if (value is not null) _times.UnionWith(value.Times());
             Time = value is null ? TimeSpan.FromHours(9) : null;
@@ -192,17 +193,17 @@ public sealed class ScheduleViewModel : ViewModelBase
         Weekend = new RelayCommand(() => { foreach (var day in Weekdays) day.Active = day.Number > 5; });
         AddTime = new RelayCommand(() =>
         {
-            if (Time is not { } time) { Status = "请先选择执行时间。"; return; }
-            if (_times.Count == DailySchedule.MaxTimes) { Status = "每条计划最多添加 12 个时刻。"; return; }
-            if (!_times.Add((int)time.TotalMinutes)) { Status = "这个时刻已经添加。"; return; }
+            if (Time is not { } time) { Status = Tr("schedule.chooseTimeFirst"); return; }
+            if (_times.Count == DailySchedule.MaxTimes) { Status = Tr("schedule.upTimesPerSchedule"); return; }
+            if (!_times.Add((int)time.TotalMinutes)) { Status = Tr("schedule.timeAlreadyAdded"); return; }
             Time = null;
             Status = "";
             OnPropertyChanged(nameof(Times));
         });
         Load = new RelayCommand(() =>
         {
-            Status = Selected?.Queue is not { } queue ? "旧计划没有保存任务列表。"
-                : _owner.LoadQueue(queue) ? "已将计划的勾选顺序和选项载入日常列表。" : "计划包含不支持的任务或选项。";
+            Status = Selected?.Queue is not { } queue ? Tr("schedule.legacyScheduleHasNoTaskList")
+                : _owner.LoadQueue(queue) ? Tr("schedule.loadedScheduleSTaskOrderOptions") : Tr("schedule.scheduleContainsUnsupportedTasksOptions");
         });
         if (!Directory.Exists(_directory)) return;
         foreach (var file in Directory.EnumerateFiles(_directory, "schedule_*.json").Order())
@@ -212,11 +213,11 @@ public sealed class ScheduleViewModel : ViewModelBase
                 var plan = JsonSerializer.Deserialize<DailySchedule>(File.ReadAllText(file), DailyEvent.Json);
                 if (plan is not null && plan.Valid() && plan.Id == Path.GetFileNameWithoutExtension(file))
                     Plans.Add(plan);
-                else Status = "部分计划内容无效，已跳过。";
+                else Status = Tr("schedule.skippedInvalidScheduleEntries");
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
             {
-                Status = "部分计划读取失败。";
+                Status = Tr("schedule.someSchedulesCouldNotBeRead");
             }
         }
     }
@@ -225,24 +226,24 @@ public sealed class ScheduleViewModel : ViewModelBase
     private static string Zone(int minutes) => $"UTC{(minutes >= 0 ? "+" : "-")}{Clock(Math.Abs(minutes))}";
     private static string TaskCount(DailyQueue? queue)
     {
-        if (queue is null) return "旧计划";
+        if (queue is null) return Tr("dailyScheduler.legacySchedule");
         var count = queue.Tasks.Where(id => !DailyItem.IsRetired(id)).Select(DailyItem.GroupId).Distinct().Count();
-        return count == 0 ? "任务已移除，请更新列表" : $"{count} 项";
+        return count == 0 ? Tr("schedule.taskRemovedUpdateList") : Tr("dailyScheduler.tasks", count);
     }
 
     private static string Describe(DailySchedule plan) =>
         $"{TaskCount(plan.Queue)} · {plan.Serial}"
-        + (plan.Queue?.Emulator is { } vm ? (vm.AutoDetect ? " · 自动检测 MuMu" : $" · 启动 MuMu {vm.Index}")
-            + (vm.Close ? " · 仅关新实例" : "") : "")
-        + (plan.Queue?.Resolution is { } size ? $" · 分辨率不支持时改为 {size}" : "")
-        + (plan.Queue?.CloseGame == true ? " · 关闭游戏" : "")
-        + (plan.Queue?.RestoreResolution == true ? " · 恢复分辨率" : "");
+        + (plan.Queue?.Emulator is { } vm ? (vm.AutoDetect ? Tr("schedule.detectMumu") : Tr("schedule.startMumu", vm.Index))
+            + (vm.Close ? Tr("schedule.closeNewInstanceOnly") : "") : "")
+        + (plan.Queue?.Resolution is { } size ? Tr("schedule.useUnsupported", size) : "")
+        + (plan.Queue?.CloseGame == true ? Tr("schedule.closeGame") : "")
+        + (plan.Queue?.RestoreResolution == true ? Tr("dailySettings.restoreResolution") : "");
     private static string Repeat(int[] days) => days.Order().ToArray() switch
     {
-        { Length: 7 } => "每天",
-        [1, 2, 3, 4, 5] => "工作日",
-        [6, 7] => "周末",
-        var sorted => "周" + string.Join("、", sorted.Select(d => "一二三四五六日"[d - 1]))
+        { Length: 7 } => Tr("schedule.everyDay"),
+        [1, 2, 3, 4, 5] => Tr("schedule.weekdays"),
+        [6, 7] => Tr("schedule.weekends"),
+        var sorted => Tr("schedule.days", string.Join(Tr("schedule.daySeparator"), sorted.Select(ScheduleDay.LabelForDay)))
     };
 
     private sealed record Result(DateTimeOffset Finished, string Summary);
@@ -257,27 +258,27 @@ public sealed class ScheduleViewModel : ViewModelBase
             var result = File.Exists(file)
                 ? JsonSerializer.Deserialize<Result>(File.ReadAllText(file), DailyEvent.Json) : null;
             LastResult = result is { Summary.Length: > 0 } && result.Finished != default
-                ? $"上次执行 {result.Finished.ToLocalTime():MM-dd HH:mm}（本机时间）\n{result.Summary}"
-                : "该计划还没有执行摘要。";
+                ? Tr("schedule.lastRunLocalTime", result.Finished.ToLocalTime(), result.Summary)
+                : Tr("schedule.noSummaryYetSchedule");
         }
         catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException)
         {
-            LastResult = "未能读取上次执行摘要。";
+            LastResult = Tr("schedule.couldNotReadLastRunSummary");
         }
     }
 
     public DailySchedule BuildPlan(ScheduleTarget target)
     {
         var days = Weekdays.Where(day => day.Active).Select(day => day.Number).ToArray();
-        if (days.Length == 0) throw new InvalidOperationException("请至少选择一天。");
+        if (days.Length == 0) throw new InvalidOperationException(Tr("schedule.selectLeastOneDay"));
         var times = new SortedSet<int>(_times);
         if (Time is { } time) times.Add((int)time.TotalMinutes);
         if (times.Count is 0 or > DailySchedule.MaxTimes)
-            throw new InvalidOperationException("请设置 1 到 12 个执行时刻。");
+            throw new InvalidOperationException(Tr("schedule.chooseRunTimes"));
         if (Offset is not int offset || Grace is not int grace)
-            throw new InvalidOperationException("请检查高级选项中的时差和补跑窗口。");
+            throw new InvalidOperationException(Tr("schedule.checkUtcOffsetCatchUpWindow"));
         if (RetryCount > 0 && grace < RetryDelayMinutes)
-            throw new InvalidOperationException("补跑窗口需至少覆盖一次重试间隔。");
+            throw new InvalidOperationException(Tr("schedule.catchUpWindowMustCoverLeast"));
         var prior = Selected;
         var replace = prior is null || UseCurrent;
         var queue = replace ? _owner.Snapshot() : prior!.Queue;
@@ -285,12 +286,12 @@ public sealed class ScheduleViewModel : ViewModelBase
         {
             if (!UseEmulator) queue = queue with { Emulator = null };
             else if (!emulator.Valid() || !AndroidEmulator.ValidSerial(target.Serial))
-                throw new InvalidOperationException("请核对 MuMu 路径、实例编号和设备序列号（127.0.0.1:端口）。");
+                throw new InvalidOperationException(Tr("schedule.checkMumuPathInstanceIdDevice"));
         }
         if (replace && (queue is null || !queue.Valid() || queue.Tasks.Length == 0))
-            throw new InvalidOperationException("请先勾选日常任务。");
+            throw new InvalidOperationException(Tr("schedule.selectDailyTasksFirst"));
         if (replace && string.IsNullOrWhiteSpace(target.Serial))
-            throw new InvalidOperationException("请先选择模拟器设备。");
+            throw new InvalidOperationException(Tr("schedule.selectEmulatorFirst"));
         var adb = replace ? target.Adb : prior!.Adb;
         // A manually selected MuMu installation supplies its own adb.exe.
         if (replace && adb == "adb" && queue?.Emulator is { AutoDetect: false }) adb = "";
@@ -299,7 +300,7 @@ public sealed class ScheduleViewModel : ViewModelBase
             days, offset, grace, Enabled: prior?.Enabled ?? true, Queue: queue, NotifyResult: NotifyResult,
             RetryCount: RetryCount, RetryDelayMinutes: RetryDelayMinutes, Name: Name?.Trim() ?? "",
             ExtraTimes: times.Count > 1 ? times.Skip(1).ToArray() : null);
-        return plan.Valid() ? plan : throw new InvalidOperationException("请检查计划名称、时间和高级选项。");
+        return plan.Valid() ? plan : throw new InvalidOperationException(Tr("schedule.checkScheduleNameTimeAdvancedOptions"));
     }
 
     private enum Action { Save, Toggle, Disable, Delete }
@@ -332,7 +333,7 @@ public sealed class ScheduleViewModel : ViewModelBase
                 await DailyScheduler.SaveAsync(_directory, plan, target);
                 if (old is null) Plans.Add(plan);
                 else Plans[Plans.IndexOf(old)] = plan;
-                Status = plan.Enabled ? "已保存并启用计划。" : "已保存更改，计划仍处于停用状态。";
+                Status = plan.Enabled ? Tr("schedule.scheduleSavedEnabled") : Tr("schedule.changesSavedScheduleRemainsDisabled");
             }
             ConfirmDelete = false;
             Editing = false;

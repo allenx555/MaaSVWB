@@ -44,7 +44,7 @@ def check_ocr(package_root: Path, working_directory: Path) -> None:
     env = clean_environment()
     env.update(PYTHONPATH=str(Path(__file__).resolve().parents[1] / "tests"),
                MAAFW_BINARY_PATH=str(package_root / "runtime/_runner/maa/bin"),
-               MAASVWB_TEST_BUNDLE=str(package_root), MAASVWB_REQUIRE_OCR="1")
+               MAASVWB_ROOT=str(package_root), MAASVWB_TEST_BUNDLE=str(package_root), MAASVWB_REQUIRE_OCR="1")
     subprocess.run([sys.executable, "-B", "-m", "unittest", "-v", "test_game_screens"],
                    env=env, cwd=working_directory, check=True, timeout=180)
     print("PASS extracted native OCR and game resources on offline screens")
@@ -60,7 +60,8 @@ def check_agent(package_root: Path, working_directory: Path) -> None:
         raise RuntimeError("Could not initialize the test AgentClient")
     resource = Resource()
     client = AgentClient.create_tcp(0)
-    if not (resource.post_bundle(str(package_root / "resource")).wait().succeeded
+    from runtime.paths import resource_bundles
+    if not (all(resource.post_bundle(str(path)).wait().succeeded for path in resource_bundles(package_root))
             and client.bind(resource) and client.set_timeout(15000)):
         raise RuntimeError("Could not bind the extracted bundle to the test AgentClient")
     identifier = client.identifier

@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from runtime.languages import DEFAULT
 from tools.setup_ocr import OCR_SHA256, valid_model
 
 from . import ROOT
@@ -36,6 +37,14 @@ def stage(root: Path, sandbox: Path) -> Path:
         for name in ("image", "model", "pipeline"):
             if name == "pipeline" or (source / name).is_dir():
                 shutil.copytree(source / name, fresh / name)
+        # Upstream MaaMCP opens a single resource directory. Flatten the two bundles
+        # in the sandbox only, keeping the original node definitions separate.
+        localized = root / "assets" / "i18n" / "game" / DEFAULT / "pipeline"
+        if interface.get("resource"):
+            shutil.copytree(localized, fresh / "pipeline" / DEFAULT)
+            interface["resource"][0]["path"] = ["./resource"]
+        if interface.get("languages"):
+            shutil.copytree(root / "assets/i18n/ui", candidate / "i18n/ui")
         shutil.copy2(source / "default_pipeline.json", fresh)
         (candidate / "interface.json").write_text(
             json.dumps(interface, ensure_ascii=False, indent=2), encoding="utf-8"

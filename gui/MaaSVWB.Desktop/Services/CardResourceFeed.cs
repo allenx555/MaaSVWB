@@ -25,7 +25,7 @@ public sealed class CardResourceFeed(HttpClient? http = null)
                 Bytes: > 0 and <= 32 * 1024 * 1024, Sha256.Length: 64 }
             || !release.Sha256.All(char.IsAsciiHexDigitLower)
             || release.Url != $"{Refs}tags/cards-{release.Version}/cards.zip")
-            throw new InvalidDataException("卡牌资源清单无效。");
+            throw new InvalidDataException(Tr("cardResourceFeed.invalidCardResourceManifest"));
         return release;
     }
 
@@ -33,7 +33,7 @@ public sealed class CardResourceFeed(HttpClient? http = null)
     {
         var bytes = await FetchAsync(new Uri($"{Refs}tags/cards-{release.Version}/cards.zip"),
             release.Bytes, token);
-        if (bytes.Length != release.Bytes) throw new InvalidDataException("卡牌资源包长度不符。");
+        if (bytes.Length != release.Bytes) throw new InvalidDataException(Tr("cardResourceFeed.cardPackLengthMismatch"));
         return bytes;
     }
 
@@ -46,9 +46,9 @@ public sealed class CardResourceFeed(HttpClient? http = null)
         using var response = await (http ?? Client).SendAsync(request,
             HttpCompletionOption.ResponseHeadersRead, timeout.Token);
         if (response.StatusCode == HttpStatusCode.NotFound)
-            throw new InvalidDataException("暂未找到已发布的卡牌资源，可导入本地 ZIP。");
+            throw new InvalidDataException(Tr("cardResourceFeed.noPublishedCardResourcesFoundImport"));
         response.EnsureSuccessStatusCode();
-        if (response.Content.Headers.ContentLength > limit) throw new InvalidDataException("资源文件过大。");
+        if (response.Content.Headers.ContentLength > limit) throw new InvalidDataException(Tr("cardResourceFeed.resourceFileTooLarge"));
         await response.Content.LoadIntoBufferAsync(limit, timeout.Token);
         return await response.Content.ReadAsByteArrayAsync(timeout.Token);
     }
