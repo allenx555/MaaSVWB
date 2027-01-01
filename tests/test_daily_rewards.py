@@ -29,6 +29,34 @@ def receipt(expect, source="来自礼物箱"):
 
 
 class Rewards(daily.DailyReplayCase):
+    def test_hd_home_rechecks_split_shop_and_weak_pass_banner_before_offering_entry(self):
+        reader = daily.Reader(daily.ROOT / "assets/resource/layouts/daily.json", platform=daily.Platform.WINDOWS)
+        base = [Word("收藏等级", 1, (143, 74)), Word("主界面", 1, (639, 680)),
+                Word("单人模式", 1, (270, 680))]
+        shop = Word("商店", 1, (886, 680))
+        parts = [Word("店", 1, (895, 681)), Word("商", .97, (876, 681))]
+        banner = Word("对战通行证第19赛季", .9485, (179, 214))
+        clear = Word(banner.text, .99, banner.center)
+
+        def observe(labels, shop_hits, banner_hits):
+            def line(roi):
+                if roi == reader.regions["nav_shop_label"]:
+                    return shop_hits
+                self.assertEqual(roi, (84, 200, 190, 30))
+                return banner_hits
+
+            return reader.read([*base, banner, *labels], 1, 0, True, read_line=line)
+
+        for labels in (parts, parts[:1], [shop]):
+            page = observe(labels, [shop], [clear])
+            self.assertEqual((page.page, page.options), ("home", (("free_pass", (179, 214)),)))
+        for hits in ([], [banner], [clear, clear], [Word("对战通行证第18赛季", 1, banner.center)]):
+            self.assertEqual(observe(parts, [shop], hits).options, ())
+        for labels in ([shop, clear], [*parts, Word("购买", 1, (886, 680))], [*parts, base[1]]):
+            self.assertEqual(observe(labels, [shop], [clear]).options, ())
+        for hits in ([], [shop, shop], [Word("商店", .94, shop.center)]):
+            self.assertEqual(observe(parts, hits, [clear]).page, "unknown")
+
     def test_season_announcement_requires_matching_season_and_only_closes(self):
         offer = [(627, 87, "对战通行证第19赛季开启！"), (589, 127, "第19赛季购买高级通行证获得限定奖励"),
                  (1134, 135, "购买等级"), (277, 588, "卡牌风格"), (639, 588, "主战者皮肤"),

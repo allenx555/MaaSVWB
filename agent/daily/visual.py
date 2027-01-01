@@ -114,6 +114,8 @@ def visual_cues(image: np.ndarray, reader: Reader, words: list[Word]) -> frozens
 
     cues = set()
     labels = {word.text for word in words}
+    if "地城试炼" in labels and tab_lit(image, reader, "nav_solo"):
+        cues.add("dungeon_tab_lit")
     if any(label.startswith("选择牌组") and label.endswith("地城试炼") for label in labels):
         for slot in range(1, 10):
             if _deck_warning(image, reader.regions[f"deck_name_{slot}"]):

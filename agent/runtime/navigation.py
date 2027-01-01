@@ -35,6 +35,7 @@ class ScreenIO(Protocol):
     def supports(self, action: str) -> bool: ...
     def validate(self, action: str, point: Point) -> None: ...
     def tap(self, action: str, point: Point) -> bool: ...
+    def scroll_dungeon(self) -> bool: ...
     def stopping(self) -> bool: ...
     def wait(self, seconds: float) -> None: ...
 
@@ -48,6 +49,7 @@ class _DailyActions:
         "defer_legacy_progress", "close_beginner_mission", "defer_account_link",
         "close_special_login", "close_beginner_preview", "close_pass_intro", "close_pass_notice",
         "home", "missions", "shop", "packs", "solo", "computer", "dungeon",
+        "next_dungeon_intro", "close_dungeon_intro",
         "dungeon_first", "challenge_stage", "open_deck_list", "switch_deck_format", "select_deck", "play_dungeon",
         "change_random", "confirm_free_change",
         "park_menu", "exit_park", "confirm_home",
@@ -249,6 +251,10 @@ class LiveScreen(_DailyActions):
 
         return self.backend.tap(*point, on_stopped=stopped)
 
+    def scroll_dungeon(self) -> bool:
+        return self.backend.swipe(*self.reader.points["dungeon_scroll_start"],
+                                  *self.reader.points["dungeon_scroll_end"], 450)
+
     def stopping(self) -> bool:
         return self.backend.is_stopping()
 
@@ -301,6 +307,9 @@ class Replay(_DailyActions):
     def tap(self, action: str, point: Point) -> bool:
         self.validate(action, point)
         return self.consume(action, point)
+
+    def scroll_dungeon(self) -> bool:
+        return self.consume("scroll_dungeon", self.reader.points["dungeon_scroll_start"])
 
     def consume(self, action: str, point: Point) -> bool:
         step = self.steps[0]
@@ -470,6 +479,12 @@ class Navigator:
                         raise Blocked("点击主界面后未确认已返回游戏主页，已停止") from error
                 return current
             previous = current
+        if pages == {"dungeon_shop_intro"}:
+            raise ItemBlocked("未能连续确认地城试炼的第二页说明，未重复点击")
+        if pages == {"dungeon"} or pages == {"dungeon", "dungeon_welcome"}:
+            raise ItemBlocked("未能连续确认目标页面（地城试炼），请检查关卡列表是否被遮挡")
+        if pages == {"free_pass"}:
+            raise ItemBlocked("未能连续确认目标页面（对战通行证），请检查赛季公告和奖励页")
         raise ItemBlocked("未能连续确认目标页面，请检查登录、遮罩及分辨率")
 
     def _check_screen(self, screen: Screen) -> None:
@@ -477,12 +492,25 @@ class Navigator:
         if not screen.account or screen.account != self.journal.account or time.monotonic() - screen.captured > 4:
             raise Blocked("缺少有效的新画面或账号已变化")
 
-    def input(self, screen: Screen, action: str, point: Point | None,
-              operation: str | None = None, *, evidence: dict | None = None,
-              before_start: Callable[[], str] | None = None) -> None:
+    def _check_observed(self, screen: Screen) -> None:
         self._check_screen(screen)
         if screen.frame != self.last_frame:
             raise Blocked("缺少有效的新画面")
+
+    def scroll_dungeon(self, screen: Screen) -> None:
+        self._check_observed(screen)
+        if screen.page != "dungeon" or screen.status != "scrolled" or not screen.dungeon_row:
+            raise Blocked("未确认可滑动的地城关卡列表")
+        self.last_frame = 0
+        if not self.io.scroll_dungeon():
+            self.check()
+            raise Blocked("地城列表滑动结果未确认，已停止")
+        self.pause(0.9)
+
+    def input(self, screen: Screen, action: str, point: Point | None,
+              operation: str | None = None, *, evidence: dict | None = None,
+              before_start: Callable[[], str] | None = None) -> None:
+        self._check_observed(screen)
         if not point:
             raise ItemBlocked("未确认唯一按钮，未点击")
         self.last_frame = 0

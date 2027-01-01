@@ -5,7 +5,7 @@ from dataclasses import replace
 import re
 from typing import Callable
 
-from daily.screen import Screen, Word, unique_button
+from daily.screen import LineReader, Point, Screen, Word, unique_button
 
 Region = Callable[[str, float], list[Word]]
 Reread = Callable[[str], list[Word]]
@@ -18,6 +18,23 @@ _EXPIRY = re.compile(
 def _expiry(words: list[Word]) -> str:
     times = {m[1] for w in words if w.score >= 0.92 and (m := _EXPIRY.fullmatch(w.text))}
     return " · 期限 " + times.pop() if len(times) == 1 else ""
+
+
+def pass_entry(words: list[Word], read_line: LineReader | None) -> Point | None:
+    """A reread may open the pass, never authorize a reward claim."""
+    labels = [w for w in words if "通行证" in w.text]
+    if len(labels) != 1 or not re.fullmatch(r"对战通行证(?:第[0-9]+赛季)?", labels[0].text):
+        return None
+    label = labels[0]
+    if label.score >= .95:
+        return label.center
+    # The seasonal banner can be one row lower. Keep its detected tap point.
+    x, y = label.center
+    if read_line and label.score >= .90 and abs(x - 179) <= 10 and 190 <= y <= 270:
+        hits = read_line((x - 95, y - 14, 190, 30))
+        if len(hits) == 1 and hits[0].text == label.text and .95 <= hits[0].score <= 1:
+            return label.center
+    return None
 
 
 def _confirm_season(region: Region, reread: Reread) -> bool:

@@ -62,6 +62,8 @@ class Screen:
     notice: str = ""
     deck_name: str = ""
     deck_tabs: tuple[tuple[str, Point], ...] = ()
+    # Visible landmarks for scrolling. They are never tap targets.
+    dungeon_row: tuple[tuple[str, Point], ...] = ()
 
     def signature(self):
         # Scores and coordinates jitter. Compare intent, not exact OCR rectangles.
@@ -69,6 +71,7 @@ class Screen:
                 self.park.weekly_days_left if self.park else None,
                 tuple(key for key, _ in self.options),
                 tuple(key for key, _ in self.deck_tabs),
+                tuple(key for key, _ in self.dungeon_row),
                 tuple((m.label, m.state, m.current, m.total, m.coins, m.confidence >= 0.95) for m in self.missions))
 
     def agrees_with(self, other: Screen) -> bool:
@@ -80,6 +83,8 @@ class Screen:
         second.extend(point for _, point in other.options)
         first.extend(point for _, point in self.deck_tabs)
         second.extend(point for _, point in other.deck_tabs)
+        first.extend(point for _, point in self.dungeon_row)
+        second.extend(point for _, point in other.dungeon_row)
         return all(a == b or (a is not None and b is not None and dist(a, b) <= 8)
                    for a, b in zip(first, second))
 
