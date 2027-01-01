@@ -24,6 +24,8 @@ from pipeline_nodes import (
     CURRENT_HAND_COUNT,
     DUNGEON_FLOOR,
     DUNGEON_LIST,
+    PUZZLE_LIST,
+    PUZZLE_OPENING,
     PUZZLE_OPERABLE,
     TUTORIAL_ADVANCE,
 )
@@ -968,7 +970,9 @@ class MaaBackend:
 
             hits = 0
             ready_since = None
-            if ready is None or not self.verify(TUTORIAL_ADVANCE, frame):
+            # A list marker can look like the white dialogue arrow during a slow entry.
+            if (ready is None or not self.verify(TUTORIAL_ADVANCE, frame)
+                    or (pipeline_node == PUZZLE_OPENING and self.probe(PUZZLE_LIST, frame) is not False)):
                 misses += 1
                 if misses >= 15:
                     LOGGER.error("连续未识别到盘面或可推进的教程提示")

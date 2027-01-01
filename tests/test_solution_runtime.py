@@ -17,7 +17,7 @@ sys.path.insert(0, str(PROJECT_ROOT / "agent"))
 from pipeline_nodes import (  # noqa: E402
     BATTLE_END_CONFIRM, BATTLE_HAND_COST, BATTLE_PLAYER_TURN, CURRENT_ENERGY, CURRENT_HAND_COUNT,
     END_TURN_CARD_INFO, FUSION_CARD_NAME, NAMED_FUSE_BUTTON,
-    PUZZLE_DIALOG, PUZZLE_LIST, PUZZLE_OPERABLE, PUZZLE_TAB, PUZZLE_TIPS,
+    PUZZLE_DIALOG, PUZZLE_LIST, PUZZLE_OPENING, PUZZLE_OPERABLE, PUZZLE_TAB, PUZZLE_TIPS, TUTORIAL_ADVANCE,
 )
 from routine import Platform  # noqa: E402
 from routine.device import DeviceLease, uses_pc_mouse  # noqa: E402
@@ -414,6 +414,24 @@ class SolutionRuntimeTests(unittest.TestCase):
         with self.assertRaisesRegex(SolutionError, "停止调试重置"):
             reset_puzzle_for_debug(backend, backend.layout, MagicMock(repeated=False))
         controller.post_click.assert_not_called()
+
+    @patch("runtime.backend.time.sleep")
+    def test_puzzle_opening_cannot_advance_on_a_list_or_failed_list_probe(self, _sleep):
+        backend, _, controller = self.make_backend([])
+        # A white marker on the list passes the dialogue arrow recognizer.
+        frames = iter(("list", "unknown", "dialogue", "board", "board"))
+        backend.capture_frame = lambda: next(frames)
+
+        def recognize(node, frame, _override):
+            if node == PUZZLE_LIST and frame == "unknown":
+                return None
+            return SimpleNamespace(hit=node == TUTORIAL_ADVANCE or
+                                   (node == PUZZLE_OPENING and frame == "board") or
+                                   (node == PUZZLE_LIST and frame == "list"))
+
+        backend.context.run_recognition.side_effect = recognize
+        self.assertTrue(backend.skip_dialogue(PUZZLE_OPENING, 640, 635, 5, 350, 2))
+        controller.post_click.assert_called_once_with(640, 635)
 
     @patch("runtime.backend.time.sleep")
     def test_already_operable_does_not_click(self, _sleep: MagicMock) -> None:
