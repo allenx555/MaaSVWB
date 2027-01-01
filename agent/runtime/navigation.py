@@ -167,7 +167,8 @@ class LiveScreen(_DailyActions):
             if badge:
                 words.extend(Word.from_ocr(r.box, r.score, r.text)
                              for r in badge.all_results if isinstance(r, OCRResult))
-                screen = self.reader.read(words, self.frame, captured, nav_lit, active, cues)
+                screen = self.reader.read(words, self.frame, captured, nav_lit, active, cues,
+                                          read_line=lambda roi: self._page_words(image, roi))
         return screen
 
     def _windows_account(self, image: np.ndarray, words: list[Word], existing: str) -> str:

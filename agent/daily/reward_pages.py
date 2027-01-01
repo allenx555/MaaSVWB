@@ -8,6 +8,7 @@ from typing import Callable
 from daily.screen import Screen, Word, unique_button
 
 Region = Callable[[str, float], list[Word]]
+Reread = Callable[[str], list[Word]]
 _EXPIRY = re.compile(
     r"(?:剩余时间|剩余|还剩|领取期限|距离结束|活动剩余时间)[:：♀]?"
     r"((?:\d{1,3}(?:天|小时|分钟|分)){1,3}|\d{1,2}[/月]\d{1,2}日?(?:\d{1,2}:\d{2})?)"
@@ -19,7 +20,16 @@ def _expiry(words: list[Word]) -> str:
     return " · 期限 " + times.pop() if len(times) == 1 else ""
 
 
-def read_rewards(base: Screen, region: Region, nav_lit: bool, cues: frozenset[str]) -> Screen | None:
+def _confirm_season(region: Region, reread: Reread) -> bool:
+    candidates = region("pass_season", .45)
+    if (len(candidates) != 1 or candidates[0].score < .90
+            or not re.fullmatch(r"第[0-9]+赛季", candidates[0].text)):
+        return False
+    hits = reread("pass_season")
+    return len(hits) == 1 and hits[0].text == candidates[0].text and .95 <= hits[0].score <= 1
+
+
+def read_rewards(base: Screen, region: Region, nav_lit: bool, cues: frozenset[str], reread: Reread) -> Screen | None:
     titles = {w.text for w in region("panel_header", 0.95)}
     main = {w.text for w in region("title", 0.95)}
     seasons = [m[1] for s in titles if (m := re.fullmatch(r"对战通行证第(\d+)赛季开启[!！]", s))]
@@ -110,7 +120,9 @@ def read_rewards(base: Screen, region: Region, nav_lit: bool, cues: frozenset[st
                                     for s in labels) or labels & {"没有礼物", "暂无礼物", "没有可领取的礼物", "礼物箱为空"})
     gift = gift or ("礼物" in main and {"礼物", "领取记录"} <= gift_tabs
                     and any("超过期限的礼物" in t for t in gift_tabs))
-    free = "对战通行证" in titles and any(re.fullmatch("免费奖励|普通奖励|免费通行证|第[0-9]+赛季", s) for s in labels)
+    pass_label = any(re.fullmatch("免费奖励|普通奖励|免费通行证|第[0-9]+赛季", s) for s in labels)
+    pass_tasks = nav_lit and "对战通行证任务" in labels
+    free = "对战通行证" in titles and (pass_label or pass_tasks)
     if not gift and not free:
         return None
     if (gift and free) or unsafe or labels & {"确认", "取消", "确定", "领取确认", "获得奖励", "获得道具"}:
@@ -135,9 +147,13 @@ def read_rewards(base: Screen, region: Region, nav_lit: bool, cues: frozenset[st
         split_tracks = {"一般", "通行证"} <= normal_row and {"高级", "通行证"} <= premium_row
         # In this layout '已领取' is sometimes detected as '领取'. Disabled
         # bulk action + both labelled tracks is evidence of no claimable reward.
-        if (split_tracks and "对战通行证任务" in labels and "pass_disabled" in cues
-                and nav_lit and not manual):
+        if (split_tracks and pass_tasks and "pass_disabled" in cues and not manual
+                and (pass_label or _confirm_season(region, reread))):
             return replace(base, page="free_pass", status="empty", options=options)
+        # A weak season can only confirm an empty pass. Wait for a clearer
+        # frame instead of offering a claim or falling back to the Home menu.
+        if not pass_label:
+            return replace(base, page="unknown", status="loading")
         empty = labels & {"暂无可领取的免费奖励", "免费奖励已全部领取", "免费奖励已领取", "没有可领取的免费奖励"}
         button = unique_button(controls, {"领取免费奖励", "领取全部免费奖励", "免费奖励一键领取"})
         if not button and not split_tracks and not re.search("付费|购买|高级|豪华|升级|白金|有偿|解锁|钻石", text):

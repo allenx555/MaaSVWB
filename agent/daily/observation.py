@@ -194,6 +194,9 @@ class Reader:
         def has(key: str, pattern: str) -> bool:
             return any(re.fullmatch(pattern, w.text) for w in region(key))
 
+        def reread(key: str) -> list[Word]:
+            return read_line(self.regions[key]) if read_line else []
+
         ids = [m[1] for w in region("account", 0.95) if (m := re.search(r"ID(\d{12})$", w.text))]
         account = digest(ids[0]) if len(ids) == 1 else ""
 
@@ -302,7 +305,7 @@ class Reader:
             if re.search("消费|支付|消耗|充值|确认购买|确定匹配|匹配中|开始匹配|加入房间", middle):
                 return screen("blocked")
             return activity
-        rewards = read_rewards(screen("unknown"), region, nav_lit, cues)
+        rewards = read_rewards(screen("unknown"), region, nav_lit, cues, reread)
         if "park_board_dimmed" in cues and (not rewards or rewards.page == "park_bingo"):
             # Wait out a fade or overlay. A verified key receipt above the board takes precedence.
             return screen("unknown", "loading")

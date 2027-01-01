@@ -109,6 +109,7 @@
         "park_weekly_points": [65, 590, 202, 99],
         "park_keys": [986, 641, 216, 46],
         "events_list": [18, 113, 235, 494],
+        "pass_season": [385, 111, 104, 38],
         "pass_free": [375, 302, 108, 54],
         "pass_premium": [375, 473, 108, 56],
         "pass_claim_all": [1028, 568, 214, 32],
