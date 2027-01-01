@@ -38,6 +38,7 @@
         },
         {
             "action": "select_hand_card",
+            "discard": true,
             "label": "舍弃基德，为唯一的近卫队增加一点攻击力",
             "hand_index": 2,
             "hand_count": 2,

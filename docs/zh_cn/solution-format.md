@@ -253,11 +253,14 @@
 
 ### 选择模式或选项
 
-卡牌或护符效果要求选择手牌（例如舍弃）时，使用 `select_hand_card`：
+卡牌或护符效果要求选择手牌时，使用 `select_hand_card`。舍弃一张手牌时加上 `"discard": true`。
 
 ```json
-{"action": "select_hand_card", "hand_index": 1, "hand_count": 3}
+{"action": "select_hand_card", "discard": true, "hand_index": 1, "hand_count": 3}
 ```
+
+弃牌时会等待左侧效果说明同时出现“选择自己的1张”和“舍弃该”，5 秒内未确认就停止。
+返回牌组、魔力增幅等其他效果省略 `discard`。
 
 此动作只点击效果弹出的中央手牌选择卡片，使用布局 `hand_choices`，
 不拖动出牌，也不点击底部手牌区。未校准的候选数量会明确停止。

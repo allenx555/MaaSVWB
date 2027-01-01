@@ -9,6 +9,7 @@ from pipeline_nodes import (
     ACTIVATION_CONFIRM,
     BATTLE_END_CONFIRM,
     BATTLE_MULLIGAN,
+    DISCARD_PROMPT,
     END_TURN_CARD_INFO,
     FUSE_BUTTON,
     FUSION_CARD_NAME,
@@ -542,6 +543,9 @@ class SolutionExecutor:
             step.get("source_hand_count", count), "source_hand_count", index
         )
         self._validate_hand_count(source_count, hand_index, index)
+        # 护符详情和弃牌窗口可能显示完全相同的手牌数。
+        if step.get("discard") and not self.backend.wait_recognition(DISCARD_PROMPT, 5_000, 200):
+            raise SolutionError(f"第 {index} 步未识别到弃牌提示，停止选择手牌。")
         self._require_success(
             self.backend.tap(*layout.indexed_point("hand_choices", count, hand_index)),
             index,

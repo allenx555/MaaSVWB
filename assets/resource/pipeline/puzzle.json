@@ -96,6 +96,23 @@
         "all_of": ["识别_融合主体名称", "识别_教程融合按钮"],
         "box_index": 1
     },
+    "识别_弃牌提示": {
+        "recognition": "And",
+        "all_of": [
+            {
+                "recognition": "OCR",
+                "roi": [20, 320, 266, 190],
+                "expected": "[选選][择擇]自己的[1１一][张張]",
+                "threshold": 0.7
+            },
+            {
+                "recognition": "OCR",
+                "roi": [20, 320, 266, 190],
+                "expected": "[舍捨][弃棄][该該]",
+                "threshold": 0.7
+            }
+        ]
+    },
     "识别_手牌多选提示": {
         "recognition": "OCR",
         "roi": [20, 350, 264, 108],

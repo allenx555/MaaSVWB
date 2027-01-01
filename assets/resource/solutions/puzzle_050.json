@@ -81,6 +81,7 @@
         },
         {
             "action": "select_hand_card",
+            "discard": true,
             "label": "舍弃唯一剩下的双刀哥布林，取回两种随从",
             "hand_index": 1,
             "hand_count": 1,

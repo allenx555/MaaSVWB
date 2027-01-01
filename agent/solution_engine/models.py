@@ -140,6 +140,10 @@ class Solution:
                         raise SolutionError("教程指引不能匹配空文本")
                 except re.error as exc:
                     raise SolutionError(f"第 {index} 步教程提示格式无效") from exc
+            if "discard" in step and (
+                action != "select_hand_card" or not isinstance(step["discard"], bool)
+            ):
+                raise SolutionError(f"第 {index} 步 discard 仅用于单张选牌，且必须为布尔值")
             if "auto_confirm" in step and (
                 action != "select_hand_cards" or not isinstance(step["auto_confirm"], bool)
             ):

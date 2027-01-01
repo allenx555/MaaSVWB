@@ -41,6 +41,7 @@
         },
         {
             "action": "select_hand_card",
+            "discard": true,
             "label": "舍弃四费天刀授予，获得二费同名牌",
             "change_roi": "hand_and_board",
             "post_timeout_ms": 10000,

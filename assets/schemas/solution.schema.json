@@ -100,6 +100,7 @@
                     "hand_count": { "type": "integer", "minimum": 1 },
                     "hand_cost": { "type": "integer", "minimum": 0, "maximum": 20 },
                     "source_hand_count": { "type": "integer", "minimum": 1 },
+                    "discard": { "type": "boolean" },
                     "current_energy": { "type": "integer", "minimum": 0, "maximum": 10 },
                     "max_energy": { "type": "integer", "minimum": 0, "maximum": 10 },
                     "attacker_index": { "type": "integer", "minimum": 1 },
@@ -217,6 +218,10 @@
                     {
                         "if": { "required": ["advance_prompt"] },
                         "then": { "required": ["tutorial_prompt"] }
+                    },
+                    {
+                        "if": { "required": ["discard"] },
+                        "then": { "properties": { "action": { "const": "select_hand_card" } } }
                     },
                     {
                         "if": { "required": ["auto_confirm"] },

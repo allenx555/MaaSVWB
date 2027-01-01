@@ -42,6 +42,7 @@
         },
         {
             "action": "select_hand_card",
+            "discard": true,
             "label": "舍弃古旧天刀并召唤其零攻二血本体，斩姬生成两张赤流",
             "change_roi": "hand_and_board",
             "post_timeout_ms": 10000,
@@ -75,6 +76,7 @@
         },
         {
             "action": "select_hand_card",
+            "discard": true,
             "label": "舍弃最右天刀深渊，触发全场及主战者一点伤害并恢复生命",
             "change_roi": "hand_and_board",
             "post_timeout_ms": 10000,
@@ -107,6 +109,7 @@
         },
         {
             "action": "select_hand_card",
+            "discard": true,
             "label": "舍弃最右天刀深渊，触发全场及主战者一点伤害并恢复生命",
             "change_roi": "hand_and_board",
             "post_timeout_ms": 10000,
@@ -140,6 +143,7 @@
         },
         {
             "action": "select_hand_card",
+            "discard": true,
             "label": "舍弃最右天刀深渊，触发全场及主战者一点伤害并恢复生命",
             "change_roi": "hand_and_board",
             "post_timeout_ms": 10000,
