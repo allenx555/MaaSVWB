@@ -39,6 +39,7 @@ CATEGORY_SUFFIX_TOP_PADDING = 8
 CATEGORY_SUFFIX_WIDTH = 35
 CATEGORY_SUFFIX_VERTICAL_PADDING = 16
 LIST_BOTTOM = 600
+_TUTORIAL_TABS = {"指定系列": "tutorial_rotation_tab", "无限制": "tutorial_unlimited_tab", "基础系列": "tutorial_basic_tab"}
 
 
 def _header_scroll_distance(header_y: int, available: int) -> int:
@@ -98,6 +99,7 @@ class PuzzleNavigator:
         self.nodes = nodes or ListNavigationNodes()
         self.identity = identity
         self.tutorial_edition = tutorial_edition
+        self._tutorial_series = ""
         self._category: dict | None = None
 
     def _category_box(self, detail, category: dict, frame) -> Rect | None:
@@ -185,6 +187,8 @@ class PuzzleNavigator:
             return None
         if self.nodes.name == TUTORIAL_NAME and not self.backend.verify(TUTORIAL_LIST, frame):
             raise SolutionError("未确认对战教程列表，停止选关")
+        if self._tutorial_series and self._active_tutorial_tab(frame) != self._tutorial_series:
+            raise SolutionError(f"未确认对战教程当前选中系列 {self._tutorial_series}，停止选关")
         params: dict = {"expected": expected}
         top, bottom = 190, LIST_BOTTOM
         if self.identity and self.identity.series == "解谜":
@@ -500,21 +504,71 @@ class PuzzleNavigator:
         )
         return bool(detail and detail.hit)
 
-    def _wait_for_tab(self, pattern: str) -> _ListMatch | None:
+    def _active_tutorial_tab(self, frame: np.ndarray) -> str:
+        # Each series has a different hue. Only the active tab has a bright
+        # lower edge across its width, even though all three titles are legible.
+        if frame.ndim != 3 or frame.shape[2] < 3:
+            return ""
+        active = []
+        for name, region in _TUTORIAL_TABS.items():
+            x, y, w, h = self.backend.layout.region(region)
+            crop = frame[y:y+h, x:x+w, :3]
+            if np.count_nonzero((crop.max(axis=2) >= 185) & (crop.min(axis=2) >= 100)) >= w * h * .75:
+                active.append(name)
+        return active[0] if len(active) == 1 else ""
+
+    def _wait_for_tab(self, pattern: str, *, tutorial: str = "") -> _ListMatch | None:
         # The title can precede the tabs during the list entry animation.
         # Only use a tab observed on the same frame as the expected title.
         title = TUTORIAL_LIST if self.nodes.name == TUTORIAL_NAME else PUZZLE_LIST
         node = self.nodes.tab
         deadline = time.monotonic() + 5
+        previous = ""
         while time.monotonic() < deadline and not self.backend.is_stopping():
             frame = self.backend.capture_frame()
             if frame is None or not self.backend.verify(title, frame):
                 return None
             detail = self.backend.recognize(node, {node: {"expected": pattern}}, frame=frame)
-            if detail and detail.hit and detail.box is not None:
+            if not detail or not detail.hit or detail.box is None:
+                previous = ""
+            elif not tutorial:
                 return _ListMatch(detail.box, frame) if time.monotonic() < deadline else None
+            else:
+                x, y, w, _ = self.backend.layout.region(_TUTORIAL_TABS[tutorial])
+                box = detail.box
+                active = self._active_tutorial_tab(frame)
+                if (not x <= box.x + box.w // 2 < x + w or not y - 35 <= box.y + box.h // 2 < y
+                        or len(detail.filtered_results) != 1):
+                    active = ""
+                if active and active == previous and time.monotonic() < deadline:
+                    return _ListMatch(box, frame)
+                previous = active
             time.sleep(0.25)
         return None
+
+    def _select_tutorial_tab(self, category: dict) -> bool:
+        target = category["display_name"]
+        if target not in _TUTORIAL_TABS:
+            return False
+        original = ""
+        for attempt in range(3):
+            detail = self._wait_for_tab(category["pattern"], tutorial=target)
+            if detail is None or self.backend.is_stopping():
+                return False
+            active = self._active_tutorial_tab(detail.frame)
+            if active == target:
+                self._tutorial_series = target
+                return True
+            # A click during entry can be swallowed. Retry once only if the
+            # original series is still selected on two fresh frames.
+            if attempt == 2 or (original and active != original):
+                return False
+            original = active
+            box = detail.box
+            if not self.backend.tap(box.x + box.w // 2, box.y + box.h // 2):
+                return False
+            time.sleep(0.9)
+        return False
 
     def confirm_categories(
         self,
@@ -528,6 +582,11 @@ class PuzzleNavigator:
                 detail = self.find_in_scroll_list(
                     self.nodes.category, category["pattern"], list_top, list_bottom, max_swipes
                 )
+            elif self.nodes.name == TUTORIAL_NAME:
+                if not self._select_tutorial_tab(category):
+                    LOGGER.error("未能确认对战教程系列: %s", category["display_name"])
+                    return False
+                continue
             else:
                 detail = self._wait_for_tab(category["pattern"])
             if not detail or detail.box is None:

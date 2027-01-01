@@ -16,7 +16,7 @@ sys.path[:0] = [str(ROOT / "agent"), str(ROOT / "tools")]
 from pipeline_nodes import (
     BATTLE_DEFEAT, BATTLE_END_CONFIRM, BATTLE_PLAYER_TURN, TUTORIAL_BATTLE_INFO, TUTORIAL_INSTRUCTION,
     TUTORIAL_INVOCATION, TUTORIAL_LIST, TUTORIAL_NAME, TUTORIAL_OK, TUTORIAL_REWARD, TUTORIAL_SPELLBOOST,
-    TUTORIAL_TIMEOUT_RETRY,
+    TUTORIAL_TAB, TUTORIAL_TIMEOUT_RETRY,
 )
 from runtime.backend import MaaBackend
 from runtime.puzzle_navigator import ListNavigationNodes, PuzzleNavigator
@@ -117,6 +117,43 @@ class TutorialCommandsTests(unittest.TestCase):
 
 
 class TutorialNavigationTests(unittest.TestCase):
+    @patch("runtime.puzzle_navigator.time.sleep")
+    def test_series_requires_two_selected_frames_before_search_and_rechecks_on_scroll(self, _sleep):
+        backend = MagicMock(spec=MaaBackend)
+        backend.layout = BoardLayout.load(ROOT / "assets/resource/layouts/default.json")
+        backend.is_stopping.return_value = False
+        backend.verify.return_value = True
+        box = Rect(422, 99, 103, 25)
+        backend.recognize.return_value = SimpleNamespace(hit=True, box=box, filtered_results=[box])
+        nodes = ListNavigationNodes(name=TUTORIAL_NAME, tab=TUTORIAL_TAB)
+        categories = [dict(display_name="基础系列", pattern="基础系列", scope="tab")]
+        rotation = np.zeros((720, 1280, 3), dtype=np.uint8)
+        basic, unlimited = rotation.copy(), rotation.copy()
+        rotation[126:131, 72:198] = (255, 200, 162)
+        basic[126:131, 424:550] = (210, 223, 137)
+        unlimited[126:131, 248:374] = (138, 178, 251)
+        top, bottom = (430, 260), (430, 570)
+        for sequence, taps, ready in (
+            ([basic, basic], 0, True),
+            ([rotation, rotation, rotation, basic, basic], 1, True),
+            ([rotation] * 4 + [basic, basic], 2, True),
+            ([rotation] * 6, 2, False),
+            ([rotation, rotation, unlimited, unlimited], 1, False),
+            ([basic, rotation | basic, basic, basic], 0, True),
+        ):
+            with self.subTest(taps=taps, ready=ready):
+                backend.reset_mock()
+                backend.capture_frame.side_effect = sequence
+                nav = PuzzleNavigator(backend, nodes)
+                self.assertEqual(nav.confirm_categories(categories, top, bottom, 8), ready)
+                self.assertEqual(backend.capture_frame.call_count, len(sequence))
+                self.assertEqual(backend.tap.call_count, taps)
+                if ready:
+                    backend.capture_frame.side_effect = [rotation]
+                    with self.assertRaisesRegex(SolutionError, "选中系列"):
+                        nav.find_in_scroll_list(TUTORIAL_NAME, "对战的基础", top, bottom, 8)
+                backend.swipe.assert_not_called()
+
     @patch("runtime.puzzle_navigator.time.sleep")
     def test_scroll_inertia_keeps_title_and_edition_together(self, _sleep):
         backend = MagicMock()
