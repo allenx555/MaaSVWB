@@ -301,6 +301,7 @@ class DungeonRunnerTests(unittest.TestCase):
         lines = {(722, 612, 92, 36): [word(768, 630, "决定")]}
         for buttons in ([], [word(767, 629, "决定", .83)], [word(630, 629, "决定", .92)],
                         [word(630, 629, ".决定")], [word(767, 629, "决定?")],
+                        [word(630, 629, "决定")], [word(768, 658, "决定")],
                         [word(764, 629, ".决定"), word(769, 629, "决定")],
                         [word(767, 629, "决定", .92), word(769, 629, "决定")]):
             with self.subTest(buttons=buttons):

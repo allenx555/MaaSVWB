@@ -79,11 +79,13 @@ def deck_decide_button(words: list[Word], roi: Rect, read_line: LineReader | Non
     if len(matches) != 1:
         return None
     button = matches[0]
+    x, y, width, height = roi
+    if not (x <= button.center[0] < x + width and y <= button.center[1] < y + height):
+        return None
     if button.text == "决定" and button.score >= .95:
         return button.center
     # The blue glow can reduce full-frame confidence. Confirm only a detected
     # label at the expected position and keep its original tap point.
-    x, y, width, height = roi
     if (not read_line or button.score < .84 or abs(button.center[0] - (x + width // 2)) > 8
             or abs(button.center[1] - (y + height // 2)) > 8):
         return None
