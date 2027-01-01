@@ -97,7 +97,10 @@ def _text(backend: MaaBackend, frame: np.ndarray, x: int, y: int) -> str:
         if not rows or center - rows[-1][0] > 14:
             rows.append((center, []))
         rows[-1][1].append((left, text))
-    return "".join(re.sub(r"\W", "", text) for _, row in rows for _, text in sorted(row))
+    # HD OCR can split "使用" and "月『引路船工』". Remove the stray 月
+    # before stripping quotes so names such as 『月影指环』 stay intact.
+    dialogue = "".join(text for _, row in rows for _, text in sorted(row))
+    return re.sub(r"\W", "", dialogue.replace("使用月『", "使用『"))
 
 
 def _hand_highlight(frame: np.ndarray, source_x: int | None = None) -> bool:

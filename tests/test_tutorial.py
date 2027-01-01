@@ -245,6 +245,46 @@ class TutorialRuntimeTests(unittest.TestCase):
         self.assertTrue(wait_prompt(self.backend, "进行攻击通过攻击时能力"))
         self.backend.tap.assert_not_called()
 
+    def test_buff_elf_opening_accepts_hd_ocr_noise_before_the_card_name(self, _sleep):
+        solution = SolutionRepository.for_project(ROOT).load("tutorial_spec_08_buff_elf")
+        prompt = solution.steps[0]["tutorial_prompt"]
+        sheet = dialogue(227)
+        sheet[350:699, [215, 500]] = (245, 201, 116)
+        self.backend.capture_frame.return_value = sheet
+        for text, expected in (("使用『引路船工』。", True), ("使用月引路船工", True),
+                               ("让『引路船工』进化。", False), ("使用『虫风花』。", False)):
+            with self.subTest(text=text):
+                self.backend.is_stopping.side_effect = [False, False, True]
+                self.backend.recognize.return_value = SimpleNamespace(
+                    all_results=[OCRResult(Rect(460, 232, 240, 24), 0.98, text)]
+                )
+                self.assertEqual(wait_prompt(self.backend, prompt, play_card=True), expected)
+        self.backend.tap.assert_not_called()
+
+    def test_hd_split_card_name_stays_stable_across_ocr_frames(self, _sleep):
+        solution = SolutionRepository.for_project(ROOT).load("tutorial_basic_01_fairy_elf")
+        sheet = dialogue(227)
+        sheet[350:699, [215, 500]] = (245, 201, 116)
+        self.backend.capture_frame.return_value = sheet
+        self.backend.is_stopping.side_effect = [False, False, True]
+        self.backend.recognize.side_effect = [
+            SimpleNamespace(all_results=[
+                OCRResult(Rect(510, 231, 175, 25), 0.91, "月『妖精驯服者』。"),
+                OCRResult(Rect(458, 232, 50, 25), 0.99, "使用"),
+            ]),
+            SimpleNamespace(all_results=[OCRResult(Rect(458, 232, 227, 25), 0.99, "使用『妖精驯服者』。")]),
+        ]
+        self.assertTrue(wait_prompt(self.backend, solution.steps[0]["tutorial_prompt"], play_card=True))
+        self.backend.tap.assert_not_called()
+
+    def test_card_name_starting_with_moon_keeps_its_first_character(self, _sleep):
+        self.backend.capture_frame.return_value = dialogue(227)
+        self.backend.is_stopping.side_effect = [False, False, True]
+        self.backend.recognize.return_value = SimpleNamespace(
+            all_results=[OCRResult(Rect(458, 232, 205, 25), 0.99, "使用『月影指环』。")]
+        )
+        self.assertTrue(wait_prompt(self.backend, "使用月影指环"))
+
     def test_card_retry_needs_the_same_highlight_and_instruction_after_drag(self, _sleep):
         highlighted = dialogue(227)
         highlighted[350:699, [405, 688]] = (245, 201, 116)

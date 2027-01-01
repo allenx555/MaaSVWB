@@ -20,7 +20,7 @@
         "search_swipes": 25
     },
     "steps": [
-        {"action": "play_card", "tutorial_prompt": "使用引路船工", "hand_count": 6, "hand_index": 1, "expand_hand": false},
+        {"action": "play_card", "tutorial_prompt": "使用月?引路船工", "hand_count": 6, "hand_index": 1, "expand_hand": false},
         {"action": "attack", "tutorial_prompt": "击倒对手的随从", "ally_count": 4, "attacker_index": 2, "target": {"type": "enemy_follower", "count": 2, "index": 1}, "after_ms": 4300},
         {"action": "attack", "ally_count": 3, "attacker_index": 2, "target": {"type": "enemy_follower", "count": 1, "index": 1}},
         {"action": "evolve", "tutorial_prompt": "引路船工进化", "target": {"type": "ally_follower", "count": 2, "index": 1}, "evolution_type": "normal"},
