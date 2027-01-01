@@ -55,13 +55,17 @@ class DailyTasks:
             self.nav.input(screen, "close_notice", screen.button)
             screen = self.nav.observe({"home", "login"})
         ledger = self.journal.operations()
-        if screen.page == "login":
-            if screen.status == "pack_link" and "daily_free_pack" in self.run.plan.tasks:
+        if (screen.page, screen.status) in {("login", "pack_link"), ("packs", "login_pack")}:
+            if ledger.get("login") == "pending" or ledger.get("free_pack") == "pending":
+                raise Blocked("上次登录奖励或免费包结果待核对，未继续操作")
+            # Checking the link is part of login. Only daily_free_pack may open it.
+            if screen.page == "login":
                 self.nav.input(screen, "visit_pack", screen.button)
-                offer = self.nav.observe({"packs"})
-                if offer.status != "login_pack":
+                screen = self.nav.observe({"packs"})
+                if screen.status != "login_pack":
                     raise ItemBlocked("登录提示与卡包页不一致，未开包")
-                return Outcome("succeeded", "已核对登录奖励是今日免费包", "login_pack_link", offer.frame)
+            return Outcome("succeeded", "已核对登录奖励的免费包入口", "login_pack_link", screen.frame)
+        if screen.page == "login":
             if screen.status == "available":
                 if not self.nav.io.supports("login"):
                     raise Blocked("检测到登录奖励提示，请手动处理后再运行")
@@ -117,7 +121,7 @@ class DailyTasks:
             return Outcome("partial", "有登录免费包，本轮仅检查", "pack_manual", screen.frame)
         if screen.status != "available":
             paid = screen.status in {"paid", "regular_purchase"}
-            return Outcome("partial", "检测到付费或用券入口，未开包" if paid else "免费资格不明，未开包",
+            return Outcome("partial", "检测到付费或用券入口，无法确认免费包是否已领，未开包" if paid else "免费资格不明，未开包",
                            "paid_offer" if paid else "unknown_offer", screen.frame)
         if not self.nav.io.supports("free_pack"):
             return Outcome("partial", "发现免费包提示，开包待校准，请手动核对", "pack_manual", screen.frame)
@@ -152,6 +156,10 @@ class DailyTasks:
         evidence = f"cards={result.frame} rechecked={checked.frame}"
         self.journal.confirm("free_pack", evidence)
         self.journal.confirm("login", evidence)
+        previous = self.run.results.get("login_rewards")
+        if previous and previous.state == "partial" and previous.reason == "login_unknown":
+            self.run.record("login_rewards", Outcome("succeeded", "已通过免费包领取结果核实登录奖励",
+                                                     "login_pack_verified", checked.frame))
         return Outcome("succeeded", "已获得登录奖励卡牌并核对免费入口消失", "login_pack_verified", checked.frame)
 
     def _reconcile_match(self, screen: Screen) -> None:

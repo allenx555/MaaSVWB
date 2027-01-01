@@ -1068,6 +1068,82 @@ class DailyTests(DailyReplayCase):
         _, io = self.play("park_key", [receipt, park_card("leave_park_tasks"), lobby("home"), step("home")])
         self.assertEqual(io.actions, ["close_key_receipt", "leave_park_tasks", "home"])
 
+    def test_login_only_checks_the_link_without_opening_or_recording_a_pack(self):
+        link = step("login", "visit_pack", [word(631, 220, "获取今天的免费卡包吧！"),
+                                             word(640, 548, "立刻前往")], lit=False)
+        offer = step("packs", "home", [word(655, 543, "登录奖励"), word(655, 572, "免费购买")])
+        run, io = self.play("login_rewards", [link, offer, step("home")])
+        self.assertEqual(io.actions, ["visit_pack", "home"])
+        self.assertEqual(run.results["login_rewards"].reason, "login_pack_link")
+        direct, io = self.play("login_rewards", [offer, step("home")])
+        self.assertEqual(direct.results["login_rewards"].reason, "login_pack_link")
+        self.assertEqual(io.actions, ["home"])
+        with closing(Journal(self.folder, run.plan, "test")) as journal:
+            journal.bind(digest("000000000001"))
+            self.assertEqual(journal.operations(), {})
+        again, io = self.play("login_rewards", [step("home")], code=2)
+        self.assertEqual(again.results["login_rewards"].reason, "login_unknown")
+        self.assertEqual(io.actions, [])
+        with closing(Journal(self.folder, run.plan, "test")) as journal:
+            journal.bind(digest("000000000001"))
+            journal.reserve("free_pack", 1, evidence={"offer": "login_pack"})
+        _, io = self.play("login_rewards", [link], code=3)
+        self.assertEqual(io.actions, [])
+
+    def test_used_free_pack_does_not_prove_a_login_reward(self):
+        run, io = self.play("login_rewards,daily_free_pack", [
+            step("home", "shop"), step("shop", "packs"),
+            step("packs", "home", [word(1130, 547, "今日免费次数已用完")]), step("home")
+        ], code=2)
+        self.assertEqual(io.actions, ["shop", "packs", "home"])
+        self.assertEqual(run.results["login_rewards"].reason, "login_unknown")
+        self.assertEqual(run.results["daily_free_pack"].reason, "pack_used")
+
+    def test_login_from_home_needs_a_verified_pack_before_updating_both_results(self):
+        selection = "login_rewards,daily_free_pack"
+        start = [step("home", "shop"), step("shop", "packs")]
+        end = [step("packs", "home", [word(721, 546, "用卡包券购买"), word(938, 546, "购买")]), step("home")]
+        run, io = self.play(selection, [*start, *end], code=2)
+        self.assertEqual(io.actions, ["shop", "packs", "home"])
+        self.assertEqual(run.results["login_rewards"].reason, "login_unknown")
+        self.assertEqual(run.results["daily_free_pack"].reason, "paid_offer")
+
+        run, io = self.play(selection, [
+            *start,
+            step("packs", "login_pack_offer", [word(655, 543, "登录奖励"), word(655, 572, "免费购买")]),
+            step("packs", "open_login_pack", [word(638, 148, "购买卡包"), word(633, 255, "可以免费购买1包星光冰雪节卡包。"),
+                                               word(640, 557, "免费购买")], lit=False),
+            step("home", "close_login_pack", [word(640, 70, "获得卡牌"), word(637, 635, "好的")], lit=False),
+            *end,
+        ])
+        self.assertEqual(io.actions.count("open_login_pack"), 1)
+        self.assertEqual(run.results["login_rewards"].reason, "login_pack_verified")
+        self.assertEqual(self.events[-1]["items"]["login_rewards"]["state"], "succeeded")
+        again, io = self.play(selection, [step("home")])
+        self.assertEqual(again.results["login_rewards"].reason, "already_received")
+        self.assertEqual(again.results["daily_free_pack"].reason, "already_opened")
+        self.assertEqual(io.actions, [])
+
+    def test_login_pack_never_uses_ambiguous_controls(self):
+        link = [word(631, 220, "获取今天的免费卡包吧！"), word(640, 548, "立刻前往")]
+        offer = [word(655, 543, "登录奖励"), word(655, 572, "免费购买")]
+        confirm = [word(638, 148, "购买卡包"), word(633, 255, "可以免费购买1包星光冰雪节卡包。"),
+                   word(640, 557, "免费购买")]
+        cards = [word(640, 70, "获得卡牌"), word(637, 635, "好的")]
+        for frame in (step("login", extra=link + [word(480, 548, "取消")], lit=False),
+                      step("packs", extra=offer + [word(640, 300, "支付金币")]),
+                      step("packs", extra=[offer[0], word(985, 572, "免费购买")]),
+                      step("packs", extra=confirm + [word(480, 557, "取消")], lit=False),
+                      step("packs", extra=[*confirm[:-1], word(835, 557, "免费购买")], lit=False),
+                      step("packs", extra=[word(1140, 547, "每日免费1包"), word(640, 315, "支付金币")]),
+                      step("home", extra=cards + [word(475, 550, "确认")], lit=False),
+                      step("home", extra=cards + [word(475, 635, "取消")], lit=False),
+                      step("home", extra=cards[:-1], lit=False)):
+            with self.subTest(frame=frame):
+                observed = Replay(self.reader, [frame]).read()
+                self.assertIsNone(observed.button)
+                self.assertNotIn(observed.page, {"login", "login_pack_confirm", "login_pack_result"})
+
     def test_partial_login_pack_offer_does_not_confirm_a_purchase(self):
         for extra in ([word(655, 572, "免费购买")], [word(655, 572, "购买")],
                       [word(938, 546, "购买", 0.8)], [word(938, 546, "购买"), word(655, 572, "免费", 0.6)],
@@ -1099,6 +1175,11 @@ class DailyTests(DailyReplayCase):
 
         page = read(options)
         self.assertEqual((page.page, page.status, page.button), ("packs", "regular_purchase", None))
+        transition = Replay(self.reader, [step("packs", extra=options, lit=False)]).read()
+        self.assertEqual((transition.page, transition.button), ("unknown", None))
+        for extra in ("确认购买", "消费", "支付", "取消"):
+            dialog = step("packs", extra=[*options, word(640, 300, extra)], lit=False)
+            self.assertEqual(Replay(self.reader, [dialog]).read().page, "blocked")
         for sample in (options[1:], options[2:], options[:1] + options[2:], options + [options[0]],
                        options[:2] + options[3:], options + [word(781, 576, "免", 0.25)],
                        options + [word(652, 568, "免费购买", 0.25)], options + [word(675, 543, "登录奖励")],

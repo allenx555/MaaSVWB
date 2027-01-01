@@ -15,6 +15,7 @@ from routine import Platform, digest
 from solution_engine.layout import BoardLayout
 
 COMPUTER_LABELS = {"电脑对战", "电脑對战"}
+_PACK_CONFLICT = re.compile("取消|确认|确定|支付|消费|消耗|充值|钻石|水晶|金币|卢比|卡包券|收费|付费|扣除|花费|点券")
 LEGACY_DEFER_LABELS = {
     "稍后", "稍後", "稍后检测", "稍後檢測", "稍后再说", "稍後再說", "稍后再试", "稍後再試",
     "暂不检测", "暫不檢測", "以后再说", "以後再說", "晚点再说", "晚點再說",
@@ -338,19 +339,39 @@ class Reader:
             change = unique_button(actions, {"免费变更"})
             return screen("change_dialog", "free", change) if change else screen("blocked")
         if (not nav_lit and has("dialog_title", "(每日)?登录奖励")
-                and has("dialog_text", "获取今天的免费卡包吧[！!]") and not danger):
-            return screen("login", "pack_link", unique_button(actions, {"立刻前往"}))
+                and has("dialog_text", "获取今天的免费卡包吧[！!]")):
+            visit = unique_button(actions, {"立刻前往"})
+            if danger or _PACK_CONFLICT.search(middle) or len(actions) > 1:
+                return screen("blocked")
+            if not visit or abs(visit[0] - 640) > 60:
+                return screen("unknown", "loading")
+            return screen("login", "pack_link", visit)
         if has("title", "购买卡包") and has("details", "详情"):
             offers = region("pack_actions", 0)
-            if (nav_lit and len(offers) == 2 and unique_button(offers, {"登录奖励"})
-                    and unique_button(offers, {"免费购买"}) and not re.search("取消|确认|消耗|钻石|卡包券", middle)):
-                return screen("packs", "login_pack", unique_button(offers, {"免费购买"}))
+            outside = "".join(w.text for w in dialog_words if w not in offers)
+            if nav_lit and _PACK_CONFLICT.search(outside):
+                return screen("blocked")
+            if nav_lit and has("dialog_title", "购买卡包"):
+                return screen("unknown", "loading")
+            login = unique_button(offers, {"登录奖励"})
+            buy = unique_button(offers, {"免费购买"})
+            tabs = has("nav_home", "主界面") and has("nav_shop", "商店")
+            if (nav_lit and tabs and len(offers) == 2 and offers == actions and login and buy
+                    and abs(login[0] - buy[0]) <= 24 and 15 <= buy[1] - login[1] <= 45
+                    and not DIALOG_DANGER.search(outside)):
+                return screen("packs", "login_pack", buy)
             if (not nav_lit and has("dialog_title", "购买卡包")
                     and any(w.score >= 0.97 and re.fullmatch("可以免费购买1包[一-龥·]{2,16}卡包。", w.text)
                             for w in region("dialog_text"))
-                    and not re.search("支付|消费|消耗|钻石|水晶|金币|卡包券|收费|付费|扣除|兑换", middle)
-                    and len(offers) == 1):
-                return screen("login_pack_confirm", "free_one", unique_button(offers, {"免费购买"}))
+                    and not _PACK_CONFLICT.search(middle) and "兑换" not in middle
+                    and len(offers) == 1 and offers == actions and buy and abs(buy[0] - 640) <= 60):
+                return screen("login_pack_confirm", "free_one", buy)
+            # During the fade the regular shop can be readable before the card
+            # receipt appears. Only ignore prices inside the verified offer row.
+            if (not nav_lit and tabs and has("pack_actions", "限购1包")
+                    and _regular_pack_shop(offers, region("pack_coupon_icon", 0))
+                    and not DIALOG_DANGER.search(outside) and not _PACK_CONFLICT.search(outside)):
+                return screen("unknown", "loading")
         if (has("pack_animation", "心?点击心?") and not has("nav_home", "主界面")
                 and not has("nav_shop", "商店") and not danger):
             # Flashes from the book can illuminate all four navigation crops.
@@ -360,8 +381,12 @@ class Reader:
             status = "skip_verified" if "pack_skip" in cues and isolated else "skip"
             return screen("pack_animation", status, self.points["skip_pack_animation"])
         if not nav_lit and has("deck_title", "获得卡牌"):
-            if not danger:
-                return screen("login_pack_result", "received", unique_button(region("pack_animation"), {"好的"}))
+            if not danger and not _PACK_CONFLICT.search(middle):
+                ok = unique_button(region("pack_animation"), {"好的"})
+                footer = [w for w in overlay_actions if w.center[1] >= self.regions["pack_animation"][1]]
+                if ok and abs(ok[0] - 640) <= 60 and len(footer) == 1 and footer[0].center == ok:
+                    return screen("login_pack_result", "received", ok)
+                return screen("unknown", "loading")
             # The store behind the fading-in receipt can still be readable.
             if has("pack_actions", "用?卡包券购买") and not re.search("确认|取消|充值|支付|消耗", middle):
                 return screen("unknown")
