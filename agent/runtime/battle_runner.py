@@ -114,6 +114,7 @@ class _TurnSession:
     evolution_due: bool = False
     extra_available: bool = False
     evolution_types: tuple[str, ...] | None = None
+    maximum_energy: int | None = None
 
 
 class BattleRunner:
@@ -319,26 +320,42 @@ class BattleRunner:
             if isinstance(ended, BattleOutcome):
                 return ended
             if not ended:
-                raise SolutionError("结束回合后未确认回合切换，已停止")
+                raise SolutionError("未能安全结束回合，已停止")
             previous_maximum = state.maximum_energy
             time.sleep(1.0)
         raise SolutionError("战斗超过 50 个己方回合，已安全停止")
 
     def _end_turn(self, maximum: int) -> bool | BattleOutcome:
-        if self.backend.is_stopping():
-            return False
-        first = self.backend.capture_frame()
-        if first is None:
-            return False
-        outcome = self._recognize_outcome(first)
-        if outcome is not None:
-            return outcome
-        if not self.backend.verify(BATTLE_PLAYER_TURN, first):
-            return False
-        original = self.backend.read_energy_points(frame=first)
-        if original is None or original[1] != maximum:
+        # Allow a final effect to clear before the first click. Only retry
+        # observations, never cross a turn boundary to recover a missing button.
+        for sample in range(6):
+            if sample:
+                time.sleep(.25)
+            if self.backend.is_stopping():
+                return False
+            first = self.backend.capture_frame()
+            if first is None:
+                continue
+            outcome = self._recognize_outcome(first)
+            if outcome is not None:
+                return outcome
+            if not self.backend.verify(BATTLE_PLAYER_TURN, first):
+                if self.backend.verify(BATTLE_OPPONENT_TURN, first):
+                    LOGGER.warning("[回合] 已进入对方回合，未点击结束回合")
+                    return False
+                continue
+            original = self.backend.read_energy_points(frame=first)
+            if original is None:
+                continue
+            if original[1] != maximum:
+                LOGGER.warning("[回合] 能量上限已变化，未点击结束回合")
+                return False
+            break
+        else:
+            LOGGER.warning("[回合] 未能确认己方回合和能量，未点击结束回合")
             return False
         if not self.backend.tap(*self.layout.fixed_point("end_turn")):
+            LOGGER.warning("[回合] 结束回合点击失败")
             return False
 
         # At the energy cap, a full bar can belong to either turn. Never
@@ -399,6 +416,7 @@ class BattleRunner:
                     time.sleep(0.7)
                     continue
             time.sleep(0.5)
+        LOGGER.warning("[回合] 点击结束回合后未确认回合切换")
         return False
 
     def _wait_for_turn_or_settlement(
@@ -464,7 +482,7 @@ class BattleRunner:
 
     def _execute_turn(self, maximum_energy: int | None = None) -> BattleOutcome | None:
         self._hand_expanded = False
-        session = _TurnSession(self.policy.profile.safety.max_actions_per_turn)
+        session = _TurnSession(self.policy.profile.safety.max_actions_per_turn, maximum_energy=maximum_energy)
         if self.policy.use_extra_energy:
             frame = self.backend.capture_frame()
             session.extra_available = frame is not None and self.backend.verify(BATTLE_EXTRA_ENERGY, frame)
@@ -854,7 +872,49 @@ class BattleRunner:
             and not ((self.policy.options.skip_targeted_evolution or self.policy.strategy.skip_targeted_evolution) and board.enemy_count
                      and body.card_id and self.catalog.cards[body.card_id].effects.evolve_targets_enemy)
         )
-        return self._try_evolve_candidates(board.ally_count, candidates, session=session)
+        if not self._try_evolve_candidates(board.ally_count, candidates, session=session):
+            return False
+        self._wait_after_evolution(session)
+        return True
+
+    def _wait_after_evolution(self, session: _TurnSession) -> None:
+        # Energy can remain readable while the animation hides most followers.
+        # Never plan an attack or end the turn from one of those partial frames.
+        previous = None
+        deadline = time.monotonic() + 15
+        for sample in range(40):
+            if self.backend.is_stopping():
+                raise SolutionError("战斗已停止")
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(0.3)
+            if sample < 2:  # The pre-animation board can linger after the tap.
+                continue
+            frame = self.backend.capture_frame()
+            if frame is None:
+                previous = None
+                continue
+            session.outcome = self._recognize_outcome(frame)
+            if session.outcome is not None:
+                return
+            if not self.backend.verify(BATTLE_PLAYER_TURN, frame):
+                if self.backend.verify(BATTLE_OPPONENT_TURN, frame):
+                    raise SolutionError("进化后已进入对方回合，停止当前回合操作")
+                previous = None
+                continue
+            energy = self.backend.read_energy_points(frame=frame)
+            board = self.backend.observe_board_state(frame=frame)
+            if energy is None or board is None:
+                previous = None
+                continue
+            if session.maximum_energy is not None and energy[1] != session.maximum_energy:
+                raise SolutionError("进化后能量上限已变化，停止当前回合操作")
+            current = energy, board.ally_count, board.enemy_count, board.enemy_ward_indexes
+            if current == previous:
+                session.board.observe(board.ally_count)
+                return
+            previous = current
+        raise SolutionError("进化后未能连续确认己方回合和场上状态，已停止")
 
     def _try_evolve_candidates(
         self,
@@ -883,7 +943,6 @@ class BattleRunner:
                         body = session.board.followers[index - 1]
                         if body.attack == Attack.BLOCKED:
                             body.attack = Attack.FOLLOWER_ONLY
-                    time.sleep(1.0)
                     return True
 
             # On PC a pinned panel can cover the next candidate.

@@ -19,7 +19,9 @@ from battle_engine.repository import (  # noqa: E402
     BattleProfileRepository,
     CardCatalogRepository,
 )
-from pipeline_nodes import TUTORIAL_EVOLVE, TUTORIAL_MULLIGAN_READY, TUTORIAL_SUPER_EVOLVE  # noqa: E402
+from pipeline_nodes import (  # noqa: E402
+    BATTLE_PLAYER_TURN, TUTORIAL_EVOLVE, TUTORIAL_MULLIGAN_READY, TUTORIAL_SUPER_EVOLVE,
+)
 from routine import Platform  # noqa: E402
 from routine.device import DeviceLease  # noqa: E402
 from runtime.backend import MaaBackend, ObservedBoardState  # noqa: E402
@@ -133,8 +135,8 @@ class _EvolutionBackend:
     def capture_frame(self):
         return object()
 
-    def verify(self, _node, _frame) -> bool:
-        return False
+    def verify(self, node, _frame) -> bool:
+        return node == BATTLE_PLAYER_TURN
 
     probe = verify
 
@@ -148,7 +150,12 @@ class _EvolutionBackend:
         self.taps: list[tuple[int, int]] = []
         self.recognitions: list[tuple[str, int, int]] = []
 
-    def observe_board_state(self) -> ObservedBoardState:
+    maximum = 6
+
+    def read_energy_points(self, *, frame):
+        return 1, self.maximum
+
+    def observe_board_state(self, *, frame=None) -> ObservedBoardState:
         return ObservedBoardState(self.ally_count, 0, ())
 
     def tap(self, x: int, y: int) -> bool:
@@ -472,6 +479,48 @@ class BattleRunnerTests(unittest.TestCase):
         )
 
     @patch("runtime.battle_runner.time.sleep")
+    def test_evolution_waits_for_consecutive_playable_boards_without_repeating_input(self, _sleep):
+        backend = MagicMock(spec=MaaBackend)
+        backend.is_stopping.return_value = False
+        backend.probe.return_value = False
+        backend.verify.side_effect = lambda node, f: node == BATTLE_PLAYER_TURN and f != "animation"
+        backend.capture_frame.side_effect = ["animation", "partial", "a", None, "b", "c", "d"]
+        backend.read_energy_points.side_effect = lambda *, frame: (0 if frame in ("c", "d") else 1, 6)
+        board = ObservedBoardState(2, 4, (3,))
+        backend.observe_board_state.side_effect = [board, ObservedBoardState(2, 1, ()), board, board, board, board]
+        runner = self._runner_with_backend(backend)
+        session = _TurnSession(1, maximum_energy=6)
+        self.assertTrue(runner._try_evolve(session))
+        self.assertEqual(backend.capture_frame.call_count, 7)
+        backend.observe_board_state.assert_called_with(frame="d")
+        backend.tap_recognition.assert_called_once()
+        backend.tap.assert_not_called()
+
+    @patch("runtime.battle_runner.time.sleep")
+    def test_evolution_observes_settlement_or_stops_before_further_actions(self, _sleep):
+        backend = MagicMock(spec=MaaBackend)
+        backend.is_stopping.return_value = False
+        backend.verify.return_value = backend.probe.return_value = False
+        backend.observe_board_state.return_value = ObservedBoardState(1, 1, ())
+        runner = self._runner_with_backend(backend)
+        session = _TurnSession(3)
+        with patch.object(runner, "_recognize_outcome", side_effect=[None, BattleOutcome.SETTLED]):
+            self.assertTrue(runner._try_evolve(session))
+            self.assertIs(runner._run_actions(session), BattleOutcome.SETTLED)
+        with self.assertRaisesRegex(SolutionError, "进化后未能连续确认"):
+            runner._try_evolve(_TurnSession(3))
+        backend.verify.side_effect = lambda node, frame: node == BATTLE_PLAYER_TURN
+        backend.read_energy_points.return_value = (7, 7)
+        with self.assertRaisesRegex(SolutionError, "能量上限"):
+            runner._wait_after_evolution(_TurnSession(3, maximum_energy=6))
+        backend.is_stopping.return_value = True
+        with self.assertRaisesRegex(SolutionError, "战斗已停止"):
+            runner._wait_after_evolution(_TurnSession(3))
+        self.assertEqual(backend.tap_recognition.call_count, 2)
+        backend.tap.assert_not_called()
+        backend.swipe.assert_not_called()
+
+    @patch("runtime.battle_runner.time.sleep")
     def test_pc_evolution_checks_both_sides_for_each_button(self, _sleep):
         lease = DeviceLease("win32:123:456")
         lease.platform = Platform.STEAM
@@ -626,6 +675,7 @@ class BattleRunnerTests(unittest.TestCase):
         ):
             with self.subTest(second=second, maximum=maximum):
                 backend = _EvolutionBackend(1, (True,))
+                backend.maximum = maximum
                 runner = self._runner_with_backend(backend)
                 runner._going_second = second
                 runner.policy = BattlePolicy(replace(runner.policy.profile, evolution=replace(

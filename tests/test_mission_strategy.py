@@ -18,6 +18,7 @@ from battle_engine.policy import BattlePolicy
 from battle_engine.repository import BattleProfileRepository, CardCatalogRepository
 from daily.observation import Mission
 from daily.planner import MatchChoice, choose_match
+from pipeline_nodes import BATTLE_PLAYER_TURN
 from runtime.backend import MaaBackend, ObservedBoardState
 from battle_engine.turn_board import Attack, Follower, TurnBoard
 from runtime.battle_runner import BattleRunner, _TurnSession
@@ -183,6 +184,9 @@ class MissionStrategyTests(unittest.TestCase):
         runner = BattleRunner(backend, self.layout, self.cards, self.daily, goals=BattleGoals(evolutions=1))
         session = _TurnSession(1, board=TurnBoard([Follower("10751120", False, Attack.BLOCKED),
                                                   Follower("10001130", False, Attack.BLOCKED)]))
+        backend.is_stopping.return_value = backend.probe.return_value = False
+        backend.verify.side_effect = lambda node, frame: node == BATTLE_PLAYER_TURN
+        backend.read_energy_points.return_value = (1, 6)
         backend.observe_board_state.return_value = ObservedBoardState(2, 1, ())
         with patch("runtime.battle_runner.time.sleep"):
             self.assertTrue(runner._try_evolve(session))

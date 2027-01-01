@@ -60,6 +60,19 @@ class BattleEndTurnTests(unittest.TestCase):
         self.assertIs(self.runner._end_turn(2), False)
         self.backend.tap.assert_not_called()
 
+    def test_final_animation_retries_only_observation_before_dispatch(self):
+        self.backend.capture_frame.side_effect = [None, "miss", "player", "player", "opponent", "opponent"]
+        self.backend.read_energy_points.side_effect = [None, (1, 2)]
+        self.assertIs(self.runner._end_turn(2), True)
+        self.backend.tap.assert_called_once_with(1170, 320)
+
+    def test_never_click_after_an_observed_transition_during_initial_wait(self):
+        for frame, expected in (("victory", BattleOutcome.VICTORY), ("opponent", False), ("new", False)):
+            with self.subTest(frame=frame):
+                self.backend.capture_frame.side_effect = ["miss", frame, "player"]
+                self.assertIs(self.runner._end_turn(2), expected)
+                self.backend.tap.assert_not_called()
+
     def test_missing_after_dispatch_never_resends(self) -> None:
         self.backend.capture_frame.side_effect = ["player"] + [None] * 30
         self.assertIs(self.runner._end_turn(2), False)
