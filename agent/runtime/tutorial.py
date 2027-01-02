@@ -10,7 +10,11 @@ import numpy as np
 
 from pipeline_nodes import (
     BATTLE_DEFEAT,
+    BATTLE_INTERRUPTION,
     BATTLE_PLAYER_TURN,
+    PUZZLE_LIST,
+    PUZZLE_OPENING,
+    TUTORIAL_ADVANCE,
     TUTORIAL_INSTRUCTION,
     TUTORIAL_LATER,
     TUTORIAL_LIST,
@@ -163,14 +167,22 @@ def card_still_guided(backend: MaaBackend, prompt: str, source_x: int) -> bool:
     return True
 
 
-def _close_explanation(backend: MaaBackend) -> bool:
-    """Wait out the opening animation, then send one click and observe dismissal."""
+def close_explanation(backend: MaaBackend, *, puzzle: bool = False) -> bool | None:
+    """Confirm once and observe dismissal. Return None if the button vanished before the click."""
     time.sleep(.3)
     if backend.is_stopping():
         return False
-    ok = backend.recognize(TUTORIAL_OK, frame=backend.capture_frame())
+    frame = backend.capture_frame()
+    ok = backend.recognize(TUTORIAL_OK, frame=frame)
     if not ok or not ok.hit or not ok.box:
-        return True
+        return None
+    # Keep the opening checks on the actual click frame. A retry prompt or
+    # the list behind a fading sheet must not authorize a confirmation.
+    if puzzle and (backend.probe(PUZZLE_LIST, frame) is not False
+                   or backend.probe(PUZZLE_OPENING, frame) is not False
+                   or not backend.verify(TUTORIAL_ADVANCE, frame)
+                   or backend.probe(BATTLE_INTERRUPTION, frame) is not False):
+        return False
     b = ok.box
     if not backend.tap(b.x + b.w // 2, b.y + b.h // 2):
         return False
@@ -320,7 +332,7 @@ def wait_prompt(backend: MaaBackend, prompt: str, *, finish: bool = False,
                     time.sleep(1)
                     continue
             if backend.verify(TUTORIAL_OK, frame):
-                if not _close_explanation(backend):
+                if close_explanation(backend) is False:
                     return False
                 continue
         time.sleep(.22)

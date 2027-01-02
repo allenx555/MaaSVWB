@@ -31,12 +31,14 @@ from pipeline_nodes import (
     DUNGEON_FLOOR,
     DUNGEON_LIST,
     LEFT_CARD_INFO,
+    PUZZLE_DIALOG_NEXT,
     PUZZLE_LIST,
     PUZZLE_MENU_BUTTON,
     PUZZLE_OPENING,
     PUZZLE_OPERABLE,
     RIGHT_CARD_INFO,
     TUTORIAL_ADVANCE,
+    TUTORIAL_OK,
 )
 from routine.device import check_pointer, current_platform, uses_pc_mouse
 from solution_engine.attack import AttackCheck, AttackState
@@ -46,6 +48,7 @@ from solution_engine.models import SolutionError
 from .click_selection import attack_border_unchanged, selection_visible
 from .paths import find_resource_root
 from .puzzle_attack import unobscured_frames, wait_attack_ready, wait_attack_result
+from .tutorial import close_explanation
 
 
 LOGGER = logging.getLogger("maasvwb.solution")
@@ -1103,7 +1106,8 @@ class MaaBackend:
         ready_grace_ms: int = 0,
     ) -> bool:
         """在安全点推进遮罩，直到连续识别到可操作状态。"""
-        if uses_pc_mouse():
+        pc = uses_pc_mouse()
+        if pc:
             click_x, click_y = self.layout.fixed_point("puzzle_prompt_blank")
         hits = 0
         clicks = 0
@@ -1139,8 +1143,15 @@ class MaaBackend:
             hits = 0
             ready_since = None
             # A list marker can look like the white dialogue arrow during a slow entry.
-            if (ready is None or not self.verify(TUTORIAL_ADVANCE, frame)
-                    or (pipeline_node == PUZZLE_OPENING and self.probe(PUZZLE_LIST, frame) is not False)):
+            advance = (ready is False and self.verify(TUTORIAL_ADVANCE, frame)
+                       and (pipeline_node != PUZZLE_OPENING or self.probe(PUZZLE_LIST, frame) is False))
+            explanation = False
+            if advance and pc and pipeline_node == PUZZLE_OPENING:
+                # The blue button and the dialogue arrow share TUTORIAL_ADVANCE.
+                # Only the arrow accepts a click on the empty part of the board.
+                explanation = self.probe(TUTORIAL_OK, frame)
+                advance = explanation is True or (explanation is False and self.verify(PUZZLE_DIALOG_NEXT, frame))
+            if not advance:
                 misses += 1
                 if misses >= 15:
                     LOGGER.error("连续未识别到盘面或可推进的教程提示")
@@ -1151,7 +1162,13 @@ class MaaBackend:
             if clicks >= max_clicks:
                 LOGGER.error("达到最大点击次数仍未检测到主战者框: %d", max_clicks)
                 return False
-            if not self.tap(click_x, click_y):
+            if explanation:
+                closed = close_explanation(self, puzzle=True)
+                if closed is None:
+                    continue
+                if not closed:
+                    return False
+            elif not self.tap(click_x, click_y):
                 return False
             clicks += 1
             LOGGER.info("推进教程提示：第 %d 次点击", clicks)

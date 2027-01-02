@@ -15,10 +15,11 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "agent"))
 
 from pipeline_nodes import (  # noqa: E402
-    ACTIVATION_CONFIRM, ACTIVATION_DIALOG, BATTLE_END_CONFIRM, BATTLE_HAND_COST, BATTLE_PLAYER_TURN,
+    ACTIVATION_CONFIRM, ACTIVATION_DIALOG, BATTLE_END_CONFIRM, BATTLE_HAND_COST, BATTLE_INTERRUPTION, BATTLE_PLAYER_TURN,
     CURRENT_ENERGY, CURRENT_HAND_COUNT,
     DISCARD_PROMPT, END_TURN_CARD_INFO, FUSION_CARD_NAME, NAMED_FUSE_BUTTON,
-    PUZZLE_DIALOG, PUZZLE_LIST, PUZZLE_OPENING, PUZZLE_OPERABLE, PUZZLE_TAB, PUZZLE_TIPS, TUTORIAL_ADVANCE,
+    PUZZLE_DIALOG, PUZZLE_DIALOG_NEXT, PUZZLE_LIST, PUZZLE_OPENING, PUZZLE_OPERABLE, PUZZLE_TAB, PUZZLE_TIPS,
+    TUTORIAL_ADVANCE, TUTORIAL_OK,
 )
 from routine import Platform  # noqa: E402
 from routine.device import DeviceLease, uses_pc_mouse  # noqa: E402
@@ -463,6 +464,50 @@ class SolutionRuntimeTests(unittest.TestCase):
         backend.context.run_recognition.side_effect = recognize
         self.assertTrue(backend.skip_dialogue(PUZZLE_OPENING, 640, 635, 5, 350, 2))
         controller.post_click.assert_called_once_with(640, 635)
+
+    def _pc_opening_backend(self, frames):
+        backend, _, controller = self.make_backend([])
+        controller.post_touch_move = MagicMock(return_value=_SuccessfulJob())
+        lease = DeviceLease("offline")
+        lease.platform = Platform.STEAM
+        lease.pointer_guard = MagicMock()
+        backend.capture_frame = MagicMock(side_effect=frames)
+        backend.context.run_recognition.side_effect = lambda node, frame, _: SimpleNamespace(
+            hit=node in frame, box=SimpleNamespace(x=609, y=620, w=56, h=30),
+        )
+        return backend, controller, lease
+
+    @patch("runtime.backend.time.sleep")
+    def test_pc_puzzle_opening_distinguishes_tutorial_arrow_and_explanation_button(self, _sleep):
+        arrow = {TUTORIAL_ADVANCE, PUZZLE_DIALOG_NEXT}
+        tips = {TUTORIAL_ADVANCE, TUTORIAL_OK}
+        board = {PUZZLE_OPENING}
+        backend, controller, lease = self._pc_opening_backend([
+            tips | {PUZZLE_LIST}, {TUTORIAL_ADVANCE}, tips, board,  # no input, including a transient OK
+            arrow, tips, tips, tips, None, board, board, board, board,
+        ])
+        with lease.borrow():
+            self.assertTrue(backend.skip_dialogue(PUZZLE_OPENING, 640, 635, 2, 350, 2))
+        blank = backend.layout.fixed_point("puzzle_prompt_blank")
+        self.assertEqual(controller.post_click.call_args_list, [call(*blank), call(637, 635)])
+        controller.post_touch_move.assert_called_once_with(*blank)
+        self.assertEqual(backend.capture_frame.call_count, 13)
+
+    @patch("runtime.backend.time.sleep")
+    def test_pc_puzzle_explanation_rechecks_before_click_and_never_repeats(self, _sleep):
+        tips = {TUTORIAL_ADVANCE, TUTORIAL_OK}
+        for changed in (PUZZLE_LIST, PUZZLE_OPENING, BATTLE_INTERRUPTION, None):
+            second = tips | {changed} if changed else tips
+            backend, controller, lease = self._pc_opening_backend([tips, second] + [tips] * 14)
+            with self.subTest(changed=changed), lease.borrow():
+                if changed:
+                    self.assertFalse(backend.skip_dialogue(PUZZLE_OPENING, 640, 635, 5, 350, 2))
+                    controller.post_click.assert_not_called()
+                    controller.post_touch_move.assert_not_called()
+                else:
+                    with self.assertRaisesRegex(SolutionError, "说明页未关闭"):
+                        backend.skip_dialogue(PUZZLE_OPENING, 640, 635, 5, 350, 2)
+                    controller.post_click.assert_called_once_with(637, 635)
 
     @patch("runtime.backend.time.sleep")
     def test_already_operable_does_not_click(self, _sleep: MagicMock) -> None:
