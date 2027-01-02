@@ -19,7 +19,8 @@ from battle_engine.repository import BattleProfileRepository, CardCatalogReposit
 from battle_engine.turn_board import Attack  # noqa: E402
 from daily.screen import Word  # noqa: E402
 from pipeline_nodes import (  # noqa: E402
-    BATTLE_INTERRUPTION, BATTLE_PLAYER_TURN, LEFT_CARD_INFO, PUZZLE_MENU_BUTTON, RIGHT_CARD_INFO, TUTORIAL_MULLIGAN_READY,
+    BATTLE_INTERRUPTION, BATTLE_PLAYER_TURN, LEFT_CARD_INFO, PUZZLE_MENU_BUTTON, RIGHT_CARD_INFO,
+    TUTORIAL_LEADER_OPERABLE, TUTORIAL_MULLIGAN_READY,
 )
 from routine import Platform  # noqa: E402
 from routine.device import Blocked, DeviceLease  # noqa: E402
@@ -27,7 +28,7 @@ from runtime.backend import MaaBackend  # noqa: E402
 from runtime.battle_runner import BattleRunner, _TurnSession  # noqa: E402
 from runtime.click_selection import selection_visible  # noqa: E402
 from runtime.control_settings import _Settings, prepare_controls  # noqa: E402
-from runtime.runner import _play_solution  # noqa: E402
+from runtime.runner import _play_solution, run_solution  # noqa: E402
 from solution_engine.layout import BoardLayout  # noqa: E402
 from solution_engine.models import SolutionError  # noqa: E402
 from solution_engine.repository import SolutionRepository  # noqa: E402
@@ -152,7 +153,8 @@ class BattleControlTests(unittest.TestCase):
             with (
                 self.subTest(platform=platform, mode=mode, covered=covered),
                 self.lease.borrow(),
-                patch("runtime.control_settings.panel", return_value=None),
+                patch("runtime.control_settings.panel",
+                      side_effect=lambda frame: (640, 227, False) if frame == RIGHT_CARD_INFO else None),
                 patch.object(_Settings, "_words", side_effect=words) as read_words,
                 patch.object(_Settings, "bindings", side_effect=[BattleControls(CardInfo.HOVER, Selection.DRAG), info, info]),
             ):
@@ -171,6 +173,29 @@ class BattleControlTests(unittest.TestCase):
                 backend.swipe.assert_called_once_with(477, 517, 476, 249, 350)
                 event.assert_called_once()
             self.assertIsNone(controls.get())
+
+    @patch("runtime.control_settings.time.sleep")
+    def test_direct_tutorial_never_clears_card_details_on_an_unverified_battle(self, _sleep):
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        context = MagicMock()
+        context.tasker.stopping = False
+        context.tasker.controller = self.controller
+        # The right panel includes a menu hit, the left one includes the leader
+        # border. Both can be present in an unrelated player turn.
+        for signals in ({RIGHT_CARD_INFO, PUZZLE_MENU_BUTTON}, {LEFT_CARD_INFO, TUTORIAL_LEADER_OPERABLE}):
+            self.controller.reset_mock()
+            context.run_recognition.side_effect = lambda node, *_: SimpleNamespace(
+                hit=node in signals or node == BATTLE_PLAYER_TURN)
+            before_input = MagicMock()
+            with (self.subTest(signals=signals), self.lease.borrow(),
+                  patch.object(MaaBackend, "capture_frame", return_value=frame),
+                  patch("runtime.control_settings.time.monotonic", side_effect=[0, 1, 2, 31])):
+                with self.assertRaises(Blocked):
+                    run_solution(context, "tutorial_basic_battle_basics_play_card", before_first_input=before_input)
+                self.controller.post_click.assert_not_called()
+                self.controller.post_swipe.assert_not_called()
+                before_input.assert_not_called()
+                self.assertIsNone(controls.get())
 
     @patch("runtime.control_settings.time.sleep")
     def test_settings_never_dismiss_a_panel_over_a_possible_interruption(self, _sleep):

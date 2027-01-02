@@ -1,7 +1,7 @@
 """Observe puzzle combat on fresh frames, independently of general scene changes."""
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 import logging
 import time
 from typing import TYPE_CHECKING
@@ -49,7 +49,8 @@ def defence_badges(frame: np.ndarray, region: Rect) -> tuple[int, ...] | None:
     return tuple(badges)
 
 
-def unobscured_frames(backend: MaaBackend, *, dismiss: bool, step: int | None = None) -> Iterator[np.ndarray | None]:
+def unobscured_frames(backend: MaaBackend, *, dismiss: bool, step: int | None = None,
+                      can_dismiss: Callable[[np.ndarray], bool] | None = None) -> Iterator[np.ndarray | None]:
     """Do not count obscured followers or mistake a covered turn button for the end of combat."""
     previous = None
     while not backend.is_stopping():
@@ -71,6 +72,8 @@ def unobscured_frames(backend: MaaBackend, *, dismiss: bool, step: int | None = 
             blank = "battle_blank_left"
         elif left is True and right is False:
             blank = "battle_blank_right"
+        if dismiss and blank and can_dismiss and not can_dismiss(frame):
+            blank = None
         if dismiss and blank and blank == previous:
             prefix = f"第 {step} 步" if step is not None else ""
             if backend.probe(BATTLE_INTERRUPTION, frame) is not False:
