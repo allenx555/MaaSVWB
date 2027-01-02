@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -35,7 +36,7 @@ public sealed partial class MaintenanceViewModel : ViewModelBase, IDisposable
         _http = http;
         Settings = settings ?? new();
         if (Settings.LogLimit is < 100 or > 10000) Settings.LogLimit = 2000;
-        if (Settings.RetentionDays is < 1 or > 365) Settings.RetentionDays = 7;
+        if (Settings.RetentionDays is < 1 or > 365) Settings.RetentionDays = MaintenanceSettings.DefaultRetentionDays;
         CheckNow = new(CheckAsync);
         DownloadUpdate = new(DownloadUpdateAsync);
         CancelUpdate = new(CancelUpdateCore);
@@ -118,25 +119,29 @@ public sealed partial class MaintenanceViewModel : ViewModelBase, IDisposable
     public AsyncCommand Scan { get; }
     public AsyncCommand Clean { get; }
     public RelayCommand CancelCleanup { get; }
+    internal TimeSpan CleanupInterval { get; init; } = TimeSpan.FromMinutes(1);
 
     // Run only when the desktop window opens. Loading settings alone must not trigger I/O.
     public async Task StartAsync()
     {
         if (_started || _lifetime.IsCancellationRequested) return;
         _started = true;
+        var token = _lifetime.Token;
         var update = CheckOnStartup ? CheckAsync() : Task.CompletedTask;
-        if (AutoClean)
-        {
-            // Initial device discovery may still be in progress. Never delay a scheduled run.
-            try
-            {
-                var token = _lifetime.Token;
-                for (var i = 0; _busy() && i < 10; i++) await Task.Delay(500, token);
-                if (AutoClean && !ConfirmCleanup && !Working) await CleanAsync(true);
-            }
-            catch (OperationCanceledException) { }
-        }
+        await CleanAsync(true, automatic: true);
+        _ = RepeatCleanupAsync(token);
         await update;
+    }
+
+    private async Task RepeatCleanupAsync(CancellationToken token)
+    {
+        using var timer = new PeriodicTimer(CleanupInterval);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token))
+                await CleanAsync(true, automatic: true);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
 
     private void SetLatest(PublishedRelease? release)
@@ -196,21 +201,39 @@ public sealed partial class MaintenanceViewModel : ViewModelBase, IDisposable
         return true;
     }
 
-    private async Task CleanAsync(bool delete)
+    private async Task CleanAsync(bool delete, bool automatic = false)
     {
-        if (!BeginWork()) return;
+        if (automatic)
+        {
+            // Long-running tasks generate most images. Skip files in use, not the entire run.
+            if (!AutoClean || _activity.Exporting || ConfirmCleanup || Working || _lifetime.IsCancellationRequested) return;
+            Working = true;
+        }
+        else if (!BeginWork()) return;
+        using var cleanup = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        void StopForExport(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(ActivityViewModel.Exporting) && _activity.Exporting) cleanup.Cancel();
+        }
+        _activity.PropertyChanged += StopForExport;
         try
         {
             var days = RetentionDays;
-            var token = _lifetime.Token;
-            Diagnostics = delete ? Tr("maintenance.removingExpiredFiles") : Tr("maintenance.checkingExpiredFiles");
+            var token = cleanup.Token;
+            if (!automatic)
+                Diagnostics = delete ? Tr("maintenance.removingExpiredFiles") : Tr("maintenance.checkingExpiredFiles");
             var result = await Task.Run(() => DiagnosticRetention.Inspect(_root, days, delete, token), token);
+            if (automatic) return;
             ConfirmCleanup = !delete && result.Count > 0;
             Diagnostics = (delete ? Tr("maintenance.cleaned") : Tr("maintenance.available")) + result.Summary;
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException) { if (!automatic) Diagnostics = ""; }
         catch (Exception e) { Diagnostics = Tr("maintenance.cleanupIncomplete", e.Message); }
-        finally { Working = false; }
+        finally
+        {
+            _activity.PropertyChanged -= StopForExport;
+            Working = false;
+        }
     }
 
     private (string Root, string Runner) Runtime => _elevated ? WindowsHdAdmin.LocalRuntime() : _runtime();

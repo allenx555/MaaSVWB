@@ -39,7 +39,7 @@ internal static partial class Program
             }
         }
 
-        private static void CheckDrawingSettings(string root)
+        private static void CheckDiagnosticSettings(string root)
         {
             var previous = SettingsStore.SettingsPath;
             try
@@ -49,6 +49,9 @@ internal static partial class Program
                 foreach (var windows in new[] { false, true })
                 {
                     var path = windows ? Path.Combine(root, "settings.windows.json") : SettingsStore.SettingsPath;
+                    File.WriteAllText(path, """{"Maintenance":{}}""");
+                    Check(SettingsStore.ReadStored(windows).Maintenance is { AutoClean: true, RetentionDays: 3 },
+                        "An empty maintenance section did not use the new defaults");
                     foreach (var legacy in new[] { "{}", """{"SaveDraw":false}""", """{"SaveDraw":true}""" })
                     {
                         File.WriteAllText(path, legacy);
@@ -58,6 +61,21 @@ internal static partial class Program
                         SettingsStore.Save(settings, windows);
                         Check(!SettingsStore.ReadStored(windows).SaveDraw, "A saved opt-out was reset");
                     }
+                    File.WriteAllText(path, """{"SaveRecognitionImages":false,"Maintenance":{"AutoClean":false,"RetentionDays":7,"LogLimit":400}}""");
+                    var migrated = SettingsStore.ReadStored(windows);
+                    Check(!migrated.SaveDraw && migrated.Maintenance is { AutoClean: true, RetentionDays: 3, LogLimit: 400 },
+                        "The legacy off/7 pair was not migrated independently of screenshot saving");
+                    migrated.Maintenance.AutoClean = false;
+                    migrated.Maintenance.RetentionDays = 7;
+                    SettingsStore.Save(migrated, windows);
+                    Check(SettingsStore.ReadStored(windows).Maintenance is { AutoClean: false, RetentionDays: 7 },
+                        "A saved off/7 preference was migrated again");
+                    foreach (var (auto, days) in new[] { (false, 1), (true, 7), (false, 30), (true, 365) })
+                    {
+                        File.WriteAllText(path, JsonSerializer.Serialize(new { Maintenance = new { AutoClean = auto, RetentionDays = days } }));
+                        var kept = SettingsStore.ReadStored(windows).Maintenance;
+                        Check(kept.AutoClean == auto && kept.RetentionDays == days, "Changed a custom retention preference");
+                    }
                 }
             }
             finally { SettingsStore.SettingsPath = previous; }
@@ -66,10 +84,10 @@ internal static partial class Program
         public static async Task RunAsync()
         {
             using var fixture = new Fixture("normal");
-            CheckDrawingSettings(fixture.Root);
+            CheckDiagnosticSettings(fixture.Root);
             var old = JsonSerializer.Deserialize<FrontendSettings>("{}")!.Maintenance;
-            Check(old is { CheckOnStartup: true, IncludePrereleases: false, LogLimit: 2000, RetentionDays: 7, AutoClean: false },
-                "Old desktop settings lost their defaults or silently enabled deletion");
+            Check(old is { CheckOnStartup: true, IncludePrereleases: false, LogLimit: 2000, RetentionDays: 3, AutoClean: true },
+                "Missing desktop settings did not use the current defaults");
             var root = fixture.Root;
             Check(ReleaseCatalog.CurrentVersion(root) == "开发版", "Dev builds compared a template version");
             File.WriteAllText(Path.Combine(root, "interface.json"), """{"version":"v1.2.3-preview.1"}""");

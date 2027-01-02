@@ -73,6 +73,8 @@ internal static partial class Program
         var updates = new (string Name, Func<Task> Run)[]
         {
             ("settings maintenance and updates", MaintenanceTests.RunAsync),
+            ("debug image age, shared size limit and safe deletion", DiagnosticRetentionLimits),
+            ("automatic cleanup during long runs, exports and shutdown", PeriodicDiagnosticCleanup),
             ("Raw release catalog, API fallback and cancellation", DesktopUpdateTests.CatalogAsync),
             ("GitHub update selection, download and confirmation", DesktopUpdateTests.DownloadAsync),
             ("staged desktop, Runner and Agent checks before update", DesktopUpdateTests.RuntimeAsync),

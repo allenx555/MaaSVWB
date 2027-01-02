@@ -24,9 +24,10 @@
                          Value="{Binding RetentionDays, Mode=TwoWay}" AutomationProperties.Name="{loc:Tr diagnostics.keepDebugFilesDays}" />
         </Grid>
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" IsEnabled="{Binding !Working}">
-          <CheckBox Content="{loc:Tr diagnostics.cleanUpExpiredFilesOnStartup}" IsChecked="{Binding AutoClean, Mode=TwoWay}" />
+          <CheckBox Content="{loc:Tr diagnostics.autoClean}" IsChecked="{Binding AutoClean, Mode=TwoWay}" />
           <Button Grid.Column="1" Classes="secondary compact" Content="{loc:Tr diagnostics.checkDiskUsage}" Command="{Binding Scan}" />
         </Grid>
+        <TextBlock Classes="hint" Text="{loc:Tr diagnostics.screenshotLimit}" />
       </StackPanel>
     </Border>
     <Border Classes="panel">
