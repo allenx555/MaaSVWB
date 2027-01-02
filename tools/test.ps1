@@ -115,4 +115,10 @@ Write-Host "[test] Desktop to Python process integration"
 & (Join-Path $PSScriptRoot "test_gui.ps1")
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+if ($TagCI) {
+    Write-Host "[test] Build host ZIP and verify in-place updates from v0.28.0 and the previous stable tag"
+    Invoke-PythonStep -m pip install -r requirements-build.txt
+    Invoke-PythonStep tools/check_update_compatibility.py --local
+}
+
 Write-Host "[test] All checks passed"

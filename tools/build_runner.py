@@ -7,22 +7,23 @@ from pathlib import Path
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-DIST_PATH = PROJECT_ROOT / "install" / "runtime"
-BUILD_PATH = PROJECT_ROOT / "build" / "pyinstaller"
 
 
 def main() -> int:
+    output = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else PROJECT_ROOT
+    runtime = output / "install" / "runtime"
+    build = output / "build" / "pyinstaller"
     # Never overlay a previous distribution. package.ps1 creates a fresh staging tree.
-    if DIST_PATH.exists():
-        raise FileExistsError(f"Refusing to mix runtime versions in {DIST_PATH}. Run tools/package.ps1.")
-    dist = BUILD_PATH / "dist"
+    if runtime.exists():
+        raise FileExistsError(f"Refusing to mix runtime versions in {runtime}. Run tools/package.ps1.")
+    dist = build / "dist"
     subprocess.run([
         sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
-        "--distpath", str(dist), "--workpath", str(BUILD_PATH),
+        "--distpath", str(dist), "--workpath", str(build),
         str(PROJECT_ROOT / "tools" / "runtime.spec"),
     ], cwd=PROJECT_ROOT, check=True)
-    shutil.copytree(dist / "runtime", DIST_PATH)
-    print(f"Bundled runtime created in {DIST_PATH}")
+    shutil.copytree(dist / "runtime", runtime)
+    print(f"Bundled runtime created in {runtime}")
     return 0
 
 

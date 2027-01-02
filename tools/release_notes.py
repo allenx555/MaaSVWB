@@ -123,6 +123,9 @@ def prepare(releases: list[dict[str, Any]], tag: str, prerelease: bool,
     # Resolve the endpoint so a moving branch cannot change the selected history.
     target_commit = git("rev-parse", "--verify", f"{target}^{{commit}}")
     ancestors = published_ancestors(releases, tag, prerelease, target_commit)
+    # A preview can follow another preview in the changelog. Update testing
+    # always starts from the last published stable ancestor, even on that path.
+    stable = published_ancestors(releases, tag, False, target_commit) if prerelease else ancestors
     if history is not None:
         notes = {item["tag_name"]: (item.get("body") or "").strip() for item in ancestors}
         history.write_text(json.dumps(notes, ensure_ascii=False), encoding="utf-8")
@@ -133,6 +136,7 @@ def prepare(releases: list[dict[str, Any]], tag: str, prerelease: bool,
              for arch in ("x86_64", "aarch64")}
     return {
         "base": base or "",
+        "previous_stable": stable[0]["tag_name"] if stable else "",
         "previous_sizes": json.dumps(sizes),
         "range": f"{base}..{target_commit}" if base else target_commit,
         # Only the current version divides history into a changelog section.

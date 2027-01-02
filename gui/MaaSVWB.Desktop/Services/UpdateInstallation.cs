@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
+using System.Text.Json;
 
 namespace MaaSVWB.Desktop.Services;
 
@@ -10,14 +11,21 @@ internal sealed class UpdateInstallation(UpdateDownload download, string previou
     internal const string Desktop = "MaaSVWB.exe";
     internal const string Runner = "runtime/MaaSVWB.Runner.exe";
     internal const string Agent = "runtime/MaaSVWB.Agent.exe";
-    private static readonly string[] Files = [Desktop, "interface.json", "icon.png", "control.ps1", "README.md", "LICENSE"];
-    private static readonly string[] Folders = ["runtime", "resource", "catalog", "battle", "cards", "licenses", "i18n"];
-    private static readonly string[] Required = [Desktop, "interface.json", Runner, Agent,
-        "catalog/puzzle_catalog.json", "catalog/tutorial_catalog.json",
-        "catalog/automation_tasks.json", "battle/card_catalog.json", "cards/index.json", "resource/default_pipeline.json",
-        "runtime/_runner/base_library.zip", "resource/model/ocr/det.onnx", "resource/model/ocr/rec.onnx",
-        "resource/model/ocr/keys.txt", "i18n/ui/zh-Hans.json", "i18n/game/zh-Hans/pack.json",
-        "i18n/game/zh-Hans/solutions.json", "i18n/game/zh-Hans/recognition.json", "i18n/game/zh-Hans/pipeline/battle.json"];
+    // Identify the running portable install independently of the incoming resources.
+    private static readonly string[] InstalledRequired = [Desktop, "interface.json", Runner, Agent,
+        "catalog/puzzle_catalog.json", "catalog/automation_tasks.json"];
+
+    // The v0.28.0 package contract is compiled into the updater. Never load a
+    // replacement policy from the installation directory or the downloaded ZIP.
+    private sealed record Layout(string[] ManagedFiles, string[] ManagedFolders, string[] PackageRequired);
+    private static readonly Layout Contract = ReadLayout();
+
+    private static Layout ReadLayout()
+    {
+        using var stream = typeof(UpdateInstallation).Assembly.GetManifestResourceStream("MaaSVWB.update_layout.json")!;
+        return JsonSerializer.Deserialize<Layout>(stream)!;
+    }
+
     internal string Root => download.Root;
     internal string Backup => Path.Combine(Root, $"backup-{previous}-{download.Id:N}");
     internal string Stage => Path.Combine(Backup, ".new");
@@ -31,13 +39,13 @@ internal sealed class UpdateInstallation(UpdateDownload download, string previou
             !Path.IsPathFullyQualified(Root) || Root.StartsWith(@"\\", StringComparison.Ordinal) ||
             !DiagnosticPaths.SafeDirectory(new DirectoryInfo(Root)) ||
             Path.Exists(Path.Combine(Root, ".git")) || File.Exists(Path.Combine(Root, "tools", "run_android.py")) ||
-            Required.Any(name => !File.Exists(Path.Combine(Root, name))))
+            InstalledRequired.Any(name => !File.Exists(Path.Combine(Root, name))))
             throw new InvalidDataException("当前目录或版本不适合原地更新，请从发布页下载完整发行包。");
-        foreach (var name in Files.Concat(Folders))
+        foreach (var name in Contract.ManagedFiles.Concat(Contract.ManagedFolders))
         {
             var path = Path.Combine(Root, name);
             if (Path.Exists(path) && (File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint) ||
-                Directory.Exists(path) != Folders.Contains(name)))
+                Directory.Exists(path) != Contract.ManagedFolders.Contains(name)))
                 throw new InvalidDataException($"程序目录中有链接或同名冲突，未替换 {name}。");
         }
     }
@@ -61,16 +69,18 @@ internal sealed class UpdateInstallation(UpdateDownload download, string previou
         foreach (var entry in archive.Entries)
         {
             var parts = entry.FullName.Split('/');
-            if ((parts.Length == 1 ? !Files.Contains(parts[0]) : !Folders.Contains(parts[0])) ||
-                parts.Any(part => part.Length == 0 || part.EndsWith('.') || part.EndsWith(' ') ||
+            if (!(parts.Length == 1 ? Contract.ManagedFiles : Contract.ManagedFolders).Contains(parts[0]))
+                throw new InvalidDataException($"更新器不支持安装包中的顶层路径「{parts[0]}」。");
+            if (parts.Any(part => part.Length == 0 || part.EndsWith('.') || part.EndsWith(' ') ||
                     part.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) ||
                 !paths.Add(entry.FullName) || (entry.ExternalAttributes & (int)FileAttributes.ReparsePoint) != 0 ||
                 ((entry.ExternalAttributes >> 16) & 0xf000) == 0xa000 || entry.Length < 0 || entry.Length > remaining)
                 throw new InvalidDataException("安装包中有异常路径、链接、重复文件或解压大小超限。");
             remaining -= entry.Length;
         }
-        if (Required.Any(name => archive.GetEntry(name) is not { Length: > 0 }))
-            throw new InvalidDataException("发行包缺少必要的程序或资源。");
+        foreach (var name in Contract.PackageRequired)
+            if (archive.GetEntry(name) is not { Length: > 0 })
+                throw new InvalidDataException($"发行包缺少必要文件或文件为空「{name}」。");
         var buffer = new byte[81920];
         foreach (var entry in archive.Entries)
         {
@@ -164,10 +174,11 @@ internal sealed class UpdateInstallation(UpdateDownload download, string previou
             CheckRuntimeIdle();
             Move(Original, saved, false);
             Move(Path.Combine(Root, "runtime"), Path.Combine(Backup, "runtime"), true);
-            foreach (var name in Folders.Skip(1).Concat(Files.Skip(1)))
+            foreach (var name in Contract.ManagedFolders.Where(name => name != "runtime")
+                         .Concat(Contract.ManagedFiles.Where(name => name != Desktop)))
             {
                 var path = Path.Combine(Root, name);
-                var folder = Folders.Contains(name);
+                var folder = Contract.ManagedFolders.Contains(name);
                 if (Path.Exists(path)) Move(path, Path.Combine(Backup, name), folder);
                 var next = Path.Combine(Stage, name);
                 if (Path.Exists(next)) Move(next, path, folder);

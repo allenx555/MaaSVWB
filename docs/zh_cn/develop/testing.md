@@ -114,7 +114,8 @@ Python 测试用 `patch.dict(os.environ)` 恢复环境时，Windows 可能丢失
 - 运行贡献脚本测试，按发布模式启用全部检查，不按变更路径裁剪。
 - 安装锁定的 Node 依赖，运行 Maa 检查，准备 Python 依赖并校验 OCR 模型。
 - 设置 `MAASVWB_REQUIRE_OCR=1` 运行全部 Python 单测。校验内容、工具和版本、生成的接口，再执行编译、Pyright 和 JSON Schema 检查。
-- 单独构建桌面项目并运行 GUI 与 Python 子进程集成测试。标签推送后的多架构打包和归档冒烟仍由发布工作流执行。
+- 单独构建桌面项目并运行 GUI 与 Python 子进程集成测试。
+- 安装 `requirements-build.txt`，用本机架构打包并执行[跨版本更新检查](#跨版本更新检查)。需要 PowerShell 7、完整 Git 历史和正式版标签。缺少基线、构建失败或升级失败都会终止检查。
 
 全部通过后才能创建和推送该标签。检查失败或未跑完时停止，修复或更换目标提交后重跑完整 CI。
 创建和推送同一标签时，目标未变只需跑一次。即使两个标签指向同一提交，也要分别验证。
@@ -163,8 +164,7 @@ python tools/smoke_release.py --archive build/release/local.zip
 
 发布流水线先复用完整检查工作流，通过后才构建。Python 单测、内容校验、工具和版本校验、
 接口检查及编译分别作为独立步骤运行，任一步骤失败都会阻止构建。构建完成后先上传 ZIP，再下载同一
-Artifact，解压到独立临时目录；只有冒烟通过后，构建
-job 才成功，发布 job 才能继续。不会修改 GitHub 上已有的发布包。
+Artifact，解压到独立临时目录。正式版和预发布版只有在两个架构的冒烟和跨版本更新检查都通过后才能发布。不会修改 GitHub 上已有的发布包。
 
 资源复制、ZIP 创建和下载后的解压都会检查文件范围。出现日志、备份或额外截图时，错误会指出路径。
 `local.manifest.json` 和 ZIP 同目录，记录各文件及组件占用，包含 ZIP 头部开销。
@@ -202,6 +202,29 @@ CI 在 Windows 上运行桌面进程测试；发布流水线在 Windows x64/ARM6
 标签构建复用同一份 Release 列表，将符合上述条件的祖先版本正文与已校验的本版正文写入
 `catalog/release_history.json`，两个架构共用。重启公告从安装包中读取版本号高于升级前版本、
 不超过已安装版本的说明，按版本号从新到旧显示。下载前的更新页仍预览目标版本。
+
+### 跨版本更新检查
+
+从 v0.28.0 起，发行包的顶层文件、目录和必需文件遵守[更新目录清单](../../../tools/update_layout.json)。
+桌面端在编译时嵌入这份清单，打包脚本也读取它。顶层目录固定为 `runtime`、`resource`、`catalog`、
+`battle`、`cards`、`licenses` 和 `i18n`。新资源放入相应的现有目录，在
+[归档脚本](../../../tools/archive_release.py)中明确允许其路径，并由新版自检验证。旧更新器要求的文件必须保留且非空。
+当前安装目录由 `InstalledRequired` 单独识别。下载的 ZIP 不能改变更新器允许替换的范围。
+
+准备好构建依赖和 OCR 模型后，可在仓库根目录单独运行本地检查。
+
+```powershell
+.\.venv\Scripts\python.exe tools/check_update_compatibility.py --local
+```
+
+[检查脚本](../../../tools/check_update_compatibility.py)从 Git 标签导出并编译 v0.28.0 和上一正式版的桌面项目。
+本地使用当前提交可达的最高正式版标签，临时包的版本号用下一修订号加 `-ci.0`，只在 `build/` 下创建临时安装目录，
+不清理已有的 `install/`，也不创建标签。发布工作流使用上一条已发布的正式版祖先，即使当前准备发布预览版也一样。
+Windows x64 和 ARM64 分别检查从 Artifact 下载的最终 ZIP，包含该次发布的卡图和更新记录。
+
+[测试程序](../../../tools/UpdateCompatibility/Program.cs)用独立的旧版目录样本和历史更新器检查选包、校验和解压，
+实际运行候选包的桌面、Runner 和 Agent 离线自检。随后模拟重启失败，核对回滚，再完成替换并逐文件比对内容，
+检查备份、配置、历史记录和自定义策略。测试不会启动交互窗口或连接游戏。
 
 ### 发布后更新桌面版本清单
 

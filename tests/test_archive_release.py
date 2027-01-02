@@ -8,13 +8,13 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "tools"))
 
-from archive_release import archive_release, executable_paths, release_files, validate_archive, write_report  # noqa: E402
+from archive_release import UPDATE_LAYOUT, archive_release, release_files, validate_archive, write_report  # noqa: E402
 import setup_ocr  # noqa: E402
 
 
@@ -49,7 +49,7 @@ class ArchiveReleaseTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             source = root / "install"
-            for name in (*executable_paths(), "resource/pipeline/test.json", "catalog/release_history.json"):
+            for name in (*UPDATE_LAYOUT["PackageRequired"], "resource/pipeline/test.json", "catalog/release_history.json"):
                 path = source / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(b"release-content")
@@ -59,7 +59,7 @@ class ArchiveReleaseTests(unittest.TestCase):
                 write_report(output, output.stat().st_size + 2**20)
             report = json.loads(output.with_suffix(".manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(sum(report["groups"].values()), output.stat().st_size)
-            self.assertEqual(len(report["files"]), 5)
+            self.assertEqual(len(report["files"]), len(UPDATE_LAYOUT["PackageRequired"]) + 2)
             self.assertIn("-1.00 MiB", (root / "summary.md").read_text(encoding="utf-8"))
             transported = root / "downloaded.zip"
             shutil.copyfile(output, transported)
@@ -74,9 +74,9 @@ class ArchiveReleaseTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             source, output = root / "install", root / "dist.zip"
-            (source / "runtime").mkdir(parents=True)
-            for name in executable_paths():
-                (source / name).touch()
+            for name in UPDATE_LAYOUT["PackageRequired"]:
+                (source / name).parent.mkdir(parents=True, exist_ok=True)
+                (source / name).write_bytes(b"content")
             for name in ("config/accounts.json", "resource/model/dummy.bak", "resource/image/battle/screenshot.png",
                          "battle/history.sqlite", "runtime/_runner/log.txt", "cards/art/debug.webp", "desktop.pdb",
                          "catalog/other.json"):
@@ -93,6 +93,32 @@ class ArchiveReleaseTests(unittest.TestCase):
                 archive.writestr("resource/model/dummy.bak", b"unexpected")
             with self.assertRaisesRegex(ValueError, "dummy.bak"):
                 validate_archive(output)
+
+    def test_update_zip_preserves_the_v0280_boundary(self):
+        self.assertCountEqual(UPDATE_LAYOUT["ManagedFolders"],
+                              ["runtime", "resource", "catalog", "battle", "cards", "licenses", "i18n"])
+        self.assertCountEqual(UPDATE_LAYOUT["ManagedFiles"],
+                              ["MaaSVWB.exe", "interface.json", "icon.png", "control.ps1", "README.md", "LICENSE"])
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "candidate.zip"
+            required = "i18n/game/zh-Hans/pipeline/battle.json"
+            for extra, reason in [("history/notes.json", "outside"), ("resource/", "directory"),
+                                  ("cards/INDEX.json", "Duplicate"), ("catalog/release_history.json", "link"),
+                                  ("", required), (None, required)]:
+                with self.subTest(extra=extra):
+                    with ZipFile(path, "w") as archive:
+                        for name in UPDATE_LAYOUT["PackageRequired"]:
+                            if name != required or extra:
+                                archive.writestr(name, b"valid")
+                        if extra:
+                            entry = ZipInfo(extra)
+                            if reason == "link":
+                                entry.external_attr = 0x400
+                            archive.writestr(entry, b"x")
+                        elif extra == "":
+                            archive.writestr(required, b"")
+                    with self.assertRaisesRegex(ValueError, reason):
+                        validate_archive(path)
 
     def test_bad_ocr_download_does_not_overwrite_an_existing_model(self):
         with tempfile.TemporaryDirectory() as temporary:

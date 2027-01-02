@@ -273,7 +273,7 @@ internal static partial class Program
                     "Expected one notice with the privacy warning and all three releases");
         }
 
-        private static byte[] Archive(string version, string? extra = null)
+        private static byte[] Archive(string version, string? extra = null, string? omit = null)
         {
             using var output = new MemoryStream();
             using (var archive = new ZipArchive(output, ZipArchiveMode.Create, true))
@@ -290,7 +290,8 @@ internal static partial class Program
                     "cards/index.json", "README.md", "licenses/license.txt", "runtime/_runner/base_library.zip",
                     "resource/model/ocr/det.onnx", "resource/model/ocr/rec.onnx", "resource/model/ocr/keys.txt",
                     "i18n/ui/zh-Hans.json", "i18n/game/zh-Hans/pack.json", "i18n/game/zh-Hans/solutions.json",
-                    "i18n/game/zh-Hans/recognition.json", "i18n/game/zh-Hans/pipeline/battle.json" }) Write(name, version);
+                    "i18n/game/zh-Hans/recognition.json", "i18n/game/zh-Hans/pipeline/battle.json" })
+                    if (name != omit) Write(name, version);
                 if (extra != null) Write(extra, "extra");
             }
             return output.ToArray();
@@ -375,7 +376,8 @@ internal static partial class Program
         {
             using var fixture = new Fixture("normal");
             var root = Path.Combine(fixture.Root, "测试 目录");
-            ZipFile.ExtractToDirectory(new MemoryStream(Archive(Old)), root);
+            const string languageFile = "i18n/game/zh-Hans/pipeline/battle.json";
+            ZipFile.ExtractToDirectory(new MemoryStream(Archive(Old, omit: languageFile)), root);
             string Local(string name) => Path.Combine(root, name);
             void UserFile(string name)
             {
@@ -396,7 +398,17 @@ internal static partial class Program
                 File.Copy(result.Original, result.Helper);
                 return result;
             }
-            foreach (var bad in new[] { "resource/../my.txt", "runtime/bad:ads", "resource/a\\b", "debug/file",
+            var missing = Create(Archive(Next, omit: languageFile));
+            missing.CheckTarget();
+            try { missing.Extract(); throw new Exception("Accepted incomplete update"); }
+            catch (InvalidDataException e) when (e.Message.Contains(languageFile)) { }
+            Check(!Directory.Exists(missing.Stage), "Extracted before checking all required files");
+            var agent = Local("runtime/MaaSVWB.Agent.exe");
+            File.Move(agent, agent + ".moved");
+            try { missing.CheckTarget(); throw new Exception("Accepted unrelated install"); }
+            catch (InvalidDataException) { }
+            finally { File.Move(agent + ".moved", agent); }
+            foreach (var bad in new[] { "history/notes.json", "resource/../my.txt", "runtime/bad:ads", "resource/a\\b", "debug/file",
                 "cards/INDEX.json", "catalog/file. ", "config/settings.json" })
             {
                 try { Create(Archive(Next, bad)).Extract(); throw new Exception("Unsafe ZIP entry " + bad); }
@@ -406,10 +418,10 @@ internal static partial class Program
             catch (InvalidDataException) { }
             try { Create(Archive(Next), true).Extract(); throw new Exception("Replaced ZIP after verification"); }
             catch (InvalidDataException error) when (error.Message.Contains("已改变")) { }
-            var install = Create(Archive(Next));
+            var install = Create(Archive(Next, "catalog/release_history.json"));
             install.Extract();
             void Intact() => Check(ReleaseCatalog.CurrentVersion(root) == Old && File.ReadAllText(install.Original) == Old &&
-                File.ReadAllText(Local("runtime/MaaSVWB.Runner.exe")) == Old &&
+                File.ReadAllText(Local("runtime/MaaSVWB.Runner.exe")) == Old && !File.Exists(Local(languageFile)) &&
                 personal.All(path => File.ReadAllText(Local(path)) == "mine"), "Old installation changed");
             using (File.Open(Local("runtime/MaaSVWB.Runner.exe"), FileMode.Open, FileAccess.Read, FileShare.Read))
             {
@@ -443,6 +455,7 @@ internal static partial class Program
                 ReleaseCatalog.CurrentVersion(install.Backup) == Old &&
                 File.ReadAllText(Path.Combine(install.Backup, "battle/profiles/default.json")) == "mine" &&
                 File.ReadAllText(Local("battle/profiles/default.json")) == Next && !File.Exists(Local("resource/removed.json")) &&
+                File.ReadAllText(Local(languageFile)) == Next && File.ReadAllText(Local("catalog/release_history.json")) == "extra" &&
                 personal.All(path => File.ReadAllText(Local(path)) == "mine"), "Backup or personal data lost");
             foreach (var windows in new[] { false, true })
             {

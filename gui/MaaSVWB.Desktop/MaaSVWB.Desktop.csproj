@@ -28,6 +28,7 @@
     <AvaloniaResource Include="Assets\**" />
     <EmbeddedResource Include="../../assets/i18n/ui/zh-Hans.json" LogicalName="MaaSVWB.i18n.%(Filename).json" WithCulture="false" />
     <EmbeddedResource Include="..\..\tools\project_versions.json" LogicalName="MaaSVWB.project_versions.json" />
+    <EmbeddedResource Include="..\..\tools\update_layout.json" LogicalName="MaaSVWB.update_layout.json" />
     <EmbeddedResource Include="..\..\assets\decks\library.json" LogicalName="MaaSVWB.decks.json" />
     <PackageReference Include="Avalonia" Version="11.3.20" />
     <PackageReference Include="Avalonia.Win32" Version="11.3.20" />

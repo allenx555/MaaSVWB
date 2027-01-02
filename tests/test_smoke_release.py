@@ -14,7 +14,7 @@ from zipfile import ZipFile
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "tools"))
 
-from archive_release import executable_paths  # noqa: E402
+from archive_release import UPDATE_LAYOUT, executable_paths  # noqa: E402
 from smoke_release import check_executables, extract_release, smoke_release  # noqa: E402
 
 
@@ -27,7 +27,7 @@ class ReleaseSmokeTests(unittest.TestCase):
             archive = root / "release.zip"
             for content in (None, b"stale", b"pinned"):
                 with ZipFile(archive, "w") as output:
-                    for name in executable_paths():
+                    for name in UPDATE_LAYOUT["PackageRequired"]:
                         output.writestr(name, b"exe")
                     if content is not None:
                         output.writestr("cards/cards.zip", content)
@@ -91,7 +91,7 @@ class ReleaseSmokeTests(unittest.TestCase):
                 root = Path(temporary)
                 archive_path = root / "release.zip"
                 with ZipFile(archive_path, "w") as archive:
-                    for name in executable_paths():
+                    for name in UPDATE_LAYOUT["PackageRequired"]:
                         archive.writestr(name, b"binary")
                     if escape:
                         archive.writestr("../escaped", b"bad")

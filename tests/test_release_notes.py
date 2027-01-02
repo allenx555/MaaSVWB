@@ -64,6 +64,7 @@ class ReleaseNotesTests(unittest.TestCase):
                           published("v1.1.1")], "v1.1.1", False)
         self.assertEqual(json.loads(result["previous_sizes"]), {"x86_64": 42, "aarch64": 0})
         self.assertEqual(result["base"], "v1.0.0")
+        self.assertEqual(result["previous_stable"], "v1.0.0")
         self.assertEqual(len(self.git("rev-list", result["range"]).splitlines()), 3)
         self.assertEqual(result["tag_pattern"], r"^v1\.1\.1$")
 
@@ -198,6 +199,7 @@ class ReleaseNotesTests(unittest.TestCase):
         result = prepare([published("v1.0.0"), published("v1.1.1-rc.1", prerelease=True)],
                          "v1.1.1-rc.2", True)
         self.assertEqual(result["base"], "v1.1.1-rc.1")
+        self.assertEqual(result["previous_stable"], "v1.0.0")
 
     def test_drafts_and_unrelated_branch_releases_are_ignored(self):
         self.isolate_history()

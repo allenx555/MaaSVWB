@@ -12,7 +12,7 @@ from generate_interface import build_interface
 
 
 working_dir = Path(__file__).parent.parent.resolve()
-install_path = working_dir / Path("install")
+install_path = working_dir / "install"
 version = len(sys.argv) > 1 and sys.argv[1] or "v0.0.1"
 
 
@@ -142,6 +142,8 @@ def copy_distribution_license(
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 2:
+        install_path = Path(sys.argv[2]).resolve() / "install"
     install_resource()
     install_chores()
 

@@ -13,6 +13,10 @@ from setup_ocr import OCR_SHA256
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent"))
 from runtime.languages import LOCALE  # noqa: E402
 
+# Also embedded in the desktop updater. New resources belong inside a managed
+# directory and still need an explicit release_group rule.
+UPDATE_LAYOUT: dict[str, list[str]] = json.loads(Path(__file__).with_name("update_layout.json").read_text("utf-8"))
+
 
 def executable_paths() -> tuple[str, ...]:
     return (
@@ -25,8 +29,12 @@ def executable_paths() -> tuple[str, ...]:
 def release_group(name: str) -> str:
     """Classify the outer ZIP only. Keep user data and build products out of releases."""
     path = PurePosixPath(name)
-    if path.is_absolute() or ".." in path.parts or "\\" in name or ":" in name or path.as_posix() != name:
+    if (not path.parts or path.is_absolute() or ".." in path.parts or "\\" in name or ":" in name
+            or path.as_posix() != name or any(part.endswith((" ", ".")) for part in path.parts)):
         raise ValueError(f"Release entry escapes extraction directory: {name}")
+    allowed = UPDATE_LAYOUT["ManagedFiles" if len(path.parts) == 1 else "ManagedFolders"]
+    if path.parts[0] not in allowed:
+        raise ValueError(f"Unexpected release file outside the v0.28.0 update layout: {name}")
     if name in executable_paths():
         return path.stem
     if name in ("README.md", "LICENSE", "interface.json", "control.ps1", "icon.png", "catalog/release_history.json"):
@@ -68,21 +76,29 @@ def release_group(name: str) -> str:
 
 
 def validate_archive(path: Path) -> None:
-    """Check final ZIP integrity and required release executables."""
+    """Fail before extraction if the final ZIP exceeds the v0.28.0 updater limits."""
+    if path.stat().st_size > 512 * 1024**2:
+        raise ValueError("Update ZIP exceeds 512 MiB")
     with ZipFile(path) as archive:
-        for item in archive.infolist():
-            if not item.is_dir():
-                release_group(item.filename)
+        entries = archive.infolist()
+        if len(entries) > 20_000 or sum(item.file_size for item in entries) > 2 * 1024**3:
+            raise ValueError("Update ZIP exceeds 20,000 entries or 2 GiB extracted")
+        seen: set[str] = set()
+        for item in entries:
+            name = item.filename
+            if item.is_dir() or stat.S_ISLNK(item.external_attr >> 16) or item.external_attr & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                raise ValueError(f"Unexpected directory or link in update ZIP: {name}")
+            if name.casefold() in seen:
+                raise ValueError(f"Duplicate update ZIP entry: {name}")
+            seen.add(name.casefold())
+            release_group(name)
+        nonempty = {item.filename for item in entries if item.file_size}
+        for name in UPDATE_LAYOUT["PackageRequired"]:
+            if name not in nonempty:
+                raise ValueError(f"Missing or empty v0.28.0 update file: {name}")
         damaged = archive.testzip()
         if damaged is not None:
             raise ValueError(f"Corrupt release entry: {damaged}")
-        for name in executable_paths():
-            try:
-                entry = archive.getinfo(name)
-            except KeyError as error:
-                raise ValueError(f"Missing release executable: {name}") from error
-            if entry.is_dir():
-                raise ValueError(f"Release executable is a directory: {name}")
 
 
 def release_files(source: Path, *, prefix: str = "") -> list[tuple[Path, str]]:
