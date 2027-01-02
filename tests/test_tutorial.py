@@ -37,6 +37,12 @@ def dialogue(y: int, arrow: bool = False) -> np.ndarray:
     return frame
 
 
+def typing_dialogue(length: int, y: int = 227) -> np.ndarray:
+    frame = dialogue(y)
+    frame[y-10:y+10, 460:460+length*18] = 235
+    return frame
+
+
 class TutorialCommandsTests(unittest.TestCase):
     def test_numbered_dialogue_variants_keep_their_own_instruction(self):
         rows = [[1, 7, 71], [2, 7, 54, "ON", "0:9:BTT_12@0:9:BTT_12_2"],
@@ -376,6 +382,132 @@ class TutorialRuntimeTests(unittest.TestCase):
         self.assertTrue(wait_prompt(self.backend, "使用随从"))
         self.backend.tap.assert_called_once_with(*self.backend.layout.fixed_point("puzzle_prompt_blank"))
 
+    def test_typing_taps_follow_new_text_and_stop_at_the_instruction(self, sleep):
+        frames = [typing_dialogue(i) for i in (2, 4, 6, 6)]
+        self.backend.capture_frame.side_effect = [
+            *frames, dialogue(227, True), typing_dialogue(2), typing_dialogue(4),
+            typing_dialogue(5), typing_dialogue(5),
+        ]
+        taps = []
+        self.backend.tap.side_effect = lambda *_: taps.append(self.backend.capture_frame.call_count) or True
+        text = [
+            "这个", "这个效果", "这个效果可以", "这个效果可以", "请你", "请你攻击", "请你攻击吧", "请你攻击吧",
+        ]
+
+        def clock():
+            return .05 * self.backend.capture_frame.call_count + sum(c.args[0] for c in sleep.call_args_list)
+
+        with (patch("runtime.tutorial.time.monotonic", side_effect=clock),
+              patch("runtime.tutorial._text", side_effect=text)):
+            self.assertTrue(wait_prompt(self.backend, "攻击"))
+        self.assertEqual(taps, [2, 3, 5])
+        blank = self.backend.layout.fixed_point("puzzle_prompt_blank")
+        self.assertEqual(self.backend.tap.call_args_list, [call(*blank)] * 3)
+        for pause in sleep.call_args_list[:5]:
+            self.assertAlmostEqual(pause.args[0], .13)
+
+    def test_typing_needs_consecutive_visible_text_growth_without_a_highlight(self, _sleep):
+        short, long = typing_dialogue(2), typing_dialogue(5)
+        raised = long.copy()
+        raised[350:699, [700, 940]] = (245, 201, 116)
+        fading = short.copy()
+        fading[576:704, [605, 767]] = (145, 171, 91)
+        covered = long.copy()
+        covered[175:279, 320:440] = 0
+        covered[21, 60:400, 0] = 120
+        covered[110:270, 433, 0] = 125
+        for reason, frames, second in (
+            ("OCR noise", [short, short], "这是新文字"),
+            ("another phrase", [short, long], "另一段对白"),
+            ("failed capture", [short, None, long], "这是新文字"),
+            ("missing panel", [short, np.zeros_like(short), long], "这是新文字"),
+            ("moved panel", [short, typing_dialogue(5, 633)], "这是新文字"),
+            ("highlight", [short, raised], "这是新文字"),
+            ("fading highlight", [fading, long], "这是新文字"),
+            ("covered portrait", [short, covered], "这是新文字"),
+        ):
+            with self.subTest(reason=reason):
+                self.backend.capture_frame.side_effect = [*frames, raised, raised]
+                with patch("runtime.tutorial._text", side_effect=["这是", second, "请出牌", "请出牌"]):
+                    self.assertTrue(wait_prompt(self.backend, "请出牌", play_card=True))
+                self.backend.tap.assert_not_called()
+
+    def test_dim_compact_hand_stops_typing_without_authorizing_a_drag(self, _sleep):
+        # HD "使用卡牌": the compact card glows before the taller drag frame appears.
+        compact = [typing_dialogue(n) for n in (3, 5, 7, 9, 9)]
+        for frame in compact:
+            frame[576:704, [605, 767]] = (145, 171, 91)
+        raised = compact[-1].copy()
+        raised[350:699, [540, 830]] = (245, 201, 116)
+        self.backend.capture_frame.side_effect = [*compact, raised]
+        text = ["那么来", "那么来实际", "那么来实际操作"] + ["那么来实际操作请尝试拖动卡牌"] * 3
+        with patch("runtime.tutorial._text", side_effect=text):
+            self.assertTrue(wait_prompt(self.backend, "尝试拖动卡牌", play_card=True))
+        self.backend.tap.assert_not_called()
+        self.assertEqual(self.backend.capture_frame.call_count, 6)
+        self.backend.capture_frame.side_effect = [compact[-1], compact[-1]]
+        with patch("runtime.tutorial._text", return_value=text[-1]):
+            self.assertFalse(card_still_guided(self.backend, "尝试拖动卡牌", 675))
+
+    def test_cost_glow_alone_does_not_block_typing_taps(self, _sleep):
+        first, next_line = typing_dialogue(2), typing_dialogue(4)
+        next_line[575:706, 605:610] = (145, 171, 91)
+        next_line[570:622, 765:770] = (145, 171, 91)
+        self.backend.capture_frame.side_effect = [first, next_line, dialogue(227), dialogue(227)]
+        with patch("runtime.tutorial._text", side_effect=["使用", "使用卡牌", "请攻击", "请攻击"]):
+            self.assertTrue(wait_prompt(self.backend, "请攻击"))
+        self.backend.tap.assert_called_once_with(*self.backend.layout.fixed_point("puzzle_prompt_blank"))
+
+    def test_finish_limits_typing_taps_per_arrow_and_uses_safe_blanks(self, _sleep):
+        mulligan = [np.roll(typing_dialogue(i, 107), 190, axis=1) for i in range(1, 6)]
+        right = [np.roll(typing_dialogue(i), 167, axis=1) for i in range(1, 3)]
+        self.backend.capture_frame.side_effect = [
+            *mulligan, np.roll(dialogue(107, True), 190, axis=1), *right, np.zeros_like(right[0]),
+        ]
+        self.backend.verify.side_effect = lambda node, _: node == TUTORIAL_LIST
+        with patch("runtime.tutorial._text", side_effect=["一" * i for i in (1, 2, 3, 4, 5, 1, 2)]):
+            self.assertTrue(wait_prompt(self.backend, "", finish=True))
+        blank = self.backend.layout.fixed_point
+        self.assertEqual(self.backend.tap.call_args_list, [
+            *([call(*blank("mulligan_prompt_blank"))] * 4), call(*blank("battle_blank_right")),
+        ])
+
+    def test_failed_typing_tap_stops_immediately(self, _sleep):
+        self.backend.capture_frame.side_effect = [typing_dialogue(2), typing_dialogue(4)]
+        self.backend.tap.return_value = False
+        with patch("runtime.tutorial._text", side_effect=["现在", "现在开始"]):
+            self.assertFalse(wait_prompt(self.backend, "使用随从"))
+        self.backend.tap.assert_called_once()
+
+    def test_stop_during_typing_ocr_prevents_the_tap(self, _sleep):
+        self.backend.capture_frame.side_effect = [typing_dialogue(2), typing_dialogue(4)]
+        with patch("runtime.tutorial._text", side_effect=["现在", "现在开始"]) as read:
+            self.backend.is_stopping.side_effect = lambda: read.call_count == 2
+            self.assertFalse(wait_prompt(self.backend, "使用随从"))
+        self.backend.tap.assert_not_called()
+
+    def test_typing_does_not_spend_or_bypass_the_page_limit(self, _sleep):
+        page = [typing_dialogue(2), typing_dialogue(4), dialogue(227, True)]
+        self.backend.capture_frame.side_effect = page * 33
+        with (patch("runtime.tutorial._text", side_effect=["现在", "现在开始"] * 33),
+              self.assertRaisesRegex(SolutionError, "教学对话推进超限")):
+            wait_prompt(self.backend, "使用随从")
+        self.assertEqual(self.backend.tap.call_count, 33 + 32)
+
+    def test_required_dialogue_waits_for_arrow_before_tapping(self, _sleep):
+        start, middle, arrow = typing_dialogue(2), typing_dialogue(4), dialogue(227, True)
+        board = np.zeros_like(start)
+        for free_play in (False, True):
+            with self.subTest(free_play=free_play):
+                self.backend.reset_mock()
+                self.backend.capture_frame.side_effect = [start, middle, arrow] + [board] * 5
+                self.backend.verify.side_effect = lambda node, _: node == BATTLE_PLAYER_TURN
+                text = ["现在", "现在开始", "现在开始自由操作"] if free_play else ["用普通攻击"]
+                with patch("runtime.tutorial._text", side_effect=text):
+                    self.assertTrue(wait_prompt(self.backend, "自由操作" if free_play else "用普通攻击",
+                                                free_play=free_play, advance_prompt=not free_play))
+                self.backend.tap.assert_called_once()
+
     def test_split_instruction_keeps_reading_order_across_frames(self, _sleep):
         first = OCRResult(Rect(453, 605, 390, 24), 0.98, "接下来，用『洋葱军团兵』进行攻击，")
         left = OCRResult(Rect(458, 638, 161, 24), 0.99, "通过【攻击时】")
@@ -551,13 +683,14 @@ class TutorialRuntimeTests(unittest.TestCase):
         x, y = self.backend.tap.call_args.args
         self.assertTrue(470 < x < 1140 and 177 < y < 277)
 
-    def test_centered_dialogue_retries_on_sheet_only_if_the_page_did_not_turn(self, _sleep):
+    def test_centered_dialogue_retries_on_sheet_only_if_the_page_did_not_turn(self, sleep):
         first = dialogue(397, True)
         second = first.copy()
         second[380:401, 480:815] = 215
         instruction = dialogue(397)
-        self.backend.capture_frame.side_effect = [first, second, second, instruction, instruction]
-        with patch("runtime.tutorial._text", return_value="选择生命值为3的随从吧"):
+        self.backend.capture_frame.side_effect = [first, first, second, second, second, second, instruction, instruction]
+        with (patch("runtime.tutorial.time.monotonic", side_effect=lambda: sum(c.args[0] for c in sleep.call_args_list)),
+              patch("runtime.tutorial._text", return_value="选择生命值为3的随从吧")):
             self.assertTrue(wait_prompt(self.backend, "生命值为3"))
         blank = self.backend.layout.fixed_point("puzzle_prompt_blank")
         self.assertEqual([call.args for call in self.backend.tap.call_args_list], [blank, blank, (640, 397)])

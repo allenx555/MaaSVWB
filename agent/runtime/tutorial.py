@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 import re
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 
@@ -35,6 +35,8 @@ if TYPE_CHECKING:
     from .backend import MaaBackend
 
 LOG = logging.getLogger("maasvwb.solution")
+_DIALOGUE_INTERVAL = .18
+_MAX_TYPING_TAPS = 3
 
 
 def tutorial_edition(solution_id: str) -> str | None:
@@ -148,6 +150,16 @@ def _hand_highlight(frame: np.ndarray, source_x: int | None = None) -> bool:
     return source_x is None or bool(edges[0] + 110 < source_x < edges[-1] + 110)
 
 
+def _compact_hand_highlight(frame: np.ndarray) -> bool:
+    """A dim outline on a collapsed card blocks fast-forward, never authorizes a drag."""
+    # The cyan outline pulses before the taller drag guide appears. Look for
+    # both sides of a card, not just the glow around its cost in the corner.
+    b, g, r = frame[548:708, 110:1170].astype(np.int16).transpose(2, 0, 1)
+    cyan = (b > 100) & (g > 125) & (b - r > 25) & (g - r > 35)
+    edges = np.flatnonzero(cyan.sum(axis=0) >= 80)
+    return bool(edges.size and 140 <= edges[-1] - edges[0] <= 245)
+
+
 def card_still_guided(backend: MaaBackend, prompt: str, source_x: int) -> bool:
     """Retry only while the same instruction still highlights the original card."""
     previous = None
@@ -211,10 +223,32 @@ def close_explanation(backend: MaaBackend, *, puzzle: bool = False) -> bool | No
     raise SolutionError("教程说明页未关闭，已停止重复点击「好的」")
 
 
+class _TypingSample(NamedTuple):
+    center: tuple[int, int]
+    text: str
+    bright_pixels: int
+
+    def extends(self, prior: _TypingSample | None) -> bool:
+        # OCR can recover a missing suffix on a stationary instruction. Require
+        # visible new strokes as well as the same prefix in the same panel.
+        return (prior is not None and self.center == prior.center
+                and self.text != prior.text and self.text.startswith(prior.text)
+                and self.bright_pixels > prior.bright_pixels + 32)
+
+
+def _dialogue_blank(backend: MaaBackend, x: int, y: int) -> tuple[int, int]:
+    # Stay between the opening hand rows, or clear of a long card detail on the left.
+    if (x, y) == (830, 107):
+        return backend.layout.fixed_point("mulligan_prompt_blank")
+    if x == 807:
+        return backend.layout.fixed_point("battle_blank_right")
+    return backend.layout.fixed_point("puzzle_prompt_blank")
+
+
 def wait_prompt(backend: MaaBackend, prompt: str, *, finish: bool = False,
                 free_play: bool = False, advance_prompt: bool = False,
                 play_card: bool = False) -> bool:
-    """Advance only confirmed dialogue/OK. Stop on the requested instruction or result."""
+    """Speed up typing, advance on arrows and stop on the requested instruction or result."""
     started = time.monotonic()
     deadline = started + (100 if finish else 65)
     last = ""
@@ -225,10 +259,14 @@ def wait_prompt(backend: MaaBackend, prompt: str, *, finish: bool = False,
     released = False
     stable = 0
     clicks = 0
+    typing_taps = 0
+    partial: _TypingSample | None = None
     last_sheet: tuple[int, int, np.ndarray] | None = None
-    while time.monotonic() < deadline:
+    retry_at = 0.0
+    while (sampled_at := time.monotonic()) < deadline:
         if backend.is_stopping():
             return False
+        prior, partial = partial, None
         frame = backend.capture_frame()
         if frame is None:
             stable = 0
@@ -236,7 +274,8 @@ def wait_prompt(backend: MaaBackend, prompt: str, *, finish: bool = False,
             last_sheet = None
             time.sleep(.25)
             continue
-        box = panel(frame)
+        visible = panel(frame)
+        box = visible
         if not box and play_card and not advance_prompt:
             covered = panel(frame, play_card=True)
             if covered and not covered[2]:
@@ -249,14 +288,14 @@ def wait_prompt(backend: MaaBackend, prompt: str, *, finish: bool = False,
             x, y, advance = box
             stable = 0
             if free_play or advance_prompt:
-                # Some guided moves only have an arrow on the board. Their
-                # instruction is on the preceding dismissible dialogue sheet.
+                # The dismissible sheet itself authorizes the move. Don't risk
+                # skipping its required phrase with a tap just before the arrow.
                 if not released and (free_play or advance) and re.search(prompt, _text(backend, frame, x, y)):
                     LOG.info("[教程] 已确认%s：%s", "自由操作提示" if free_play else "操作前对白", prompt)
                     released = True
-            elif not advance and not finish:
+            elif not advance:
                 text = _text(backend, frame, x, y)
-                match = re.search(prompt, text)
+                match = None if finish else re.search(prompt, text)
                 # Ignore card titles leaking in before the instruction, but wait
                 # for its trailing text to finish typing before dragging.
                 current = (x, y, text[match.start():]) if match and match.group() else None
@@ -273,34 +312,44 @@ def wait_prompt(backend: MaaBackend, prompt: str, *, finish: bool = False,
                     # Text can lead both the continue arrow and the enabled
                     # drag/evolve target. Recheck after the highlight settles.
                     time.sleep(1.15)
+                elif (visible and text and typing_taps < _MAX_TYPING_TAPS
+                      and not _hand_highlight(frame) and not _compact_hand_highlight(frame)):
+                    # Exclude the portrait, borders and continue arrow.
+                    strokes = frame[y-39:y+39, x-190:x+300, 2] > 201
+                    partial = _TypingSample((x, y), text, int(np.count_nonzero(strokes)))
+                    if partial.extends(prior):
+                        if backend.is_stopping() or not backend.tap(*_dialogue_blank(backend, x, y)):
+                            return False
+                        typing_taps += 1
                 previous = current
                 if text:
                     last = text
             if advance:
-                clicks += 1
-                if clicks > 32:
-                    raise SolutionError("教学对话推进超限")
                 # A card description can cover the blank spot even when the
                 # game leaves the dialogue centered. Retry on the sheet itself
                 # only if the same text and continue arrow are still visible.
                 lines = frame[y-39:y+39:2, x-190:x+288:2, 2].astype(np.int16)
                 unchanged = (last_sheet is not None and last_sheet[:2] == (x, y)
                              and np.mean(np.abs(last_sheet[2] - lines)) < 3)
+                if unchanged and time.monotonic() < retry_at:
+                    time.sleep(_DIALOGUE_INTERVAL)
+                    continue
+                clicks += 1
+                if clicks > 32:
+                    raise SolutionError("教学对话推进超限")
                 last_sheet = (x, y, lines)
                 if x == 807 or (unchanged and x == 640):
                     point = (x, y)
                 else:
-                    # Keep the Steam pointer between rows on the opening hand.
-                    blank = "mulligan_prompt_blank" if (x, y) == (830, 107) else "puzzle_prompt_blank"
-                    point = backend.layout.fixed_point(blank)
+                    point = _dialogue_blank(backend, x, y)
                 if not backend.tap(*point):
                     return False
+                typing_taps = 0
+                retry_at = time.monotonic() + .48
                 # Long lessons can still be advancing after a minute. Give a
                 # new sheet time to settle, never extend on a repeated click.
                 if not finish and not unchanged:
                     deadline = min(started + 100, max(deadline, time.monotonic() + 15))
-                time.sleep(.48)
-                continue
         elif released and (advance_prompt or backend.verify(BATTLE_PLAYER_TURN, frame)):
             stable += 1
             if stable >= 5:
@@ -343,5 +392,9 @@ def wait_prompt(backend: MaaBackend, prompt: str, *, finish: bool = False,
                 if close_explanation(backend) is False:
                     return False
                 continue
-        time.sleep(.22)
+        if box and previous is None:
+            # Include capture and OCR in the interval. Never queue a second tap.
+            time.sleep(max(0., _DIALOGUE_INTERVAL - (time.monotonic() - sampled_at)))
+        else:
+            time.sleep(.22)
     raise SolutionError(f"未等到教程指引：{prompt or '完成并返回列表'}，最后识别：{last}")
