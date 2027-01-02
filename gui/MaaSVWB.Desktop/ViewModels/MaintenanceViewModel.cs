@@ -21,6 +21,7 @@ public sealed partial class MaintenanceViewModel : ViewModelBase, IDisposable
     private readonly AutomationService _runner = new();
     private readonly HttpClient? _http;
     private bool _started, _checking, _working, _confirmCleanup;
+    private int? _automaticDays;
     private PublishedRelease? _latest;
     private string _updateStatus = Tr("maintenance.updatesNotCheckedYet"), _diagnostics = "", _aboutStatus = "";
 
@@ -35,9 +36,10 @@ public sealed partial class MaintenanceViewModel : ViewModelBase, IDisposable
         _activity = activity;
         _http = http;
         Settings = settings ?? new();
-        if (Settings.LoadFailed) Diagnostics = Tr("maintenance.cleanupSettingsUnreadable");
         if (Settings.LogLimit is < 100 or > 10000) Settings.LogLimit = 2000;
         if (Settings.RetentionDays is < 1 or > 365) Settings.RetentionDays = MaintenanceSettings.DefaultRetentionDays;
+        ApplySavedCleanup();
+        if (Settings.LoadFailed) Diagnostics = Tr("maintenance.cleanupSettingsUnreadable");
         CheckNow = new(CheckAsync);
         DownloadUpdate = new(DownloadUpdateAsync);
         CancelUpdate = new(CancelUpdateCore);
@@ -96,7 +98,12 @@ public sealed partial class MaintenanceViewModel : ViewModelBase, IDisposable
     public bool AutoClean
     {
         get => Settings.AutoClean;
-        set { Settings.AutoClean = value; OnPropertyChanged(); }
+        set
+        {
+            Settings.AutoClean = value;
+            if (!value) _automaticDays = null;
+            OnPropertyChanged();
+        }
     }
     public int RetentionDays
     {
@@ -122,6 +129,14 @@ public sealed partial class MaintenanceViewModel : ViewModelBase, IDisposable
     public RelayCommand CancelCleanup { get; }
     internal TimeSpan CleanupInterval { get; init; } = TimeSpan.FromMinutes(1);
 
+    // The editor is live for manual previews. Only a successful save may enable
+    // automatic deletion or change its retention period.
+    internal void ApplySavedCleanup()
+    {
+        _automaticDays = AutoClean ? RetentionDays : null;
+        if (Settings.LoadFailed && Diagnostics == Tr("maintenance.cleanupSettingsUnreadable")) Diagnostics = "";
+    }
+
     // Run only when the desktop window opens. Loading settings alone must not trigger I/O.
     public async Task StartAsync()
     {
@@ -129,7 +144,7 @@ public sealed partial class MaintenanceViewModel : ViewModelBase, IDisposable
         _started = true;
         var token = _lifetime.Token;
         var update = CheckOnStartup ? CheckAsync() : Task.CompletedTask;
-        await CleanAsync(true, automatic: true);
+        await RunAutomaticCleanupAsync();
         _ = RepeatCleanupAsync(token);
         await update;
     }
@@ -140,7 +155,7 @@ public sealed partial class MaintenanceViewModel : ViewModelBase, IDisposable
         try
         {
             while (await timer.WaitForNextTickAsync(token))
-                await CleanAsync(true, automatic: true);
+                await RunAutomaticCleanupAsync();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
@@ -202,14 +217,18 @@ public sealed partial class MaintenanceViewModel : ViewModelBase, IDisposable
         return true;
     }
 
-    private async Task CleanAsync(bool delete, bool automatic = false)
+    internal Task RunAutomaticCleanupAsync()
     {
-        if (automatic)
-        {
-            // Long-running tasks generate most images. Skip files in use, not the entire run.
-            if (!AutoClean || _activity.Exporting || ConfirmCleanup || Working || _lifetime.IsCancellationRequested) return;
-            Working = true;
-        }
+        // Long-running tasks generate most images. Skip files in use, not the entire run.
+        if (_automaticDays is not int days || _activity.Exporting || ConfirmCleanup || Working || _lifetime.IsCancellationRequested)
+            return Task.CompletedTask;
+        return CleanAsync(true, days);
+    }
+
+    private async Task CleanAsync(bool delete, int? automaticDays = null)
+    {
+        var automatic = automaticDays.HasValue;
+        if (automatic) Working = true;
         else if (!BeginWork()) return;
         using var cleanup = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         void StopForExport(object? sender, PropertyChangedEventArgs e)
@@ -219,7 +238,7 @@ public sealed partial class MaintenanceViewModel : ViewModelBase, IDisposable
         _activity.PropertyChanged += StopForExport;
         try
         {
-            var days = RetentionDays;
+            var days = automaticDays ?? RetentionDays;
             var token = cleanup.Token;
             if (!automatic)
                 Diagnostics = delete ? Tr("maintenance.removingExpiredFiles") : Tr("maintenance.checkingExpiredFiles");

@@ -1,3 +1,4 @@
+using MaaSVWB.Desktop.Models;
 using MaaSVWB.Desktop.Services;
 using MaaSVWB.Desktop.ViewModels;
 
@@ -104,6 +105,56 @@ internal static partial class Program
         finally { SettingsStore.SettingsPath = previous; }
     }
 
+    private static async Task SavedCleanupSettings()
+    {
+        using var fixture = new Fixture("normal");
+        var previous = SettingsStore.SettingsPath;
+        try
+        {
+            var root = fixture.Root;
+            var catalog = Directory.CreateDirectory(Path.Combine(root, "catalog"));
+            foreach (var name in new[] { "automation_tasks.json", "puzzle_catalog.json" })
+                File.Copy(Path.Combine(_source, "assets", "catalog", name), Path.Combine(catalog.FullName, name));
+            SettingsStore.SettingsPath = Path.Combine(root, "profile", "settings.json");
+            var image = Path.Combine(root, "debug", "vision", "2026.12.30-12.34.56.1_test.jpg");
+            Directory.CreateDirectory(Path.GetDirectoryName(image)!);
+            File.WriteAllBytes(image, [0xff, 0xd8, 0xff, 0xdb]);
+            File.SetLastWriteTimeUtc(image, DateTime.UtcNow.AddDays(-4));
+
+            SettingsStore.Save(new FrontendSettings
+            {
+                ProjectRoot = root, PythonPath = _python,
+                Maintenance = new(retentionDays: 30) { CheckOnStartup = false }
+            }, windowsProfile: true);
+            using var model = new MainWindowViewModel(windowsProfile: true, launchOnOpen: true);
+            Check(model.ProjectRoot == root, "Cleanup test must use the isolated fixture");
+            var vm = model.Maintenance;
+            vm.RetentionDays = 1;
+            await vm.Scan.ExecuteAsync(null);
+            Check(vm.ConfirmCleanup && File.Exists(image), "Manual preview ignored the edited number of days");
+            vm.CancelCleanup.Execute(null);
+            await vm.StartAsync();
+            Check(File.Exists(image), "An unsaved retention edit triggered deletion");
+
+            using (File.Open(Path.Combine(root, "profile", "settings.windows.json"), FileMode.Open, FileAccess.Read, FileShare.Read))
+                model.SaveSettingsCommand.Execute(null);
+            Check(SettingsStore.ReadStored(true).Maintenance.RetentionDays == 30, "Expected the settings write to fail");
+            await vm.RunAutomaticCleanupAsync();
+            Check(File.Exists(image), "A failed save shortened the automatic retention period");
+            vm.AutoClean = false;
+            model.SaveSettingsCommand.Execute(null);
+            Check(SettingsStore.ReadStored(true).Maintenance is { AutoClean: false, RetentionDays: 1 },
+                "Saving the new cleanup settings failed");
+            vm.AutoClean = true;
+            await vm.RunAutomaticCleanupAsync();
+            Check(File.Exists(image), "Re-enabling cleanup took effect before saving");
+            model.SaveSettingsCommand.Execute(null);
+            await vm.RunAutomaticCleanupAsync();
+            Check(!File.Exists(image), "Saving did not apply the updated retention period to this session");
+        }
+        finally { SettingsStore.SettingsPath = previous; }
+    }
+
     private static async Task PeriodicDiagnosticCleanup()
     {
         using var fixture = new Fixture("normal");
@@ -140,6 +191,7 @@ internal static partial class Program
         busy = false;
         await vm.Scan.ExecuteAsync(null);
         vm.AutoClean = true;
+        vm.ApplySavedCleanup();
         await Task.Delay(160);
         Check(vm.ConfirmCleanup && File.Exists(path), "Automatic cleanup bypassed pending manual confirmation");
         vm.CancelCleanup.Execute(null);

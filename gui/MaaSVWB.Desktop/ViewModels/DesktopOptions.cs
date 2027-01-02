@@ -74,6 +74,7 @@ public sealed partial class MainWindowViewModel
             }
             SaveSettings(savePreferences: true);
             SettingsStore.SaveLanguages(Language);
+            Maintenance.ApplySavedCleanup();
             PreferencesSaved?.Invoke();
             if (StandardProfile && (_loginChanged || _oldLoginPath))
             {
