@@ -26,18 +26,20 @@ internal static partial class Program
             File.SetLastWriteTimeUtc(path, start.AddSeconds(second).UtcDateTime);
         }
 
-        void Verify(DiagnosticExport snapshot, int omitted, string[] expected, long bytes)
+        void Verify(DiagnosticExport snapshot, int omitted, string[] expected, long bytes, bool skipped = false)
         {
             using var buffer = new MemoryStream();
             var notice = snapshot.WriteZip(buffer);
             buffer.Position = 0;
             using var archive = new ZipArchive(buffer, ZipArchiveMode.Read);
             var images = archive.Entries.Where(e => e.FullName.StartsWith("debug/")).ToArray();
-            Check(images.Select(e => e.FullName).ToHashSet().SetEquals(expected) && images.Sum(e => e.Length) == bytes,
+            Check(images.Length == expected.Length && images.Select(e => e.FullName).ToHashSet().SetEquals(expected)
+                && images.Sum(e => e.Length) == bytes,
                 "ZIP exceeded a screenshot limit or selected the wrong pictures");
             using var log = new StreamReader(archive.GetEntry("log.txt")!.Open());
             using var readme = new StreamReader(archive.GetEntry("说明.txt")!.Open());
             Check(log.ReadToEnd() == snapshot.Text && notice.Contains($"另有 {omitted} 张") &&
+                notice.Contains("部分图片无效或无法读取") == skipped &&
                 readme.ReadToEnd().Contains(notice), "ZIP lost log text or did not explain omitted screenshots");
         }
 
@@ -57,6 +59,25 @@ internal static partial class Program
             ["debug/steam/debug/on_error/error.png", "debug/steam/debug/vision/fits.png"], limit);
         Check(new FileInfo(Path.Combine(fixture.Root, "debug/steam/debug/vision/oversize.png")).Length == limit + 1,
             "Export modified a skipped screenshot");
+
+        // Only the 51st error image fits after the newest one. It still outranks a vision image.
+        Picture("epic/debug/on_error/newest.png", 80, limit - 8);
+        for (var i = 0; i < 49; i++) Picture($"epic/debug/on_error/large{i}.png", 10 + i, 9);
+        Picture("epic/debug/on_error/older.png", 3);
+        Picture("epic/debug/vision/fallback.png", 90);
+        Verify(export with { Platform = RunnerPlatform.Epic }, 50,
+            ["debug/epic/debug/on_error/newest.png", "debug/epic/debug/on_error/older.png"], limit);
+
+        // Unreadable candidates must not consume slots, even across a batch of identical timestamps.
+        for (var i = 0; i < 52; i++) Picture($"windows/debug/on_error/{i:D2}.png", 5);
+        Picture("windows/debug/vision/fallback.png", 10);
+        var errors = Path.Combine(fixture.Root, "debug/windows/debug/on_error");
+        var corrupt = Path.Combine(errors, "50.png");
+        File.WriteAllBytes(corrupt, new byte[8]);
+        File.SetLastWriteTimeUtc(corrupt, start.AddSeconds(5).UtcDateTime);
+        using var locked = File.Open(Path.Combine(errors, "51.png"), FileMode.Open, FileAccess.Read, FileShare.None);
+        Verify(export with { Platform = RunnerPlatform.Windows }, 1,
+            [.. Enumerable.Range(0, 50).Select(i => $"debug/windows/debug/on_error/{i:D2}.png")], 50 * 8, skipped: true);
         return Task.CompletedTask;
     }
 
