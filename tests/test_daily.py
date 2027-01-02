@@ -909,12 +909,97 @@ class DailyTests(DailyReplayCase):
         self.assertEqual(run.results["scan_missions"].state, "succeeded")
         self.assertEqual(io.actions, ["home", "missions", "home"])
 
+    def test_hd_dungeon_timeout_keeps_the_failed_step_when_home_is_unknown(self):
+        self.use_store(Platform.WINDOWS)
+        route = dungeon_route()
+        for count, action, target in (
+            (2, "电脑对战", "电脑对战"),
+            (3, "地城试炼", "关卡列表"),
+            (4, "关卡 1", "挑战"),
+            (5, "挑战", "选择牌组或确认牌组"),
+            (6, "牌组封面", "选择牌组"),
+            (7, "选择牌组", "确认牌组"),
+        ):
+            with self.subTest(after=action):
+                run, io = self.play("dungeon_once,scan_missions", [
+                    *route[:count], dict(ocr=[], nav_lit=False)
+                ], code=3)
+                original = run.results["dungeon_once"]
+                self.assertEqual(original.reason, "item_blocked")
+                self.assertIn(action, original.message)
+                self.assertIn(target, original.message)
+                self.assertNotIn("返回主页失败", original.message)
+                self.assertTrue(run.reason.startswith(original.message), run.reason)
+                self.assertIn("返回主页失败", run.reason)
+                self.assertIn("未能连续确认当前页面", run.reason)
+                final = self.events[-1]
+                self.assertEqual(final["items"]["dungeon_once"]["message"], original.message)
+                self.assertEqual(final["reason"], run.reason)
+                self.assertIn(run.reason, final["message"])
+                self.assertEqual(run.results["scan_missions"].state, "skipped")
+                self.assertFalse(run.retryable)
+                self.assertEqual(io.actions, [s["expect"] for s in route[:count]])
+
+    def test_dungeon_failure_preserves_both_errors_after_home_tap(self):
+        with patch("daily.tasks.play_one", side_effect=SolutionError("地城准备失败")):
+            run, io = self.play("dungeon_once,scan_missions", [
+                step("shop", "home"), step("shop")
+            ], code=3)
+        self.assertEqual(io.actions, ["home"])
+        self.assertEqual(run.results["dungeon_once"].state, "failed")
+        self.assertEqual(run.results["dungeon_once"].message, "地城准备失败")
+        self.assertTrue(run.reason.startswith("地城准备失败"), run.reason)
+        self.assertIn("返回主页失败", run.reason)
+        self.assertIn("游戏主页", run.reason)
+        self.assertIn("商店", run.reason)
+        self.assertEqual(run.results["scan_missions"].state, "skipped")
+
+    def test_missing_challenge_button_does_not_report_a_tap(self):
+        route = dungeon_route()[:5]
+        route[-1]["ocr"] = [w for w in route[-1]["ocr"] if w[2] != "挑战"]
+        run, io = self.play("dungeon_once,scan_missions", route, code=3)
+        self.assertEqual(io.actions, ["solo", "computer", "dungeon", "dungeon_first"])
+        self.assertIn("「挑战」按钮，未点击", run.results["dungeon_once"].message)
+        self.assertNotIn("点击「挑战」后", run.reason)
+        self.assertIn("返回主页失败", run.reason)
+        self.assertIn("地城挑战详情", run.reason)
+
+    def test_dungeon_format_timeout_names_both_formats_without_the_deck_name(self):
+        grid = deck_grid("指定系列1", word(274, 358, "私人牌组"), action="switch_deck_format")
+        run, io = self.play("dungeon_once", [*dungeon_route()[:5], grid, grid], code=3)
+        self.assertEqual(io.actions[-1], "switch_deck_format")
+        self.assertIn("无限制牌组列表", run.reason)
+        self.assertIn("阶位牌组列表", run.reason)
+        self.assertNotIn("私人牌组", run.reason)
+        self.assertNotIn("返回主页失败", run.reason)
+
+    def test_cancelling_during_recovery_keeps_the_item_without_reporting_a_home_error(self):
+        run, io = self.play("dungeon_once,scan_missions", [*dungeon_route()[:3], step("shop", "home")],
+                            stop=lambda: any(e["event"] == "window_state" for e in self.events), code=130)
+        self.assertEqual(io.actions, ["solo", "computer", "dungeon"])
+        self.assertEqual(run.state, "cancelled")
+        self.assertIn("关卡列表", run.results["dungeon_once"].message)
+        self.assertNotIn("返回主页失败", self.events[-1]["message"])
+
+    def test_final_home_failure_does_not_hide_a_previously_recovered_task(self):
+        done = [word(x, 325, "完成") for x in (470, 780, 1088)]
+        run, io = self.play("dungeon_once,scan_missions", [
+            *dungeon_route()[:3], step("home", "missions"), step("missions", "home", done),
+            dict(ocr=[], nav_lit=False)
+        ], code=3)
+        self.assertEqual(io.actions, ["solo", "computer", "dungeon", "missions", "home"])
+        self.assertEqual(run.results["scan_missions"].state, "succeeded")
+        self.assertTrue(run.reason.startswith(run.results["dungeon_once"].message), run.reason)
+        self.assertIn("返回主页失败", run.reason)
+        self.assertIn("游戏主页", run.reason)
+
     def test_disconnect_after_failed_item_does_not_retry_the_queue(self):
         with (patch("daily.tasks.play_one", side_effect=SolutionError("地城准备失败")) as play,
               patch.object(DailyTasks, "_observe_missions", side_effect=Transient("截图中断"))):
             run, io = self.play("dungeon_once,scan_missions,daily_free_pack", [step("home")], code=3)
         play.assert_called_once()
         self.assertFalse(run.retryable)
+        self.assertEqual(run.reason, "截图中断")
         self.assertEqual(run.results["dungeon_once"].state, "failed")
         self.assertEqual(run.results["scan_missions"].state, "blocked")
         self.assertEqual(run.results["daily_free_pack"].state, "skipped")

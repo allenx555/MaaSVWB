@@ -18,6 +18,7 @@ from routine.journal import Journal
 from runtime.backend import MaaBackend
 from runtime.events import emit_event
 from runtime.i18n import tr
+from runtime.navigation_messages import after_action, button_label, page_label, page_timeout
 from solution_engine.layout import Rect
 
 
@@ -234,6 +235,7 @@ class Navigator:
         self.deadline = time.monotonic() + plan.run_minutes * 60
         self.retries = plan.recovery_attempts
         self.last_frame = 0
+        self._pending_action = ""
         self.starting = plan.auto_start
         self._first_page = True
         self.title_sent = False
@@ -287,6 +289,9 @@ class Navigator:
 
     def observe(self, pages: set[str] | None = None, *, extra_reads: int = 0, status: str | None = None,
                 returning_home: bool = False) -> Screen:
+        # Only the first observation after an input can report that step.
+        # A recovery read must not inherit a failed task's action.
+        after, self._pending_action = self._pending_action, ""
         previous = None
         remaining = 2 + self.retries * 2 + extra_reads
         wait_until = time.monotonic() + 120 if self.starting else 0
@@ -310,7 +315,7 @@ class Navigator:
             self.check()
             remaining -= 1
             if current.page == "blocked":
-                raise Blocked(current.status or "检测到验证、消费或异常弹窗")
+                raise Blocked(after_action(after, current.status or "检测到验证、消费或异常弹窗"))
             # Progress OCR can fluctuate around .95 while all three missions
             # agree. Only leaving via the fixed home tab is independent of it.
             stable = (previous and current.frame > previous.frame and previous.agrees_with(
@@ -366,16 +371,10 @@ class Navigator:
                         return self.observe({"home"}, extra_reads=8)
                     except ItemBlocked as error:
                         # Do not let per-item recovery send the same input again.
-                        raise Blocked(tr("navigation.unconfirmedHome")) from error
+                        raise Blocked(str(error)) from error
                 return current
             previous = current
-        if pages == {"dungeon_shop_intro"}:
-            raise ItemBlocked("未能连续确认地城试炼的第二页说明，未重复点击")
-        if pages == {"dungeon"} or pages == {"dungeon", "dungeon_welcome"}:
-            raise ItemBlocked("未能连续确认目标页面（地城试炼），请检查关卡列表是否被遮挡")
-        if pages == {"free_pass"}:
-            raise ItemBlocked("未能连续确认目标页面（对战通行证），请检查赛季公告和奖励页")
-        raise ItemBlocked("未能连续确认目标页面，请检查登录、遮罩及分辨率")
+        raise ItemBlocked(page_timeout(pages, status, after, previous))
 
     def _check_screen(self, screen: Screen) -> None:
         self.check()
@@ -395,6 +394,7 @@ class Navigator:
         if not self.io.scroll_dungeon():
             self.check()
             raise Blocked("地城列表滑动结果未确认，已停止")
+        self._pending_action = "scroll_dungeon"
         self.pause(0.9)
 
     def input(self, screen: Screen, action: str, point: Point | None,
@@ -402,6 +402,8 @@ class Navigator:
               before_start: Callable[[], str] | None = None) -> None:
         self._check_observed(screen)
         if not point:
+            if label := button_label(action):
+                raise ItemBlocked(tr("navigation.missingButton", label))
             raise ItemBlocked("未确认唯一按钮，未点击")
         self.last_frame = 0
         self.io.validate(action, point)
@@ -412,7 +414,12 @@ class Navigator:
             sent = self.io.tap(action, point)
         if not sent:
             self.check()
+            if label := button_label(action):
+                raise Blocked(tr("navigation.unconfirmedTap", label))
             raise Blocked("输入结果未确认，已停止")
+        # The battle runner takes over after the start button. The next
+        # navigation read is after settlement, not a response to that tap.
+        self._pending_action = "" if action == "play_dungeon" else action
         self.pause(0.65)
 
     def _dispatch(self, screen: Screen, action: str, point: Point, operation: str | None,
@@ -496,6 +503,8 @@ class Navigator:
             else:
                 step = "home"
             if (current.page, step) not in self.ROUTES:
+                if (source := page_label(current.page, current.status)) and (destination := page_label(step)):
+                    raise ItemBlocked(tr("navigation.noRoute", source, destination))
                 raise ItemBlocked("当前页面没有已校准的导航路径")
             self.input(current, step, self.reader.points[step])
             current = self.observe({step}, extra_reads=8 if step == "park_lobby" else 0)

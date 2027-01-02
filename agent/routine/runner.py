@@ -86,6 +86,7 @@ class RoutineRunner:
         self._executing = True
         active = ""
         failure: Outcome | None = None
+        returning_for: Outcome | None = None
         try:
             pending = list(self.plan.tasks)
             while pending:
@@ -110,13 +111,18 @@ class RoutineRunner:
                 failure = failure or result
                 if (recover is not None and result.state in ("failed", "blocked")
                         and any(key not in self.results for key in pending)):
+                    returning_for = result
                     check()
-                    if recover():
+                    recovered = recover()
+                    returning_for = None
+                    if recovered:
                         continue
                 self.state, self.reason = result.state, result.message
                 return False
             check()
+            returning_for = failure if self.plan.finish == "home" else None
             finish()
+            returning_for = None
             check()
             if failure:
                 self.state, self.reason = failure.state, failure.message
@@ -130,6 +136,10 @@ class RoutineRunner:
         except Exception as error:
             logging.exception(tr("runner.dailyExecutionError"))
             self.state, self.reason = "failed", failure_reason(error)
+        # Only a failed return belongs to the preceding item. Keep the stop
+        # state and exit code, and never attach this context to the next task.
+        if returning_for and self.state in ("blocked", "failed"):
+            self.reason = tr("run.returnHomeFailed", returning_for.message, self.reason)
         if active and self.state:
             self.record(active, Outcome(self.state, self.reason, self.state))
         return self.state == "succeeded"
