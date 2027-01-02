@@ -2,22 +2,22 @@
   "schema_version": 1,
   "releases": [
     {
-      "tag_name": "v0.27.1",
+      "tag_name": "v0.28.0",
       "draft": false,
       "prerelease": false,
-      "body": "## v0.27.1 · 改进选关和日常菜单识别，优化 MuMu 连接 (2027-01-01)\n\n### 本次更新\n\n- 盘面解密和对战教程中，若选关后未识别到关卡名，助手会在高亮行内再识别一次，减少「莱奥巫师」等关卡已选中却停止执行的情况。\n- 日常导航会复核识别不完整的「商店」和识别结果不稳定的「电脑对战」，减少因文字识别波动而无法从任务页返回主界面的情况。\n- 连接安卓模拟器时，助手会优先从运行中的 MuMu 查找 ADB，再检查已登记的安装目录和默认目录。旧版设置中只填了 `adb` 的用户可直接点击「刷新设备」。\n\n### 注意事项\n\n- 「保存识别调试图」现已默认开启。即使在旧版中关闭过此项，本次更新也会重新开启。图片保存在本机，可能包含账号信息并占用较多磁盘空间。如不需要，请在「设置 → 调试」中关闭此项并点击「保存设置」。\n- 选关修复已通过游戏截图离线验证，尚未实机复测。\n\n## 详细变更\n\n### ✨ 新功能\n\n- Save recognition debug images by default on desktop  @allenx555\n\n\n### 🐛 Bug修复\n\n- Detect ADB across MuMu versions and installation paths  @allenx555\n\n- Recheck incomplete menu labels during daily navigation  @allenx555\n\n- Recheck highlighted puzzle and tutorial titles after OCR misses  @allenx555",
+      "body": "## v0.28.0 · 新增英语和日语界面，改进 PC 端地城选关和解密操作 (2027-01-02)\n\n### 本次更新\n\n- 助手界面新增英语、日语和跟随系统选项。在「设置 → 通用 → 助手语言 / Language」中选择语言，保存设置后重启助手即可生效。\n- PC 端执行日常任务或单独运行地城试炼时，都能从后面的关卡滑回首关。到达列表左端后，若关卡名识别不全，助手会等待重新识别。自动滑回后，点击「挑战」前会再次确认第 1 层关卡 1。\n- PC 端盘面解密和对战教程会在读取操作设置时收起遮挡画面的卡牌详情。直接启动教程时，助手会先确认教程对话再收起详情，避免在其他对局中误点。\n- PC 端盘面解密遇到能力说明时，助手会点击一次「好的」并等待说明页关闭，避免重复点击。\n- 日常任务出错后若返回主页也失败，日志和历史记录会保留两次错误。地城页面识别超时时，日志会列出上一步操作和预期页面。\n\n### 注意事项\n\n- 切换助手语言后，安卓模拟器、高清版、Steam 和 Epic 的游戏语言仍需设为简体中文。\n- 本次 PC 端操作修复已通过离线回归测试，尚未逐端实测。\n\n## 详细变更\n\n### ✨ 新功能\n\n- Add English and Japanese UI support and discover game language packs (#7)  @allenx555\n\n\n### 🐛 Bug修复\n\n- Preserve daily task errors when returning home fails  @allenx555\n\n- Select the first dungeon stage after scrolling back on PC  @allenx555\n\n- Clear card details when checking puzzle and tutorial controls  @allenx555\n\n- Confirm ability explanations during PC puzzle entry  @allenx555\n\n- Verify tutorial dialogue before dismissing card details  @allenx555\n\n- Confirm the first dungeon floor and stage before challenging after a rewind  @allenx555\n\n- Wait for incomplete dungeon labels at the left edge  @allenx555\n\n- Wait for puzzle explanations to close after a single confirmation  @allenx555",
       "assets": [
         {
-          "name": "MaaSVWB-win-x86_64-v0.27.1.zip",
+          "name": "MaaSVWB-win-x86_64-v0.28.0.zip",
           "state": "uploaded",
-          "size": 137872750,
-          "digest": "sha256:93fb78a0f10c4fde89457ed8b9cb7c0ac1f8758dd8a141aeb2ca11650c3c31a2"
+          "size": 138077172,
+          "digest": "sha256:56fef21516bb7b877e35cbc416e7d4e4c242369d97e4778c2822b6f4b3d1543c"
         },
         {
-          "name": "MaaSVWB-win-aarch64-v0.27.1.zip",
+          "name": "MaaSVWB-win-aarch64-v0.28.0.zip",
           "state": "uploaded",
-          "size": 131676233,
-          "digest": "sha256:2b0e32d9e64f72d874c58ca4a4b3f720c48c4fad75f96eede1837f42cd3fbdd6"
+          "size": 131876110,
+          "digest": "sha256:19081d4721c9aa1594481186df21a433cefd546f54ccc4f673f893aa49282c27"
         }
       ]
     }
