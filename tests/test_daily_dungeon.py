@@ -75,7 +75,8 @@ class DailyDungeon(daily.DailyReplayCase):
         moving = labels[:4] + [word(226, 210, "第1层"), word(1135, 210, "第2层"), word(295, 293, "完成"),
                                word(287, 434, "关卡2"), word(764, 434, "关卡3"), word(1203, 435, "关卡4")]
         self.assertIsNone(daily.Replay(self.reader, [dict(frame, ocr=moving)]).read().button)
-        for bad in (labels[:5] + labels[6:], labels[:9] + labels[10:], labels + [labels[7]],
+        for bad in (labels[:5] + labels[6:], labels[:7] + labels[8:], labels[:9] + labels[10:], labels + [labels[7]],
+                    labels[:7] + [word(285, 434, "关卡1", .79)] + labels[8:],
                     labels[:4] + labels[5:], labels + [word(480, 434, "关卡1")],
                     labels[:4] + [word(660, 210, "第2层")] + labels[5:],
                     labels[:7] + [word(285, 434, "关卡1", .91)] + labels[8:],

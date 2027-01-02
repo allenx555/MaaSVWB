@@ -339,6 +339,18 @@ class SoloMenuTests(unittest.TestCase):
                 self.controller.post_click.assert_called_once_with(285, 434)
                 self.battle.run.assert_not_called()
 
+    def test_rewind_waits_for_a_missing_first_label_instead_of_dragging_again(self):
+        runner = self._hd_dungeon_lists()
+        self.frames["partial"] = self.frames[DUNGEON_LIST].copy()
+        self.labels["partial"] = [w for w in self.labels[DUNGEON_LIST] if w.text != "关卡1"]
+        self.replay("last", "last", "middle", "middle", "partial", "partial", DUNGEON_LIST, DUNGEON_LIST,
+                    DUNGEON_CHALLENGE, DUNGEON_DECK_CONFIRM, BATTLE_PLAYER_TURN)
+        with pc_lease(Platform.WINDOWS).borrow():
+            runner.play_one()
+        self.assertEqual(self.controller.post_swipe.call_count, 2)
+        self.assertEqual(self.controller.post_click.call_args_list, [call(285, 434), call(931, 532), call(766, 629)])
+        self.battle.run.assert_called_once()
+
     def test_pc_dungeon_list_checks_floor_and_never_selects_shifted_stage_two(self):
         frame = self.frames[DUNGEON_LIST]
         row = [label(46, 292, "完成"), label(45, 435, "关卡1"), label(480, 434, "关卡2"),

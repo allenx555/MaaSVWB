@@ -486,7 +486,13 @@ class Reader:
         if has("title", game_pattern("page.dungeon")) and has("nav_solo", game_pattern("page.solo")):
             if danger or game_pattern("observation.returnDialog").search(middle):
                 return screen("blocked")
-            rewound = self.platform.pc and has("rewound_stage_1", game_pattern("page.stageOne"))
+            # A missed first label must not turn the rest of the leftmost row
+            # into permission to drag. Only the complete row may authorize a tap.
+            rewound = self.platform.pc and (
+                has("rewound_stage_1", game_pattern("page.stageOne"))
+                or any(w.text in game_labels("stage2") for w in region("rewound_stage_2"))
+                or any(w.text in game_labels("stage3") for w in region("rewound_stage_3"))
+            )
 
             def unselected() -> Screen:
                 unknown = screen("unknown")
