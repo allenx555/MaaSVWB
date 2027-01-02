@@ -24,6 +24,12 @@ internal static class DiagnosticPaths
 public sealed record DiagnosticExport(string? ProjectRoot, RunnerPlatform Platform, DateTimeOffset Started,
     DateTimeOffset Finished, string Text, DateTimeOffset? ProbeSaved = null)
 {
+    private const int MaxImages = 50;
+    private const int MaxImageMiB = 20;
+    private const int MaxImageBytes = MaxImageMiB * 1024 * 1024;
+
+    public static string ZipHint => Tr("export.zipTime", MaxImages, MaxImageMiB);
+
     public string WriteZip(Stream output)
     {
         using var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true, Encoding.UTF8);
@@ -33,13 +39,15 @@ public sealed record DiagnosticExport(string? ProjectRoot, RunnerPlatform Platfo
             writer.Write(body);
         }
         WriteText("log.txt", Text);
+        var (images, omitted) = FindImages();
+        long remaining = MaxImageBytes;
         int count = 0, drawings = 0, skipped = 0;
-        foreach (var file in FindImages())
+        foreach (var file in images)
         {
+            if (count == MaxImages || remaining == 0) { omitted++; continue; }
             FileStream input;
             try
             {
-                if (file.LastWriteTimeUtc < Started.UtcDateTime || file.LastWriteTimeUtc > Finished.UtcDateTime) continue;
                 file.Refresh();
                 if (!Eligible(file)) continue;
                 input = file.OpenRead();
@@ -51,52 +59,75 @@ public sealed record DiagnosticExport(string? ProjectRoot, RunnerPlatform Platfo
             }
             using (input)
             {
+                var size = input.Length;
+                if (size > remaining) { omitted++; continue; }
                 if (!ImageHeader(input)) { skipped++; continue; }
                 var name = Path.GetRelativePath(ProjectRoot!, file.FullName).Replace('\\', '/');
                 using var destination = archive.CreateEntry(name, CompressionLevel.NoCompression).Open();
                 input.CopyTo(destination);
+                remaining -= size;
                 count++;
                 if (name.Contains("/vision/", StringComparison.Ordinal)) drawings++;
             }
         }
         var summary = Tr("diagnosticExport.exportedLogScreenshots", count);
-        if (drawings == 0)
-            summary += Tr("diagnosticExport.noDebugImagesFoundPeriodEnable");
-        if (skipped > 0) summary += Tr("diagnosticExport.skippedInvalidUnreadableImages");
+        if (omitted > 0)
+            summary += " " + Tr("diagnosticExport.omittedImages", omitted);
+        else if (drawings == 0)
+            summary += " " + Tr("diagnosticExport.noDebugImagesFoundPeriodEnable");
+        if (skipped > 0) summary += " " + Tr("diagnosticExport.skippedInvalidUnreadableImages");
         WriteText(Tr("diagnostics.readmeFile"), $"{Platform.Title()}\n" +
             $"{Started.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz} – {Finished.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}\n" +
             Tr("diagnosticExport.imagesSelectedByModificationTimeMay", summary));
         return summary;
     }
 
-    private IEnumerable<FileInfo> FindImages()
+    private (List<FileInfo> Images, int Omitted) FindImages()
     {
         if (string.IsNullOrWhiteSpace(ProjectRoot) || !Path.IsPathFullyQualified(ProjectRoot)
-            || Started == default || Finished <= Started) yield break;
+            || Started == default || Finished <= Started) return ([], 0);
         var (platform, framework) = DiagnosticPaths.For(ProjectRoot, Platform);
+        var images = new List<FileInfo>();
+        var omitted = 0;
         var options = new EnumerationOptions
         {
             RecurseSubdirectories = true, IgnoreInaccessible = true,
             AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.System | FileAttributes.Hidden
         };
-        foreach (var folder in new[] { "on_error", "vision" })
-        {
-            var directory = new DirectoryInfo(Path.Combine(framework, folder));
-            if (!DiagnosticPaths.SafeDirectory(directory)) continue;
-            foreach (var file in directory.EnumerateFiles("*", options))
-                if (file.Extension.ToLowerInvariant() is ".png" or ".jpg" or ".jpeg") yield return file;
-        }
+        AddRecent("on_error");
         // The probe file is shared across runs. Only include it if this log announced the save.
         if (ProbeSaved is { } at && DiagnosticPaths.SafeDirectory(new DirectoryInfo(platform)))
         {
             var probe = new FileInfo(Path.Combine(platform, "smoke.png"));
-            if (probe.Exists && probe.LastWriteTimeUtc <= at.UtcDateTime) yield return probe;
+            if (probe.Exists && InRange(probe) && probe.LastWriteTimeUtc <= at.UtcDateTime) images.Add(probe);
+        }
+        AddRecent("vision");
+        return (images, omitted);
+
+        void AddRecent(string folder)
+        {
+            var directory = new DirectoryInfo(Path.Combine(framework, folder));
+            if (!DiagnosticPaths.SafeDirectory(directory)) return;
+            // Keep only the newest candidates per category, even for very long runs.
+            var recent = new PriorityQueue<FileInfo, (DateTime Time, string Path)>();
+            foreach (var file in directory.EnumerateFiles("*", options))
+            {
+                if (!InRange(file) || file.Extension.ToLowerInvariant() is not (".png" or ".jpg" or ".jpeg")) continue;
+                if (file.Length > MaxImageBytes) { omitted++; continue; }
+                recent.Enqueue(file, (file.LastWriteTimeUtc, file.FullName));
+                if (recent.Count <= MaxImages) continue;
+                recent.Dequeue();
+                omitted++;
+            }
+            images.AddRange(recent.UnorderedItems.OrderByDescending(item => item.Priority).Select(item => item.Element));
         }
     }
 
+    private bool InRange(FileInfo file) =>
+        file.LastWriteTimeUtc >= Started.UtcDateTime && file.LastWriteTimeUtc <= Finished.UtcDateTime;
+
     private bool Eligible(FileInfo file) =>
-        file.Exists && !file.Attributes.HasFlag(FileAttributes.ReparsePoint)
-        && file.LastWriteTimeUtc >= Started.UtcDateTime && file.LastWriteTimeUtc <= Finished.UtcDateTime
+        file.Exists && InRange(file) && !file.Attributes.HasFlag(FileAttributes.ReparsePoint)
         && DiagnosticPaths.SafeDirectory(file.Directory);
 
     private static bool ImageHeader(Stream input)

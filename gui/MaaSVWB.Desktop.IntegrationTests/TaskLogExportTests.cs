@@ -8,6 +8,58 @@ using MaaSVWB.Desktop.Views;
 
 internal static partial class Program
 {
+    private static Task DiagnosticZipLimits()
+    {
+        using var fixture = new Fixture("normal");
+        var start = DateTimeOffset.UtcNow.AddMinutes(-5);
+        var export = new DiagnosticExport(fixture.Root, RunnerPlatform.Android, start, start.AddMinutes(4),
+            "保留完整日志", start.AddSeconds(2));
+        void Picture(string relative, int second, int bytes = 8)
+        {
+            var path = Path.Combine(fixture.Root, "debug", relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            using (var file = File.Create(path))
+            {
+                file.Write([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]);
+                file.SetLength(bytes);
+            }
+            File.SetLastWriteTimeUtc(path, start.AddSeconds(second).UtcDateTime);
+        }
+
+        void Verify(DiagnosticExport snapshot, int omitted, string[] expected, long bytes)
+        {
+            using var buffer = new MemoryStream();
+            var notice = snapshot.WriteZip(buffer);
+            buffer.Position = 0;
+            using var archive = new ZipArchive(buffer, ZipArchiveMode.Read);
+            var images = archive.Entries.Where(e => e.FullName.StartsWith("debug/")).ToArray();
+            Check(images.Select(e => e.FullName).ToHashSet().SetEquals(expected) && images.Sum(e => e.Length) == bytes,
+                "ZIP exceeded a screenshot limit or selected the wrong pictures");
+            using var log = new StreamReader(archive.GetEntry("log.txt")!.Open());
+            using var readme = new StreamReader(archive.GetEntry("说明.txt")!.Open());
+            Check(log.ReadToEnd() == snapshot.Text && notice.Contains($"另有 {omitted} 张") &&
+                readme.ReadToEnd().Contains(notice), "ZIP lost log text or did not explain omitted screenshots");
+        }
+
+        Picture("on_error/error.png", 1);
+        Picture("smoke.png", 2);
+        for (var i = 0; i < 52; i++) Picture($"vision/run/{i}.png", 3 + i);
+        Picture("vision/outside.png", 241);
+        Verify(export, 4, ["debug/on_error/error.png", "debug/smoke.png",
+            .. Enumerable.Range(4, 48).Select(i => $"debug/vision/run/{i}.png")], 50 * 8);
+
+        const int limit = 20 * 1024 * 1024;
+        Picture("steam/debug/on_error/error.png", 1, limit - 8);
+        Picture("steam/debug/vision/oversize.png", 4, limit + 1);
+        Picture("steam/debug/vision/too-big.png", 3, 9);
+        Picture("steam/debug/vision/fits.png", 2);
+        Verify(export with { Platform = RunnerPlatform.Steam }, 2,
+            ["debug/steam/debug/on_error/error.png", "debug/steam/debug/vision/fits.png"], limit);
+        Check(new FileInfo(Path.Combine(fixture.Root, "debug/steam/debug/vision/oversize.png")).Length == limit + 1,
+            "Export modified a skipped screenshot");
+        return Task.CompletedTask;
+    }
+
     private static async Task TaskLogExport()
     {
         using var fixture = new Fixture("normal");
