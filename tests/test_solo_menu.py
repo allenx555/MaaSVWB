@@ -263,6 +263,8 @@ class SoloMenuTests(unittest.TestCase):
                                         label(728, 435, "关卡6"), label(1197, 435, "关卡7")]
         self.labels[DUNGEON_LIST] = menu + [label(660, 210, "第1层"), label(288, 292, "完成"),
                                             label(285, 434, "关卡1"), label(727, 435, "关卡2"), label(1197, 434, "关卡3")]
+        self.labels[DUNGEON_CHALLENGE] = [menu[0], label(660, 210, "第1层"), label(153, 434, "关卡1"),
+                                          label(1032, 438, "通关奖励"), label(931, 532, "挑战")]
         for name in ("last", "middle", DUNGEON_BLOCKED, DUNGEON_CHALLENGE, DUNGEON_DECK_CONFIRM, BATTLE_PLAYER_TURN):
             self.frames[name] = self.frames[DUNGEON_LIST].copy()
         original = self.context.run_recognition.side_effect
@@ -277,7 +279,8 @@ class SoloMenuTests(unittest.TestCase):
 
         self.context.run_recognition.side_effect = recognize
         self.controller.post_swipe.return_value.succeeded = True
-        return DungeonRunner(self.backend, self.backend.layout, Mock(), DungeonSession(1))
+        self.battle = Mock()
+        return DungeonRunner(self.backend, self.backend.layout, self.battle, DungeonSession(1))
 
     def test_standalone_hd_waits_for_a_stable_list_and_rewinds_before_challenging(self):
         runner = self._hd_dungeon_lists()
@@ -291,7 +294,7 @@ class SoloMenuTests(unittest.TestCase):
             call.post_click(968, 469), drag, drag, call.post_click(285, 434),
             call.post_click(931, 532), call.post_click(766, 629)])
         self.before_input.assert_called_once()
-        runner.battle_runner.run.assert_called_once()
+        self.battle.run.assert_called_once()
 
     def test_standalone_dungeon_never_repeats_stalled_drags_or_uses_an_interrupted_read(self):
         runner = self._hd_dungeon_lists()
@@ -307,7 +310,7 @@ class SoloMenuTests(unittest.TestCase):
                 runner.play_one()
             self.controller.post_swipe.assert_not_called()
         self.controller.post_click.assert_not_called()
-        runner.battle_runner.run.assert_not_called()
+        self.battle.run.assert_not_called()
 
     def test_drag_cannot_authorize_a_challenge_that_appears_without_selecting_stage_one(self):
         runner = self._hd_dungeon_lists()
@@ -316,7 +319,25 @@ class SoloMenuTests(unittest.TestCase):
             runner.play_one()
         self.controller.post_swipe.assert_called_once()
         self.controller.post_click.assert_not_called()
-        runner.battle_runner.run.assert_not_called()
+        self.battle.run.assert_not_called()
+
+    def test_rewound_challenge_must_show_floor_one_and_stage_one_on_the_click_frame(self):
+        runner = self._hd_dungeon_lists()
+        details = self.labels[DUNGEON_CHALLENGE]
+        floor, stage = details[1:3]
+        other_floor, other_stage = label(720, 210, "第2层"), label(160, 434, "关卡2")
+        # The generic challenge node accepts any numbered stage on any floor.
+        for labels in ([floor, other_stage], [other_floor, stage], [stage], [floor],
+                       [floor, stage, other_stage], [floor, stage, other_floor]):
+            with self.subTest(labels=[w.text for w in labels]), pc_lease(Platform.WINDOWS).borrow():
+                self.controller.reset_mock()
+                self.labels[DUNGEON_CHALLENGE] = [details[0], *labels, *details[3:]]
+                self.replay("last", "last", DUNGEON_LIST, DUNGEON_LIST, DUNGEON_CHALLENGE,
+                            DUNGEON_DECK_CONFIRM, BATTLE_PLAYER_TURN)
+                with self.assertRaisesRegex(SolutionError, "第 1 层关卡 1"):
+                    runner.play_one()
+                self.controller.post_click.assert_called_once_with(285, 434)
+                self.battle.run.assert_not_called()
 
     def test_pc_dungeon_list_checks_floor_and_never_selects_shifted_stage_two(self):
         frame = self.frames[DUNGEON_LIST]

@@ -175,6 +175,7 @@ class DungeonRunner:
         while time.monotonic() < deadline:
             if self.backend.is_stopping():
                 raise SolutionError("地城试炼已停止")
+            captured = time.monotonic()
             frame = self.backend.capture_frame()
             if frame is None:
                 self._previous_list = None
@@ -230,6 +231,12 @@ class DungeonRunner:
                 if challenge.hit:
                     if not listed or (self._rewind.drags and not stage_clicked):
                         raise SolutionError("未确认地城模式，请返回地城关卡列表重新开始")
+                    if self._rewind.drags:
+                        # The generic challenge node accepts any numbered stage.
+                        # Reuse the daily floor-one check on this exact frame.
+                        stage = LiveScreen(self.backend, self.backend.menu_reader).read_frame(frame, captured)
+                        if stage.page != "stage" or not stage.button or time.monotonic() - captured > 4:
+                            raise SolutionError("未能确认已选中地城第 1 层关卡 1，未点击挑战")
                     self._tap_button(challenge.box, "点击地城挑战按钮")
                     challenged = True
                     time.sleep(1.0)

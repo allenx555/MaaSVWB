@@ -500,6 +500,13 @@ class Reader:
             if not has("floor", floor):
                 return unselected()
             if has("selected_stage", game_pattern("page.stageOne")) and has("solo_options", game_pattern("page.clearReward")):
+                if self.platform.pc:
+                    # Overlapping labels during the transition cannot confirm a selection.
+                    floors = [w for w in region("floor", .45) if game_pattern("page.floor").fullmatch(w.text)]
+                    stages = [w for w in region("selected_stage", .45)
+                              if game_pattern("dungeon_pages.stage").fullmatch(w.text)]
+                    if len(floors) != 1 or len(stages) != 1:
+                        return screen("unknown")
                 return screen("stage", "ready", unique_button(region("dungeon_challenge"), game_labels("challenge")))
             if self.platform.pc and nav_lit and (rewound or has("shifted_stage_1", game_pattern("page.stageOne"))):
                 if left := cleared_pc_stage(all_words, region, reread, rewound=rewound):
