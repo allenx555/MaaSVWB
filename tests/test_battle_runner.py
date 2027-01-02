@@ -20,7 +20,8 @@ from battle_engine.repository import (  # noqa: E402
     CardCatalogRepository,
 )
 from pipeline_nodes import (  # noqa: E402
-    BATTLE_PLAYER_TURN, TUTORIAL_EVOLVE, TUTORIAL_MULLIGAN_READY, TUTORIAL_SUPER_EVOLVE,
+    BATTLE_MULLIGAN, BATTLE_PLAYER_TURN, PUZZLE_MENU_BUTTON, TUTORIAL_EVOLVE,
+    TUTORIAL_MULLIGAN_READY, TUTORIAL_SUPER_EVOLVE,
 )
 from routine import Platform  # noqa: E402
 from routine.device import DeviceLease  # noqa: E402
@@ -172,6 +173,22 @@ class _EvolutionBackend:
 
 
 class BattleRunnerTests(unittest.TestCase):
+    @patch("runtime.battle_runner.time.sleep")
+    def test_settlement_waits_for_late_result_text_without_assuming_a_win(self, _sleep):
+        for result in (BattleOutcome.VICTORY, BattleOutcome.DEFEAT, BattleOutcome.UNKNOWN, BattleOutcome.SETTLED):
+            with self.subTest(result=result):
+                backend = MagicMock(spec=MaaBackend)
+                backend.is_stopping.return_value = False
+                runner = self._runner_with_backend(backend)
+                with (
+                    patch.object(runner, "_prepare_initial_hand"),
+                    patch.object(runner, "_play_until_settlement", return_value=BattleOutcome.SETTLED),
+                    patch.object(runner, "_recognize_outcome", side_effect=[None, BattleOutcome.SETTLED] + [result] * 4),
+                ):
+                    self.assertIs(runner.run(), result)
+                backend.tap.assert_not_called()
+                backend.swipe.assert_not_called()
+
     def test_result_both_dungeon_buttons_without_positive_silver_is_not_a_win(self):
         backend = MagicMock(spec=MaaBackend)
         backend.verify.side_effect = lambda node, frame: node in {"识别_地城再战按钮", "识别_地城返回按钮"}
@@ -253,7 +270,7 @@ class BattleRunnerTests(unittest.TestCase):
         ]
         backend.wait_changed.return_value = True
         backend.swipe.return_value = True
-        runner = self._runner_with_backend(backend)
+        runner = self._runner_with_backend(backend, strategy="generic")
         hand = parse_hand_texts((HandText("怨恨的栽培者", 400, 580, 100, 20),),
                                 runner.catalog, energy=1)
         with (
@@ -271,14 +288,14 @@ class BattleRunnerTests(unittest.TestCase):
         self.assertEqual(events.call_args.kwargs["state"], "uncertain")
 
     @staticmethod
-    def _runner_with_backend(backend) -> BattleRunner:
+    def _runner_with_backend(backend, *, strategy="aggro_nightmare") -> BattleRunner:
         catalog = CardCatalogRepository.for_project(PROJECT_ROOT).load()
         profile = BattleProfileRepository.for_project(PROJECT_ROOT, catalog).load(
             "aggro_nightmare"
         )
         # These unit tests exercise the legacy timing and individual helpers.
         # Interleaved complete turns are covered by test_battle_tactics.
-        profile = replace(profile, attack=replace(profile.attack, resume_play=False))
+        profile = replace(profile, strategy=strategy, attack=replace(profile.attack, resume_play=False))
         layout = BoardLayout.load(
             PROJECT_ROOT / "assets" / "resource" / "layouts" / "default.json"
         )
@@ -316,7 +333,7 @@ class BattleRunnerTests(unittest.TestCase):
         for hand_count in (4, 5):
             with self.subTest(hand_count=hand_count):
                 backend = _HandObservationBackend(hand_count=hand_count)
-                runner = self._runner_with_backend(backend)
+                runner = self._runner_with_backend(backend, strategy="generic")
 
                 with patch("runtime.battle_runner.time.sleep"):
                     observed = runner._observe_hand(energy=1)
@@ -330,7 +347,7 @@ class BattleRunnerTests(unittest.TestCase):
 
     def test_hand_observation_falls_back_when_count_is_unavailable(self) -> None:
         backend = _HandObservationBackend(hand_count=None)
-        runner = self._runner_with_backend(backend)
+        runner = self._runner_with_backend(backend, strategy="generic")
 
         with patch("runtime.battle_runner.time.sleep"):
             runner._observe_hand(energy=1)
@@ -339,7 +356,7 @@ class BattleRunnerTests(unittest.TestCase):
 
     def test_hand_observation_keeps_expanded_state_across_repeated_reads(self) -> None:
         backend = _HandObservationBackend(hand_count=4)
-        runner = self._runner_with_backend(backend)
+        runner = self._runner_with_backend(backend, strategy="generic")
 
         with patch("runtime.battle_runner.time.sleep"):
             runner._observe_hand(energy=1)
@@ -371,7 +388,7 @@ class BattleRunnerTests(unittest.TestCase):
             hand_count=5,
             recognition_results=(collapsed, expanded),
         )
-        runner = self._runner_with_backend(backend)
+        runner = self._runner_with_backend(backend, strategy="generic")
 
         with patch("runtime.battle_runner.time.sleep"):
             observed = runner._observe_hand(energy=1)
@@ -393,7 +410,7 @@ class BattleRunnerTests(unittest.TestCase):
             hand_count=5,
             recognition_results=(collapsed, collapsed),
         )
-        runner = self._runner_with_backend(backend)
+        runner = self._runner_with_backend(backend, strategy="generic")
 
         with patch("runtime.battle_runner.time.sleep"):
             observed = runner._observe_hand(energy=1)
@@ -461,6 +478,23 @@ class BattleRunnerTests(unittest.TestCase):
 
         self.assertEqual(backend.swipes, [(450, 520, 450, 210, 450)])
 
+    def test_unconfirmed_optional_mulligan_is_not_repeated(self):
+        for still_open in (True, False):
+            with self.subTest(still_open=still_open):
+                backend = MagicMock(spec=MaaBackend)
+                backend.recognize.return_value = _MulliganBackend().recognize("")
+                backend.wait_changed.return_value = False
+                backend.verify.side_effect = lambda node, _: still_open and node == BATTLE_MULLIGAN
+                backend.probe.return_value = False
+                runner = self._runner_with_backend(backend)
+                if still_open:
+                    runner._apply_mulligan(object())
+                else:
+                    with self.assertRaisesRegex(SolutionError, "起手页面"):
+                        runner._apply_mulligan(object())
+                backend.swipe.assert_called_once()
+                backend.tap.assert_not_called()
+
     def test_existing_follower_evolution_uses_default_board_order(self) -> None:
         backend = _EvolutionBackend(ally_count=2, recognition_results=(False, True))
         runner = self._runner_with_backend(backend)
@@ -510,13 +544,52 @@ class BattleRunnerTests(unittest.TestCase):
         with self.assertRaisesRegex(SolutionError, "进化后未能连续确认"):
             runner._try_evolve(_TurnSession(3))
         backend.verify.side_effect = lambda node, frame: node == BATTLE_PLAYER_TURN
-        backend.read_energy_points.return_value = (7, 7)
+        backend.read_energy_points.return_value = (5, 5)
         with self.assertRaisesRegex(SolutionError, "能量上限"):
             runner._wait_after_evolution(_TurnSession(3, maximum_energy=6))
         backend.is_stopping.return_value = True
         with self.assertRaisesRegex(SolutionError, "战斗已停止"):
             runner._wait_after_evolution(_TurnSession(3))
         self.assertEqual(backend.tap_recognition.call_count, 2)
+        backend.tap.assert_not_called()
+        backend.swipe.assert_not_called()
+
+    @patch("runtime.battle_runner.time.sleep")
+    def test_late_evolution_board_can_recover_without_repeating_the_evolution(self, _sleep):
+        backend = MagicMock(spec=MaaBackend)
+        backend.is_stopping.return_value = False
+        backend.verify.side_effect = lambda node, _: node in (BATTLE_PLAYER_TURN, PUZZLE_MENU_BUTTON)
+        backend.probe.return_value = False
+        backend.read_energy_points.return_value = (2, 6)
+        backend.read_hand_count.return_value = 0
+        backend.read_deck_count.return_value = 30
+        board = ObservedBoardState(1, 0, ())
+        backend.observe_board_state.side_effect = [board] + [None] * 38 + [board, board]
+        runner = self._runner_with_backend(backend)
+        session = _TurnSession(3, maximum_energy=6)
+        self.assertTrue(runner._try_evolve(session))
+        self.assertIsNone(session.outcome)
+        self.assertEqual(len(session.board.followers or ()), 1)
+        backend.tap_recognition.assert_called_once()
+
+    @patch("runtime.battle_runner.time.sleep")
+    def test_turn_changes_during_evolution_skip_the_old_end_button(self, _sleep):
+        backend = MagicMock(spec=MaaBackend)
+        backend.is_stopping.return_value = False
+        backend.probe.return_value = False
+        backend.verify.side_effect = lambda node, frame: node == BATTLE_PLAYER_TURN
+        backend.read_energy_points.side_effect = [(6, 6), (7, 7), (7, 7)]
+        backend.observe_board_state.return_value = ObservedBoardState(1, 0, ())
+        runner = self._runner_with_backend(backend)
+
+        def evolve(maximum):
+            if maximum == 7:
+                return BattleOutcome.VICTORY
+            runner._wait_after_evolution(_TurnSession(1, maximum_energy=maximum))
+            self.fail("continued the old turn")
+
+        with patch.object(runner, "_execute_turn", side_effect=evolve), patch("runtime.tracker_session.emit_deck_update"):
+            self.assertIs(runner._play_until_settlement(), BattleOutcome.VICTORY)
         backend.tap.assert_not_called()
         backend.swipe.assert_not_called()
 

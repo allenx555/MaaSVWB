@@ -15,7 +15,7 @@ from .models import (
 
 from .objectives import BattleGoals
 from .simulation import Play, PlayRules
-from .strategies import STRATEGIES, BattleOptions, GenericStrategy
+from .strategies import STRATEGIES, BattleOptions, GenericStrategy, MidrangeStrategy
 
 
 @dataclass(frozen=True)
@@ -40,6 +40,22 @@ class BattlePolicy:
         self.playable_ids = self.strategy.card_pool(profile, catalog) | options.extra_cards
         self.rules = PlayRules(profile, catalog, self.strategy, self.playable_ids,
                                options.require_self_damage_hp or self.strategy.require_self_damage_hp)
+        self._fallback: PlayRules | None = None
+        if self.strategy.follower_fallback:
+            # Keep the deck, mulligan and lethal search scoped to the profile.
+            # Only consider other followers after exhausting its legal plays.
+            midrange = MidrangeStrategy()
+            followers = frozenset(
+                cid for cid, card in catalog.cards.items()
+                if cid not in self.playable_ids and card.type == "follower"
+                and (profile.cards.get(cid, CardRule()).target or card.default_target).type == "none"
+            )
+            self._fallback = PlayRules(profile, catalog, midrange, followers, midrange.require_self_damage_hp)
+
+    def rules_for(self, card: ObservedCard) -> PlayRules:
+        if self._fallback and card.card_id not in self.playable_ids:
+            return self._fallback
+        return self.rules
 
     def extra_energy_state(self, state: BattleState) -> BattleState | None:
         """Preview one additional point, including the action spent activating it."""
@@ -53,7 +69,7 @@ class BattlePolicy:
         # minimum-energy rule. Don't run a second hand search just to spend PP.
         total = 0
         for card in hand:
-            if not card.playable or not self.rules.accepts(card):
+            if not card.playable or not self.rules_for(card).accepts(card):
                 continue
             cost = self.rules.cost(card)
             if cost > state.energy + 1:
@@ -112,15 +128,22 @@ class BattlePolicy:
                 plan = ActionPlan(f"combo:{combo.id}", combo.priority, tuple(p.step for p in route))
                 candidates.append(_RankedPlan(plan, index, True, route))
 
-        singles = tuple(p for c in state.hand if (p := self.rules.simulate_play(c, state)) is not None)
-        if self.profile.play_mode == "maximize_energy" and len(singles) <= 12:
+        def available_plays(rules: PlayRules) -> tuple[Play, ...]:
+            return tuple(p for c in state.hand if (p := rules.simulate_play(c, state)) is not None)
+
+        rules = self.rules
+        singles = available_plays(rules)
+        if not singles and not candidates and self._fallback:
+            rules = self._fallback
+            singles = available_plays(rules)
+        if rules is self.rules and self.profile.play_mode == "maximize_energy" and len(singles) <= 12:
             routes = self._energy_routes(state, singles)
         else:
             routes = [(p,) for p in singles]
         for route in routes:
             step = route[0].step
             cid = step.card_id
-            priority = self.strategy.priority(cid, route[0].cost, self.profile, self.catalog)
+            priority = rules.strategy.priority(cid, route[0].cost, self.profile, self.catalog)
             plan = ActionPlan(f"card:{cid}@hand:{step.hand_index}", priority, (step,))
             candidates.append(_RankedPlan(plan, step.hand_index, False, route))
         if not candidates:
@@ -137,7 +160,7 @@ class BattlePolicy:
         if not state.enemy_has_ward and any(state.ally_attacks):
             return True
         for card in state.hand:
-            if not self.rules.can_play(card, state):
+            if not self.rules_for(card).can_play(card, state):
                 continue
             effects = self.catalog.played_card(card.card_id).effects
             if (effects.leader_damage or effects.self_damage or self.rules.storm(card.card_id, state)

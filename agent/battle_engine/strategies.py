@@ -19,6 +19,7 @@ class BattleOptions:
 class GenericStrategy:
     use_extra_energy = False
     live_cost = False
+    follower_fallback = False
     require_self_damage_hp = False
     skip_targeted_evolution = False
 
@@ -71,6 +72,9 @@ class AggroNightmareStrategy(GenericStrategy):
     """Deck-specific choices, not card mechanics or device operations."""
 
     use_extra_energy = True
+    live_cost = True
+    follower_fallback = True
+    skip_targeted_evolution = True
 
     def allow_card(self, card: CardDefinition | UnknownFollower, state: BattleState) -> bool:
         if card.id == "10552310":  # 残虐的炸裂：快攻不主动用它只打自己。

@@ -21,10 +21,15 @@ from battle_engine.models import CardCatalog  # noqa: E402
 from battle_engine.objectives import BattleGoals  # noqa: E402
 from battle_engine.policy import BattlePolicy  # noqa: E402
 from battle_engine.repository import BattleProfileRepository, CardCatalogRepository  # noqa: E402
+from battle_engine.turn_board import Attack  # noqa: E402
+from pipeline_nodes import (  # noqa: E402
+    BATTLE_DEFEAT, BATTLE_EXTRA_ENERGY, BATTLE_INTERRUPTION, BATTLE_PLAYER_TURN,
+    BATTLE_VICTORY, DUNGEON_REPLAY, DUNGEON_RETURN, PUZZLE_MENU_BUTTON,
+)
 from routine import Platform  # noqa: E402
 from routine.device import DeviceLease  # noqa: E402
 from runtime.backend import LeaderHealth, MaaBackend, ObservedBoardState  # noqa: E402
-from runtime.battle_runner import BattleRunner, _TurnSession  # noqa: E402
+from runtime.battle_runner import BattleOutcome, BattleRunner, _TurnSession  # noqa: E402
 from runtime.dungeon_selection import NIGHTMARE_OPTIONS  # noqa: E402
 from solution_engine.layout import BoardLayout  # noqa: E402
 from solution_engine.models import SolutionError  # noqa: E402
@@ -52,8 +57,8 @@ class _BattleDevice:
     def is_stopping(self):
         return False
 
-    def verify(self, _node, _frame):
-        return False
+    def verify(self, node, _frame):
+        return node in {BATTLE_PLAYER_TURN, PUZZLE_MENU_BUTTON}
 
     def probe(self, node, frame):
         return self.verify(node, frame)
@@ -73,6 +78,10 @@ class _BattleDevice:
     def read_leader_health(self, **_kwargs):
         return LeaderHealth(20, 20)
 
+    def hand_cost_gems(self, frame):
+        return tuple((120 + i * 200, 590, self.catalog.cards[cid].type == "follower")
+                     for i, cid in enumerate(self.hand))
+
     def recognize(self, node, **kwargs):
         if node == "识别_基础战斗手牌费用":
             roi = kwargs["override"][node]["roi"]
@@ -91,7 +100,7 @@ class _BattleDevice:
     def swipe(self, x1, _y1, _x2, _y2, _duration):
         if _y1 == 465:
             return True  # Board attack, not another play from hand.
-        index = (x1 - 200) // 200
+        index = round((x1 - 200) / 200)
         self.sources.append(x1)
         self.pending = self.hand[index]
         if self.pending not in self.targeted:
@@ -166,26 +175,222 @@ class BattleIntegrationTests(unittest.TestCase):
     def test_same_cost_swipe_race_never_commits_an_ambiguous_or_contradictory_identity(self):
         for daily, folded in ((False, True), (True, True), (True, False)):
             with self.subTest(daily=daily, folded=folded), self.nightmare(daily=daily) as (runner, device, session):
-                swipe, recognize = device.swipe, device.recognize
+                swipe, gems = device.swipe, device.hand_cost_gems
+                runner._goals = BattleGoals(plays=2, followers=2)
 
                 def shifted(*args):
-                    device.hand.reverse()
+                    if not device.played:
+                        device.hand.reverse()
                     return swipe(*args)
 
-                def names(*args, **kwargs):
-                    if folded and device.played:
-                        return SimpleNamespace(hit=False)
-                    return recognize(*args, **kwargs)
+                def visible(frame):
+                    if folded and device.played and not runner._hand_expanded:
+                        return ()
+                    return gems(frame)
 
                 with (
                     patch.object(device, "swipe", side_effect=shifted),
-                    patch.object(device, "recognize", side_effect=names),
-                    self.assertRaisesRegex(SolutionError, "未确认出牌"),
+                    patch.object(device, "hand_cost_gems", side_effect=visible),
                 ):
+                    self.assertTrue(runner._play_one(session))
+                    self.assertEqual(device.played, ["10851120"])
+                    self.assertEqual(session.played_counts, {})
+                    self.assertEqual(runner._deck_tracker.played_total, {})
+                    self.assertEqual(runner._goals, BattleGoals(plays=2, followers=2))
+                    self.assertEqual(session.board.indexes(Attack.UNCERTAIN), (1,))
                     runner._run_actions(session)
-                self.assertEqual(device.played, ["10851120"])
+                self.assertEqual(device.played, ["10851120", "10251120"])
+                self.assertEqual(session.played_counts, {"10251120": 1})
+                self.assertEqual(runner._goals, BattleGoals(plays=1, followers=1))
+
+    def test_nightmare_plays_known_card_first_then_uses_live_follower_slots(self):
+        for daily in (False, True):
+            with self.subTest(daily=daily), self.nightmare(daily=daily) as (runner, device, session):
+                device.hand = ["10001110", "10501110", "10552310"]
+                device.energy = 3
+                titles = runner._play_observer.read_titles
+
+                def partial(frame):
+                    return tuple(t for t in titles(frame) or () if t.text == "挥毫的怪物")
+
+                with patch.object(runner._play_observer, "read_titles", side_effect=partial):
+                    runner._run_actions(session)
+                self.assertEqual(device.played, ["10501110", "10001110"])
+                self.assertEqual(session.played_counts, {"10501110": 1})
+                self.assertEqual(device.hand, ["10552310"])
+                self.assertEqual(device.energy, 0)
+
+    def test_nightmare_without_any_title_uses_midrange_cost_order_and_skips_spells(self):
+        with self.nightmare(daily=True) as (runner, device, session):
+            device.hand = ["10251120", "10552310", "10001110"]
+            device.energy = 3
+            with patch.object(runner._play_observer, "read_titles", return_value=None):
+                runner._run_actions(session)
+            self.assertEqual(device.played, ["10001110", "10251120"])
+            self.assertEqual(session.played_counts, {})
+            self.assertEqual(runner._deck_tracker.played_total, {})
+            self.assertEqual(device.hand, ["10552310"])
+
+    def test_nightmare_fallback_respects_cost_type_space_and_targets(self):
+        with self.nightmare() as (runner, device, session):
+            device.hand = ["10001110", "10551310"]
+            self.assertNotIn("10001110", runner.policy.playable_ids)
+            runner._run_actions(session)
+            self.assertEqual(device.played, ["10001110"])
+            self.assertEqual(session.played_counts, {"10001110": 1})
+
+        with self.nightmare(daily=True) as (runner, device, session):
+            device.hand = ["10001120", "10551310"]
+            for cost, follower, allies in ((None, True, 0), (2, False, 0), (2, True, 5)):
+                with (
+                    self.subTest(cost=cost, follower=follower, allies=allies),
+                    patch.object(device, "hand_cost_gems", return_value=((120, 590, follower), (320, 590, False))),
+                    patch.object(runner._play_observer, "_cost_at", return_value=cost),
+                    patch.object(device, "observe_board_state", return_value=ObservedBoardState(allies, 0, ())),
+                ):
+                    self.assertFalse(runner._play_one(session))
+            self.assertEqual(device.sources, [])
+
+    def test_transient_energy_miss_after_play_never_replays_or_double_counts_it(self):
+        with self.nightmare(with_code=True) as (runner, device, session):
+            missed = False
+            read = device.read_energy_points
+
+            def energy(**kwargs):
+                nonlocal missed
+                if device.played and not missed and "frame" not in kwargs:
+                    missed = True
+                    return None
+                return read(**kwargs)
+
+            with patch.object(device, "read_energy_points", side_effect=energy):
+                runner._run_actions(session)
+            self.assertTrue(missed)
+            self.assertEqual(device.played, ["10251120", "10851120"])
+            self.assertEqual(runner._deck_tracker.played_total, {"10251120": 1, "10851120": 1})
+
+    def test_unknown_same_cost_follower_cannot_explain_a_surviving_known_title(self):
+        with self.nightmare() as (runner, device, session):
+            swipe, titles = device.swipe, runner._play_observer.read_titles
+
+            def shifted(*args):
+                device.hand.reverse()
+                return swipe(*args)
+
+            with (
+                patch.object(runner._play_observer, "read_titles", side_effect=lambda f: (titles(f) or ())[:1]),
+                patch.object(device, "swipe", side_effect=shifted),
+            ):
+                self.assertTrue(runner._play_one(session))
+            self.assertEqual(device.played, ["10851120"])
+            self.assertEqual(session.played_counts, {})
+            self.assertEqual(runner._deck_tracker.played_total, {})
+            self.assertTrue(runner._play_one(session))
+            self.assertEqual(device.played, ["10851120", "10251120"])
+            self.assertEqual(session.played_counts, {"10251120": 1})
+
+    def test_unconfirmed_consumption_finishes_only_this_turn_without_a_second_swipe(self):
+        with self.nightmare(daily=True) as (runner, device, session):
+            with patch.object(device, "swipe", return_value=True) as swipe:
+                self.assertIsNone(runner._run_actions(session))
+            swipe.assert_called_once()
+            self.assertEqual(session.remaining_actions, 0)
+            self.assertEqual(session.played_counts, {})
+            runner._run_actions(_TurnSession(3))
+            self.assertEqual(device.played, ["10251120", "10851120"])
+
+    def test_generated_card_without_a_deck_change_allows_replanning_but_no_named_credit(self):
+        with self.nightmare() as (runner, device, session):
+            device.hand = ["10251120"]
+            device.deck_count = 22
+            commit = device._commit
+
+            def generate():
+                commit()
+                if len(device.played) == 1:
+                    device.hand.append("10851120")
+
+            with patch.object(device, "_commit", side_effect=generate):
+                runner._run_actions(session)
+            self.assertEqual(device.played, ["10251120", "10851120"])
+            self.assertEqual(session.played_counts, {"10851120": 1})
+            self.assertEqual(runner._deck_tracker.played_total, session.played_counts)
+
+    def test_incomplete_hand_count_allows_ending_only_a_confirmed_turn(self):
+        for active in (False, True):
+            with self.subTest(active=active), self.nightmare(daily=True) as (runner, device, session):
+                with (
+                    patch.object(device, "read_hand_count", return_value=None),
+                    patch.object(device, "verify", side_effect=lambda node, _: node == BATTLE_PLAYER_TURN or
+                                 active and node == PUZZLE_MENU_BUTTON),
+                ):
+                    if active:
+                        self.assertIsNone(runner._run_actions(session))
+                        self.assertEqual(session.remaining_actions, 0)
+                    else:
+                        with self.assertRaisesRegex(SolutionError, "未能重新确认己方回合"):
+                            runner._run_actions(session)
+                self.assertEqual(device.sources, [])
+
+    def test_missing_bonus_replans_at_actual_energy_and_does_not_toggle_twice(self):
+        with self.nightmare(daily=True) as (runner, device, session):
+            device.hand = ["10001110"]
+            device.energy = 1
+            session.extra_available = True
+            verify = device.verify
+            with patch.object(device, "verify", side_effect=lambda n, f: n == BATTLE_EXTRA_ENERGY or verify(n, f)):
+                self.assertIsNone(runner._run_actions(session))
+            self.assertFalse(session.extra_available)
+            self.assertEqual(device.taps.count(runner.layout.fixed_point("extra_energy")), 1)
+            self.assertEqual(device.sources, [])
+
+    def test_lethal_burn_waits_past_missing_hud_and_uses_only_observed_result(self):
+        for node, outcome in ((BATTLE_VICTORY, BattleOutcome.VICTORY), (BATTLE_DEFEAT, BattleOutcome.DEFEAT),
+                              (DUNGEON_REPLAY, BattleOutcome.SETTLED), (BATTLE_INTERRUPTION, BattleOutcome.UNKNOWN)):
+            with self.subTest(node=node), self.nightmare(daily=True) as (runner, device, session):
+                device.hand = ["10552310", "10251120"]
+                frames = 0
+                energy = device.read_energy_points
+
+                def capture():
+                    nonlocal frames
+                    if device.played:
+                        frames += 1
+                    return object()
+
+                def verify(key, frame):
+                    return frames >= 9 and key in {DUNGEON_RETURN, node}
+
+                with (
+                    patch.object(device, "read_leader_health", return_value=LeaderHealth(16, 3)),
+                    patch.object(device, "read_energy_points", side_effect=lambda **kw: None if frames else energy(**kw)),
+                    patch.object(device, "capture_frame", side_effect=capture),
+                    patch.object(device, "verify", side_effect=verify),
+                ):
+                    self.assertIs(runner._run_actions(session), outcome)
+                self.assertEqual(frames, 9)
+                self.assertEqual(device.played, ["10552310"])
+                self.assertEqual(len(device.sources), 1)
+                self.assertEqual(device.taps, [runner.layout.fixed_point("hand_expand")])
                 self.assertEqual(session.played_counts, {})
-                self.assertEqual(runner._deck_tracker.played_total, {})
+
+    def test_prevented_lethal_can_resume_and_cancellation_interrupts_the_wait(self):
+        for cancel in (False, True):
+            with self.subTest(cancel=cancel), self.nightmare(daily=True) as (runner, device, session):
+                device.hand = ["10552310", "10251120"]
+                device.energy = 3
+                with (
+                    patch.object(device, "read_leader_health", return_value=LeaderHealth(16, 3)),
+                    patch.object(device, "is_stopping", side_effect=lambda: cancel and bool(device.played)),
+                ):
+                    if cancel:
+                        with self.assertRaisesRegex(SolutionError, "战斗已停止"):
+                            runner._run_actions(session)
+                        self.assertEqual(device.played, ["10552310"])
+                    else:
+                        self.assertIsNone(runner._run_actions(session))
+                        self.assertEqual(device.played, ["10552310", "10251120"])
+                        self.assertEqual(session.played_counts, {"10251120": 1})
 
     def test_stale_unstarted_combo_does_not_bind_the_replacement_hand(self):
         with self.runner(["setup_spell", "leader_burn"]) as (runner, device, session):
@@ -253,8 +458,7 @@ class BattleIntegrationTests(unittest.TestCase):
                         first, second = result.all_results
                         result.all_results += (SimpleNamespace(text=second.text, box=first.box),)
                         return result
-                    if args[0] == "识别_基础战斗手牌费用":
-                        self.assertIs(checked, kwargs["frame"])
+                    if args[0] == "识别_基础战斗手牌费用" and checked is kwargs["frame"]:
                         if failure == "cost_missing":
                             return None
                         if failure == "cost":
@@ -265,9 +469,12 @@ class BattleIntegrationTests(unittest.TestCase):
                     patch.object(device, "observe_board_state", side_effect=preflight),
                     patch.object(device, "recognize", side_effect=titles),
                     patch.object(device, "is_stopping", side_effect=lambda: failure == "cancel" and checked is not None),
-                    self.assertRaisesRegex(SolutionError, "停止"),
                 ):
-                    runner._run_actions(session)
+                    if failure == "cancel":
+                        with self.assertRaisesRegex(SolutionError, "停止"):
+                            runner._run_actions(session)
+                    else:
+                        runner._run_actions(session)
                 self.assertEqual(device.sources, [])
                 self.assertEqual(session.played_counts, {})
 
@@ -331,16 +538,8 @@ class BattleIntegrationTests(unittest.TestCase):
         with self.nightmare(daily=True) as (runner, device, session):
             device.hand = ["90051130", "10001130"]
             device.energy = 1
-            recognize = device.recognize
-
-            def names(node, **kwargs):
-                if device.played:
-                    if node == "识别_基础战斗手牌费用":
-                        return SimpleNamespace(hit=True, best_result=SimpleNamespace(text="4"))
-                    return SimpleNamespace(hit=False)
-                return recognize(node, **kwargs)
-
-            with patch.object(device, "recognize", side_effect=names):
+            gems = device.hand_cost_gems
+            with patch.object(device, "hand_cost_gems", side_effect=lambda f: () if device.played else gems(f)):
                 runner._run_actions(session)
             self.assertEqual(device.played, ["90051130"])
             self.assertEqual(session.played_counts, {"90051130": 1})
@@ -374,21 +573,28 @@ class BattleIntegrationTests(unittest.TestCase):
                 with (
                     patch.object(device, "swipe", side_effect=shifted),
                     patch.object(device, "recognize", side_effect=read),
-                    self.assertRaisesRegex(SolutionError, "未确认出牌"),
                 ):
-                    runner._run_actions(session)
+                    self.assertTrue(runner._play_one(session))
                 self.assertEqual(device.played, ["10001130"])
                 self.assertEqual(session.played_counts, {})
                 self.assertEqual(runner._deck_tracker.played_total, {})
-                self.assertEqual(len(costs), 2)
+                self.assertGreaterEqual(len(costs), 4)
                 self.assertIs(costs[0], costs[1])
+                self.assertIs(costs[2], costs[3])
+                self.assertIsNot(costs[0], costs[2])
 
     def test_real_hand_ocr_distinguishes_strategy_cards_from_other_titles(self):
         with self.nightmare(daily=True) as (runner, device, _session):
             raw = json.loads((PROJECT_ROOT / "tests/fixtures/screens/fight3.json").read_text(encoding="utf-8"))
             detail = SimpleNamespace(hit=True, all_results=tuple(SimpleNamespace(**entry) for entry in raw))
-            with patch.object(device, "recognize", return_value=detail):
-                cards = runner._play_observer.battle_cards(object(), energy=1)
+            gems = ((340, 598, True), (469, 585, True), (625, 581, False), (767, 585, False), (908, 599, True))
+            with (
+                patch.object(device, "layout", runner.layout, create=True),
+                patch.object(device, "hand_cost_gems", return_value=gems),
+                patch.object(runner._play_observer, "_cost_at", side_effect=[4, 3, 2, 3, 4]),
+                patch.object(device, "recognize", return_value=detail),
+            ):
+                cards = runner._play_observer.battle_cards(object(), energy=1, hand_count=5)
             self.assertIsNotNone(cards)
             assert cards is not None
             self.assertEqual([c.card.card_id for c in cards],

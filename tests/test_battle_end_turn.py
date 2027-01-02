@@ -67,7 +67,7 @@ class BattleEndTurnTests(unittest.TestCase):
         self.backend.tap.assert_called_once_with(1170, 320)
 
     def test_never_click_after_an_observed_transition_during_initial_wait(self):
-        for frame, expected in (("victory", BattleOutcome.VICTORY), ("opponent", False), ("new", False)):
+        for frame, expected in (("victory", BattleOutcome.VICTORY), ("opponent", True), ("new", False)):
             with self.subTest(frame=frame):
                 self.backend.capture_frame.side_effect = ["miss", frame, "player"]
                 self.assertIs(self.runner._end_turn(2), expected)
@@ -77,6 +77,22 @@ class BattleEndTurnTests(unittest.TestCase):
         self.backend.capture_frame.side_effect = ["player"] + [None] * 30
         self.assertIs(self.runner._end_turn(2), False)
         self.backend.tap.assert_called_once()
+
+    def test_unconfirmed_end_waits_for_positive_transition_without_clicking_again(self):
+        self.runner.policy = MagicMock()
+        self.runner.policy.profile.combos = ()
+        for capped in (False, True):
+            with self.subTest(capped=capped):
+                self.backend.reset_mock()
+                if capped:
+                    self.backend.read_energy_points.side_effect = lambda *, frame: (10, 10)
+                transition = ["opponent", "player"] if capped else ["new"]
+                self.backend.capture_frame.side_effect = ["player", "player"] + [None] * 30 + ["player"] + transition
+                with patch.object(self.runner, "_execute_turn", side_effect=[None, BattleOutcome.VICTORY]) as play:
+                    self.assertIs(self.runner._play_until_settlement(), BattleOutcome.VICTORY)
+                self.assertEqual(play.call_args_list, [call(10), call(10)] if capped else [call(2), call(3)])
+                self.assertEqual(self.backend.capture_frame.call_count, 33 + len(transition))
+                self.backend.tap.assert_called_once()
 
     def test_only_one_fresh_original_frame_after_capture_loss_is_not_enough_for_retry(self) -> None:
         self.backend.capture_frame.side_effect = ["player"] + [None] * 9 + ["player", "opponent", "opponent"]

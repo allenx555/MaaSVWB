@@ -35,6 +35,7 @@ from pipeline_nodes import (
     BATTLE_VICTORY,
     DUNGEON_REPLAY,
     DUNGEON_RETURN,
+    PUZZLE_MENU_BUTTON,
     TUTORIAL_MULLIGAN_READY,
     evolution_buttons,
 )
@@ -100,6 +101,10 @@ class TurnReady:
     maximum_energy: int
 
 
+class _TurnAdvanced(Exception):
+    """The turn changed during observation. Discard all remaining inputs."""
+
+
 @dataclass
 class _TurnSession:
     remaining_actions: int
@@ -115,6 +120,14 @@ class _TurnSession:
     extra_available: bool = False
     evolution_types: tuple[str, ...] | None = None
     maximum_energy: int | None = None
+
+    def spend_action(self) -> None:
+        # Recovery may already have closed the turn while checking this input.
+        self.remaining_actions = max(0, self.remaining_actions - 1)
+
+    def finish_actions(self) -> None:
+        self.remaining_actions = 0
+        self.deferred_hand = False
 
 
 class BattleRunner:
@@ -201,7 +214,19 @@ class BattleRunner:
     def run(self) -> BattleOutcome:
         """从换牌或己方回合开始，运行到能够确认胜负为止。"""
         self._prepare_initial_hand()
-        return self._play_until_settlement()
+        outcome = self._play_until_settlement()
+        if outcome is BattleOutcome.SETTLED and self._can_replan:
+            # The return/replay controls can appear before the result text.
+            for _ in range(6):
+                if self.backend.is_stopping():
+                    raise SolutionError("战斗已停止")
+                time.sleep(0.5)
+                frame = self.backend.capture_frame()
+                if frame is not None:
+                    result = self._recognize_outcome(frame)
+                    if result is not None and result is not BattleOutcome.SETTLED:
+                        return result
+        return outcome
 
     def _prepare_initial_hand(self) -> None:
         deadline = time.monotonic() + 120
@@ -279,6 +304,8 @@ class BattleRunner:
                     target_y,
                     450,
                 ):
+                    if self._can_replan:
+                        raise SolutionError(f"选择交换起手失败: {item.name}")
                     continue
                 changed = self.backend.wait_changed(
                     before,
@@ -289,6 +316,14 @@ class BattleRunner:
                 )
                 if changed:
                     break
+                if self._can_replan:
+                    # This optional swap was submitted. Don't toggle it again.
+                    current = self.backend.capture_frame()
+                    if (current is not None and self.backend.verify(BATTLE_MULLIGAN, current)
+                            and self.backend.probe(BATTLE_INTERRUPTION, current) is False):
+                        LOGGER.info("[开局] 未确认交换 %s，保留当前选择", item.name)
+                        return
+                    raise SolutionError("交换后无法确认起手页面，已停止")
                 LOGGER.warning(
                     "[开局] 选择交换卡牌后画面未变化：%s（第 %d 次）",
                     item.name,
@@ -300,9 +335,10 @@ class BattleRunner:
 
     def _play_until_settlement(self) -> BattleOutcome:
         previous_maximum: int | None = None
+        require_opponent = False
         for turn in range(1, 51):
             state = self._wait_for_turn_or_settlement(
-                120_000, previous_maximum=previous_maximum
+                120_000, previous_maximum=previous_maximum, require_opponent=require_opponent
             )
             if isinstance(state, BattleOutcome):
                 return state
@@ -313,14 +349,24 @@ class BattleRunner:
                 state.maximum_energy,
             )
             self._tracker_session.set_turn(turn)
-            outcome = self._execute_turn(state.maximum_energy)
-            if outcome is not None:
-                return outcome
-            ended = self._end_turn(state.maximum_energy)
+            try:
+                outcome = self._execute_turn(state.maximum_energy)
+            except _TurnAdvanced as change:
+                LOGGER.info("[回合] %s，等待下一回合", change)
+                ended = True
+            else:
+                if outcome is not None:
+                    return outcome
+                ended = self._end_turn(state.maximum_energy)
             if isinstance(ended, BattleOutcome):
                 return ended
-            if not ended:
+            if not ended and not self._can_replan:
                 raise SolutionError("未能安全结束回合，已停止")
+            if not ended:
+                LOGGER.warning("[回合] 未确认结束，不再点击，等待新回合或结算")
+            # Below ten, the next full, increased maximum proves a transition.
+            # At the cap we need a positive opponent turn before resuming.
+            require_opponent = not ended and state.maximum_energy == 10
             previous_maximum = state.maximum_energy
             time.sleep(1.0)
         raise SolutionError("战斗超过 50 个己方回合，已安全停止")
@@ -328,7 +374,10 @@ class BattleRunner:
     def _end_turn(self, maximum: int) -> bool | BattleOutcome:
         # Allow a final effect to clear before the first click. Only retry
         # observations, never cross a turn boundary to recover a missing button.
-        for sample in range(6):
+        # Below the cap an increased maximum also protects against clicking
+        # through an unusually long animation into the next turn.
+        attempts = 30 if maximum < 10 and self.settlement.mode == "dungeon" else 6
+        for sample in range(attempts):
             if sample:
                 time.sleep(.25)
             if self.backend.is_stopping():
@@ -341,8 +390,8 @@ class BattleRunner:
                 return outcome
             if not self.backend.verify(BATTLE_PLAYER_TURN, first):
                 if self.backend.verify(BATTLE_OPPONENT_TURN, first):
-                    LOGGER.warning("[回合] 已进入对方回合，未点击结束回合")
-                    return False
+                    LOGGER.info("[回合] 已进入对方回合，未点击结束回合")
+                    return True
                 continue
             original = self.backend.read_energy_points(frame=first)
             if original is None:
@@ -424,6 +473,7 @@ class BattleRunner:
         timeout_ms: int,
         *,
         previous_maximum: int | None,
+        require_opponent: bool = False,
     ) -> TurnReady | BattleOutcome:
         deadline = time.monotonic() + timeout_ms / 1000
         while time.monotonic() < deadline:
@@ -436,7 +486,10 @@ class BattleRunner:
             outcome = self._recognize_outcome(frame)
             if outcome is not None:
                 return outcome
-            if self.backend.verify(BATTLE_PLAYER_TURN, frame):
+            if require_opponent:
+                if self.backend.verify(BATTLE_OPPONENT_TURN, frame):
+                    require_opponent = False
+            elif self.backend.verify(BATTLE_PLAYER_TURN, frame):
                 energy = self.backend.read_energy_points(frame=frame)
                 if energy is None:
                     time.sleep(0.3)
@@ -456,6 +509,67 @@ class BattleRunner:
 
     def _recognize_outcome(self, frame) -> BattleOutcome | None:
         return recognize_outcome(self.backend, self.settlement, frame)
+
+    @property
+    def _can_replan(self) -> bool:
+        return (self.settlement.mode == "dungeon" and self.policy.strategy.live_cost
+                and not self.policy.profile.combos)
+
+    def _recover_turn(self, session: _TurnSession, reason: str, *, maximum: int | None = None,
+                      finishing: bool = False) -> PlayObservation | None:
+        """Wait without input. A prediction, including lethal, never proves a result."""
+        LOGGER.info("[回合] %s，等待%s", reason, "对战结算" if finishing else "盘面稳定")
+        self._hand_expanded = False
+        self._tracker_signature = None
+        session.no_free_hand = None
+        maximum = session.maximum_energy if maximum is None else maximum
+        previous = None
+        last_energy = None
+        stable_energy = 0
+        deadline = time.monotonic() + 20
+        for sample in range(40):
+            if sample:
+                time.sleep(0.5)
+            if self.backend.is_stopping():
+                raise SolutionError("战斗已停止")
+            if time.monotonic() >= deadline:
+                break
+            frame = self.backend.capture_frame()
+            if frame is not None:
+                session.outcome = self._recognize_outcome(frame)
+                if session.outcome is not None:
+                    return None
+            # The HUD disappears during the leader's defeat animation. If
+            # damage was prevented, a normal playable turn can still return.
+            if frame is not None and self.backend.verify(BATTLE_OPPONENT_TURN, frame):
+                raise _TurnAdvanced("已进入对方回合")
+            if (frame is None or (finishing and sample < 10)
+                    or not self.backend.verify(BATTLE_PLAYER_TURN, frame)
+                    or not self.backend.verify(PUZZLE_MENU_BUTTON, frame)
+                    or self.backend.probe(BATTLE_END_CONFIRM, frame) is not False):
+                previous = None
+                stable_energy = 0
+                continue
+            energy = self.backend.read_energy_points(frame=frame)
+            if energy is None or (maximum is not None and energy[1] != maximum):
+                if maximum is not None and energy and energy[1] > maximum:
+                    raise _TurnAdvanced("能量上限已增加")
+                previous = None
+                stable_energy = 0
+                continue
+            current = PlayObservation.read(self.backend, frame, energy=energy)
+            if current is not None and current == previous:
+                if current.hand:
+                    self._hand_expanded = bool(self.backend.hand_cost_gems(frame))
+                return current
+            stable_energy = stable_energy + 1 if energy == last_energy else 1
+            last_energy = energy
+            if stable_energy >= 4:
+                LOGGER.info("[回合] 已确认己方回合，手牌或场上数量仍不稳定，跳过剩余操作")
+                session.finish_actions()
+                return None
+            previous = current
+        raise SolutionError(f"{reason}，未能重新确认己方回合或对战结算，已停止")
 
     @staticmethod
     def _is_new_turn_energy(
@@ -498,7 +612,7 @@ class BattleRunner:
         if session.evolution_types and not session.evolution_due:
             session.evolved = self._try_evolve(session, opening=True)
             if session.evolved:
-                session.remaining_actions -= 1
+                session.spend_action()
         return self._run_actions(session)
 
     def _run_actions(self, session: _TurnSession) -> BattleOutcome | None:
@@ -524,7 +638,7 @@ class BattleRunner:
                 session.no_free_hand = None
                 session.evolved = self._try_evolve(session)
                 if session.evolved:
-                    session.remaining_actions -= 1
+                    session.spend_action()
                     continue
             if not self._attack_once(session):
                 break
@@ -537,7 +651,8 @@ class BattleRunner:
             return self._current_outcome(session)
         return outcome
 
-    def _try_use_extra_energy(self, expected: tuple[int, int] | None = None) -> bool:
+    def _try_use_extra_energy(self, expected: tuple[int, int] | None = None, *,
+                              session: _TurnSession | None = None) -> bool:
         """Recheck the button and PP before the single activation attempt."""
         if not self.policy.use_extra_energy:
             return False
@@ -554,6 +669,7 @@ class BattleRunner:
             return True
         if not self.backend.tap(*self.layout.fixed_point("extra_energy")):
             raise SolutionError("点击额外能量点失败")
+        self._hand_expanded = False
         # 点击只发出一次；等待实际能量增加，避免动画期间使用旧费用规划。
         for _ in range(10):
             if self.backend.is_stopping():
@@ -563,6 +679,9 @@ class BattleRunner:
             if after is not None and after == (before[0] + 1, before[1]):
                 LOGGER.info("[回合] 使用额外能量点：%d → %d", before[0], after[0])
                 return True
+        if session is not None and self._can_replan:
+            self._recover_turn(session, "未确认额外能量增加，本回合不再补费", maximum=before[1])
+            return True  # Charge the input budget. The next decision reads actual PP.
         raise SolutionError("使用额外能量点后未确认能量增加，已停止")
 
     def _current_outcome(self, session: _TurnSession) -> BattleOutcome | None:
@@ -583,8 +702,15 @@ class BattleRunner:
             if energy_pair is None:
                 self._tracker_signature = None
                 self._tracker_session.invalidate("能量识别失败，保留上次记牌结果")
+                if self._can_replan:
+                    time.sleep(0.2)
+                    continue
                 return False
             energy, maximum = energy_pair
+            if self._can_replan and session.maximum_energy is not None and maximum != session.maximum_energy:
+                if maximum > session.maximum_energy:
+                    raise _TurnAdvanced("出牌前能量上限已增加")
+                continue
             if energy > maximum or session.remaining_actions < 2:
                 session.extra_available = False
             if energy == 0 and not self._has_zero_cost_cards and not session.extra_available:
@@ -614,7 +740,7 @@ class BattleRunner:
                     raise SolutionError("组合剩余步骤无法执行：未识别到所需手牌，已停止")
                 return False
             if pending_plan is None and not any(
-                self.policy.rules.accepts(item.card)
+                self.policy.rules_for(item.card).accepts(item.card)
                 and (item.card.playable or session.extra_available and item.card.observed_cost == energy + 1)
                 for item in hand
             ):
@@ -688,13 +814,15 @@ class BattleRunner:
                 continue
             if plan.use_extra_energy:
                 session.extra_available = False
-                if self._try_use_extra_energy(energy_pair):
-                    session.remaining_actions -= 1
-                    self._hand_expanded = False
+                if self._try_use_extra_energy(energy_pair, session=session):
+                    session.spend_action()
                 return True  # Even an unavailable button is now excluded from planning.
             self._dispatch_play(session, plan, state, baseline, before, sources)
             return True
         if pending_plan is not None:
+            return False
+        if self._can_replan:
+            self._recover_turn(session, "手牌或盘面连续复核失败，跳过本次选牌")
             return False
         raise SolutionError("派发前未确认手牌位置、费用或盘面，已停止")
 
@@ -709,7 +837,7 @@ class BattleRunner:
             raise SolutionError("战斗已停止")
         if not select_battle(self.backend, fresh.source, self.layout.fixed_point("play_area"), 350):
             raise SolutionError(f"使用卡牌失败: {fresh.name}")
-        session.remaining_actions -= 1
+        session.spend_action()
         if uses_pc_mouse() and not self.backend.clear_card_hover():
             raise SolutionError("未能移开出牌后的悬停指针")
         if step.target.type in {"enemy_leader", "ally_leader"}:
@@ -729,15 +857,14 @@ class BattleRunner:
         )
         self._hand_expanded = False
         self._tracker_signature = None
-        result = self._confirm_play(baseline, state, step, before, sources)
-        if isinstance(result, BattleOutcome):
-            session.outcome = result
+        result = self._confirm_play(session, baseline, state, step, before, sources)
+        if result is None:
             return
+        definition = self.catalog.played_card(step.card_id)
         if step.card_id is not None:
             session.played_counts[step.card_id] = session.played_counts.get(step.card_id, 0) + 1
             if self._deck_tracker.initial_counts:
                 self._tracker_session.record_played(step.card_id)
-        definition = self.catalog.played_card(step.card_id)
         self._goals = self._goals.after_play(definition)
         session.pending_plan = replace(plan, steps=plan.steps[1:]) if len(plan.steps) > 1 else None
         session.board.after_play(definition, baseline.allies, result.allies, self.catalog, self._possible_storm_grants)
@@ -763,10 +890,9 @@ class BattleRunner:
             return None
         return cards
 
-    def _confirm_play(self, before: PlayObservation, state: BattleState,
-                      step: PlannedCardPlay, source_frame,
-                      sources: tuple[ObservedHandCard, ...]) -> BattleOutcome | PlayObservation:
-        """Observe only. Never retry a swipe whose result is uncertain."""
+    def _confirm_play(self, session: _TurnSession, before: PlayObservation, state: BattleState,
+                      step: PlannedCardPlay, source_frame, sources: tuple[ObservedHandCard, ...]) -> PlayObservation | None:
+        """Only a fully verified play may update named counters or grant abilities."""
         @cache
         def cost_before(card: ObservedHandCard) -> int | None:
             # Read other gems only when the remaining titles cannot prove loss.
@@ -776,17 +902,19 @@ class BattleRunner:
         definition = self.catalog.played_card(step.card_id)
         cost = self.policy.rules.cost(selected.card)
         expected_hp = damage_after(definition.effects, state, step.target)
+        finishing = self._can_replan and expected_hp[1] is not None and expected_hp[1] <= 0
         previous = None
-        for sample in range(2 * self.policy.profile.safety.no_progress_limit):
+        attempts = 0 if finishing else 2 * self.policy.profile.safety.no_progress_limit
+        for sample in range(attempts):
             if sample:
                 time.sleep(0.25)
             if self.backend.is_stopping():
                 raise SolutionError("战斗已停止")
             frame = self.backend.capture_frame()
             if frame is not None:
-                outcome = self._recognize_outcome(frame)
-                if outcome is not None:
-                    return outcome
+                session.outcome = self._recognize_outcome(frame)
+                if session.outcome is not None:
+                    return None
             current = PlayObservation.read(self.backend, frame)
             if current is None or not current.matches(before, definition, cost):
                 previous = None
@@ -807,9 +935,29 @@ class BattleRunner:
                 if health is None or (health.ally, health.enemy) != expected_hp:
                     previous = None
                     continue
+            self._hand_expanded = self._can_replan and bool(visible)
             return current
-        self._tracker_session.invalidate(f"未确认出牌：{selected.name}，保留上次记牌结果")
-        raise SolutionError(f"未确认出牌：{selected.name}，已停止后续操作")
+
+        reason = f"{selected.name} 预计造成致命伤害" if finishing else f"未确认出牌：{selected.name}"
+        if not self._can_replan:
+            self._tracker_session.invalidate(f"{reason}，保留上次记牌结果")
+            raise SolutionError(f"{reason}，已停止后续操作")
+        current = self._recover_turn(session, reason, maximum=before.energy[1], finishing=finishing)
+        if current is None:
+            return None
+        self._tracker_session.invalidate("出牌结果不明，保留上次记牌结果")
+        if not current.can_continue(before, cost):
+            LOGGER.info("[出牌] 未确认消耗，跳过本回合剩余操作")
+            session.finish_actions()
+            return None
+        LOGGER.info("[出牌] 已确认盘面变化，卡名或效果未核实，按当前盘面继续")
+        if current.allies > before.allies:
+            session.board.after_play(self.catalog.played_card(None), before.allies, current.allies,
+                                     self.catalog, self._possible_storm_grants)
+            session.evolution_due = True
+        else:
+            session.board.observe(current.allies)
+        return None
 
     def _sync_tracker(self, hand: tuple[ObservedHandCard, ...] | None) -> int | None:
         if hand is None:
@@ -899,6 +1047,8 @@ class BattleRunner:
                 return
             if not self.backend.verify(BATTLE_PLAYER_TURN, frame):
                 if self.backend.verify(BATTLE_OPPONENT_TURN, frame):
+                    if self._can_replan:
+                        raise _TurnAdvanced("进化后已进入对方回合")
                     raise SolutionError("进化后已进入对方回合，停止当前回合操作")
                 previous = None
                 continue
@@ -908,12 +1058,22 @@ class BattleRunner:
                 previous = None
                 continue
             if session.maximum_energy is not None and energy[1] != session.maximum_energy:
-                raise SolutionError("进化后能量上限已变化，停止当前回合操作")
+                if not self._can_replan:
+                    raise SolutionError("进化后能量上限已变化，停止当前回合操作")
+                if energy[1] > session.maximum_energy:
+                    raise _TurnAdvanced("进化后能量上限已增加")
+                previous = None
+                continue
             current = energy, board.ally_count, board.enemy_count, board.enemy_ward_indexes
             if current == previous:
                 session.board.observe(board.ally_count)
                 return
             previous = current
+        if self._can_replan:
+            recovered = self._recover_turn(session, "进化后未能连续确认己方回合、能量上限和场上状态")
+            if recovered is not None:
+                session.board.observe(recovered.allies)
+            return
         raise SolutionError("进化后未能连续确认己方回合和场上状态，已停止")
 
     def _try_evolve_candidates(
@@ -1084,7 +1244,8 @@ class BattleRunner:
             if not select_battle(self.backend, source, target, 350, attack=True):
                 raise SolutionError("随从攻击操作失败")
         except AttackerNotSelected:
-            if bodies[index - 1].attack != Attack.UNCERTAIN:
+            # The backend verified an idle board, unchanged source and no target click.
+            if bodies[index - 1].attack != Attack.UNCERTAIN and not self._can_replan:
                 raise
             LOGGER.info("[攻击] 我方随从 %d 未能选中，本回合不再尝试", index)
             after = board
@@ -1097,7 +1258,7 @@ class BattleRunner:
                 session.no_free_hand = None
         # An attempted conditional attack consumes the same budget even if
         # the follower did not gain Storm and no destination was clicked.
-        session.remaining_actions -= 1
+        session.spend_action()
         session.can_play = policy.resume_play
         session.board.after_attack(index, after.ally_count if after else None)
         return True

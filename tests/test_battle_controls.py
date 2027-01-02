@@ -438,9 +438,10 @@ class BattleControlTests(unittest.TestCase):
                 patch.object(self.backend, "tap", side_effect=[case != "source failed", case != "target failed"]) as tap,
             ):
                 controls.set(BattleControls(CardInfo.MIDDLE, Selection.CLICK))
-                if case == "ready":
+                if case in {"ready", "required"}:
                     self.assertTrue(runner._attack_once(session))
                     self.assertEqual(session.board.indexes(Attack.SPENT), (2,))
+                    self.assertEqual(session.remaining_actions, 2)
                 else:
                     with self.assertRaises(SolutionError):
                         runner._attack_once(session)
