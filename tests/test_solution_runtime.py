@@ -510,6 +510,29 @@ class SolutionRuntimeTests(unittest.TestCase):
                     controller.post_click.assert_called_once_with(637, 635)
 
     @patch("runtime.backend.time.sleep")
+    def test_pc_puzzle_explanation_waits_through_two_missed_ok_reads_without_a_second_click(self, _sleep):
+        tips = {TUTORIAL_ADVANCE, PUZZLE_TIPS, TUTORIAL_OK}
+        board = {PUZZLE_OPENING}
+        # The same button can drop below the OK threshold while the broader
+        # explanation OCR or just the button colour remains visible.
+        for weak in (tips - {TUTORIAL_OK}, {TUTORIAL_ADVANCE}, {PUZZLE_TIPS}, {PUZZLE_TIPS, PUZZLE_OPENING}, set()):
+            backend, controller, lease = self._pc_opening_backend([tips, tips, weak, weak, tips, tips] + [board] * 4)
+            with self.subTest(weak=weak), lease.borrow():
+                self.assertTrue(backend.skip_dialogue(PUZZLE_OPENING, 640, 635, 5, 350, 2))
+                controller.post_click.assert_called_once_with(637, 635)
+                controller.post_touch_move.assert_called_once_with(*backend.layout.fixed_point("puzzle_prompt_blank"))
+
+    @patch("runtime.backend.time.sleep")
+    def test_pc_puzzle_explanation_can_close_into_a_dialogue_before_the_board(self, _sleep):
+        tips = {TUTORIAL_ADVANCE, PUZZLE_TIPS, TUTORIAL_OK}
+        arrow = {TUTORIAL_ADVANCE, PUZZLE_DIALOG_NEXT}
+        backend, controller, lease = self._pc_opening_backend([tips, tips, arrow, arrow, arrow] + [{PUZZLE_OPENING}] * 2)
+        with lease.borrow():
+            self.assertTrue(backend.skip_dialogue(PUZZLE_OPENING, 640, 635, 2, 350, 2))
+        self.assertEqual(controller.post_click.call_args_list,
+                         [call(637, 635), call(*backend.layout.fixed_point("puzzle_prompt_blank"))])
+
+    @patch("runtime.backend.time.sleep")
     def test_already_operable_does_not_click(self, _sleep: MagicMock) -> None:
         backend, _navigator, controller = self.make_backend([True, True])
 

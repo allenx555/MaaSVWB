@@ -12,8 +12,10 @@ from pipeline_nodes import (
     BATTLE_DEFEAT,
     BATTLE_INTERRUPTION,
     BATTLE_PLAYER_TURN,
+    PUZZLE_DIALOG_NEXT,
     PUZZLE_LIST,
     PUZZLE_OPENING,
+    PUZZLE_TIPS,
     TUTORIAL_ADVANCE,
     TUTORIAL_INSTRUCTION,
     TUTORIAL_LATER,
@@ -195,8 +197,14 @@ def close_explanation(backend: MaaBackend, *, puzzle: bool = False) -> bool | No
     for _ in range(12):
         if backend.is_stopping():
             return False
-        hit = backend.probe(TUTORIAL_OK, backend.capture_frame())
-        absent = absent + 1 if hit is False else 0
+        frame = backend.capture_frame()
+        gone = backend.probe(TUTORIAL_OK, frame) is False
+        if puzzle and gone:
+            # A weak OK can miss twice on the same sheet. Wait for the next
+            # dialogue arrow or board, with the broader tips OCR also clear.
+            gone = (backend.probe(PUZZLE_TIPS, frame) is False
+                    and (backend.verify(PUZZLE_OPENING, frame) or backend.verify(PUZZLE_DIALOG_NEXT, frame)))
+        absent = absent + 1 if gone else 0
         if absent >= 2:
             return True
         time.sleep(.25)
