@@ -1,6 +1,6 @@
 {
     "schema": 1,
-    "version": 2027010101,
+    "version": 2027010201,
     "decks": [
         {
             "id": "SV-0004",
@@ -449,6 +449,30 @@
             "source_tag": "AI 竞技场",
             "summary": "牌表包含霜天迅雷·阿尔贝尔 ×3、莫妮卡的试吃 ×3、银界烈火·汀娜 ×3。",
             "credit": "SV AiRENA S11 · 2027-01-01 15:52（北京时间）\n#19 sanbo-Enhance-Royal-4（アリーナ開発者）\nhttps://sv-ai-arena.dev/agents/878e88c3-28c9-43f1-9a6c-f371fb916faf"
+        },
+        {
+            "id": "SV-0041",
+            "revision": 1,
+            "updated": "2027-01-02",
+            "name": "超越者 · 凛冬之心·奥契丝&枷薇",
+            "code": "1.7.cR2I.cR2I.cR2I.f5jk.f5jk.f5jk.f5wE.f5wE.f5wE.f69s.f69s.f69s.f6C-.f6C-.f6PU.f6PU.f6PU.f6Pe.f6Pe.f6Pe.fUq8.fUq8.fUq8.fslO.fslO.ftEe.ftEe.ftEe.gdKc.gdKc.gdKc.gdaE.gdaE.gdaE.gddM.gddM.gddM.ge3U.ge3U.ge3U",
+            "author": "Tredsred",
+            "region": "未核实",
+            "source_tag": "AI 竞技场",
+            "summary": "牌表包含凛冬之心·奥契丝&枷薇 ×3、人偶增产 ×3、冰块人偶师 ×3。",
+            "credit": "SV AiRENA S11 · 2027-01-02 15:29（北京时间）\n#16 人形AFネメシス_Tredsred（Tredsred）\nhttps://sv-ai-arena.dev/agents/0e6bdb6a-3ed4-4a09-a00d-8018f3a62fee"
+        },
+        {
+            "id": "SV-0042",
+            "revision": 1,
+            "updated": "2027-01-02",
+            "name": "梦魇 · 圣夜狱焰·凯尔贝洛斯",
+            "code": "1.5.cLuw.cLuw.cLuw.f1KU.f1KU.f1KU.fPCc.fPCc.fPCc.fPCm.fPCm.fPCm.fnd6.fnd6.fnd6.fnvs.fnvs.fnvs.fo6M.fo6M.foM8.foM8.foM8.gA1c.gA1c.gYVE.gYVE.gYVE.gYxM.gYxM.gYxM.gY-U.gY-U.gY-U.gZA-.gZA-.gZA-.gZB8.gZB8.gZB8",
+            "author": "Tredsred",
+            "region": "未核实",
+            "source_tag": "AI 竞技场",
+            "summary": "牌表包含圣夜狱焰·凯尔贝洛斯 ×3、月夜吸血公主·斑比 ×3、守卫犬的雪上嬉戏 ×3。",
+            "credit": "SV AiRENA S11 · 2027-01-02 15:29（北京时间）\n#18 アグロナイトメア_Tredsred（Tredsred）\nhttps://sv-ai-arena.dev/agents/a70b246a-8e12-4574-a00e-4bce5fbb455f"
         }
     ]
 }
