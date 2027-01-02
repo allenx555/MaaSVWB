@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_daily as daily
 from test_daily import card, dungeon_route, step, word
 from daily.dungeon_pages import moved_toward_start
+from daily.screen import Word
 
 
 def scrolled(expect: str | None = "scroll_dungeon", *, stage=7, x=24) -> dict:
@@ -20,6 +21,16 @@ def scrolled(expect: str | None = "scroll_dungeon", *, stage=7, x=24) -> dict:
               word(x + 487, 435, other), word(269, 678, "单人模式"), word(639, 681, "主界面"),
               word(886, 681, "商店")]
     return dict(ocr=labels, expect=expect, nav_lit=True, cues=["dungeon_tab_lit"])
+
+
+def rewound() -> dict:
+    # CN HD, 1920x1080 normalised to 1280x720. The fixed (640, 400) falls in the gap.
+    frame = scrolled("dungeon_first")
+    frame["ocr"][4:7] = [
+        word(660, 210, "第1层"), word(288, 292, "完成"), word(728, 292, "完成"),
+        word(285, 434, "关卡1"), word(727, 435, "关卡2"), word(1197, 434, "关卡3"),
+    ]
+    return dict(frame, point=[285, 434])
 
 
 class DailyDungeon(daily.DailyReplayCase):
@@ -44,6 +55,54 @@ class DailyDungeon(daily.DailyReplayCase):
         self.assertEqual([m["outcome"] for m in run.matches], ["victory"])
         self.assertEqual(len(run.matches[0]["targets"]), 2)
         self.assertEqual(run.results["advance_solo_missions"].state, "succeeded")
+
+    def test_hd_rewind_stops_on_the_cleared_first_card_after_two_drags(self):
+        middle = scrolled()
+        middle["ocr"][4:7] = [word(659, 210, "第3层"), word(286, 434, "关卡5"),
+                              word(728, 435, "关卡6"), word(1197, 435, "关卡7")]
+        route = dungeon_route(select_deck=True)
+        route[3:4] = [scrolled(), middle, rewound()]
+        route.append(step("home", "return_dungeon", [word(310, 88, "胜利"), word(1150, 630, "返回乐园")]))
+        run, io = self.play("dungeon_once", [*route, step("home")])
+        self.assertEqual(io.actions, [s["expect"] for s in route])
+        self.assertEqual([m["outcome"] for m in run.matches], ["victory"])
+
+    def test_rewound_first_card_needs_the_matching_cleared_row_and_pc_tap_region(self):
+        frame = rewound()
+        labels = frame["ocr"]
+        first = daily.Replay(self.reader, [frame]).read()
+        self.assertEqual((first.page, first.status, first.button), ("dungeon", "ready", (285, 434)))
+        moving = labels[:4] + [word(226, 210, "第1层"), word(1135, 210, "第2层"), word(295, 293, "完成"),
+                               word(287, 434, "关卡2"), word(764, 434, "关卡3"), word(1203, 435, "关卡4")]
+        self.assertIsNone(daily.Replay(self.reader, [dict(frame, ocr=moving)]).read().button)
+        for bad in (labels[:5] + labels[6:], labels[:9] + labels[10:], labels + [labels[7]],
+                    labels[:4] + labels[5:], labels + [word(480, 434, "关卡1")],
+                    labels[:4] + [word(660, 210, "第2层")] + labels[5:],
+                    labels[:7] + [word(285, 434, "关卡1", .91)] + labels[8:],
+                    labels + [word(640, 320, "消耗钥匙")], labels + [word(600, 345, "未解锁")],
+                    labels + [word(1032, 438, "通关奖励")], labels + [word(931, 532, "挑战")]):
+            with self.subTest(labels=bad):
+                observed = daily.Replay(self.reader, [dict(frame, ocr=bad)]).read()
+                self.assertIsNone(observed.button)
+                self.assertNotEqual(observed.status, "scrolled")
+        self.assertIsNone(daily.Replay(self.reader, [dict(frame, nav_lit=False)]).read().button)
+        for point in [(727, 435), (1197, 434), (185, 434)]:
+            with self.assertRaises(daily.Blocked):
+                daily.Replay(self.reader, []).validate("dungeon_first", point)
+        android = daily.Reader(daily.ROOT / "assets/resource/layouts/daily.json")
+        self.assertIsNone(daily.Replay(android, [frame]).read().button)
+        with self.assertRaises(daily.Blocked):
+            daily.Replay(android, []).validate("dungeon_first", (285, 434))
+
+    def test_only_a_matching_reread_can_confirm_a_weak_right_edge_label(self):
+        labels = rewound()["ocr"]
+        labels[9] = word(1197, 434, "关卡3", .875)
+        words = [Word.from_ocr(*entry) for entry in labels]
+        for text, score, expected in (("关卡3", .998, (285, 434)), ("关卡3", .91, None), ("关卡4", 1., None)):
+            reread = Mock(return_value=[Word.from_ocr(*word(1197, 434, text, score))])
+            page = self.reader.read(words, 1, 0, True, read_line=reread)
+            self.assertEqual(page.button, expected)
+            reread.assert_called_once_with(self.reader.regions["rewound_stage_3"])
 
     def test_only_matching_vial_icon_counts_can_be_ignored(self):
         goal = card(779, "在对战中胜利4次", "1/4", coins=150)

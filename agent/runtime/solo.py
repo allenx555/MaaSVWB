@@ -8,7 +8,6 @@ import re
 
 from battle_engine.objectives import BattleGoals
 from battle_engine.repository import BattleProfileRepository, CardCatalogRepository
-from daily.dungeon_pages import moved_toward_start
 from daily.screen import Point, Screen, Word
 from pipeline_nodes import DUNGEON_RETURN
 from routine.config import DungeonDeck
@@ -18,9 +17,8 @@ from runtime.battle_runner import (
     BattleOutcome, BattleRunner, DUNGEON_SETTLEMENT, recognize_outcome,
 )
 from runtime.dungeon_runner import DungeonRunner
-from runtime.dungeon_selection import matched_policy, select_deck
+from runtime.dungeon_selection import DungeonRewind, matched_policy, select_deck
 from runtime.dungeon_session import DungeonSession
-from runtime.events import emit_event
 from runtime.navigation import LiveScreen, Navigator, Replay
 from runtime.paths import load_layout, resolve_project_root, resource_bundles
 
@@ -33,18 +31,11 @@ def _first_stage(nav: Navigator) -> Screen:
         explanation = nav.observe({"dungeon_shop_intro"})
         nav.input(explanation, "close_dungeon_intro", explanation.button)
         dungeon = nav.observe({"dungeon"})
-    for attempt in range(8):
-        if dungeon.status != "scrolled":
-            break
-        if attempt == 0:
-            emit_event("navigation", "正在滑回地城第 1 层关卡 1")
-        previous = dungeon
+    rewind = DungeonRewind()
+    while dungeon.status == "scrolled":
+        rewind.before_drag(dungeon)
         nav.scroll_dungeon(dungeon)
         dungeon = nav.observe({"dungeon"}, extra_reads=6)
-        if dungeon.status == "scrolled" and not moved_toward_start(previous, dungeon):
-            raise ItemBlocked("地城列表未继续向前移动，请手动滑回第 1 层关卡 1 后重试")
-    if dungeon.status == "scrolled":
-        raise ItemBlocked("滑动后仍未找到地城第 1 层关卡 1，已停止查找")
     if dungeon.status != "ready":
         raise ItemBlocked("地城第一层关卡不可用")
     return dungeon

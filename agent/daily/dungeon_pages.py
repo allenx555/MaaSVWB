@@ -1,11 +1,11 @@
-"""Daily dungeon instructions and lists with no selectable first stage."""
+"""Dungeon instructions, cleared first stages and horizontally scrolled lists."""
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
 
 from runtime.game_text import game_labels, game_pattern
-from daily.screen import Screen, Word, unique_button
+from daily.screen import Point, Screen, Word, unique_button
 
 Region = Callable[[str, float], list[Word]]
 _INTRO: dict[tuple[str, ...], str] = {
@@ -28,6 +28,35 @@ def dungeon_intro(base: Screen, region: Region) -> Screen | None:
     if any(w not in lines and len(w.text) > 1 for w in region("panel_body", .45)):
         return None
     return replace(base, page=page, button=lines[-1].center)
+
+
+def cleared_pc_stage(words: list[Word], region: Region, reread: Callable[[str], list[Word]], *,
+                     rewound: bool) -> Point | None:
+    """After closing a stage or dragging back, the centre can hit stage 2 or a gap."""
+    stages = [w for w in words if game_pattern("observation.stageRow").fullmatch(w.text)]
+    body = "".join(w.text for w in region("panel_body", .45))
+    if (len(stages) != 3 or game_pattern("screen.dialogDanger").search(body)
+            or game_pattern("observation.lockedStage").search(body)
+            or game_pattern("dungeon_pages.controls").search(body)):
+        return None
+    prefix = "rewound" if rewound else "shifted"
+    second = "rewound_stage_2" if rewound else "first_stage"
+    first = unique_button(region(f"{prefix}_stage_1", .95), game_labels("stage1"))
+    if (not first or not unique_button(region(second, .95), game_labels("stage2"))
+            or not any(game_pattern("page.stageClear").fullmatch(w.text)
+                       for w in region(f"{prefix}_stage_clear", .84))):
+        return None
+    third = f"{prefix}_stage_3"
+    labels = region(third, .84)
+    if unique_button(labels, game_labels("stage3")):
+        return first
+    # The rightmost card is partly off screen. Recheck only a weak, matching
+    # label on the same frame. Never infer a missing or conflicting number.
+    if rewound and len(labels) == 1 and labels[0].text in game_labels("stage3") and labels[0].score < .95:
+        hits = reread(third)
+        if len(hits) == 1 and unique_button(hits, game_labels("stage3")):
+            return first
+    return None
 
 
 def _stage_order(label: str) -> float:

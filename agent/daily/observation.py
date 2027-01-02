@@ -7,7 +7,7 @@ from typing import Iterable
 
 from runtime.game_text import game_labels, game_pattern
 from daily.dungeon_deck import active_format, deck_decide_button, deck_dialog_text, deck_label, visible_decks
-from daily.dungeon_pages import dungeon_intro, scrolled_list
+from daily.dungeon_pages import cleared_pc_stage, dungeon_intro, scrolled_list
 from daily.park_board import read_board
 from daily.park_pages import read_activity
 from daily.reward_pages import pass_entry, read_rewards
@@ -203,7 +203,8 @@ class Reader:
             pc = BoardLayout.load(layout.with_name("daily_pc.json"))
             if self.platform == Platform.WINDOWS:
                 self.ocr_mask = pc.region("hd_ocr_mask")
-            for key in ("floor", "shifted_stage_1", "shifted_stage_clear", "shifted_stage_3"):
+            for key in ("floor", "shifted_stage_1", "shifted_stage_clear", "shifted_stage_3",
+                        "rewound_stage_1", "rewound_stage_clear", "rewound_stage_2", "rewound_stage_3"):
                 self.layout.regions[key] = pc.region(key)
         self.regions = self.layout.regions
         self.points = self.layout.fixed
@@ -485,18 +486,25 @@ class Reader:
         if has("title", game_pattern("page.dungeon")) and has("nav_solo", game_pattern("page.solo")):
             if danger or game_pattern("observation.returnDialog").search(middle):
                 return screen("blocked")
+            rewound = self.platform.pc and has("rewound_stage_1", game_pattern("page.stageOne"))
 
             def unselected() -> Screen:
                 unknown = screen("unknown")
-                if solo_target or not nav_lit or "dungeon_tab_lit" not in cues:
+                can_scroll = not solo_target or (solo_target == "dungeon" and self.platform.pc)
+                # At the left limit an incomplete row needs a fresh read, never another drag.
+                if rewound or not can_scroll or not nav_lit or "dungeon_tab_lit" not in cues:
                     return unknown
                 return scrolled_list(unknown, region)
 
-            # Standalone trials use the current floor. Daily missions require floor one.
-            if not has("floor", game_pattern("page.floor") if solo_target == "dungeon" else game_pattern("page.floorOne")):
+            floor = game_pattern("page.floor") if solo_target == "dungeon" and not rewound else game_pattern("page.floorOne")
+            if not has("floor", floor):
                 return unselected()
             if has("selected_stage", game_pattern("page.stageOne")) and has("solo_options", game_pattern("page.clearReward")):
                 return screen("stage", "ready", unique_button(region("dungeon_challenge"), game_labels("challenge")))
+            if self.platform.pc and nav_lit and (rewound or has("shifted_stage_1", game_pattern("page.stageOne"))):
+                if left := cleared_pc_stage(all_words, region, reread, rewound=rewound):
+                    return screen("dungeon", "ready", left)
+                return unselected()
             first = [w for w in region("first_stage") if w.text == "关卡1"]
             if nav_lit and len(first) == 1 and not has("first_stage", game_pattern("page.unlock")):
                 # The tap point is fixed. Compare the actual label across frames
@@ -512,15 +520,6 @@ class Reader:
                     and unique_button(region("shifted_stage_3"), game_labels("stage3"))
                     and (left := unique_button(region("shifted_stage_1"), game_labels("stage1")))):
                 return screen("dungeon", "ready", left)
-            # A cleared stage can scroll to the left, leaving stage 2 in
-            # the normal stage-1 slot. Use only the verified first label.
-            if self.platform.pc and nav_lit and not game_pattern("observation.lockedStage").search(middle):
-                stages = [word for word in all_words if game_pattern("observation.stageRow").fullmatch(word.text)]
-                if (len(stages) == 3 and has("shifted_stage_clear", game_pattern("page.stageClear"))
-                        and unique_button(region("first_stage"), game_labels("stage2"))
-                        and unique_button(region("shifted_stage_3"), game_labels("stage3"))
-                        and (left := unique_button(region("shifted_stage_1"), game_labels("stage1")))):
-                    return screen("dungeon", "ready", left)
             return unselected()
         for mode, names in (("practice", {"练习", "练习对战"}), ("quest", {"单人任务", "Quest"}),
                             ("dungeon", {"地城试炼"})):

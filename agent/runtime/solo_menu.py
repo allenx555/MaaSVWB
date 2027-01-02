@@ -16,6 +16,24 @@ from solution_engine.models import SolutionError
 _TARGETS = {PUZZLE_LIST: "puzzle", TUTORIAL_LIST: "tutorial", DUNGEON_LIST: "dungeon"}
 
 
+def _wait_for_list(backend: MaaBackend, menus: LiveScreen, list_node: str) -> bool:
+    if list_node != DUNGEON_LIST or not menus.reader.platform.pc:
+        return backend.wait_recognition(list_node, 15_000, 300)
+    # On the last cleared floor the title can be outside the normal crop.
+    # This only hands off to the runner. It checks fresh frames before any input.
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline and not backend.is_stopping():
+        frame = backend.capture_frame()
+        if frame is not None:
+            if backend.verify(list_node, frame):
+                return True
+            page = menus.read_solo_menu(frame, "dungeon")
+            if page and page.page == "dungeon" and page.status == "scrolled":
+                return True
+        time.sleep(0.3)
+    return False
+
+
 def open_solo_list(backend: MaaBackend, frame: np.ndarray | None, list_node: str) -> bool:
     """Return False only before any menu input, so an in-level start is still possible."""
     target = _TARGETS[list_node]
@@ -65,6 +83,6 @@ def open_solo_list(backend: MaaBackend, frame: np.ndarray | None, list_node: str
                 raise SolutionError(tr("navigation.stopped"))
             current = menus.read_solo_menu(backend.capture_frame(), target, allow_home=source == "menu")
 
-    if not backend.wait_recognition(list_node, 15_000, 300):
+    if not _wait_for_list(backend, menus, list_node):
         raise SolutionError(tr("navigation.listNotFound", labels[target]))
     return True

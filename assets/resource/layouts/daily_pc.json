@@ -8,6 +8,10 @@
         "floor": [390, 165, 583, 98],
         "shifted_stage_1": [24, 414, 72, 41],
         "shifted_stage_clear": [24, 274, 72, 41],
-        "shifted_stage_3": [900, 414, 110, 41]
+        "shifted_stage_3": [900, 414, 110, 41],
+        "rewound_stage_1": [250, 414, 72, 41],
+        "rewound_stage_clear": [250, 274, 72, 41],
+        "rewound_stage_2": [692, 414, 72, 41],
+        "rewound_stage_3": [1165, 421, 64, 28]
     }
 }

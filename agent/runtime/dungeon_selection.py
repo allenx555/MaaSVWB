@@ -1,4 +1,4 @@
-"""Select and verify a playable deck before configuring either dungeon entry point."""
+"""Shared dungeon list navigation and deck selection for both entry points."""
 from __future__ import annotations
 
 from typing import Protocol
@@ -8,6 +8,7 @@ from battle_engine.policy import BattlePolicy
 from battle_engine.repository import BattleProfileRepository
 from battle_engine.strategies import BattleOptions
 from daily.dungeon_deck import class_alias, normalize_name
+from daily.dungeon_pages import moved_toward_start
 from daily.observation import Reader
 from daily.screen import Point, Screen
 from routine.config import DungeonDeck
@@ -34,6 +35,26 @@ NIGHTMARE_OPTIONS = BattleOptions(
     require_self_damage_hp=True,
     skip_targeted_evolution=True,
 )
+
+
+class DungeonRewind:
+    """Track only the stable lists that authorised a drag in this entry attempt."""
+
+    def __init__(self) -> None:
+        self.previous: Screen | None = None
+        self.drags = 0
+
+    def before_drag(self, page: Screen) -> None:
+        if page.page != "dungeon" or page.status != "scrolled" or not page.dungeon_row:
+            raise Blocked("未确认可滑动的地城关卡列表")
+        if self.previous is None:
+            emit_event("navigation", "正在滑回地城第 1 层关卡 1")
+        elif not moved_toward_start(self.previous, page):
+            raise ItemBlocked("地城列表未继续向前移动，请手动滑回第 1 层关卡 1 后重试")
+        if self.drags >= 8:
+            raise ItemBlocked("滑动后仍未找到地城第 1 层关卡 1，已停止查找")
+        self.previous = page
+        self.drags += 1
 
 
 class DeckNavigation(Protocol):

@@ -67,9 +67,11 @@ class _DailyActions:
 
     def validate(self, action: str, point: Point) -> None:
         if action == "dungeon_first":
-            x, y, w, h = self.reader.regions["shifted_stage_1"]
-            if x <= point[0] < x + w and y <= point[1] < y + h:
-                return
+            regions = ("shifted_stage_1", "rewound_stage_1") if self.reader.platform.pc else ("shifted_stage_1",)
+            for key in regions:
+                x, y, w, h = self.reader.regions[key]
+                if x <= point[0] < x + w and y <= point[1] < y + h:
+                    return
         if not self.supports(action) or (action in self.reader.points and self.reader.points[action] != point):
             raise Blocked("该操作尚未完成实机校准，未点击")
 

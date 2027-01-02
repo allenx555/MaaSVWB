@@ -14,9 +14,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "agent"))
 
 from daily.observation import Reader, Word
-from pipeline_nodes import DUNGEON_LIST, PUZZLE_LIST, TUTORIAL_LIST
+from pipeline_nodes import (
+    BATTLE_PLAYER_TURN, DUNGEON_BLOCKED, DUNGEON_CHALLENGE, DUNGEON_DECK_CONFIRM,
+    DUNGEON_LIST, PUZZLE_LIST, TUTORIAL_LIST,
+)
 from routine import Platform
-from routine.device import DeviceLease
+from routine.device import DeviceLease, ItemBlocked
 from runtime.backend import MaaBackend
 from runtime.dungeon_runner import DungeonRunner
 from runtime.dungeon_session import DungeonSession
@@ -251,6 +254,69 @@ class SoloMenuTests(unittest.TestCase):
             self.assertEqual((page.page, page.button), ("dungeon", (640, 400)))
             words = [Word.from_ocr(r.box, r.score, r.text) for r in self.nav + self.labels[DUNGEON_LIST]]
             self.assertEqual(reader.read(words, 1, 0, True).page, "unknown")
+
+    def _hd_dungeon_lists(self):
+        menu = [label(149, 50, "地城试炼"), label(969, 157, "玩法"),
+                label(1087, 158, "任务"), label(1205, 158, "商店")]
+        self.labels["last"] = menu + [label(171, 210, "第4层"), label(24, 434, "关卡7"), label(510, 435, "隐藏关卡")]
+        self.labels["middle"] = menu + [label(659, 210, "第3层"), label(286, 434, "关卡5"),
+                                        label(728, 435, "关卡6"), label(1197, 435, "关卡7")]
+        self.labels[DUNGEON_LIST] = menu + [label(660, 210, "第1层"), label(288, 292, "完成"),
+                                            label(285, 434, "关卡1"), label(727, 435, "关卡2"), label(1197, 434, "关卡3")]
+        for name in ("last", "middle", DUNGEON_BLOCKED, DUNGEON_CHALLENGE, DUNGEON_DECK_CONFIRM, BATTLE_PLAYER_TURN):
+            self.frames[name] = self.frames[DUNGEON_LIST].copy()
+        original = self.context.run_recognition.side_effect
+
+        def recognize(node, frame, override):
+            if node == DUNGEON_LIST and any(frame is self.frames[k] for k in ("middle", DUNGEON_CHALLENGE)):
+                return SimpleNamespace(hit=True)
+            if node in (DUNGEON_CHALLENGE, DUNGEON_DECK_CONFIRM) and frame is self.frames[node]:
+                point = (931, 532) if node == DUNGEON_CHALLENGE else (766, 629)
+                return SimpleNamespace(hit=True, box=label(*point, "button").box)
+            return original(node, frame, override)
+
+        self.context.run_recognition.side_effect = recognize
+        self.controller.post_swipe.return_value.succeeded = True
+        return DungeonRunner(self.backend, self.backend.layout, Mock(), DungeonSession(1))
+
+    def test_standalone_hd_waits_for_a_stable_list_and_rewinds_before_challenging(self):
+        runner = self._hd_dungeon_lists()
+        # The first frame at the last floor only confirms arrival from Computer.
+        self.replay("computer", "computer", "last", "last", "last", "middle", "middle",
+                    DUNGEON_LIST, DUNGEON_LIST, DUNGEON_CHALLENGE, DUNGEON_DECK_CONFIRM, BATTLE_PLAYER_TURN)
+        with pc_lease(Platform.WINDOWS).borrow():
+            runner.play_one()
+        drag = call.post_swipe(210, 380, 1070, 380, 450)
+        self.assertEqual(self.controller.method_calls, [
+            call.post_click(968, 469), drag, drag, call.post_click(285, 434),
+            call.post_click(931, 532), call.post_click(766, 629)])
+        self.before_input.assert_called_once()
+        runner.battle_runner.run.assert_called_once()
+
+    def test_standalone_dungeon_never_repeats_stalled_drags_or_uses_an_interrupted_read(self):
+        runner = self._hd_dungeon_lists()
+        self.frames["missed"] = None
+        with pc_lease(Platform.WINDOWS).borrow():
+            self.replay("last", "last", "last", "last")
+            with self.assertRaisesRegex(ItemBlocked, "未继续"):
+                runner.play_one()
+            self.controller.post_swipe.assert_called_once()
+            self.controller.post_swipe.reset_mock()
+            self.replay("last", "missed", "last", DUNGEON_BLOCKED)
+            with self.assertRaisesRegex(SolutionError, "消费"):
+                runner.play_one()
+            self.controller.post_swipe.assert_not_called()
+        self.controller.post_click.assert_not_called()
+        runner.battle_runner.run.assert_not_called()
+
+    def test_drag_cannot_authorize_a_challenge_that_appears_without_selecting_stage_one(self):
+        runner = self._hd_dungeon_lists()
+        self.replay("last", "last", DUNGEON_CHALLENGE)
+        with pc_lease(Platform.WINDOWS).borrow(), self.assertRaisesRegex(SolutionError, "未确认地城模式"):
+            runner.play_one()
+        self.controller.post_swipe.assert_called_once()
+        self.controller.post_click.assert_not_called()
+        runner.battle_runner.run.assert_not_called()
 
     def test_pc_dungeon_list_checks_floor_and_never_selects_shifted_stage_two(self):
         frame = self.frames[DUNGEON_LIST]

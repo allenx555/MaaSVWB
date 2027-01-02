@@ -28,7 +28,7 @@ from solution_engine.models import SolutionError
 
 from .backend import MaaBackend
 from .battle_runner import BattleOutcome, BattleRunner
-from .dungeon_selection import matched_policy, select_deck
+from .dungeon_selection import DungeonRewind, matched_policy, select_deck
 from .dungeon_session import DungeonSession, DungeonSettlementAction
 from .events import emit_event
 from .i18n import tr
@@ -114,6 +114,8 @@ class DungeonRunner:
         self.battle_runner = battle_runner
         self.session = session
         self.choose_deck = choose_deck
+        self._previous_list: Screen | None = None
+        self._rewind = DungeonRewind()
 
     def play_one(self, *, enter: Callable[[], None] | None = None) -> BattleOutcome:
         """Stop at settlement. The caller owns persistence and return navigation."""
@@ -163,6 +165,8 @@ class DungeonRunner:
 
     def _enter_or_resume_battle(self, *, replay: bool = False) -> None:
         deadline = time.monotonic() + 120
+        self._previous_list = None
+        self._rewind = DungeonRewind()
         stage_clicked = False
         challenged = False
         deck_confirmed = False
@@ -173,6 +177,7 @@ class DungeonRunner:
                 raise SolutionError("地城试炼已停止")
             frame = self.backend.capture_frame()
             if frame is None:
+                self._previous_list = None
                 time.sleep(0.5)
                 continue
             # The home screen advertises ranked play. Route it only on a cold
@@ -217,10 +222,14 @@ class DungeonRunner:
                 # The stage and challenge button can still be visible behind
                 # the dialog. They do not prove this session opened it.
                 raise SolutionError("未确认地城模式，请返回地城关卡列表重新开始")
-            elif listed:
+            else:
                 # The stage and the button must belong to this exact frame.
                 challenge = self.backend.recognize(DUNGEON_CHALLENGE, frame=frame)
-                if challenge and challenge.hit:
+                if challenge is None:
+                    raise SolutionError("未能确认地城挑战按钮状态，已停止地城试炼")
+                if challenge.hit:
+                    if not listed or (self._rewind.drags and not stage_clicked):
+                        raise SolutionError("未确认地城模式，请返回地城关卡列表重新开始")
                     self._tap_button(challenge.box, "点击地城挑战按钮")
                     challenged = True
                     time.sleep(1.0)
@@ -228,26 +237,42 @@ class DungeonRunner:
                         self.battle_runner = self.choose_deck(deadline)
                         deck_confirmed = True
                     continue
-                if not stage_clicked and self._select_first_stage(frame):
+                if not stage_clicked and self._select_first_stage(frame, listed=listed):
                     stage_clicked = True
                     time.sleep(1.0)
                     continue
-            elif self.backend.verify(DUNGEON_CHALLENGE, frame):
-                raise SolutionError("未确认地城模式，请返回地城关卡列表重新开始")
             time.sleep(0.5)
         raise SolutionError("120 秒内未能进入地城战斗")
 
-    def _select_first_stage(self, frame) -> bool:
+    def _select_first_stage(self, frame, *, listed: bool = True) -> bool:
         if current_platform().pc:
-            # On PC a cleared stage 1 moves left and stage 2 occupies the normal slot.
             menus = LiveScreen(self.backend, self.backend.menu_reader)
             page = menus.read_solo_menu(frame, "dungeon")
-            if not page or page.page != "dungeon" or not page.button:
+            previous, self._previous_list = self._previous_list, page
+            if not page or page.page != "dungeon" or time.monotonic() - page.captured > 4:
+                self._previous_list = None
+                return False
+            # A floor title at the edge only permits a verified drag. Wait for
+            # two agreeing frames before each drag and again before tapping.
+            if page.status == "scrolled" or self._rewind.drags:
+                if not previous or not previous.agrees_with(page):
+                    return False
+            if page.status == "scrolled":
+                self._rewind.before_drag(page)
+                self._previous_list = None
+                if not menus.scroll_dungeon():
+                    raise SolutionError("地城列表滑动结果未确认，已停止")
+                time.sleep(0.4)  # The entry loop waits another 0.5s before reading.
+                return False
+            if not listed or page.status != "ready" or not page.button:
                 return False
             LOGGER.info("[入口] 选择已核对的地城关卡1")
+            menus.validate("dungeon_first", page.button)
             if not self.backend.tap(*page.button):
                 raise SolutionError("点击地城关卡失败")
             return True
+        if not listed:
+            return False
         if self.backend.verify(DUNGEON_FIRST, frame):
             LOGGER.info("[入口] 选择当前第一个地城关卡")
             if not self.backend.tap(*self.layout.fixed_point("dungeon_stage_first")):

@@ -185,7 +185,9 @@ flowchart TD
 
 导航只维护有限的已知路径，例如「主页 ↔ 任务页」「主页 ↔ 商店 ↔ 免费开包页」和「主页 ↔ 单人入口 ↔ 已验证玩法」。未知页面可等待并重新截图，不能自动接管来源不明的对局。
 
-Pipeline 提供整帧 OCR。`Reader` 先载入 [daily.json](../../../assets/resource/layouts/daily.json)。高清版、Steam 和 Epic 还必须载入 [daily_pc.json](../../../assets/resource/layouts/daily_pc.json)，覆盖 `floor`、`shifted_stage_1`、`shifted_stage_clear`、`shifted_stage_3` 四个地城区域。缺少必需区域时不能回退到安卓坐标。
+Pipeline 提供整帧 OCR。`Reader` 先载入 [daily.json](../../../assets/resource/layouts/daily.json)。高清版、Steam 和 Epic 还必须载入 [daily_pc.json](../../../assets/resource/layouts/daily_pc.json)，读取楼层和两种已通关列表的识别区域。缺少必需区域时不能回退到安卓坐标。
+
+日常和 PC 独立地城都可从后面的关卡滑回首关。每次滑动前须连续两帧确认列表，滑动后仍需继续查找时须确认列表向前移动，最多滑动 8 次。关卡 1 靠左（`shifted_stage_*`）或滑回起点（`rewound_stage_*`）时，核对关卡 1～3 的排列和首关的“完成”标记，点击关卡 1 的文字位置。滑回起点后若右侧关卡 3 置信度偏低，在同一帧复读该区域。
 
 国服整帧 OCR 使用遮盖后的副本。安卓遮住 `android_ocr_mask` 指定的左下角区域，高清版遮住 `hd_ocr_mask` 指定的右上角区域。`Navigator` 仍需连续两帧确认同一有效页面，限次操作和开局在登记后再读一帧。
 
