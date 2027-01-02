@@ -59,6 +59,51 @@ internal static partial class Program
         return Task.CompletedTask;
     }
 
+    private static async Task UnreadableCleanupSettings()
+    {
+        using var fixture = new Fixture("normal");
+        var root = fixture.Root;
+        var previous = SettingsStore.SettingsPath;
+        try
+        {
+            SettingsStore.SettingsPath = Path.Combine(root, "settings.json");
+            var daily = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }), root);
+            var activity = new ActivityViewModel(daily, root);
+            var image = Path.Combine(root, "debug", "steam", "debug", "on_error", "2026.12.30-12.34.56.12_test.png");
+            Directory.CreateDirectory(Path.GetDirectoryName(image)!);
+            File.WriteAllBytes(image, [0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]);
+            File.SetLastWriteTimeUtc(image, DateTime.UtcNow.AddDays(-4));
+
+            async Task CheckPaused(bool windows)
+            {
+                var settings = SettingsStore.ReadStored(windows).Maintenance;
+                settings.CheckOnStartup = false;
+                using var vm = new MaintenanceViewModel(settings, root, () => (root, _python), () => false, false, activity);
+                await vm.StartAsync();
+                Check(File.Exists(image) && !vm.AutoClean && vm.Diagnostics.Contains("自动清理"),
+                    "Unreadable settings allowed startup deletion or failed to explain why cleanup is paused");
+            }
+
+            foreach (var windows in new[] { false, true })
+            {
+                var path = windows ? Path.Combine(root, "settings.windows.json") : SettingsStore.SettingsPath;
+                Check(SettingsStore.ReadStored(windows).Maintenance is { AutoClean: true, RetentionDays: 3 },
+                    "A new profile lost its cleanup defaults");
+                File.WriteAllText(path, """{"Maintenance":{"AutoClean":false,"RetentionDays":30}}""");
+                using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                    await CheckPaused(windows);
+                Check(SettingsStore.ReadStored(windows).Maintenance is { AutoClean: false, RetentionDays: 30 },
+                    "A failed read overwrote the saved settings");
+                foreach (var json in new[] { "{", "null", """{"Maintenance":null}""" })
+                {
+                    File.WriteAllText(path, json);
+                    await CheckPaused(windows);
+                }
+            }
+        }
+        finally { SettingsStore.SettingsPath = previous; }
+    }
+
     private static async Task PeriodicDiagnosticCleanup()
     {
         using var fixture = new Fixture("normal");

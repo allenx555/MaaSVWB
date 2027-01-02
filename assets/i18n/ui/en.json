@@ -870,6 +870,7 @@
   "maintenance.checkingOcrSolutionsCardsDependencies": "Checking OCR, solutions, cards and dependencies…",
   "maintenance.cleaned": "Removed ",
   "maintenance.cleanupIncomplete": "Cleanup incomplete. {0}",
+  "maintenance.cleanupSettingsUnreadable": "Automatic cleanup is paused because the settings could not be read. Check the file and restart the app, or set and save your preferences again.",
   "maintenance.exportCancelled": "Export cancelled.",
   "maintenance.githubReturnedHttpTryAgainLater": "GitHub returned HTTP {0}. Try again later or open the release page.",
   "maintenance.githubUnavailable": "GitHub API returned HTTP {0}. Retry later or open the release page.",

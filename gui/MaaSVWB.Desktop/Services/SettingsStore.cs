@@ -43,20 +43,27 @@ public static class SettingsStore
     internal static FrontendSettings ReadStored(bool windowsProfile = false)
     {
         var path = ProfilePath(windowsProfile);
-        FrontendSettings settings;
+        FrontendSettings? settings;
         try
         {
-            settings = File.Exists(path)
-                ? JsonSerializer.Deserialize<FrontendSettings>(File.ReadAllText(path), JsonOptions)
-                    ?? new FrontendSettings()
-                : new FrontendSettings();
+            // File.Exists also returns false on access errors. Only a missing profile
+            // should opt in to the first-run cleanup defaults.
+            settings = JsonSerializer.Deserialize<FrontendSettings>(File.ReadAllText(path), JsonOptions);
         }
-        catch
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
         {
-            settings = new FrontendSettings();
+            return new();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+            settings = null;
+        }
+        if (settings?.Maintenance is null)
+        {
+            settings ??= new();
+            settings.Maintenance = new(autoClean: false) { LoadFailed = true };
         }
         settings.Preferences ??= new();
-        settings.Maintenance ??= new();
         return settings;
     }
 

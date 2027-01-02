@@ -870,6 +870,7 @@
   "maintenance.checkingOcrSolutionsCardsDependencies": "OCR モデル、解法、カード、依存関係を確認中…",
   "maintenance.cleaned": "削除済み: ",
   "maintenance.cleanupIncomplete": "削除が完了しませんでした。{0}",
+  "maintenance.cleanupSettingsUnreadable": "設定を読み込めなかったため、自動削除を停止しました。設定ファイルを確認して再起動するか、再設定して保存してください。",
   "maintenance.exportCancelled": "出力をキャンセルしました。",
   "maintenance.githubReturnedHttpTryAgainLater": "GitHub が HTTP {0} を返しました。後でもう一度試すか、リリースページを開いてください。",
   "maintenance.githubUnavailable": "バージョン一覧を取得できません。GitHub API は HTTP {0} を返しました。後で再試行するかリリースページをご確認ください。",

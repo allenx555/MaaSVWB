@@ -35,6 +35,7 @@ public sealed partial class MaintenanceViewModel : ViewModelBase, IDisposable
         _activity = activity;
         _http = http;
         Settings = settings ?? new();
+        if (Settings.LoadFailed) Diagnostics = Tr("maintenance.cleanupSettingsUnreadable");
         if (Settings.LogLimit is < 100 or > 10000) Settings.LogLimit = 2000;
         if (Settings.RetentionDays is < 1 or > 365) Settings.RetentionDays = MaintenanceSettings.DefaultRetentionDays;
         CheckNow = new(CheckAsync);

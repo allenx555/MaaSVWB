@@ -5,6 +5,7 @@ namespace MaaSVWB.Desktop.Models;
 public sealed class MaintenanceSettings
 {
     internal const int DefaultRetentionDays = 3;
+    internal bool LoadFailed { get; init; }
 
     // Older builds saved the previous defaults even when the user never edited them.
     // Mark the new format so explicitly choosing off/7 again survives a restart.

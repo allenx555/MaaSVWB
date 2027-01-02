@@ -870,6 +870,7 @@
   "maintenance.checkingOcrSolutionsCardsDependencies": "正在检查 OCR 模型、解法、卡牌和运行依赖…",
   "maintenance.cleaned": "已清理 ",
   "maintenance.cleanupIncomplete": "清理未完成。{0}",
+  "maintenance.cleanupSettingsUnreadable": "无法读取清理设置，已暂停自动清理。请检查配置文件后重启助手，或重新设置并保存。",
   "maintenance.exportCancelled": "已取消导出。",
   "maintenance.githubReturnedHttpTryAgainLater": "GitHub 返回 HTTP {0}，请稍后重试或打开发布页。",
   "maintenance.githubUnavailable": "版本清单不可用，GitHub API 返回 HTTP {0}。请稍后重试或打开发布页。",
