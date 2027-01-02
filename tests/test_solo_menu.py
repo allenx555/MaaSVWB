@@ -209,6 +209,28 @@ class SoloMenuTests(unittest.TestCase):
         self.assertNotEqual(menus.read_frame(image, 1).page, "home")
         self.controller.post_click.assert_not_called()
 
+    def test_home_reread_rejects_conflicts_in_either_original_landmark(self):
+        image = self.frames["home"]
+        level, banner, ranked = self.labels["home"]
+        with pc_lease(Platform.STEAM).borrow():
+            menus = LiveScreen(self.backend, self.backend.menu_reader)
+            for key, missing, visible in (
+                ("level", level, [banner, label(210, 250, "购买")]),
+                ("level", level, [banner, label(178, 250, "购"), label(205, 250, "买")]),
+                ("level", level, [label(179, 215, "对战通行证购买")]),
+                ("pass", banner, [level, label(132, 95, "消耗")]),
+                ("pass", banner, [level, label(210, 250, "购买")]),
+            ):
+                with self.subTest(key=key, visible=visible):
+                    self.labels["home"] = [ranked, *visible]
+                    self.line_results["home", menus.reader.regions[key]] = [missing]
+                    daily = menus.read_frame(image, 1)
+                    self.assertEqual((daily.page, daily.options), ("unknown", ()))
+                    self.assertIsNone(menus.read_solo_menu(image, "dungeon", allow_home=True))
+                    self.assertFalse(open_solo_list(self.backend, image, DUNGEON_LIST))
+        self.controller.post_click.assert_not_called()
+        self.before_input.assert_not_called()
+
     def test_dungeon_rereads_missing_and_truncated_shop_labels_on_the_same_frame(self):
         # At 1152x648 full-frame OCR omits 商店 on Solo and reads only 店 on Computer.
         shop = self.nav.pop()

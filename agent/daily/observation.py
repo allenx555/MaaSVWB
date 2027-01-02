@@ -647,8 +647,10 @@ class Reader:
             # Use the crop only for page identity, never as a new reward button.
             key, pattern = ("pass", "reward_pages.pass") if level else ("level", "page.collection")
             crop = read_region(self.regions[key])
-            if any(game_pattern("screen.dialogDanger").search(w.text)
-                   for w in [*region(key, .45), *crop] if w.score >= .45):
+            # A successful crop cannot clear a warning in either original landmark.
+            # Check each area separately, including labels split across OCR boxes.
+            if any(game_pattern("screen.dialogDanger").search("".join(w.text for w in area if w.score >= .45))
+                   for area in (region("level", .45), region("pass", .45), crop)):
                 return screen("unknown")
             hits = [w for w in crop if game_pattern(pattern).fullmatch(w.text)]
             home = len(hits) == 1 and .95 <= hits[0].score <= 1
