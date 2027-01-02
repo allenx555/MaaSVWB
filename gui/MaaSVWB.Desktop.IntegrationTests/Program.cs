@@ -67,6 +67,7 @@ internal static partial class Program
             ("checked puzzles and tutorials reach the Runner in catalog order", SolutionMultiSelection),
             ("task logs separate failure reasons from traceback lines", LogFailureReasons),
             ("task log TXT and screenshot ZIP stay separate from daily history", TaskLogExport),
+            ("diagnostic ZIP prioritizes recent failures and bounds screenshot count and bytes", DiagnosticZipLimits),
             ("solution, dungeon and tracker CLI routing", CategoryRouting),
         };
         var updates = new (string Name, Func<Task> Run)[]

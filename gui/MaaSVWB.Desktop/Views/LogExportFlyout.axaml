@@ -2,12 +2,13 @@
     x:Class="MaaSVWB.Desktop.Views.LogExportFlyout"
     xmlns="https://github.com/avaloniaui"
     xmlns:loc="clr-namespace:MaaSVWB.Desktop"
+    xmlns:services="clr-namespace:MaaSVWB.Desktop.Services"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Placement="BottomEdgeAlignedRight">
   <StackPanel Width="286" Spacing="10">
     <TextBlock Classes="panelTitle" Text="{loc:Tr activity.exportDebugData}" />
     <TextBlock Classes="hint" Text="{loc:Tr activity.shareableReportGoSettingsDebug}" />
-    <TextBlock Classes="hint" LineHeight="19" Text="{loc:Tr export.zipTime}" />
+    <TextBlock Classes="hint" LineHeight="19" Text="{x:Static services:DiagnosticExport.ZipHint}" />
     <TextBlock Classes="hint" LineHeight="19" Foreground="{DynamicResource SvWarningBrush}"
                Text="{loc:Tr activity.neitherExportRedactedCheckAccountDetails}" />
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
