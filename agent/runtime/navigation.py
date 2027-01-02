@@ -82,22 +82,29 @@ class LiveScreen(_DailyActions):
         self.reader = reader
         self.frame = 0
 
-    def _page_words(self, image: np.ndarray, line: Rect | None = None) -> list[Word]:
+    def _page_words(self, image: np.ndarray, roi: Rect | None = None, *, only_rec: bool = True) -> list[Word]:
         node = "识别_日常页面"
-        if line:
-            result = self.backend.recognize(node, {node: {"roi": list(line), "only_rec": True}}, frame=image)
+        if roi:
+            result = self.backend.recognize(node, {node: {"roi": list(roi), "only_rec": only_rec}}, frame=image)
         else:
             result = self.backend.recognize(node, frame=page_ocr_image(image, self.reader))
         if not result:
             return []
         # A missed line cannot confirm a button. Keep the text so a conflicting
         # crop can still veto a split deck name.
-        matched = line is None or result.hit
+        matched = roi is None or result.hit
         return [Word.from_ocr(r.box, r.score if matched else 0, r.text)
                 for r in result.all_results if isinstance(r, OCRResult)]
 
     def _lit(self, image: np.ndarray, key: str) -> bool:
         return tab_lit(image, self.reader, key)
+
+    def _home_region(self, image: np.ndarray, roi: Rect) -> list[Word]:
+        # The pass banner can occupy either of two rows. Detect text in the
+        # original crop instead of treating the entire rectangle as one line.
+        if not self._lit(image, "nav_home"):
+            return []
+        return self._page_words(image, roi, only_rec=False)
 
     def read_solo_menu(self, image: np.ndarray | None, target: str, *, allow_home: bool = False) -> Screen | None:
         """Inspect a standalone task's frame without running daily login or reward handling."""
@@ -113,8 +120,11 @@ class LiveScreen(_DailyActions):
         words = self._page_words(image)
         cues = visual_cues(image, self.reader, words)
         page = self.reader.read(words, self.frame, captured, True, cues=cues, solo_target=target,
-                                read_line=lambda roi: self._page_words(image, roi))
+                                read_line=lambda roi: self._page_words(image, roi),
+                                read_region=lambda roi: self._home_region(image, roi))
         branch = "computer" if target == "dungeon" else "guide"
+        if allow_home and home and page.page == "home" and page.status == "loading":
+            return page  # Only start the bounded wait. No button until two complete reads.
         if solo and page.page == target == "dungeon":
             return page
         if page.button and ((page.page == "home" and home) or (page.page in {"solo", branch} and solo)):
@@ -141,7 +151,8 @@ class LiveScreen(_DailyActions):
         nav_lit = navigation_lit(image, self.reader)
         cues = visual_cues(image, self.reader, words)
         screen = self.reader.read(words, self.frame, captured, nav_lit, active, cues,
-                                  read_line=lambda roi: self._page_words(image, roi))
+                                  read_line=lambda roi: self._page_words(image, roi),
+                                  read_region=lambda roi: self._home_region(image, roi))
         if screen.page == "unknown":
             screen = home_link(self.reader, screen, words, lambda key: self._lit(image, key)) or screen
         return screen

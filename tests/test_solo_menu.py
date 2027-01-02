@@ -79,7 +79,7 @@ class SoloMenuTests(unittest.TestCase):
             page = next(name for name, image in self.frames.items() if image is frame)
             if node == "识别_日常页面":
                 hits = self.nav + self.labels.get(page, [])
-                if override.get(node, {}).get("only_rec"):
+                if "roi" in override.get(node, {}):
                     x, y, w, h = override[node]["roi"]
                     hits = [hit for hit in hits if x <= hit.box.x + hit.box.w // 2 < x + w
                             and y <= hit.box.y + hit.box.h // 2 < y + h]
@@ -120,6 +120,94 @@ class SoloMenuTests(unittest.TestCase):
         self.assertEqual(self.controller.post_click.call_args_list,
                          [call(270, 681), call(251, 489), call(968, 469)])
         self.assertEqual(self.events.call_count, 3)
+
+    def test_dungeon_retries_loading_and_partial_home_before_the_ranked_tile_can_block_entry(self):
+        runner = self._hd_dungeon_lists()
+        self.frames["partial_home"] = self.frames["home"].copy()
+        self.labels["partial_home"] = self.labels["home"][1:]
+        original = self.context.run_recognition.side_effect
+
+        def recognize(node, frame, override):
+            if node == DUNGEON_BLOCKED and any(frame is self.frames[k] for k in ("home", "partial_home")):
+                return SimpleNamespace(hit=True)  # 阶位对战 is visible on Home.
+            return original(node, frame, override)
+
+        self.context.run_recognition.side_effect = recognize
+        capture = self.replay("loading", "partial_home", "home", "home", "solo", "solo",
+                              "computer", "computer", DUNGEON_LIST, DUNGEON_BLOCKED)
+        self.before_input.side_effect = lambda: self.assertEqual(capture.call_count, 4)
+        with pc_lease(Platform.STEAM).borrow(), self.assertRaisesRegex(SolutionError, "消费"):
+            runner.play_one()
+        self.assertEqual(capture.call_count, 10)
+        self.assertEqual(self.controller.post_click.call_args_list,
+                         [call(270, 681), call(251, 489), call(968, 469)])
+        self.battle.run.assert_not_called()
+
+    def test_dungeon_never_clicks_if_home_stays_incomplete(self):
+        self.labels["home"].pop(0)
+        clock = [0.]
+
+        def tick(seconds):
+            clock[0] += seconds
+
+        with (patch.object(self.backend, "capture_frame", return_value=self.frames["home"]),
+              patch("runtime.solo_menu.time.monotonic", side_effect=lambda: clock[0]),
+              patch("runtime.solo_menu.time.sleep", side_effect=tick),
+              self.assertRaisesRegex(SolutionError, "单人模式")):
+            open_solo_list(self.backend, self.frames["home"], DUNGEON_LIST)
+        self.assertLess(clock[0], 13)
+        self.controller.post_click.assert_not_called()
+        self.before_input.assert_not_called()
+
+    def test_dungeon_and_daily_recheck_one_missing_home_landmark_on_the_same_frame(self):
+        image = self.frames["home"]
+        level, banner, ranked = self.labels["home"]
+        with pc_lease(Platform.STEAM).borrow():
+            reader = self.backend.menu_reader
+            menus = LiveScreen(self.backend, reader)
+            for key, present, missing in (("level", banner, level), ("pass", level, banner)):
+                self.labels["home"] = [present, ranked]
+                roi = reader.regions[key]
+                self.line_results["home", roi] = [missing]
+                self.context.run_recognition.reset_mock()
+                with self.subTest(key=key):
+                    page = menus.read_solo_menu(image, "dungeon", allow_home=True)
+                    assert page is not None
+                    self.assertEqual((page.page, page.button), ("home", (270, 681)))
+                    daily = menus.read_frame(image, 1)
+                    self.assertEqual(daily.page, "home")
+                    if key == "pass":
+                        self.assertNotIn("free_pass", dict(daily.options))
+                    reads = self.context.run_recognition.call_args_list
+                    self.assertTrue(all(c.args[1] is image for c in reads))
+                    self.assertEqual([c.args[2]["识别_日常页面"] for c in reads if c.args[2]],
+                                     [{"roi": list(roi), "only_rec": False}] * 2)
+        self.controller.post_screencap.assert_not_called()
+        self.controller.post_click.assert_not_called()
+
+    def test_partial_home_does_not_authorize_input_on_ambiguous_or_unsafe_reads(self):
+        image = self.frames["home"]
+        menus = LiveScreen(self.backend, self.backend.menu_reader)
+        level, banner, ranked = self.labels["home"]
+        self.labels["home"] = [level, ranked]
+        roi = menus.reader.regions["pass"]
+        for hits in ([], [label(179, 215, "对战通行证", .94)], [banner, banner], [banner, label(210, 250, "购买")],
+                     [label(179, 215, "对战通行证购买")]):
+            with self.subTest(hits=hits):
+                self.line_results["home", roi] = hits
+                self.assertIsNone(menus.read_solo_menu(image, "dungeon"))
+                self.assertEqual(menus.read_frame(image, 1).page, "unknown")
+        self.line_results["home", roi] = [banner]
+        for extra in (label(640, 325, "确认购买"), label(648, 553, "消耗水晶"),
+                      label(640, 315, "房间对战"), label(640, 681, "主界面")):
+            with self.subTest(extra=extra), patch.dict(self.labels, home=[level, ranked, extra]):
+                self.assertFalse(open_solo_list(self.backend, image, DUNGEON_LIST))
+                self.assertNotEqual(menus.read_frame(image, 1).page, "home")
+        image.fill(0)
+        image[664:690, 248:292] = 255
+        self.assertIsNone(menus.read_solo_menu(image, "dungeon", allow_home=True))
+        self.assertNotEqual(menus.read_frame(image, 1).page, "home")
+        self.controller.post_click.assert_not_called()
 
     def test_dungeon_rereads_missing_and_truncated_shop_labels_on_the_same_frame(self):
         # At 1152x648 full-frame OCR omits 商店 on Solo and reads only 店 on Computer.

@@ -171,7 +171,9 @@ class DungeonRunner:
         challenged = False
         deck_confirmed = False
         replay_attempts = 0
-        check_menu = not replay
+        # Loading frames can precede the first readable menu. Never restart
+        # navigation once it has sent input or the dungeon list is visible.
+        menu_reads = 0 if replay else 8
         while time.monotonic() < deadline:
             if self.backend.is_stopping():
                 raise SolutionError("地城试炼已停止")
@@ -181,12 +183,13 @@ class DungeonRunner:
                 self._previous_list = None
                 time.sleep(0.5)
                 continue
-            # The home screen advertises ranked play. Route it only on a cold
-            # start, then re-read the dungeon list with all battle guards intact.
             listed = not replay and not challenged and self.backend.verify(DUNGEON_LIST, frame)
-            if check_menu:
-                check_menu = False
-                if not listed and open_solo_list(self.backend, frame, DUNGEON_LIST):
+            if listed or self._previous_list is not None or self._rewind.drags:
+                menu_reads = 0
+            elif menu_reads:
+                menu_reads -= 1
+                if open_solo_list(self.backend, frame, DUNGEON_LIST):
+                    menu_reads = 0
                     continue
             _check_conflicts(self.backend, frame)
             if BattleRunner.is_start_state(self.backend, frame):

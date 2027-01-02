@@ -215,7 +215,8 @@ class Reader:
 
     def read(self, words: Iterable[Word], frame: int, captured: float, nav_lit: bool,
              park_card_active: bool = False, cues: frozenset[str] = frozenset(), *,
-             solo_target: str = "", read_line: LineReader | None = None) -> Screen:
+             solo_target: str = "", read_line: LineReader | None = None,
+             read_region: LineReader | None = None) -> Screen:
         all_words = [w for w in words if w.text]
 
         def region(key: str, minimum: float = 0.84) -> list[Word]:
@@ -563,7 +564,9 @@ class Reader:
         if (not has("nav_home", game_pattern("page.home"))
                 or game_pattern("observation.prompt").search(middle)):
             return screen("unknown")
-        home = has("level", game_pattern("page.collection")) and has("pass", game_pattern("page.pass"))
+        level = has("level", game_pattern("page.collection"))
+        banner = has("pass", game_pattern("page.pass"))
+        home = level and banner
         solo = has("title", game_pattern("page.solo"))
         computer_menu = has("title", game_pattern("page.computer"))
         missions = ()
@@ -635,9 +638,25 @@ class Reader:
             if any(game_pattern("observation.rewardDanger").search(label) for label in other):
                 return screen("packs", "paid")
             return screen("packs", "unknown")
-        if home:
-            if has("home_center", game_pattern("page.center")):
+        if not (level or banner) or has("home_center", game_pattern("page.center")):
+            return screen("unknown")
+        if (not home and read_region and solo_target in ("", "dungeon") and not danger
+                and unique_button(region("nav_home"), game_labels("home"))
+                and unique_button(region("nav_solo"), game_labels("solo"))
+                and unique_button(region("nav_shop"), game_labels("shop"))):
+            # Use the crop only for page identity, never as a new reward button.
+            key, pattern = ("pass", "reward_pages.pass") if level else ("level", "page.collection")
+            crop = read_region(self.regions[key])
+            if any(game_pattern("screen.dialogDanger").search(w.text)
+                   for w in [*region(key, .45), *crop] if w.score >= .45):
                 return screen("unknown")
+            hits = [w for w in crop if game_pattern(pattern).fullmatch(w.text)]
+            home = len(hits) == 1 and .95 <= hits[0].score <= 1
+            if not home and solo_target == "dungeon":
+                # The ranked tile is normal here. Wait for complete Home reads
+                # before routing instead of treating it as a battle conflict.
+                return screen("home", "loading")
+        if home:
             if solo_target:
                 return screen("home", "solo", unique_button(region("nav_solo"), game_labels("solo")))
             options = []
