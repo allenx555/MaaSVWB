@@ -846,14 +846,22 @@ internal static partial class Program
             model.TutorialSelected = true;
             Check(model.SelectedSolutionTask.IsBatchModeSelected, "Tutorial lost its batch selection");
 
-            static void CheckExecutionHints(MainWindowViewModel owner)
+            static void CheckExecutionHints(MainWindowViewModel owner, RunnerPlatform platform)
             {
                 foreach (var tab in new[] { owner.Puzzle, owner.Tutorial })
-                    Check(tab.ExecutionHint == tab.Definition.ExecutionHint && tab.ExecutionHint.Contains("16:9"),
-                          $"{tab.Title} should show the launch requirements without extra battle settings");
+                {
+                    var hint = tab.ExecutionHint;
+                    Check(hint.StartsWith(tab.Definition.ExecutionHint, StringComparison.Ordinal) && hint.Contains("16:9")
+                        && hint.Contains("如果发现执行失败，推荐") && hint.Contains("取消勾选「启动前确认」"),
+                        $"{platform} {tab.Title} should suggest amulet settings only as a fallback");
+                    var pc = platform != RunnerPlatform.Android;
+                    Check(hint.Contains("键盘按键设置") == pc && hint.Contains("「显示卡牌信息窗口」设为「鼠标悬停」") == pc
+                        && hint.Contains("「选择」设为「拖动」") == pc,
+                        $"{platform} {tab.Title} should only suggest mouse settings on PC");
+                }
             }
 
-            CheckExecutionHints(model);
+            CheckExecutionHints(model, RunnerPlatform.Android);
             foreach (var platform in new[] { RunnerPlatform.Windows, RunnerPlatform.Steam, RunnerPlatform.Epic })
             {
                 SettingsStore.Save(new FrontendSettings
@@ -863,7 +871,7 @@ internal static partial class Program
                     Epic = platform == RunnerPlatform.Epic
                 });
                 using var pc = new MainWindowViewModel(launchOnOpen: true);
-                CheckExecutionHints(pc);
+                CheckExecutionHints(pc, platform);
             }
         }
         finally { SettingsStore.SettingsPath = previous; }

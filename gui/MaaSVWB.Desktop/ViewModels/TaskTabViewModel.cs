@@ -65,7 +65,10 @@ public sealed class TaskTabViewModel : ViewModelBase
 
     public string Description => Definition.Description;
 
-    public string ExecutionHint => Definition.ExecutionHint;
+    public string ExecutionHint => Definition.ExecutionHint
+        + "\n" + Tr("taskTab.failureSettings")
+        + (_owner.WindowsHd ? "\n• " + Tr("taskTab.mouseSettings") : "")
+        + "\n• " + Tr("taskTab.amuletSettings");
 
     public string Category => Definition.Category;
 
@@ -253,6 +256,10 @@ public sealed class TaskTabViewModel : ViewModelBase
 
     private void OwnerOnPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName == nameof(MainWindowViewModel.WindowsHd))
+        {
+            OnPropertyChanged(nameof(ExecutionHint));
+        }
         if (args.PropertyName == nameof(MainWindowViewModel.IsBusy))
         {
             OnPropertyChanged(nameof(IsBusy));
