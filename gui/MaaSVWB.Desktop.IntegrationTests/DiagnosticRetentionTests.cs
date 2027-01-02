@@ -1,0 +1,108 @@
+using MaaSVWB.Desktop.Services;
+using MaaSVWB.Desktop.ViewModels;
+
+internal static partial class Program
+{
+    private static Task DiagnosticRetentionLimits()
+    {
+        using var fixture = new Fixture("normal");
+        var now = DateTime.UtcNow;
+        const string time = "2026.12.30-12.34.56.";
+        byte[] jpg = [0xff, 0xd8, 0xff, 0xdb];
+        byte[] png = [0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10];
+        string Sample(string name, byte[] data, int hours)
+        {
+            var path = Path.Combine(fixture.Root, "debug", name);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllBytes(path, data);
+            File.SetLastWriteTimeUtc(path, now.AddHours(-hours));
+            return path;
+        }
+
+        var expired = new[]
+        {
+            Sample($"vision/{time}1_old.jpg", jpg, 73),
+            Sample($"steam/debug/on_error/{time}12_old.png", png, 74),
+            Sample($"maafw.bak.{time}0.log", [1, 2, 3], 75)
+        };
+        var oldest = Sample($"vision/{time}123_first.jpg", jpg, 71);
+        var next = Sample($"steam/debug/on_error/{time}01_second.png", png, 50);
+        var keep = new[]
+        {
+            Sample($"epic/debug/vision/{time}2_third.jpg", jpg, 30),
+            Sample($"windows/debug/on_error/{time}321_last.png", png, 20),
+            Sample($"vision/{time}01_wrong.jpg", new byte[100], 1),
+            Sample($"on_error/{time}1234_manual.png", png, 100),
+            Sample($"vision/personal/{time}1_keep.jpg", jpg, 100),
+            Sample("smoke.png", png, 100),
+            Sample("maafw.log", new byte[100], 100),
+            Sample("maafw.bak.log", new byte[100], 1)
+        };
+        Check(DiagnosticRetention.MaxImageBytes == 1L << 30 &&
+            DiagnosticRetention.Inspect(fixture.Root, 3, false, default) is { Count: 3, Bytes: 15 },
+            "The production limit or age cutoff changed");
+        CleanupResult Inspect(bool delete) => DiagnosticRetention.Inspect(fixture.Root, 3, delete, default, 12);
+        var preview = Inspect(false);
+        Check(preview is { Count: 5, Bytes: 27, Skipped: 0 } && expired.All(File.Exists) && File.Exists(oldest)
+            && File.Exists(next), "Preview did not combine age and quota across clients without deleting files");
+        using (File.Open(oldest, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            Check(Inspect(false) is { Skipped: 1, Count: 4 }, "Busy screenshot was included in cleanup");
+        try
+        {
+            DiagnosticRetention.Inspect(fixture.Root, 3, true, new CancellationToken(true), 12);
+            throw new InvalidOperationException("Cleanup ignored cancellation");
+        }
+        catch (OperationCanceledException) { }
+        Check(Inspect(true) == preview && !expired.Any(File.Exists) && !File.Exists(oldest) && !File.Exists(next)
+            && keep.All(File.Exists), "Cleanup removed unrelated files or failed to delete the oldest screenshots");
+        Check(Inspect(true).Count == 0, "Images exactly at the limit were removed on the next pass");
+        return Task.CompletedTask;
+    }
+
+    private static async Task PeriodicDiagnosticCleanup()
+    {
+        using var fixture = new Fixture("normal");
+        var root = fixture.Root;
+        var daily = new DailyViewModel(_source, _ => Task.CompletedTask, new RelayCommand(() => { }), root);
+        var activity = new ActivityViewModel(daily, root);
+        var busy = true;
+        var path = Path.Combine(root, "debug", "vision", "2026.12.30-12.34.56.1_test.jpg");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        void CreateOldImage()
+        {
+            File.WriteAllBytes(path, [0xff, 0xd8, 0xff, 0xdb]);
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-4));
+        }
+        CreateOldImage();
+        using var vm = new MaintenanceViewModel(new() { CheckOnStartup = false }, root,
+            () => (root, _python), () => busy || activity.Exporting, false, activity)
+            { CleanupInterval = TimeSpan.FromMilliseconds(40) };
+        Check(File.Exists(path), "Loading settings triggered deletion");
+        await vm.StartAsync();
+        Check(!File.Exists(path), "A long-running task blocked startup cleanup");
+
+        activity.Exporting = true;
+        CreateOldImage();
+        await Task.Delay(160);
+        Check(File.Exists(path), "An export lost a screenshot");
+        activity.Exporting = false;
+        Check(SpinWait.SpinUntil(() => !File.Exists(path) && !vm.Working, 3000),
+            "Cleanup did not resume during an active task");
+        vm.AutoClean = false;
+        CreateOldImage();
+        await Task.Delay(160);
+        Check(File.Exists(path), "Disabled cleanup kept deleting files");
+        busy = false;
+        await vm.Scan.ExecuteAsync(null);
+        vm.AutoClean = true;
+        await Task.Delay(160);
+        Check(vm.ConfirmCleanup && File.Exists(path), "Automatic cleanup bypassed pending manual confirmation");
+        vm.CancelCleanup.Execute(null);
+        Check(SpinWait.SpinUntil(() => !File.Exists(path) && !vm.Working, 3000),
+            "Cleanup did not resume after leaving the preview");
+        vm.Dispose();
+        CreateOldImage();
+        await Task.Delay(160);
+        Check(File.Exists(path), "Cleanup continued after the desktop closed");
+    }
+}
