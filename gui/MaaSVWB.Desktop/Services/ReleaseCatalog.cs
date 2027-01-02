@@ -165,10 +165,10 @@ public static class ReleaseCatalog
 
     // Render the release template's headings and lists as plain text in both
     // the update tab and the notice. Never render HTML or load remote content.
-    internal static string DisplayNotes(string? notes)
+    internal static string DisplayNotes(string? notes, bool truncate = true)
     {
         if (string.IsNullOrEmpty(notes)) return Tr("releaseCatalog.noReleaseNotesVersion");
-        if (notes.Length > 4000)
+        if (truncate && notes.Length > 4000)
         {
             var length = char.IsHighSurrogate(notes[3999]) ? 3999 : 4000;
             notes = notes[..length] + "\n…前往发布页查看完整说明。";

@@ -29,7 +29,7 @@ def release_group(name: str) -> str:
         raise ValueError(f"Release entry escapes extraction directory: {name}")
     if name in executable_paths():
         return path.stem
-    if name in ("README.md", "LICENSE", "interface.json", "control.ps1", "icon.png"):
+    if name in ("README.md", "LICENSE", "interface.json", "control.ps1", "icon.png", "catalog/release_history.json"):
         return "Desktop assets"
     if path.parent == PurePosixPath("licenses") and path.suffix in (".md", ".txt"):
         return "Licenses"

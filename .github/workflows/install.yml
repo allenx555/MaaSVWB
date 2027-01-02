@@ -94,6 +94,13 @@ jobs:
             -Version '${{ needs.meta.outputs.tag }}' `
             -RuntimeIdentifier '${{ matrix.rid }}'
 
+      - name: Include the verified release history in the desktop package
+        if: needs.meta.outputs.is_release == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: desktop-release-history
+          path: install/catalog
+
       - name: Archive release
         shell: pwsh
         run: >-
@@ -149,7 +156,7 @@ jobs:
 
       - name: Select previous published release
         id: release-base
-        run: python tools/release_notes.py --tag "$RELEASE_TAG" --prerelease "$IS_PRERELEASE"
+        run: python tools/release_notes.py --tag "$RELEASE_TAG" --prerelease "$IS_PRERELEASE" --history release_history.json
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ needs.meta.outputs.tag }}
@@ -174,7 +181,16 @@ jobs:
         if: needs.meta.outputs.is_release == 'true'
         env:
           RELEASE_BODY: ${{ steps.git-cliff.outputs.content }}
-        run: python tools/release_notes.py --verify-changelog
+        run: python tools/release_notes.py --verify-changelog --history release_history.json
+
+      - name: Share the verified release history with both architectures
+        if: needs.meta.outputs.is_release == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-release-history
+          path: release_history.json
+          if-no-files-found: error
+          retention-days: 7
 
   release:
     if: ${{ needs.meta.outputs.is_release == 'true' }}

@@ -49,7 +49,7 @@ class ArchiveReleaseTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             source = root / "install"
-            for name in (*executable_paths(), "resource/pipeline/test.json"):
+            for name in (*executable_paths(), "resource/pipeline/test.json", "catalog/release_history.json"):
                 path = source / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(b"release-content")
@@ -59,7 +59,7 @@ class ArchiveReleaseTests(unittest.TestCase):
                 write_report(output, output.stat().st_size + 2**20)
             report = json.loads(output.with_suffix(".manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(sum(report["groups"].values()), output.stat().st_size)
-            self.assertEqual(len(report["files"]), 4)
+            self.assertEqual(len(report["files"]), 5)
             self.assertIn("-1.00 MiB", (root / "summary.md").read_text(encoding="utf-8"))
             transported = root / "downloaded.zip"
             shutil.copyfile(output, transported)
@@ -67,6 +67,7 @@ class ArchiveReleaseTests(unittest.TestCase):
             with ZipFile(transported) as archive:
                 self.assertEqual(archive.read("runtime/MaaSVWB.Runner.exe"), b"release-content")
                 self.assertEqual(archive.read("resource/pipeline/test.json"), b"release-content")
+                self.assertEqual(archive.read("catalog/release_history.json"), b"release-content")
                 self.assertFalse(any(name.startswith("install/") for name in archive.namelist()))
 
     def test_unexpected_files_rejected_before_archive_and_after_transport(self):
@@ -77,7 +78,8 @@ class ArchiveReleaseTests(unittest.TestCase):
             for name in executable_paths():
                 (source / name).touch()
             for name in ("config/accounts.json", "resource/model/dummy.bak", "resource/image/battle/screenshot.png",
-                         "battle/history.sqlite", "runtime/_runner/log.txt", "cards/art/debug.webp", "desktop.pdb"):
+                         "battle/history.sqlite", "runtime/_runner/log.txt", "cards/art/debug.webp", "desktop.pdb",
+                         "catalog/other.json"):
                 with self.subTest(name=name):
                     extra = source / name
                     extra.parent.mkdir(parents=True, exist_ok=True)

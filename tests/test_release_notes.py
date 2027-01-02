@@ -173,7 +173,12 @@ class ReleaseNotesTests(unittest.TestCase):
         self.assertIn("fetch-depth: 0", checkout)
         self.assertIn("if: needs.meta.outputs.is_release == 'true'", changelog)
         self.assertIn("RELEASE_BODY: ${{ steps.git-cliff.outputs.content }}", changelog)
-        self.assertIn("python tools/release_notes.py --verify-changelog", changelog)
+        self.assertEqual(changelog.count("--history release_history.json"), 2)
+        self.assertLess(changelog.index("python tools/release_notes.py --verify-changelog --history"),
+                        changelog.index("name: desktop-release-history"))
+        install = source.split("\n  install:\n")[1].split("\n  changelog:\n")[0]
+        self.assertLess(install.index("./tools/package.ps1"), install.index("name: desktop-release-history"))
+        self.assertLess(install.index("path: install/catalog"), install.index("python tools/archive_release.py"))
         self.assertLess(release.index("if: needs.changelog.outputs.release_body == ''"), release.index("id: publish"))
         self.assertIn("body: ${{ needs.changelog.outputs.release_body }}", release)
 
@@ -202,6 +207,36 @@ class ReleaseNotesTests(unittest.TestCase):
         result = prepare([published("v1.0.0"), published("v1.1.0", draft=True),
                           published("v9.0.0")], "v1.1.1", False)
         self.assertEqual(result["base"], "v1.0.0")
+
+    def test_desktop_history_uses_published_ancestors_and_the_verified_body(self):
+        self.isolate_history()
+        self.git("checkout", "-qb", "other", "v1.0.0")
+        self.commit("v1.0.1")
+        self.git("checkout", "-q", "v1.1.1")
+        tag = "v1.2.0"
+        self.git("commit", "--allow-empty", "-qm", "fix: repair update")
+        self.git("tag", "-a", tag, "-m", "更新助手", "-m", "- 修复更新。")
+        path = Path("release_history.json")
+        old = "## v1.0.0\n" + "旧" * 5000
+        releases = [
+            published("v1.0.0", body=old), published("v1.0.1", body="other branch"),
+            published("v1.1.0", draft=True), published("v1.1.1-rc.1", prerelease=True, body="preview"),
+            published("v1.1.1", body="stable", assets=[{"name": "irrelevant"}]),
+            published("cards-123"), published("v1.1.2", published_at=None), published(tag, body="stale"),
+        ]
+        body = f"## {tag} · 更新助手\n\n- 修复更新。\n\n## 详细变更\n" + "新" * 5000
+        with (patch("os.environ", {"GITHUB_REF_NAME": tag, "RELEASE_BODY": body}),
+              patch("release_notes.fetch_releases", return_value=releases) as fetch):
+            with patch.object(sys, "argv", ["notes", "--tag", tag, "--history", str(path)]):
+                release_notes.main()
+            with patch.object(sys, "argv", ["notes", "--verify-changelog", "--history", str(path)]):
+                release_notes.main()
+            fetch.assert_called_once()
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")),
+                         {"v1.0.0": old, "v1.1.1": "stable", tag: body})
+        prepare(releases[:-1], "v1.2.0-beta.1", True, history=path)
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")),
+                         {"v1.0.0": old, "v1.1.1-rc.1": "preview", "v1.1.1": "stable"})
 
     def test_first_release_includes_all_history(self):
         result = prepare([], "v1.1.1", False)

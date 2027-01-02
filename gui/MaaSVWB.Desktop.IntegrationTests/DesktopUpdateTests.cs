@@ -216,9 +216,61 @@ internal static partial class Program
                     Check(UpdateNotice.Take(["--no-admin"], root) == null && Environment.GetEnvironmentVariable(key) == null,
                         "Invalid, stale or rolled back announcement");
                 }
+                CheckCombinedNotice(root);
             }
             finally { Environment.SetEnvironmentVariable(key, original); }
             return Task.CompletedTask;
+        }
+
+        private static void CheckCombinedNotice(string root)
+        {
+            var catalog = Directory.CreateDirectory(Path.Combine(root, "catalog"));
+            var path = Path.Combine(catalog.FullName, "release_history.json");
+            string? Restart(string previous, string tag, string history, bool windows = false)
+            {
+                File.WriteAllText(Path.Combine(root, "interface.json"), Interface(tag));
+                File.WriteAllText(path, history);
+                var notice = new UpdateNotice(previous, tag, "下载时的摘要");
+                string[] args = [DesktopUpdater.RestartArgument(windows)];
+                Environment.SetEnvironmentVariable(UpdateNotice.Variable, JsonSerializer.Serialize(notice));
+                var message = UpdateNotice.Take(args, root)?.Notes;
+                Check(UpdateNotice.Take(args, root) == null, "A second announcement was queued after the combined notice");
+                return message;
+            }
+
+            var details = new string('测', 5000) + "🐛";
+            var history = JsonSerializer.Serialize(new Dictionary<string, string>
+            {
+                ["v1.9.0"] = "### 本次更新\r\n- 改进连接",
+                ["v1.8.0"] = "already installed",
+                ["v1.10.0-beta.2"] = "beta two",
+                ["v1.10.0"] = $"## v1.10.0 · 更新助手\n- 修复启动\n\n## 详细变更\n{details}",
+                ["v1.10.0-beta.10"] = "beta ten",
+                ["v1.11.0"] = "future",
+                ["cards-42"] = "resource"
+            });
+            var stable = $"v1.10.0 · 更新助手\n• 修复启动\n\n详细变更\n{details}";
+            var middle = "v1.9.0\n本次更新\n• 改进连接";
+            Check(Restart("v1.8.0", "v1.10.0", history) == $"{stable}\n\n{middle}",
+                "Stable notice omitted, truncated, duplicated or misordered release notes");
+            Check(Restart("v1.9.0", "v1.10.0", history) == stable, "Adjacent upgrade repeated prior changes");
+            Check(Restart("v1.8.0", "v1.10.0-beta.10", history) ==
+                $"v1.10.0-beta.10\nbeta ten\n\nv1.10.0-beta.2\nbeta two\n\n{middle}",
+                "Preview notice did not include intervening previews and stable releases in numeric order");
+            foreach (var bad in new[] { "{", "null", """{"v1.9.0":"stale"}""", """{"v1.10.0":42}""" })
+                Check(Restart("v1.8.0", "v1.10.0", bad) == "下载时的摘要", "Lost notice on invalid history");
+
+            var warning = MaaSVWB.Desktop.I18n.Tr("updates.debugImages");
+            var skipped = JsonSerializer.Serialize(new Dictionary<string, string>
+            {
+                ["v0.27.1"] = $"## 0.27.1 (2027-01-01)\n### 注意事项\n- {warning}\n- 其他提醒",
+                ["v0.28.0"] = "- 新功能",
+                ["v0.28.1"] = "- 修复问题"
+            });
+            foreach (var windows in new[] { false, true })
+                Check(Restart("v0.27.0", "v0.28.1", skipped, windows) ==
+                    $"{warning}\n\nv0.28.1\n• 修复问题\n\nv0.28.0\n• 新功能\n\nv0.27.1 (2027-01-01)\n注意事项\n• 其他提醒",
+                    "Expected one notice with the privacy warning and all three releases");
         }
 
         private static byte[] Archive(string version, string? extra = null)

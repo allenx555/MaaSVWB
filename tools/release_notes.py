@@ -95,10 +95,10 @@ def verify_changelog(tag: str, body: str) -> None:
         raise ValueError(f"Generated release notes do not contain the Chinese summary for {tag}")
 
 
-def select_base(releases: list[dict[str, Any]], tag: str, prerelease: bool,
-                target: str = "HEAD") -> str | None:
-    """Find the closest published ancestor; stable releases exclude prereleases."""
-    candidates: dict[str, str] = {}
+def published_ancestors(releases: list[dict[str, Any]], tag: str, prerelease: bool,
+                        target: str) -> list[dict[str, Any]]:
+    """Return eligible releases in the same order used to select the changelog base."""
+    candidates: dict[str, dict[str, Any]] = {}
     # For two published tags on the same commit, prefer the later publication.
     for release in sorted(releases, key=lambda item: item.get("published_at") or "", reverse=True):
         previous = release["tag_name"]
@@ -110,22 +110,24 @@ def select_base(releases: list[dict[str, Any]], tag: str, prerelease: bool,
             continue
         # Full tag history is required. Missing refs must not silently omit notes.
         commit = git("rev-parse", "--verify", f"refs/tags/{previous}^{{commit}}")
-        candidates.setdefault(commit, previous)
+        candidates.setdefault(commit, release)
     # A sibling tag at the target itself would produce an empty changelog.
-    for commit in git("rev-list", "--topo-order", target).splitlines()[1:]:
-        if commit in candidates:
-            return candidates[commit]
-    return None
+    return [candidates[commit] for commit in git("rev-list", "--topo-order", target).splitlines()[1:]
+            if commit in candidates]
 
 
 def prepare(releases: list[dict[str, Any]], tag: str, prerelease: bool,
-            target: str = "HEAD") -> dict[str, str]:
+            target: str = "HEAD", *, history: Path | None = None) -> dict[str, str]:
     if is_prerelease(tag) != prerelease:
         raise ValueError("Prerelease flag does not match tag")
     # Resolve the endpoint so a moving branch cannot change the selected history.
     target_commit = git("rev-parse", "--verify", f"{target}^{{commit}}")
-    base = select_base(releases, tag, prerelease, target_commit)
-    assets = next((item.get("assets", []) for item in releases if item["tag_name"] == base), [])
+    ancestors = published_ancestors(releases, tag, prerelease, target_commit)
+    if history is not None:
+        notes = {item["tag_name"]: (item.get("body") or "").strip() for item in ancestors}
+        history.write_text(json.dumps(notes, ensure_ascii=False), encoding="utf-8")
+    base = ancestors[0]["tag_name"] if ancestors else None
+    assets = ancestors[0].get("assets", []) if ancestors else []
     sizes = {arch: next((asset["size"] for asset in assets
                          if asset["name"] == f"MaaSVWB-win-{arch}-{base}.zip"), 0)
              for arch in ("x86_64", "aarch64")}
@@ -146,9 +148,16 @@ def main() -> None:
     mode.add_argument("--metadata", action="store_true")
     mode.add_argument("--verify-changelog", action="store_true")
     parser.add_argument("--prerelease", choices=("true", "false"))
+    parser.add_argument("--history", type=Path,
+                        help="Write prior release bodies on --tag, add this release after verification")
     args = parser.parse_args()
     if args.verify_changelog:
-        verify_changelog(os.environ["GITHUB_REF_NAME"], os.environ["RELEASE_BODY"])
+        tag, body = os.environ["GITHUB_REF_NAME"], os.environ["RELEASE_BODY"]
+        verify_changelog(tag, body)
+        if args.history is not None:
+            notes = json.loads(args.history.read_text(encoding="utf-8"))
+            notes[tag] = body.strip()
+            args.history.write_text(json.dumps(notes, ensure_ascii=False), encoding="utf-8")
         return
     if args.metadata:
         result = build_metadata(os.environ["GITHUB_REF_TYPE"], os.environ["GITHUB_REF_NAME"])
@@ -156,7 +165,7 @@ def main() -> None:
         pre = is_prerelease(args.tag)
         if args.prerelease is not None and pre != (args.prerelease == "true"):
             parser.error("Prerelease flag does not match tag")
-        result = prepare(fetch_releases(args.repository), args.tag, pre)
+        result = prepare(fetch_releases(args.repository), args.tag, pre, history=args.history)
     if output := os.environ.get("GITHUB_OUTPUT"):
         with Path(output).open("a", encoding="utf-8") as stream:
             for key, value in result.items():
