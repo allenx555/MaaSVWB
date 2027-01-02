@@ -5,6 +5,7 @@ import unittest
 from itertools import product
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Literal
 from unittest.mock import MagicMock, call, patch
 
 import numpy as np
@@ -131,32 +132,40 @@ class BattleControlTests(unittest.TestCase):
                     206: "结束回合", 618: "取消"}[rect[1]]
             return [Word(text, .99, (640, 73))]
 
-        for platform, operation_x in ((Platform.WINDOWS, 910), (Platform.STEAM, 858), (Platform.EPIC, 858)):
+        cases: list[tuple[Platform, int, Literal["puzzle", "battle", "tutorial"], bool]] = [
+            (Platform.WINDOWS, 910, "puzzle", True),
+            (Platform.STEAM, 858, "battle", True),
+            (Platform.EPIC, 858, "tutorial", True),
+            (Platform.WINDOWS, 910, "puzzle", False),
+        ]
+        for platform, operation_x, mode, covered in cases:
             self.lease.platform = platform
             backend.reset_mock()
             event.reset_mock()
-            battle = platform == Platform.STEAM
+            identity = MagicMock()
             backend.probe.side_effect = lambda node, frame: node == frame
             # A short panel can leave both menu and turn visible. The menu tap
             # must not be swallowed by it, or by a new panel on return.
             backend.capture_frame.side_effect = (
-                [RIGHT_CARD_INFO] * 2 + frames[:-2] + [LEFT_CARD_INFO] * 3 + frames[-2:] if battle else frames
+                [RIGHT_CARD_INFO] * 2 + frames[:-2] + [LEFT_CARD_INFO] * 3 + frames[-2:] if covered else frames
             )
             with (
-                self.subTest(platform=platform),
+                self.subTest(platform=platform, mode=mode, covered=covered),
                 self.lease.borrow(),
+                patch("runtime.control_settings.panel", return_value=None),
                 patch.object(_Settings, "_words", side_effect=words) as read_words,
                 patch.object(_Settings, "bindings", side_effect=[BattleControls(CardInfo.HOVER, Selection.DRAG), info, info]),
             ):
-                prepare_controls(backend, "battle" if battle else "puzzle")
+                prepare_controls(backend, mode, check_identity=identity)
                 self.assertEqual(controls.get(), info)
+                self.assertEqual(identity.call_args_list, [call("board")] * (4 if mode == "puzzle" else 0))
                 prepare_controls(backend, "battle")
                 read_words.assert_any_call("options", (operation_x - 42, 123, 84, 32), line=True)
                 expected = [
                     call(60, 57), call(640, 219), call(operation_x, 139), call(1040, 255),
                     call(511, 636), call(511, 636), call(640, 275),
                 ]
-                if battle:
+                if covered:
                     expected = [call(140, 420), *expected, call(1045, 150)]
                 self.assertEqual(backend.tap.call_args_list, expected)
                 backend.swipe.assert_called_once_with(477, 517, 476, 249, 350)

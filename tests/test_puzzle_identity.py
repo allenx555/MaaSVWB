@@ -14,9 +14,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "agent"))
 
 from pipeline_nodes import (
-    PUZZLE_GOAL, PUZZLE_LEAVE, PUZZLE_LEAVE_CONFIRM, PUZZLE_LIST, PUZZLE_MENU_BUTTON, PUZZLE_OPERABLE, PUZZLE_TITLE,
+    BATTLE_INTERRUPTION, PUZZLE_GOAL, PUZZLE_LEAVE, PUZZLE_LEAVE_CONFIRM, PUZZLE_LIST, PUZZLE_MENU_BUTTON,
+    PUZZLE_OPERABLE, PUZZLE_TITLE, RIGHT_CARD_INFO,
 )
-from routine.device import Blocked, Cancelled
+from routine.device import Blocked, Cancelled, DeviceLease
 from runtime.puzzle_identity import PuzzleIdentity  # noqa: E402
 from runtime.puzzle_navigator import PuzzleNavigator  # noqa: E402
 from runtime.runner import run_solution  # noqa: E402
@@ -188,6 +189,19 @@ class PuzzleEntryTests(unittest.TestCase):
         self.assertEqual([c.kwargs["start_step"] for c in self.executor.return_value.execute.call_args_list], [1, 1])
         self.assertEqual([c.kwargs["state"] for c in self.events.call_args_list],
                          ["starting", "recovering", "retrying", "starting", "succeeded"])
+
+    def test_settings_interruption_never_reopens_the_menu_for_a_puzzle_retry(self):
+        self.fail_on_board()
+        # A right-side panel leaves the menu, reset button and puzzle title visible.
+        self.backend.probe.side_effect = lambda node, *_: node in (RIGHT_CARD_INFO, BATTLE_INTERRUPTION)
+        lease = DeviceLease("offline")
+        lease.pointer_guard = MagicMock()
+        with lease.borrow(), self.assertRaisesRegex(Blocked, "异常提示"):
+            run_solution(MagicMock(), "puzzle_001", require_list=True, puzzle_retries=3, skip_failed_puzzles=True)
+        self.select.assert_called_once()
+        self.backend.tap.assert_not_called()
+        self.backend.tap_recognition.assert_not_called()
+        self.executor.assert_not_called()
 
     def test_recovery_never_opens_menu_on_overlay_unrelated_title_or_unverified_board(self):
         for case in ("overlay", "changed", "entry", "unknown"):

@@ -112,8 +112,8 @@ class _Settings:
         if not self.backend.tap(*point):
             raise Blocked("读取对战操作设置时点击失败")
 
-    def read(self, board: Callable[[np.ndarray], bool], *, clear_cards: bool = False) -> BattleControls:
-        self._read(board, "对战菜单按钮", timeout=30, clear_cards=clear_cards)
+    def read(self, board: Callable[[np.ndarray], bool]) -> BattleControls:
+        self._read(board, "对战菜单按钮", timeout=30, clear_cards=True)
         self._tap(self.backend.layout.fixed_point("puzzle_menu"))
         self._tap(self._read(self._menu, "对战菜单")[0])
         # The international settings page has five tabs instead of six.
@@ -140,7 +140,7 @@ class _Settings:
         self._tap(self._read(self._menu, "返回对战")[1])
         # Returning leaves the cursor over an enemy follower. Wait for the
         # panel to clear before trusting either the menu or the board again.
-        self._read(board, "返回后的对战画面", clear_cards=clear_cards)
+        self._read(board, "返回后的对战画面", clear_cards=True)
         if value is None:
             raise Blocked("未能读取「显示卡牌信息窗口」和「选择」，请检查设置和快捷键冲突")
         return value
@@ -164,7 +164,7 @@ def prepare_controls(backend: MaaBackend, mode: Literal["puzzle", "tutorial", "b
             return panel(frame) is not None or backend.verify(TUTORIAL_LEADER_OPERABLE, frame)
         return backend.verify(BATTLE_PLAYER_TURN, frame)
 
-    value = _Settings(backend).read(board, clear_cards=mode == "battle")
+    value = _Settings(backend).read(board)
     controls.set(value)
     message = f"已读取对战操作设置，显示卡牌信息窗口「{value.info}」，选择「{value.selection}」"
     LOGGER.info(message)

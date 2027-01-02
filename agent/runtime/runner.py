@@ -441,7 +441,11 @@ def _play_solution(
     on_ready: Callable[[MaaBackend, Solution, SolutionExecutor], None] | None,
 ) -> None:
     if identity:
-        prepare_controls(backend, "puzzle", check_identity=lambda frame: identity.require_title(backend, frame))
+        try:
+            prepare_controls(backend, "puzzle", check_identity=lambda frame: identity.require_title(backend, frame))
+        except SolutionError as error:
+            # A failed panel or title check cannot authorize reopening the menu for a retry.
+            raise Blocked(str(error)) from error
     # The redraw screen has no battle menu. Its swipes and confirmation
     # are independent of the PC bindings, so leave the batch cache untouched.
     elif any(step["action"] not in {"mulligan", "confirm_mulligan"} for step in solution.steps[start_step - 1:]):
